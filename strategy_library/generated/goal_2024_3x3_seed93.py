@@ -1,4 +1,5 @@
 """Regression-channel trend quality and mean re-entry into fitted leaders."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -143,14 +144,18 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     prior_undercut = out["prev_resid_z60"] <= -0.45
     line_reclaim = (close > out["fit_line60"]) & (out["prev_close"] <= out["prev_fit_line60"])
     buy = (
-        market_ok
-        & trend_quality
-        & trend_position
-        & prior_undercut
-        & line_reclaim
-        & (out["fit_resid_z60"] >= 0.0)
-        & (out["close_location"] > 0.70)
-    ).fillna(False).astype(bool)
+        (
+            market_ok
+            & trend_quality
+            & trend_position
+            & prior_undercut
+            & line_reclaim
+            & (out["fit_resid_z60"] >= 0.0)
+            & (out["close_location"] > 0.70)
+        )
+        .fillna(False)
+        .astype(bool)
+    )
     fit_line_stop = close < out["fit_line60"] * np.exp(-1.5 * out["fit_resid_sd60"])
     trend_failure = (close < out["ma50"]) | ((out["slope_log60"] < 0) & (out["r20"] < 0))
     peak_failure = out["drawdown60"] <= -0.18

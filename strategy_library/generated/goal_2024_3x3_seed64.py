@@ -1,4 +1,5 @@
 """Multi-horizon momentum leaders with trend-slope and peak-drawdown exits."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -67,11 +68,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
     close = pd.to_numeric(out["close"], errors="coerce")
     absolute_momentum = (out["r21"] > 0.05) & (out["r63"] > 0.12) & (out["r126"] > 0.20)
-    relative_leadership = (
-        (out["r21_rank"] >= 0.78)
-        & (out["r63_rank"] >= 0.78)
-        & (out["r126_rank"] >= 0.75)
-    )
+    relative_leadership = (out["r21_rank"] >= 0.78) & (out["r63_rank"] >= 0.78) & (out["r126_rank"] >= 0.75)
     absolute_trend = (
         (close > out["ma20"])
         & (out["ma20"] > out["ma60"])

@@ -9,7 +9,7 @@
   border-color: var(--ui-border);
 }
 .research-shell .task-drawer-title h3 {
-  font-size: 16px;
+  font-size: var(--ui-font-size-title);
   font-weight: 500;
   color: var(--ui-text);
 }
@@ -22,12 +22,12 @@
   padding: 0 0 22px;
 }
 .research-shell .task-card-title {
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
   font-weight: 500;
 }
 .research-shell :is(.task-card-msg, .history-msg) {
-  font-size: 13px;
-  line-height: 1.9;
+  font-size: var(--ui-font-size-body);
+  line-height: 1.7;
   color: var(--ui-text-muted);
 }
 .research-shell .task-history-item {
@@ -38,11 +38,11 @@
   padding: 15px 0;
 }
 .research-shell .history-title {
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
   font-weight: 500;
 }
 .research-shell :is(.task-time, .history-time) {
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   color: var(--ui-text-faint);
 }
 .research-shell-main.is-factors .factor-detail-section {
@@ -53,7 +53,7 @@
   margin: 0;
 }
 .research-shell-main.is-factors .factor-detail-section > h2 {
-  font-size: 14px;
+  font-size: var(--ui-font-size-body);
   font-weight: 500;
   color: var(--surface-heading);
   margin: 0 0 22px;
@@ -77,7 +77,7 @@
   border: 0;
 }
 .research-shell-main.is-factors .factor-metric-strip dt {
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   color: var(--ui-text-faint);
 }
 .research-shell-main.is-factors .factor-metric-strip dd {
@@ -95,7 +95,7 @@
   background: none;
 }
 .research-shell-main.is-factors .factor-tabs button {
-  font: 400 12px/1.6 var(--ui-font-sans);
+  font: 400 var(--ui-font-size-body)/1.6 var(--ui-font-sans);
   padding: 12px 0;
   border-radius: 0;
   background: none;
@@ -116,12 +116,12 @@
   border-color: var(--ui-border-subtle);
 }
 .research-shell-main.is-factors .factor-definition-grid dt {
-  font-size: 12px;
+  font-size: var(--ui-font-size-meta);
   color: var(--ui-text-faint);
   margin-bottom: 8px;
 }
 .research-shell-main.is-factors .factor-definition-grid dd {
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
   color: var(--surface-copy);
   font-weight: 400;
 }
@@ -130,18 +130,18 @@
   color: var(--surface-copy);
   border: 0;
   border-radius: 3px;
-  font-size: 12px;
-  line-height: 1.9;
+  font-size: var(--ui-font-size-meta);
+  line-height: 1.7;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin) {
+.research-shell-main:is(.is-compare, .is-factors) {
   --surface-heading: var(--ui-text);
   --surface-copy: var(--ui-text-muted);
 }
-:root:is([data-theme='dark'], .theme-dark) .research-shell-main:is(.is-compare, .is-factors, .is-admin) {
+:root:is([data-theme='dark'], .theme-dark) .research-shell-main:is(.is-compare, .is-factors) {
   --surface-heading: var(--ui-text);
   --surface-copy: var(--ui-text-muted);
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin)
+.research-shell-main:is(.is-compare, .is-factors)
   :is(.page-head, .factor-page-header, .factor-detail-header, .maintenance-header) {
   background: transparent;
   border: 0;
@@ -151,45 +151,45 @@
   margin: 0 0 25px;
   gap: 20px;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin)
+.research-shell-main:is(.is-compare, .is-factors)
   :is(h1, .page-head h1, .factor-page-header h1, .factor-detail-header h1, .maintenance-header h1) {
   color: var(--surface-heading);
-  font-size: 27px;
+  font-size: 25px;
   line-height: 1.5;
   font-weight: 600;
   letter-spacing: 0;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin) :is(.eyebrow, .factor-kicker, .maintenance-kicker) {
+.research-shell-main:is(.is-compare, .is-factors) :is(.eyebrow, .factor-kicker, .maintenance-kicker) {
   color: var(--ui-text-faint);
-  font: 400 10px/1.6 var(--ui-font-sans);
+  font: 400 var(--ui-font-size-meta)/1.6 var(--ui-font-sans);
   letter-spacing: 0.5px;
   margin-bottom: 10px;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin)
+.research-shell-main:is(.is-compare, .is-factors)
   :is(
     .intro,
     .factor-page-summary,
     .factor-detail-identity > p:last-child,
     .maintenance-header p:not(.maintenance-kicker)
   ) {
-  font-size: 13px;
-  line-height: 1.9;
+  font-size: var(--ui-font-size-body);
+  line-height: 1.7;
   color: var(--surface-copy);
   font-weight: 400;
   margin: 10px 0 0;
   max-width: 950px;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin)
+.research-shell-main:is(.is-compare, .is-factors)
   :is(.primary-btn, .secondary-btn, .factor-command, .factor-row-command, .maintenance-button) {
   min-height: 36px;
   padding: 6px 10px;
-  font-size: 12px;
+  font-size: var(--ui-font-size-meta);
   font-weight: 400;
   border-radius: var(--ui-radius-xs);
   box-shadow: none;
   gap: 7px;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin) :is(.panel, .factor-surface, .maintenance-panel) {
+.research-shell-main:is(.is-compare, .is-factors) :is(.panel, .factor-surface, .maintenance-panel) {
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md);
   box-shadow: var(--ui-shadow-panel);
@@ -197,30 +197,30 @@
   padding: 24px;
   margin: 0;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin) .panel::before {
+.research-shell-main:is(.is-compare, .is-factors) .panel::before {
   display: none;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin) :is(.panel-head, .maintenance-panel-head) {
+.research-shell-main:is(.is-compare, .is-factors) :is(.panel-head, .maintenance-panel-head) {
   padding: 0 0 19px;
   margin: 0 0 15px;
   border: 0;
   background: transparent;
   min-height: 0;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin)
+.research-shell-main:is(.is-compare, .is-factors)
   :is(.panel-title, .factor-section-heading h2, .maintenance-panel-head h2) {
-  font-size: 14px;
+  font-size: var(--ui-font-size-body);
   color: var(--surface-heading);
   font-weight: 500;
-  line-height: 1.7;
+  line-height: 1.5;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin) :is(.panel-note, .maintenance-panel-head p) {
-  font-size: 12px;
+.research-shell-main:is(.is-compare, .is-factors) :is(.panel-note, .maintenance-panel-head p) {
+  font-size: var(--ui-font-size-meta);
   color: var(--ui-text-faint);
-  line-height: 1.8;
+  line-height: 1.6;
   margin-top: 5px;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin) :is(.compare-chart-card, .factor-metric-card) {
+.research-shell-main:is(.is-compare, .is-factors) :is(.compare-chart-card, .factor-metric-card) {
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -241,12 +241,12 @@
   padding: 0;
 }
 .research-shell-main.is-compare .page-count {
-  font-size: 12px;
+  font-size: var(--ui-font-size-meta);
   font-weight: 400;
   color: var(--ui-text-faint);
 }
 .research-shell-main.is-compare .compare-chip {
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   font-weight: 400;
   background: var(--ui-primary-soft);
   border: 0;
@@ -254,7 +254,7 @@
   padding: 4px 7px;
 }
 .research-shell-main.is-compare .compare-chart-title {
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
   font-weight: 500;
   color: var(--surface-heading);
   margin: 0 0 12px;
@@ -262,38 +262,38 @@
 .research-shell-main.is-compare .compare-chart-grid {
   gap: 28px;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin) .data-table-wrap {
+.research-shell-main:is(.is-compare, .is-factors) .data-table-wrap {
   border: 0;
   border-radius: 0;
   background: transparent;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin) .data-table th {
+.research-shell-main:is(.is-compare, .is-factors) .data-table th {
   padding: 11px 12px;
   background: var(--ui-surface-subtle);
   color: var(--surface-copy);
-  font-size: 12px;
+  font-size: var(--ui-font-size-meta);
   font-weight: 400;
   border: 0;
   border-bottom: 1px solid var(--ui-border-subtle);
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin) .data-table td {
+.research-shell-main:is(.is-compare, .is-factors) .data-table td {
   padding: 13px 12px;
   color: var(--surface-copy);
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
   font-weight: 400;
   border: 0;
   border-bottom: 1px solid var(--ui-border-subtle);
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin) .data-table-sort-button {
+.research-shell-main:is(.is-compare, .is-factors) .data-table-sort-button {
   font-weight: 400;
-  font-size: 12px;
+  font-size: var(--ui-font-size-meta);
   padding: 0;
   border: 0;
   background: none;
   min-height: 20px;
 }
-.research-shell-main:is(.is-compare, .is-factors, .is-admin) :is(.data-table-pagination, .factor-table-note) {
-  font-size: 11px;
+.research-shell-main:is(.is-compare, .is-factors) :is(.data-table-pagination, .factor-table-note) {
+  font-size: var(--ui-font-size-meta);
   color: var(--ui-text-faint);
   padding-top: 13px;
 }
@@ -307,7 +307,7 @@
   background: var(--ui-surface);
 }
 .research-shell-main.is-factors :is(.factor-filter-bar input, .factor-filter-bar select) {
-  font-size: 12px;
+  font-size: var(--ui-font-size-meta);
   min-height: 34px;
   border-color: var(--ui-border);
   border-radius: var(--ui-radius-xs);
@@ -318,7 +318,7 @@
   box-shadow: var(--ui-shadow-panel);
 }
 .research-shell-main.is-factors .factor-table th {
-  font-size: 12px;
+  font-size: var(--ui-font-size-meta);
   font-weight: 400;
   background: var(--ui-surface-subtle);
   padding: 12px;
@@ -326,22 +326,22 @@
 }
 .research-shell-main.is-factors .factor-table td {
   padding: 18px 12px;
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
   font-weight: 400;
   color: var(--surface-copy);
 }
 .research-shell-main.is-factors .factor-name-link {
-  font-size: 14px;
+  font-size: var(--ui-font-size-body);
   font-weight: 500;
   color: var(--surface-heading);
 }
 .research-shell-main.is-factors .factor-code {
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   color: var(--ui-text-faint);
   font-family: 'Segoe UI', sans-serif;
 }
 .research-shell-main.is-factors .factor-status-badge {
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   font-weight: 400;
   border-radius: 3px;
   padding: 2px 5px;
@@ -365,7 +365,7 @@
   color: var(--ui-text);
 }
 .research-shell-main.is-factors :is(.factor-summary-strip span, .factor-metric-card span) {
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   color: var(--ui-text-faint);
   font-weight: 400;
 }
@@ -377,7 +377,7 @@
   border-bottom: 1px solid var(--ui-border);
 }
 .research-shell-main.is-factors .factor-detail-tabs button {
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
   font-weight: 400;
   padding: 12px 0;
   border-radius: 0;
@@ -395,105 +395,392 @@
   background: var(--ui-surface);
   box-shadow: none;
 }
-.research-shell-main.is-admin .maintenance-page {
-  padding: 28px 18px;
-}
-.research-shell-main.is-admin .maintenance-summary {
-  border: 1px solid var(--ui-border);
-  background: var(--ui-surface);
-  border-radius: var(--ui-radius-md);
-  padding: 24px 0;
-  box-shadow: var(--ui-shadow-panel);
-}
-.research-shell-main.is-admin .maintenance-summary > div {
-  border: 0;
-  border-right: 1px solid var(--ui-border-subtle);
-  padding: 0 23px;
-}
-.research-shell-main.is-admin .maintenance-summary strong {
-  font-size: 21px;
-  font-weight: 500;
-  color: var(--surface-heading);
-}
-.research-shell-main.is-admin .maintenance-summary :is(span, small) {
-  font-size: 12px;
-  color: var(--ui-text-faint);
-}
-.research-shell-main.is-admin .maintenance-grid {
-  gap: 30px;
-  margin-top: 25px;
-}
-.research-shell-main.is-admin :is(.maintenance-field > span, .maintenance-options label) {
-  font-size: 13px;
-  color: var(--surface-copy);
-  font-weight: 400;
-}
-.research-shell-main.is-admin .maintenance-field :is(input, select) {
-  min-height: 34px;
-  border-radius: var(--ui-radius-xs);
-  border-color: var(--ui-border);
-  font-size: 13px;
-}
-.research-shell-main.is-admin .maintenance-badge {
-  font-size: 11px;
-  font-weight: 400;
-  padding: 2px 6px;
-  border-radius: 3px;
-}
-.research-shell-main.is-admin .maintenance-panel-actions {
-  padding: 18px 0 0;
-  border-top: 1px solid var(--ui-border-subtle);
-  background: none;
-  font-size: 12px;
-  color: var(--ui-text-faint);
-}
-.research-shell-main.is-admin .repository-details {
-  font-size: 13px;
-  color: var(--surface-copy);
-}
-.research-shell-main.is-admin .repository-details dt {
-  font-size: 12px;
-  color: var(--ui-text-faint);
-}
-.research-shell-main.is-admin .repository-guard {
-  border: 0;
-  border-left: 2px solid var(--ui-warning-border);
-  border-radius: 0;
-  background: var(--ui-warning-soft);
-  font-size: 12px;
-  line-height: 1.9;
-}
-.research-shell-main.is-admin .maintenance-results {
-  border-radius: 0;
-  border: 0;
-  border-top: 1px solid var(--ui-border);
-  box-shadow: none;
-}
-.research-shell-main.is-admin .maintenance-result {
-  border: 0;
-  border-bottom: 1px solid var(--ui-border-subtle);
-  border-radius: 0;
-  background: transparent;
-}
 @media (max-width: 740px) {
-  .research-shell-main:is(.is-compare, .is-factors, .is-admin)
+  .research-shell-main:is(.is-compare, .is-factors)
     :is(h1, .page-head h1, .factor-page-header h1, .factor-detail-header h1, .maintenance-header h1) {
-    font-size: 24px;
+    font-size: 22px;
   }
-  .research-shell-main:is(.is-compare, .is-factors, .is-admin) :is(.panel, .factor-surface, .maintenance-panel) {
+  .research-shell-main:is(.is-compare, .is-factors) :is(.panel, .factor-surface, .maintenance-panel) {
     padding: 20px 15px;
   }
-  .research-shell-main.is-factors .factor-page,
-  .research-shell-main.is-admin .maintenance-page {
+  .research-shell-main.is-factors .factor-page {
     padding: 24px 14px;
   }
   .research-shell-main.is-compare .compare-chart-grid {
     grid-template-columns: 1fr;
   }
-  .research-shell-main.is-admin .maintenance-summary > div {
-    padding: 0 13px;
+}
+
+.research-shell
+  .research-shell-main
+  :is(
+    .strategy-hero,
+    .strategy-identity-band,
+    .compare-page-head,
+    .factor-page-header,
+    .factor-detail-header,
+    .codex-heading,
+    .maintenance-header
+  )
+  h1 {
+  font-size: var(--research-title-size, 26px);
+  line-height: var(--research-title-line-height, 1.35);
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.research-shell
+  .research-shell-main
+  :is(.strategy-hero, .compare-page-head, .factor-page-header, .factor-detail-header, .codex-heading) {
+  margin-bottom: var(--research-header-gap, 22px);
+}
+
+.research-shell .research-shell-main.is-codex .codex-page {
+  padding: 0 0 16px;
+}
+
+/* Compact reading scale: 13px body copy, 14px entry titles, and 12px metadata. */
+.research-shell {
+  font-size: var(--ui-font-size-body);
+  line-height: 1.6;
+}
+.research-shell
+  .research-shell-main
+  :is(
+    .record-more-metrics,
+    .index-more-metrics,
+    .mobile-command-label,
+    .factor-mobile-toggle-cell,
+    .factor-window-separator
+  ) {
+  display: none;
+}
+.research-shell
+  .research-shell-main
+  :is(.record-metric strong, .index-entry-metrics strong, .factor-number, .result-metrics strong) {
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.research-shell
+  .research-shell-main
+  :is(
+    .index-entry-description,
+    .index-expanded-summary,
+    .index-expanded-rules dd,
+    .record-identity > p,
+    .factor-page-summary,
+    .factor-detail-identity > p:last-child,
+    .factor-definition-grid dd,
+    .codex-request label,
+    .run-phase p,
+    .iteration-help,
+    .detail-rule-copy,
+    .strategy-hero-meta
+  ) {
+  font-size: var(--ui-font-size-body);
+  line-height: 1.65;
+}
+.research-shell
+  .research-shell-main
+  :is(.index-entry-toggle, .record-title-line > a, .factor-name-cell > a, .history-run-title strong) {
+  font-size: var(--ui-font-size-title);
+  line-height: 1.5;
+}
+.research-shell
+  .research-shell-main
+  :is(
+    .catalog-filter-grid,
+    .catalog-page-actions,
+    .repository-pagination,
+    .factor-filter-band,
+    .factor-command-row,
+    .codex-request,
+    .codex-account,
+    .research-topbar-actions,
+    .detail-toolbar
+  )
+  :is(button, input, select, textarea, summary, a) {
+  font-size: var(--ui-font-size-body);
+}
+.research-shell .research-shell-main :is(.repository-index-entry, .factor-table td, .strategy-record) {
+  font-variant-numeric: tabular-nums;
+}
+.research-shell .strategy-record .record-label {
+  font-size: var(--ui-font-size-meta);
+}
+.research-shell .research-shell-main :is(.record-metric strong, .index-entry-metrics strong) {
+  font-family: var(--ui-font-sans);
+  font-weight: 500;
+}
+.research-shell .research-shell-main :is(.catalog-toolbar, .factor-filter-band, .production-settings, .run-phase) {
+  background: transparent;
+  box-shadow: none;
+}
+.research-shell .research-shell-main :is(.catalog-toolbar, .factor-filter-band) {
+  border-inline: 0;
+  border-radius: 0;
+  padding-inline: 0;
+}
+.research-shell .research-shell-main :is(.index-entry-kind > span:first-child, .record-tags span) {
+  background: transparent;
+  border: 0;
+  padding-inline: 0;
+  color: var(--ui-text-muted);
+}
+.research-shell .research-shell-main :is(.repository-index-entry, .factor-table td) {
+  padding-block: var(--ui-space-4);
+}
+.research-shell .factor-table tbody tr.is-stale {
+  background: transparent;
+}
+.research-shell .factor-compare-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+@media (max-width: 760px) {
+  .research-shell .research-shell-main .catalog-filter-grid input[type='search'],
+  .research-shell .research-shell-main :is(input:not([type='checkbox'], [type='radio']), select, textarea) {
+    font-size: var(--ui-font-size-title);
   }
-  .research-shell-main.is-admin .maintenance-summary strong {
-    font-size: 18px;
+  .research-shell .strategy-record {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    grid-template-areas: none;
+    padding: var(--ui-space-4);
+    gap: var(--ui-space-2);
+  }
+  .research-shell .strategy-record > div {
+    padding: 0;
+    min-width: 0;
+    grid-area: auto;
+  }
+  .research-shell .strategy-record :is(.record-primary, .record-curve, .record-meta) {
+    grid-column: 1 / -1;
+  }
+  .research-shell .strategy-record .record-primary {
+    padding: 0 0 var(--ui-space-2) !important;
+  }
+  .research-shell .strategy-record .record-metric {
+    min-height: 0;
+    padding-block: var(--ui-space-2);
+  }
+  .research-shell .strategy-record .record-metric strong {
+    font-size: var(--ui-font-size-title);
+    white-space: nowrap;
+  }
+  .research-shell .strategy-record .record-more-metrics {
+    display: block;
+    grid-column: 1 / -1;
+  }
+  .research-shell .record-more-metrics button,
+  .research-shell .repository-index .index-more-metrics {
+    min-height: 44px;
+    padding: var(--ui-space-2) 0;
+    border: 0;
+    background: transparent;
+    color: var(--ui-primary);
+    font: inherit;
+    cursor: pointer;
+  }
+  .research-shell
+    .strategy-record[data-mobile-metrics-open='false']
+    :is(.record-curve, .record-sharpe, .record-win, .record-trades, .record-meta) {
+    display: none;
+  }
+  .research-shell .strategy-record .record-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--ui-space-2);
+    padding-top: var(--ui-space-2);
+    border-top: 1px solid var(--ui-border-subtle);
+  }
+  .research-shell .strategy-index .record-actions :is(.library-run-button, .library-result-link) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: auto;
+    min-height: 44px;
+    padding-inline: var(--ui-space-3);
+    gap: var(--ui-space-2);
+    font-size: var(--ui-font-size-body);
+  }
+  .research-shell .research-shell-main .mobile-command-label {
+    display: inline;
+  }
+  .research-shell .repository-index .index-entry-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    padding-top: var(--ui-space-3);
+    gap: var(--ui-space-3);
+  }
+  .research-shell .repository-index .repository-index-entry {
+    grid-template-columns: 32px minmax(0, 1fr);
+    padding: var(--ui-space-4) var(--ui-space-3);
+    gap: var(--ui-space-3);
+  }
+  .research-shell .repository-index .index-entry-metrics {
+    grid-column: 2;
+    border-left: 0;
+    border-top: 1px solid var(--ui-border-subtle);
+    padding-left: 0;
+  }
+  .research-shell .repository-index .index-entry-actions,
+  .research-shell .repository-index .index-entry-expanded {
+    grid-column: 1 / -1;
+  }
+  .research-shell .repository-index .index-entry-metrics > div:not(.index-entry-actions) {
+    text-align: right;
+  }
+  .research-shell .repository-index .index-entry-metrics strong {
+    font-size: var(--ui-font-size-title);
+  }
+  .research-shell .repository-index-entry[data-mobile-metrics-open='false'] .index-secondary-metric {
+    display: none;
+  }
+  .research-shell .repository-index .index-more-metrics {
+    display: block;
+    grid-column: 1 / -1;
+    text-align: left;
+  }
+  .research-shell .repository-index .index-entry-actions {
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: var(--ui-space-2);
+  }
+  .research-shell .repository-index .index-entry-actions > :is(button, a) {
+    min-height: 44px;
+    width: auto;
+    padding-inline: var(--ui-space-2);
+    font-size: var(--ui-font-size-body);
+  }
+  .research-shell .repository-index .index-entry-kind {
+    flex-wrap: wrap;
+  }
+  .research-shell .research-shell-main.is-factors .factor-catalog-page .factor-table-wrap {
+    overflow: visible;
+    border-inline: 0;
+    border-radius: 0;
+  }
+  .research-shell .research-shell-main.is-factors .factor-catalog-page .factor-table {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .research-shell .factor-catalog-page .factor-table thead {
+    display: none;
+  }
+  .research-shell .factor-catalog-page .factor-table tbody {
+    display: block;
+  }
+  .research-shell .factor-catalog-page .factor-table tbody tr {
+    display: grid;
+    grid-template-columns: 32px repeat(2, minmax(0, 1fr));
+    gap: var(--ui-space-3);
+    padding: var(--ui-space-4) 0;
+    border-bottom: 1px solid var(--ui-border);
+  }
+  .research-shell .research-shell-main.is-factors .factor-catalog-page .factor-table td {
+    min-width: 0;
+    width: auto;
+    padding: 0;
+    border: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: var(--ui-font-size-body);
+  }
+  .research-shell .factor-catalog-page .factor-table .factor-name-cell {
+    grid-column: 2 / -1;
+  }
+  .research-shell .factor-catalog-page .factor-table .factor-status-cell {
+    grid-column: 1 / -1;
+  }
+  .research-shell .factor-catalog-page .factor-table td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: var(--ui-space-1);
+    color: var(--ui-text-muted);
+    font-size: var(--ui-font-size-meta);
+    text-align: right;
+  }
+  .research-shell .factor-catalog-page .factor-table .factor-core-metric {
+    grid-row: 3;
+  }
+  .research-shell .factor-catalog-page .factor-table .factor-core-metric:first-of-type,
+  .research-shell .factor-catalog-page .factor-table .factor-core-metric[data-label='RankIC'] {
+    grid-column: 2;
+  }
+  .research-shell .factor-catalog-page .factor-table .factor-core-metric[data-label='RankIC IR'] {
+    grid-column: 3;
+  }
+  .research-shell .factor-catalog-page .factor-table .factor-secondary-cell {
+    grid-column: 2 / -1;
+    text-align: right;
+  }
+  .research-shell .factor-catalog-page .factor-table tr[data-mobile-metrics-open='false'] .factor-secondary-cell {
+    display: none;
+  }
+  .research-shell .factor-catalog-page .factor-table .factor-window-cell br {
+    display: none;
+  }
+  .research-shell .research-shell-main .factor-window-separator {
+    display: inline;
+  }
+  .research-shell .research-shell-main.is-factors .factor-mobile-toggle-cell {
+    display: block;
+    grid-column: 1 / 3;
+    align-self: end;
+  }
+  .research-shell .factor-catalog-page .factor-table .factor-row-actions {
+    grid-column: 3;
+    align-self: end;
+    text-align: right;
+  }
+  .research-shell .factor-catalog-page .factor-table :is(.factor-row-command, .factor-text-button) {
+    min-height: 44px;
+    font-size: var(--ui-font-size-body);
+  }
+  .research-shell .research-shell-main .factor-command-row .factor-command {
+    width: auto;
+    padding-inline: var(--ui-space-3);
+    white-space: nowrap;
+  }
+  .research-shell .research-shell-main .factor-command-row .factor-command span {
+    display: inline;
+  }
+  .research-shell .factor-page-header {
+    flex-wrap: wrap;
+  }
+  .research-shell .factor-page-header > div:first-child {
+    flex: 1 1 220px;
+  }
+}
+
+@media (pointer: coarse) {
+  .research-shell :is(.record-compare-option, .factor-compare-option, .index-compare-option) {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .research-shell .index-entry-order input {
+    width: 24px;
+    height: 24px;
+  }
+  .research-shell
+    .research-shell-main
+    :is(
+      .catalog-filter-toggle,
+      .catalog-page-actions button,
+      .repository-menu summary,
+      .repository-view-control button,
+      .repository-pagination button,
+      .repository-pagination select,
+      .factor-command,
+      .factor-text-button,
+      .research-topbar-actions button
+    ) {
+    min-height: 44px;
   }
 }

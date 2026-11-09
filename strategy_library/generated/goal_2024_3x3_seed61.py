@@ -1,4 +1,5 @@
 """MA20-zone pullback recovery in a broad, long-term rising market."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -48,15 +49,16 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     prev_high = by_stock["high"].shift(1)
     prior_peak10 = by_stock["high"].transform(lambda s: s.rolling(10, min_periods=8).max().shift(1))
     prior_trough5 = by_stock["low"].transform(lambda s: s.rolling(5, min_periods=4).min().shift(1))
-    down_days5 = (r1 < 0).astype(float).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.shift(1).rolling(5, min_periods=5).sum()
+    down_days5 = (
+        (r1 < 0)
+        .astype(float)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(5, min_periods=5).sum())
     )
     prior_peak20 = by_stock["close"].transform(lambda s: s.rolling(20, min_periods=15).max().shift(1))
     day_range = (high - low).where((high - low) > 0)
     close_location = (close - low) / day_range
-    breadth_input = pd.DataFrame(
-        {"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "r1": r1}
-    )
+    breadth_input = pd.DataFrame({"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "r1": r1})
     breadth = breadth_input.groupby("trade_date", sort=False).agg(
         breadth20=("above20", "mean"), median_r1=("r1", "median")
     )
@@ -89,10 +91,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     low = pd.to_numeric(out["low"], errors="coerce")
     breadth_ok = (out["breadth20"] >= 0.58) & (out["breadth_delta5"] > 0.0)
     long_trend = (
-        (close > out["ma20"])
-        & (out["ma20"] > out["ma60"])
-        & (out["ma60"] > out["ma120"])
-        & (out["r20"] > 0.06)
+        (close > out["ma20"]) & (out["ma20"] > out["ma60"]) & (out["ma60"] > out["ma120"]) & (out["r20"] > 0.06)
     )
     pullback = (
         out["down_days5"].between(2, 5)
@@ -104,13 +103,10 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     )
     prior_high_reclaim = (close > out["prev_high"]) & (out["prev_close"] <= out["prev_high"])
     buy = (
-        breadth_ok
-        & long_trend
-        & pullback
-        & prior_high_reclaim
-        & (out["r1"] > 0)
-        & (out["close_location"] > 0.72)
-    ).fillna(False).astype(bool)
+        (breadth_ok & long_trend & pullback & prior_high_reclaim & (out["r1"] > 0) & (out["close_location"] > 0.72))
+        .fillna(False)
+        .astype(bool)
+    )
     structure_failure = (close < out["ma20"]) & (out["r5"] < 0)
     long_trend_failure = close < out["ma60"]
     peak_failure = out["drawdown20"] <= -0.14

@@ -1,4 +1,5 @@
 """Growth-board expansion, shallow consolidation, and first high reclaim."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -51,16 +52,17 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     prior_high3 = by_stock["high"].transform(lambda s: s.rolling(3, min_periods=3).max().shift(1))
     prior_high15 = by_stock["high"].transform(lambda s: s.rolling(15, min_periods=10).max().shift(1))
     prior_close = by_stock["close"].shift(1)
-    consolidation_days = (r1 < 0).astype(float).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.shift(1).rolling(4, min_periods=4).sum()
+    consolidation_days = (
+        (r1 < 0)
+        .astype(float)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(4, min_periods=4).sum())
     )
     amount_mean5 = by_stock["amount"].transform(lambda s: s.rolling(5, min_periods=4).mean())
     amount_mean20 = by_stock["amount"].transform(lambda s: s.rolling(20, min_periods=15).mean())
     day_range = (high - low).where((high - low) > 0)
     close_location = (close - low) / day_range
-    breadth_input = pd.DataFrame(
-        {"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "r1": r1}
-    )
+    breadth_input = pd.DataFrame({"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "r1": r1})
     breadth = breadth_input.groupby("trade_date", sort=False).agg(
         breadth20=("above20", "mean"), median_r1=("r1", "median")
     )
@@ -106,14 +108,10 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     reclaim = (close > out["prior_high3"]) & (out["prior_close"] <= out["prior_high3"])
     liquidity = (out["amount_mean20"] >= 25000.0) & (out["amount_now"] >= out["amount_mean5"] * 1.05)
     buy = (
-        market_quality
-        & trend
-        & expansion
-        & shallow_pause
-        & reclaim
-        & liquidity
-        & (out["close_location"] > 0.72)
-    ).fillna(False).astype(bool)
+        (market_quality & trend & expansion & shallow_pause & reclaim & liquidity & (out["close_location"] > 0.72))
+        .fillna(False)
+        .astype(bool)
+    )
     peak_drawdown = close / out["prior_high15"] - 1.0
     trend_break = (close < out["ma20"]) & (out["r5"] < 0)
     sell = (peak_drawdown <= -0.12) | trend_break | (close < out["ma50"])

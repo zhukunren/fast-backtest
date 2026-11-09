@@ -1,4 +1,5 @@
 """Volume-weighted trend support reclaim in established leaders."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -44,11 +45,9 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     r5 = by_stock["close"].pct_change(5)
     r20 = by_stock["close"].pct_change(20)
     r60 = by_stock["close"].pct_change(60)
-    vol_sum20 = volume.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(20, min_periods=16).sum()
-    )
-    value_sum20 = (close * volume).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(20, min_periods=16).sum()
+    vol_sum20 = volume.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).sum())
+    value_sum20 = (
+        (close * volume).groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).sum())
     )
     vwma20 = value_sum20 / vol_sum20.replace(0.0, np.nan)
     prev_close = by_stock["close"].shift(1)
@@ -58,17 +57,18 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ma60_lag20 = ma60.groupby(df["stock_code"], sort=False).shift(20)
     prior_peak30 = by_stock["close"].transform(lambda s: s.shift(1).rolling(30, min_periods=24).max())
     prior_high2 = by_stock["high"].transform(lambda s: s.shift(1).rolling(2, min_periods=2).max())
-    under_vwma_prev5 = (close < vwma20).astype(float).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.shift(1).rolling(5, min_periods=4).max()
+    under_vwma_prev5 = (
+        (close < vwma20)
+        .astype(float)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(5, min_periods=4).max())
     )
     prior_peak20 = by_stock["close"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).max())
     volume_mean20_prior = by_stock["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean())
     day_range = (high - low).where((high - low) > 0.0)
     close_location = (close - low) / day_range
     r60_rank = pd.Series(r60, index=df.index).groupby(df["trade_date"], sort=False).rank(pct=True)
-    breadth_source = pd.DataFrame(
-        {"trade_date": df["trade_date"], "above60": (close > ma60).astype(float), "r1": r1}
-    )
+    breadth_source = pd.DataFrame({"trade_date": df["trade_date"], "above60": (close > ma60).astype(float), "r1": r1})
     breadth = breadth_source.groupby("trade_date", sort=False).agg(
         breadth60=("above60", "mean"), median_r1=("r1", "median")
     )

@@ -1,7 +1,8 @@
 import { flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import CompareChartsPanel from './CompareChartsPanel.vue'
+import { applyTheme } from '../stores/themeStore'
 
 const chartApi = vi.hoisted(() => ({ init: vi.fn() }))
 
@@ -32,8 +33,38 @@ function renderedOption(chart: ReturnType<typeof createChart>) {
 beforeEach(() => {
   vi.clearAllMocks()
 })
+afterEach(() => applyTheme('light'))
 
 describe('CompareChartsPanel', () => {
+  it('updates both charts when the theme changes and retains the selected time range', async () => {
+    const net = createChart()
+    const excess = createChart()
+    chartApi.init.mockReturnValueOnce(net).mockReturnValueOnce(excess)
+    const dates = Array.from({ length: 20 }, (_, index) => `d${index + 1}`)
+    const series = [{ name: 'alpha', data: dates.map(() => 1), color: '#377fae' }]
+    const wrapper = mount(CompareChartsPanel, {
+      props: { curves: { dates, netSeries: series, excessSeries: series, benchmarkLabel: '基准' } },
+    })
+    await wrapper.findAll('button')[0].trigger('click')
+    const light = net.setOption.mock.calls.find(([, replace]) => replace === true)![0]
+    net.setOption.mockClear()
+    excess.setOption.mockClear()
+    applyTheme('dark')
+    await flushPromises()
+    for (const chart of [net, excess]) {
+      const dark = chart.setOption.mock.calls.find(([, replace]) => replace === false)![0]
+      expect(dark.xAxis.axisLabel.color).not.toBe(light.xAxis.axisLabel.color)
+      expect(dark.tooltip.confine).toBe(true)
+      // Merge theme styles so both a preset range and a manual slider selection survive.
+      expect(chart.setOption).toHaveBeenCalledTimes(1)
+      expect(
+        dark.dataZoom.every((zoom: Record<string, unknown>) => !('startValue' in zoom) && !('endValue' in zoom)),
+      ).toBe(true)
+      expect(wrapper.findAll('button')[0].classes()).toContain('active')
+    }
+    expect(chartApi.init).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
   it('keeps both charts synchronized across range, resize, update, and disposal', async () => {
     const netChart = createChart()
     const excessChart = createChart()

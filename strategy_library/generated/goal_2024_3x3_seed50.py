@@ -1,4 +1,5 @@
 """Bullish engulfing recovery at the 20-session trend band."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -47,8 +48,11 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     r20 = by_stock["close"].pct_change(20)
     ma20 = by_stock["close"].transform(lambda s: s.rolling(20, min_periods=20).mean())
     ma50 = by_stock["close"].transform(lambda s: s.rolling(50, min_periods=50).mean())
-    pullback_days = (r1 < 0).astype(float).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(4, min_periods=4).sum()
+    pullback_days = (
+        (r1 < 0)
+        .astype(float)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.rolling(4, min_periods=4).sum())
     )
     candle_range = (high - low).where((high - low) > 0)
     close_location = (close - low) / candle_range

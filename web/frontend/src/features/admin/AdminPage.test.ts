@@ -49,7 +49,7 @@ const readyStatus = {
     dirty: false,
     dirty_count: 0,
   },
-  maintenance: { running: false, results: [] },
+  maintenance: { running: false, results: [], latest_trade_date: '2026-10-12' },
 }
 
 const StrategyPanelStub = {
@@ -113,6 +113,92 @@ afterEach(() => {
 })
 
 describe('AdminPage', () => {
+  it('keeps empty maintenance history compact and expands when task results exist', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('.maintenance-idle-history').exists()).toBe(true)
+    expect(wrapper.find('.maintenance-results').exists()).toBe(false)
+    adminApi.fetchAdminStatus.mockResolvedValueOnce({
+      ...readyStatus,
+      maintenance: {
+        running: false,
+        task_kind: 'data_update',
+        results: [{ task: 'update', label: '行情更新', status: 'completed', duration_sec: 1 }],
+      },
+    })
+    await buttonByText(wrapper, '刷新状态').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.maintenance-idle-history').exists()).toBe(false)
+    expect(wrapper.get('.maintenance-results').text()).toContain('行情更新')
+    wrapper.unmount()
+  })
+
+  it('waits for a successful status read before enabling maintenance', async () => {
+    const pending = deferred<typeof readyStatus>()
+    adminApi.fetchAdminStatus.mockReturnValueOnce(pending.promise)
+    const wrapper = mountPage()
+    expect(wrapper.find('[aria-label="正在读取管理状态"]').exists()).toBe(true)
+    expect(wrapper.find('.maintenance-form').exists()).toBe(false)
+    pending.reject(new Error('connection_failed'))
+    await flushPromises()
+    expect(buttonByText(wrapper, '开始更新').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-strategy-panel]').attributes('data-busy')).toBe('true')
+    await wrapper.get('.maintenance-form').trigger('submit')
+    expect(adminApi.startDataUpdate).not.toHaveBeenCalled()
+    await buttonByText(wrapper, '刷新状态').trigger('click')
+    await flushPromises()
+    expect(buttonByText(wrapper, '开始更新').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('explains rejected token retries inside the authentication screen', async () => {
+    adminApi.fetchAdminStatus.mockRejectedValue(new adminApi.AdminApiError(401, 'admin_auth_required'))
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('input[type="password"]').setValue('invalid-token')
+    await wrapper.get('.maintenance-auth form').trigger('submit')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('管理令牌无效或已失效')
+    expect(wrapper.find('.maintenance-auth').exists()).toBe(true)
+    expect(wrapper.find('.maintenance-form').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('keeps version confirmation focused and restores its trigger on Escape', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const trigger = buttonByText(wrapper, '检查并更新')
+    ;(trigger.element as HTMLButtonElement).focus()
+    await trigger.trigger('click')
+    await flushPromises()
+    const dialog = wrapper.get('[role="dialog"]')
+    const buttons = dialog.findAll('button')
+    expect(document.activeElement).toBe(buttonByText(wrapper, '取消').element)
+    ;(buttons.at(-1)!.element as HTMLButtonElement).focus()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }))
+    expect(document.activeElement).toBe(buttons[0]!.element)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true }))
+    expect(document.activeElement).toBe(buttons.at(-1)!.element)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(document.activeElement).toBe(trigger.element)
+    wrapper.unmount()
+  })
+
+  it('reports cancellation without a success indicator or completed progress', async () => {
+    adminApi.fetchAdminStatus.mockResolvedValueOnce({
+      ...readyStatus,
+      maintenance: { running: false, task_kind: 'data_update', cancelled: true, results: [] },
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('.maintenance-summary').text()).toContain('已取消')
+    expect(wrapper.get('.data-update-progress-label').text()).toContain('更新已取消')
+    expect(wrapper.find('[aria-label="数据更新进度"]').exists()).toBe(false)
+    expect(wrapper.find('.maintenance-feedback.is-success').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('requests a token after 401 and reconnects with a trimmed persisted value', async () => {
     adminApi.fetchAdminStatus
       .mockRejectedValueOnce(new adminApi.AdminApiError(401, 'admin_auth_required'))
@@ -168,6 +254,172 @@ describe('AdminPage', () => {
     )
     expect(wrapper.get('.maintenance-feedback.is-success').text()).toContain('数据更新任务已提交')
     expect(wrapper.get('[data-strategy-panel]').attributes('data-busy')).toBe('true')
+    expect(wrapper.get('.data-update-date').text()).toContain('2026-10-12')
+  })
+
+  it('shows live download progress in the data panel and refreshes the published market date', async () => {
+    vi.useFakeTimers()
+    adminApi.fetchAdminStatus.mockResolvedValueOnce({
+      ...readyStatus,
+      maintenance: {
+        running: true,
+        task_kind: 'data_update',
+        total: 1,
+        completed: 0,
+        latest_trade_date: '2026-10-12',
+        data_log: {
+          stdout: '[11:54:01] 下载全市场行情 · 2026-10-09 · 本日 5,000 条 · 1/4 个交易日 (25.0%)\n',
+          stderr: '',
+        },
+        data_progress: {
+          stage: 'downloading',
+          completed: 1,
+          total: 4,
+          unit: 'trade_dates',
+          last_trade_date: '20261009',
+          downloaded_rows: 5000,
+        },
+      },
+    })
+    adminApi.fetchMaintenanceStatus.mockResolvedValueOnce({
+      running: true,
+      task_kind: 'data_update',
+      latest_trade_date: '2026-10-12',
+      data_log: {
+        stdout: '[11:54:03] 下载全市场行情 · 2026-10-12 · 本日 5,000 条 · 3/4 个交易日 (75.0%)\n',
+        stderr: '',
+      },
+      data_progress: {
+        stage: 'downloading',
+        completed: 3,
+        total: 4,
+        unit: 'trade_dates',
+        last_trade_date: '20261012',
+        downloaded_rows: 15000,
+      },
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const panel = wrapper.get('[aria-labelledby="data-update-title"]')
+    expect(panel.text()).toContain('最新行情日期2026-10-12')
+    expect(panel.text()).toContain('下载行情 · 1/4 个交易日')
+    expect(panel.get('[role="log"]').text()).toContain('2026-10-09 · 本日 5,000 条 · 1/4 个交易日 (25.0%)')
+    expect(panel.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('25')
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(panel.text()).toContain('下载行情 · 3/4 个交易日')
+    expect(panel.get('[role="log"]').text()).toContain('2026-10-12 · 本日 5,000 条 · 3/4 个交易日 (75.0%)')
+    expect(panel.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('75')
+
+    const done = {
+      running: false,
+      task_kind: 'data_update',
+      total: 1,
+      completed: 1,
+      latest_trade_date: '2026-10-13',
+      data_log: { stdout: '[11:54:05] 行情更新完成\n', stderr: '' },
+      data_progress: { stage: 'completed', completed: 1, total: 1 },
+      results: [{ task: 'rebuild_panel', status: 'completed' }],
+    }
+    adminApi.fetchMaintenanceStatus.mockResolvedValueOnce(done)
+    adminApi.fetchAdminStatus.mockResolvedValueOnce({ ...readyStatus, maintenance: done })
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(panel.text()).toContain('2026-10-13')
+    expect(panel.text()).toContain('更新已完成')
+    expect(panel.get('[role="log"]').text()).toContain('行情更新完成')
+    expect(panel.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('100')
+    wrapper.unmount()
+  })
+
+  it.each(['merging', 'verifying'])('shows row progress during %s', async (stage) => {
+    adminApi.fetchAdminStatus.mockResolvedValueOnce({
+      ...readyStatus,
+      maintenance: {
+        running: true,
+        task_kind: 'data_update',
+        data_progress: { stage, completed: 65536, total: 131072, unit: 'rows' },
+      },
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const panel = wrapper.get('[aria-labelledby="data-update-title"]')
+    expect(panel.text()).toContain('65536/131072 行')
+    expect(panel.get('[role="progressbar"]').attributes('aria-valuenow')).toBe('50')
+    wrapper.unmount()
+  })
+
+  it.each(['preparing', 'loading_history', 'catalog', 'merging', 'writing', 'verifying', 'publishing'])(
+    'shows indeterminate progress during %s',
+    async (stage) => {
+      adminApi.fetchAdminStatus.mockResolvedValueOnce({
+        ...readyStatus,
+        maintenance: {
+          running: true,
+          task_kind: 'data_update',
+          data_progress: { stage, completed: 0, total: 0 },
+        },
+      })
+      const wrapper = mountPage()
+      await flushPromises()
+      const progress = wrapper.get('[aria-label="数据更新进度"]')
+      expect(progress.classes()).toContain('is-indeterminate')
+      expect(progress.attributes('aria-valuenow')).toBeUndefined()
+      expect(progress.attributes('aria-valuetext')).not.toBe('')
+      if (stage === 'loading_history') {
+        expect(progress.attributes('aria-valuetext')).toBe('读取历史行情元数据')
+      }
+      expect(wrapper.get('.data-update-progress-label').text()).not.toContain('100%')
+      wrapper.unmount()
+    },
+  )
+
+  it('keeps the current date on failure and does not show successful completion', async () => {
+    adminApi.fetchAdminStatus.mockResolvedValueOnce({
+      ...readyStatus,
+      maintenance: {
+        running: false,
+        task_kind: 'data_update',
+        failed: true,
+        latest_trade_date: '2026-10-12',
+        data_progress: { stage: 'verifying', completed: 0, total: 0 },
+        results: [
+          {
+            task: 'rebuild_panel',
+            status: 'failed',
+            stdout_tail: '保存行情\n',
+            stderr_tail: '错误：<script>alert(1)</script>',
+          },
+        ],
+      },
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const panel = wrapper.get('[aria-labelledby="data-update-title"]')
+    expect(panel.text()).toContain('2026-10-12')
+    expect(panel.text()).toContain('更新失败，请查看任务记录')
+    expect(panel.find('[role="progressbar"]').exists()).toBe(false)
+    expect(panel.get('[role="log"]').text()).toContain('保存行情\n\n错误：<script>alert(1)</script>')
+    expect(panel.get('[role="log"]').find('script').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('labels dry-run completion and missing local market data', async () => {
+    adminApi.fetchAdminStatus.mockResolvedValueOnce({
+      ...readyStatus,
+      maintenance: {
+        running: false,
+        task_kind: 'data_update',
+        latest_trade_date: null,
+        data_progress: { stage: 'completed', completed: 1, total: 1, dry_run: true },
+        results: [{ task: 'rebuild_panel', status: 'completed' }],
+      },
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('.data-update-date').text()).toContain('暂无可用行情日期')
+    expect(wrapper.get('.data-update-progress-label').text()).toContain('试运行已完成')
+    wrapper.unmount()
   })
 
   it('polls one request at a time and refreshes the completed task with result diagnostics', async () => {
@@ -232,7 +484,8 @@ describe('AdminPage', () => {
     await flushPromises()
 
     expect(adminApi.fetchAdminStatus).toHaveBeenCalledTimes(2)
-    expect(wrapper.get('.maintenance-feedback.is-success').text()).toContain('完成，但存在失败项')
+    expect(wrapper.get('.maintenance-feedback.is-danger').text()).toContain('完成，但存在失败项')
+    expect(wrapper.find('.maintenance-feedback.is-success').exists()).toBe(false)
     expect(wrapper.findAll('.maintenance-result')).toHaveLength(3)
     expect(wrapper.findAll('.maintenance-result .maintenance-badge').map((item) => item.text())).toEqual([
       '完成',

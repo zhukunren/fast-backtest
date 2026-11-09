@@ -79,7 +79,11 @@
         "strategy_library/validated/*.py",
         "web/strategy_library/**/strategy.py"
       ],
-      "local_gates": ["ruff", "python_format", "strategy_backtest"],
+      "local_gates": [
+        "ruff",
+        "python_format",
+        "strategy_backtest"
+      ],
       "notes": "Run the real target backtest for the current strategy iteration. Do not save an invalid run as a qualified result."
     },
     {
@@ -109,7 +113,11 @@
         "tests/test_strategy_template*.py",
         "tests/test_strategy_validation_service.py"
       ],
-      "local_gates": ["ruff", "python_format", "authoring"],
+      "local_gates": [
+        "ruff",
+        "python_format",
+        "authoring"
+      ],
       "notes": "The authoring contract remains a local gate; a compile-only or single strategy backtest is not a replacement."
     },
     {
@@ -138,6 +146,8 @@
         "data/panel_contract.py",
         "runtime_lifecycle/**",
         "trading/**",
+        "tools/_support/panel_daily_cache.py",
+        "tools/_support/panel_online_stream.py",
         "web/cache_*.py",
         "web/*cache*.py",
         "web/task_*.py",
@@ -146,7 +156,14 @@
         "web/library_runtime.py",
         "web/library_queue_runtime.py"
       ],
-      "local_gates": ["ruff", "python_format", "offline_smoke", "perf", "hotpath", "topn"],
+      "local_gates": [
+        "ruff",
+        "python_format",
+        "offline_smoke",
+        "perf",
+        "hotpath",
+        "topn"
+      ],
       "notes": "TopN is required only when the change can alter selection, portfolio, or net-value output. Changes under backtest/broker or backtest/allocation also require focused ledger/state-transition tests, financial digest coverage, and progressive Mypy."
     },
     {
@@ -166,9 +183,16 @@
         "tools/summary_table_*.py",
         "tools/_support/summary_table_*.py",
         "runtime_lifecycle/**",
-        "trading/**"
+        "trading/**",
+        "tools/_support/panel_daily_cache.py",
+        "tools/_support/panel_online_stream.py"
       ],
-      "local_gates": ["ruff", "python_format", "offline_smoke", "perf"],
+      "local_gates": [
+        "ruff",
+        "python_format",
+        "offline_smoke",
+        "perf"
+      ],
       "notes": "Use the targeted tests identified by the change owner in addition to the offline smoke."
     },
     {
@@ -177,7 +201,10 @@
       "patterns": [
         "web/frontend/**"
       ],
-      "local_gates": ["frontend_format", "frontend_unit"],
+      "local_gates": [
+        "frontend_format",
+        "frontend_unit"
+      ],
       "notes": "A frontend build is a CI gate; run it locally when changing build configuration or release assets."
     },
     {
@@ -192,12 +219,17 @@
         "web/holdings/**",
         "web/shared/**",
         "web/tools/**",
+        "web/systemd/**",
         "web/cache_compatibility.py",
         "web/strategy_library/**",
         "web/docs/**",
         "web/frontend_entry.py"
       ],
-      "local_gates": ["ruff", "python_format", "web_tests"],
+      "local_gates": [
+        "ruff",
+        "python_format",
+        "web_tests"
+      ],
       "notes": "Frontend source has its own rule; backend changes use the Web regression suite."
     },
     {
@@ -213,7 +245,12 @@
         "config/*.yaml",
         "config/*.yml"
       ],
-      "local_gates": ["ruff", "python_format", "config_contract", "offline_smoke"],
+      "local_gates": [
+        "ruff",
+        "python_format",
+        "config_contract",
+        "offline_smoke"
+      ],
       "notes": "Configuration changes are not documentation-only; verify the affected runtime semantics."
     },
     {
@@ -234,7 +271,9 @@
         "ROADMAP.md",
         "SECURITY.md"
       ],
-      "local_gates": ["docs_contract"],
+      "local_gates": [
+        "docs_contract"
+      ],
       "notes": "Active indexes, handbook, architecture, and boundary documents are covered by the documentation contract."
     },
     {
@@ -246,7 +285,11 @@
         "web/tests/**",
         "conftest.py"
       ],
-      "local_gates": ["ruff", "python_format", "changed_tests"],
+      "local_gates": [
+        "ruff",
+        "python_format",
+        "changed_tests"
+      ],
       "notes": "Run changed test files first; CI still runs the complete suite and coverage floors."
     },
     {
@@ -259,7 +302,15 @@
         "docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md",
         "docs/paper_submission/eswa_experiment_protocol_pilot.json"
       ],
-      "local_gates": ["ruff", "python_format", "docs_contract", "offline_smoke", "strategy_backtest", "authoring", "perf"],
+      "local_gates": [
+        "ruff",
+        "python_format",
+        "docs_contract",
+        "offline_smoke",
+        "strategy_backtest",
+        "authoring",
+        "perf"
+      ],
       "notes": "Research runner changes require protocol tests, the real V1 offline chain, and authoring/performance diagnostics; pilot output is not financial evidence."
     },
     {
@@ -272,7 +323,12 @@
         "web/frontend/.prettier*",
         "web/frontend/package*.json"
       ],
-      "local_gates": ["ruff", "python_format", "frontend_format", "governance_tests"],
+      "local_gates": [
+        "ruff",
+        "python_format",
+        "frontend_format",
+        "governance_tests"
+      ],
       "notes": "Verify both formatter configurations and gate routing. Existing correctness, coverage, type, and performance gates remain required."
     },
     {
@@ -335,9 +391,17 @@
         "constraints*.txt",
         "pyproject.toml",
         "pytest.ini",
-        "mypy*.ini"
+        "mypy*.ini",
+        "tools/_support/output_gc_artifacts.py",
+        "tools/output_gc.service",
+        "tools/output_gc.timer"
       ],
-      "local_gates": ["ruff", "python_format", "governance_tests", "full_local"],
+      "local_gates": [
+        "ruff",
+        "python_format",
+        "governance_tests",
+        "full_local"
+      ],
       "notes": "Changes to the verification system require a local broad check and the full CI workflow."
     }
   ]

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { FactorClassification, FactorStatus } from '../../../types/factors'
+import { factorStatusLabel } from '../factorPresentation'
 
 defineProps<{
   classification: FactorClassification
@@ -9,6 +10,6 @@ defineProps<{
 
 <template>
   <span class="factor-status" :class="[`is-${classification.toLowerCase()}`, `is-${status}`]">
-    {{ status === 'stale' ? 'Stale' : classification }}
+    {{ factorStatusLabel(classification, status) }}
   </span>
 </template>

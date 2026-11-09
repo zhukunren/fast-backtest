@@ -1,10 +1,18 @@
 """Oversold snapback entries within positive medium-term trends."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -17,7 +25,9 @@ STRATEGY_META = {
     "portfolio_num_i": 3,
 }
 STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
-STRATEGY_META["hypothesis"] = "Short oversold pullbacks inside rising medium-term trends tend to snap back over the next few sessions."
+STRATEGY_META["hypothesis"] = (
+    "Short oversold pullbacks inside rising medium-term trends tend to snap back over the next few sessions."
+)
 STRATEGY_DESCRIPTION = {
     "profile": {
         "summary": "A short-horizon oversold rebound in an established uptrend; a slower alternative is a moving-average pullback entry.",
@@ -66,7 +76,11 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
     uptrend = (out["close"] > out["ma60"]) & (out["ma60"] > out["ma60_prior"]) & (out["ret20"] > 0.05)
     pullback = (out["prev_rsi3"] < 22) & (out["rsi3"] > out["prev_rsi3"]) & (out["ret3"] < -0.008)
-    prior_two_high = out["high"].groupby(out["stock_code"], sort=False).transform(lambda s: s.shift(1).rolling(2, min_periods=2).max())
+    prior_two_high = (
+        out["high"]
+        .groupby(out["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(2, min_periods=2).max())
+    )
     bullish_repair = (out["close"] > out["open"]) & (out["close"] > prior_two_high)
     buy = uptrend & pullback & bullish_repair & out["volume_ratio"].between(0.65, 2.3)
     sell = (out["close"] < out["ma5"] * 0.99) | (out["rsi3"] > 78)

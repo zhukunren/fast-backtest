@@ -1,5 +1,44 @@
 # 存储治理指南
 
+## Linux output 定时清理（2026-10-16）
+
+每天北京时间 04:30 执行，关机错过的轮次会在恢复后补跑。默认规则：
+
+- `output/tools/*`：保留 7 天，按子树中最新文件或目录的修改时间计算。
+- `output/codex_web_runs/*`：仅清理超过 7 天、任务数据库中无记录且无已安装策略关联的运行目录
+  （`codex-<32位ID>` 和 `test_<32位ID>` 测试产物）。
+  已登记任务无论是否完成都保留；`WEB_TASK_STATE_DB` 支持部署覆盖，数据库不可读时全部保留。
+- `output/logs/`：运维日志保留 30 天；单次回测日志随回测结果保存。
+- `PIN`、`ACTIVE`（以及 `.PIN`、`.ACTIVE`）可放在工具/运行子树内任意层或所属 output 根目录保护内容。
+  根链接和持有中的回测锁也会阻止整棵子树删除；子树链接只删除链接本身，始终不跟随到外部。删除前重新检查。
+- `agent_strategy_runs`、`pipeline`、正式 generations、论文证据和 `web/strategy_library` 不参与产物清理。
+
+先预览，再执行：
+
+```bash
+.venv/bin/python tools/output_gc.py artifacts --retention-days 7
+.venv/bin/python tools/output_gc.py artifacts --retention-days 7 --apply
+```
+
+本机部署配置使用 `ubuntu` 用户及 `/home/ubuntu/fast-backtest`；迁移时同步调整 service 的用户、路径
+和可选环境文件。安装到系统级 systemd，保证退出登录后仍运行：
+
+```bash
+sudo install -m 0644 tools/output_gc.service /etc/systemd/system/fast-backtest-output-gc.service
+sudo install -m 0644 tools/output_gc.timer /etc/systemd/system/fast-backtest-output-gc.timer
+sudo systemctl daemon-reload
+sudo systemctl enable --now fast-backtest-output-gc.timer
+# 手动运行一次，与定时执行使用相同规则
+sudo systemctl start fast-backtest-output-gc.service
+systemctl list-timers fast-backtest-output-gc.timer --all
+journalctl -u fast-backtest-output-gc.service -n 40 --no-pager
+```
+
+最近一轮完整报告覆盖写入 `output/logs/maintenance/output-gc-artifacts.json` 和
+`output/logs/maintenance/output-gc-logs.json`，不会为每次清理新增一个报告目录。
+停止定时清理：`sudo systemctl disable --now fast-backtest-output-gc.timer`。
+这是保留期清理，不对受保护结果设置总容量上限；需长期保存的工具证据应加 `PIN` 或移入正式归档。
+
 ## 问题现状 (2026-09-02)
 
 ```
@@ -106,9 +145,9 @@ Remove-Item .tmp\jshs\mark_to_market_refactor -Recurse -Force
 **现有工具**: `cleanup_cache.ps1` → `output_gc.py`
 
 **默认规则**:
-- 7 天未访问的 pytest 工作区、formal worktrees
+- 7 天未修改的 pytest 工作区、formal worktrees
 - 30 天日志保留
-- 保护有 `.PIN` / `.ACTIVE` 标记的目录
+- `prune` 保护有 `PIN` / `ACTIVE` 标记的目录；`artifacts` 也识别带点前缀的标记
 
 **维护频率**: 每周运行一次
 
@@ -239,7 +278,8 @@ output/
 | 目录                     | 类型     | 自动GC | 手工清理 | 归档建议      |
 |------------------------|--------|------|------|-----------|
 | output/paper_*         | 证据     | ❌    | ✅    | 季度/投稿后   |
-| output/tools           | 临时产物   | ❌    | ✅    | 按需        |
+| output/tools           | 临时产物   | ✅    | ✅    | 7天，PIN保留 |
+| output/codex_web_runs   | 运行产物   | 部分✅ | ✅    | 无关联7天   |
 | output/logs            | 日志     | ✅    | -    | 30天自动    |
 | .tmp/jshs/*            | 工作树    | ❌    | ✅    | 完成后立即    |
 | .pytest_cache          | 测试缓存   | ✅    | -    | 7天自动     |

@@ -103,7 +103,7 @@ def build_library_entry(directory: Path) -> dict[str, Any]:
         top_n = None
         portfolio_num_j = None
         portfolio_num_i = None
-        portfolio_label = "动态目标仓位"
+        portfolio_label = "动态目标权重"
     else:
         portfolio_label = (
             f"{portfolio_num_j}x{portfolio_num_i}"

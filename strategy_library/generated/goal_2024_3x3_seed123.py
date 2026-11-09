@@ -1,10 +1,18 @@
 """Overnight drift with same-day price acceptance in a medium-term uptrend."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -42,8 +50,8 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     overnight20 = overnight.groupby(df["stock_code"], sort=False).transform(
         lambda s: s.rolling(20, min_periods=16).sum()
     )
-    overnight_positive_share20 = (overnight > 0).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(20, min_periods=16).mean()
+    overnight_positive_share20 = (
+        (overnight > 0).groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).mean())
     )
     ma20 = by["close"].transform(lambda s: s.rolling(20, min_periods=16).mean())
     ma60 = by["close"].transform(lambda s: s.rolling(60, min_periods=45).mean())
@@ -77,11 +85,21 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
     trend = (out["close"] > out["ma20"]) & (out["ma20"] > out["ma60"]) & (out["ma60"] > out["ma60_lag"])
-    overnight_demand = (out["overnight20"] > 0.04) & (out["overnight_positive_share20"] > 0.60) & (out["overnight_rank"] > 0.82)
+    overnight_demand = (
+        (out["overnight20"] > 0.04) & (out["overnight_positive_share20"] > 0.60) & (out["overnight_rank"] > 0.82)
+    )
     moderate_gap = out["overnight"].between(-0.025, 0.008)
     acceptance = (out["intraday"] > 0.018) & (out["close_location"] > 0.80)
     participation = out["volume_ratio"].between(0.80, 2.8)
-    buy = trend & overnight_demand & moderate_gap & acceptance & participation & (out["ret20"] > 0.05) & (out["ret60_rank"] > 0.75)
+    buy = (
+        trend
+        & overnight_demand
+        & moderate_gap
+        & acceptance
+        & participation
+        & (out["ret20"] > 0.05)
+        & (out["ret60_rank"] > 0.75)
+    )
     sell = (out["close"] < out["ma20"] * 0.97) | ((out["close"] < out["ma60"]) & (out["ret20"] < -0.02))
     out["candidate_priority"] = (
         out["overnight_rank"].fillna(0.0) * 0.35

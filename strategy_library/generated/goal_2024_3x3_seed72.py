@@ -1,4 +1,5 @@
 """Medium-term relative leaders rebounding after a brief cluster of sharp down days."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -47,9 +48,12 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ret20 = grouped["close"].pct_change(20)
     ret60 = grouped["close"].pct_change(60)
     pre_ret3 = grouped["close"].transform(lambda s: s.pct_change(3).shift(1))
-    prior_red_days3 = (df["close"].astype(float) < df["open"].astype(float)).astype(float).groupby(
-        df["stock_code"], sort=False
-    ).transform(lambda s: s.shift(1).rolling(3, min_periods=3).sum())
+    prior_red_days3 = (
+        (df["close"].astype(float) < df["open"].astype(float))
+        .astype(float)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(3, min_periods=3).sum())
+    )
 
     above20 = (close > ma20).where(ma20.notna())
     breadth = above20.groupby(df["trade_date"], sort=False).transform("mean")
@@ -113,8 +117,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)

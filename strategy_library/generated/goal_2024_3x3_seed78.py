@@ -1,4 +1,5 @@
 """Mid-term relative-strength leaders re-entered after shallow trend pullbacks."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -57,14 +58,10 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     true_range = pd.concat(
         [(high - low), (high - prev_close_series).abs(), (low - prev_close_series).abs()], axis=1
     ).max(axis=1)
-    atr14 = true_range.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(14, min_periods=10).mean()
-    )
+    atr14 = true_range.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(14, min_periods=10).mean())
     day_range = (high - low).where((high - low) > 0)
     close_location = (close - low) / day_range
-    breadth_input = pd.DataFrame(
-        {"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "r1": r1}
-    )
+    breadth_input = pd.DataFrame({"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "r1": r1})
     breadth = breadth_input.groupby("trade_date", sort=False).agg(
         breadth20=("above20", "mean"), median_r1=("r1", "median")
     )
@@ -101,18 +98,8 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
     close = pd.to_numeric(out["close"], errors="coerce")
     market_ok = (out["breadth20"] >= 0.52) & (out["breadth_delta5"] >= -0.02)
-    trend = (
-        (close > out["ma20"])
-        & (out["ma20"] > out["ma60"])
-        & (out["ma20_slope10"] > 0)
-        & (out["ma60_slope20"] > 0)
-    )
-    leadership = (
-        (out["r20"] > 0.04)
-        & (out["r60"] > 0.10)
-        & (out["r20_rank"] >= 0.75)
-        & (out["r60_rank"] >= 0.75)
-    )
+    trend = (close > out["ma20"]) & (out["ma20"] > out["ma60"]) & (out["ma20_slope10"] > 0) & (out["ma60_slope20"] > 0)
+    leadership = (out["r20"] > 0.04) & (out["r60"] > 0.10) & (out["r20_rank"] >= 0.75) & (out["r60_rank"] >= 0.75)
     pullback = (
         out["pullback_depth"].between(-0.12, -0.025)
         & (out["prior_trough8"] >= out["ma20"] * 0.90)
@@ -125,7 +112,11 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & ((close > out["prior_high3"]) | (out["r3"] > 0))
         & (out["r1"] > 0)
     )
-    buy = (market_ok & trend & leadership & pullback & recovery & (out["close_location"] > 0.72)).fillna(False).astype(bool)
+    buy = (
+        (market_ok & trend & leadership & pullback & recovery & (out["close_location"] > 0.72))
+        .fillna(False)
+        .astype(bool)
+    )
     atr_trail = close < (out["prior_peak40"] - 3.0 * out["atr14"])
     structure_break = (close < out["ma20"]) & (out["r3"] < 0)
     long_trend_break = (close < out["ma60"]) | (out["ma60_slope20"] < 0)

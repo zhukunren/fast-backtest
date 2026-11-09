@@ -1,10 +1,18 @@
 """First volatility-base breakout in 20%-limit growth shares under strong breadth."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -47,10 +55,14 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ret20 = by["close"].pct_change(20)
     ret60 = by["close"].pct_change(60)
     vol10 = ret1.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(10, min_periods=8).std())
-    vol40 = ret1.groupby(df["stock_code"], sort=False).transform(lambda s: s.shift(10).rolling(40, min_periods=30).std())
+    vol40 = ret1.groupby(df["stock_code"], sort=False).transform(
+        lambda s: s.shift(10).rolling(40, min_periods=30).std()
+    )
     daily_range = (high - low) / close.replace(0, np.nan)
     range10 = daily_range.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(10, min_periods=8).mean())
-    range40 = daily_range.groupby(df["stock_code"], sort=False).transform(lambda s: s.shift(10).rolling(40, min_periods=30).mean())
+    range40 = daily_range.groupby(df["stock_code"], sort=False).transform(
+        lambda s: s.shift(10).rolling(40, min_periods=30).mean()
+    )
     volume_mean = by["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean())
     above20 = (close > ma20).where(ma20.notna())
     breadth20_by_date = above20.groupby(df["trade_date"], sort=False).mean().sort_index()
@@ -70,7 +82,9 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     out["range40"] = range40
     out["volume_ratio"] = volume / volume_mean.replace(0, np.nan)
     out["amount_cny"] = amount_thousand * 1000.0
-    out["amount_20d_median_cny"] = by["amount"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).median()) * 1000.0
+    out["amount_20d_median_cny"] = (
+        by["amount"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).median()) * 1000.0
+    )
     out["gap_return"] = open_ / prior_close.replace(0, np.nan) - 1
     out["close_location"] = (close - low) / (high - low).replace(0, np.nan)
     out["close_vs_high20"] = close / high20.replace(0, np.nan) - 1
@@ -102,7 +116,16 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (out["close_location"] > 0.78)
         & (out["close"] > out["prior_close"] * 1.02)
     )
-    buy = out["growth_board"] & strong_market & trend & quiet_base & first_close_break & turnover_ok & gap_and_close & out["volume_ratio"].between(1.2, 4.0)
+    buy = (
+        out["growth_board"]
+        & strong_market
+        & trend
+        & quiet_base
+        & first_close_break
+        & turnover_ok
+        & gap_and_close
+        & out["volume_ratio"].between(1.2, 4.0)
+    )
     sell = (out["close"] < out["ma20"] * 0.96) | (out["close"] < out["high20"] * 0.88)
     out["candidate_priority"] = (
         out["ret60"].clip(-0.2, 0.8).fillna(-1) * 0.30

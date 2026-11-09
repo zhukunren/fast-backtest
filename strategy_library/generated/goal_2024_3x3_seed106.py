@@ -1,9 +1,17 @@
 """Long-base breakout with volume confirmation."""
+
 from __future__ import annotations
 
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -16,7 +24,9 @@ STRATEGY_META = {
     "portfolio_num_i": 3,
 }
 STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
-STRATEGY_META["hypothesis"] = "A close above a long, narrow trading base with moderate volume expansion may begin a durable repricing leg."
+STRATEGY_META["hypothesis"] = (
+    "A close above a long, narrow trading base with moderate volume expansion may begin a durable repricing leg."
+)
 STRATEGY_META["universe_assumption"] = {"source": "runtime"}
 STRATEGY_DESCRIPTION = {
     "profile": {
@@ -36,7 +46,9 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     out["prior_high60"] = grouped["high"].transform(lambda s: s.shift(1).rolling(60, min_periods=45).max())
     out["prior_low60"] = grouped["low"].transform(lambda s: s.shift(1).rolling(60, min_periods=45).min())
     out["range60_pct"] = (out["prior_high60"] - out["prior_low60"]) / close.replace(0, pd.NA)
-    out["vol_ratio"] = volume / grouped["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean()).replace(0, pd.NA)
+    out["vol_ratio"] = volume / grouped["volume"].transform(
+        lambda s: s.shift(1).rolling(20, min_periods=15).mean()
+    ).replace(0, pd.NA)
     out["close_location"] = (close - low) / (high - low).replace(0, pd.NA)
     out["ma20"] = grouped["close"].transform(lambda s: s.rolling(20, min_periods=15).mean())
     out["ma60"] = grouped["close"].transform(lambda s: s.rolling(60, min_periods=45).mean())
@@ -56,7 +68,14 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     breakout_retest = out["close"] > out["prior_high60"]
     trend = (out["ma20"] > out["ma60"]) & (out["ma60"] > out["ma120"] * 0.97)
     not_extended = out["ret20"].between(-0.02, 0.22)
-    buy = base & breakout_retest & trend & not_extended & (out["close_location"] >= 0.72) & out["vol_ratio"].between(1.15, 3.5)
+    buy = (
+        base
+        & breakout_retest
+        & trend
+        & not_extended
+        & (out["close_location"] >= 0.72)
+        & out["vol_ratio"].between(1.15, 3.5)
+    )
     sell = (out["close"] < out["ma20"] * 0.97) | (out["close"] < out["prior_high60"] * 0.94)
     out["candidate_priority"] = (
         out["breakout_pct"].clip(-0.05, 0.15).fillna(-0.05) * 2.0

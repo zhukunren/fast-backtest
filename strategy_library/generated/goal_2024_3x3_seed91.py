@@ -1,10 +1,18 @@
 """OHLCV-derived accumulation-flow improvement within medium-term uptrends."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -115,8 +123,10 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     )
     participation = out["volume_ratio"].between(0.8, 2.4) & (out["vol20"] < 0.05)
     buy = trend & broad & flow_accumulation & price_confirmation & participation
-    sell = (out["close"] < out["ma30"]) | ((out["close"] < out["ma60"]) & (out["ret20"] < -0.02)) | (
-        out["close"] < out["peak60_prior"] * 0.85
+    sell = (
+        (out["close"] < out["ma30"])
+        | ((out["close"] < out["ma60"]) & (out["ret20"] < -0.02))
+        | (out["close"] < out["peak60_prior"] * 0.85)
     )
     out["candidate_priority"] = (
         out["ret60_rank"].fillna(0) * 0.30

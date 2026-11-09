@@ -6,12 +6,20 @@ realized trade quality than buying the initial breakout.
 Alternative: a pure 60-day momentum rank avoids pullback timing, but can chase
 exhausted moves; this rule requires a reset and close confirmation.
 """
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",

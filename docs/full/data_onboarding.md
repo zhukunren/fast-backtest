@@ -66,11 +66,29 @@ both sidecars. This path is intended for local development and fast full
 rebuilds.
 
 The Web maintenance path uses `tools/update_panel_online.py --mode auto` and
-does not require MySQL. It uses `daily(trade_date=...)` after the existing
-manifest `max_trade_date`, falling back to a full `pro_bar` build when no Panel
-exists. TuShare calls use a minimum interval and exponential retry; tune them
-with `PANEL_TUSHARE_MIN_INTERVAL_SEC`, `PANEL_TUSHARE_RETRY_ATTEMPTS`, and
-`PANEL_TUSHARE_RETRY_DELAY_SEC` when required by the account's rate limits.
+does not require MySQL. Both initial and incremental builds use the full-market
+`daily(trade_date=...)` endpoint for each open trading date. Incremental builds
+start after the existing manifest `max_trade_date`; initial builds start at the
+configured calendar boundary. TuShare calls use a minimum interval and
+exponential retry; tune them with `PANEL_TUSHARE_MIN_INTERVAL_SEC`,
+`PANEL_TUSHARE_RETRY_ATTEMPTS`, and `PANEL_TUSHARE_RETRY_DELAY_SEC` when required
+by the account's rate limits.
+
+Incremental preparation reads only the manifest and Parquet footer. Each daily
+response is saved immediately under `.<panel filename>.daily-staging`, with a
+schema/request signature, row count and SHA-256. A retry reuses validated past
+dates; current dates, empty responses and corrupt checkpoints are fetched again.
+Completed dates survive failed runs and dry runs. Successful publication removes
+only this run's checkpoints.
+
+The existing single-file Panel remains the runtime input. Incremental merging
+reads history in bounded batches, carries stock boundaries between batches and
+lets new rows replace matching stock/date keys. It requires contiguous,
+stock-major history; incompatible cross-batch order fails without replacing the
+existing file. With `--verify` (always used by Web), the temporary result is
+checked in batches before replacing the Panel. Merge and verification print row
+progress. Newly downloaded dates are still concatenated in memory, so an initial
+full-history build needs memory for all incoming data during final normalization.
 
 Run a fixed slice check when real data is available:
 

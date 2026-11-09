@@ -5,6 +5,7 @@
 
 ## 当前规则
 
+- 策略详情的“AI 助手”通过右下角悬浮入口打开，允许原生命令与临时工具，项目源码保持只读；会话固定历史 generation，正式诊断回测经受控 worker 写入独立目录，使用和部署边界见 `web/README.md`“AI 助手”。
 - `web/docs/WORKFLOW_RULES.md` - Web 子系统修改规则。
 - `web/frontend/ARCHITECTURE.md` - 当前前端入口、目录职责、History API 路由、响应式状态和 HTTP 数据流。
 - `/codex` 提供鉴权后的 SDK 策略生产面板，本机账号登录、固定条件迭代、真实回测反馈和安装流程见
@@ -23,6 +24,9 @@
   `web/README.md`。
 - 因子 `config.ini` 使用 `factor_runtime.config` 的 canonical schema；catalog/detail/health 会校验配置 hash
   与当前 FactorRunResult RunContract，配置变化不会复用旧因子 generation。
+- 八个页面的密度、图表顺序、中文因子状态、真实标题导航、窄屏生产指标与后台操作说明见
+  `web/frontend/README.md`“页面阅读与视觉验证”；本轮浏览器证据位于 `output/tools/site_visual_refresh_20261014/`。
+  使用模拟响应验证布局与交互，结果以实际报告为准，不构成真实回测、因子评价或部署成功证明。
 
 ## 发布证据
 
@@ -32,3 +36,5 @@
 发布证据是固定日期记录，不覆盖 `docs/architecture/CURRENT_ARCHITECTURE.md` 的当前事实源地位。
 更早的迁移和修复记录由 Git 保存，取回方法见 `web/docs/archive/README.md` 和
 `docs/archive/README.md`。
+
+- 当前研究交互：草稿恢复、任务跟踪、并排 AI 分析与保存研究条件见 `web/README.md`“研究操作连续性”；前端验证证据说明见 `web/frontend/README.md`。

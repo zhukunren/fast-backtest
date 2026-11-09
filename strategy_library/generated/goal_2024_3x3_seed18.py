@@ -5,12 +5,20 @@ unit of realized volatility, while requiring a rising medium-term structure
 and a contained drawdown from recent highs. Exit when trend or drawdown risk
 breaks. All inputs are basic OHLCV and all rolling features are stock-local.
 """
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -59,7 +67,9 @@ def _signals(df: pd.DataFrame):
     strength = (x["ret20"] > 0.015) & (x["ret60"] > 0.08) & (x["mom20_ra"] > 0) & (x["mom60_ra"] > 0)
     controlled_risk = (x["drawdown60"] > -0.22) & (x["vol60"] < 0.075)
     buy = (rising & strength & controlled_risk & (x["priority"] >= 0.68)).fillna(False)
-    sell = ((x["close"] < x["ma20"] * 0.975) | (x["drawdown60"] < -0.16) | (x["close"] < x["ma50"] * 0.94)).fillna(False)
+    sell = ((x["close"] < x["ma20"] * 0.975) | (x["drawdown60"] < -0.16) | (x["close"] < x["ma50"] * 0.94)).fillna(
+        False
+    )
     return buy, sell, x
 
 

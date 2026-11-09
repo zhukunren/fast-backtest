@@ -1,4 +1,5 @@
 """Fast pullback reversal in a broad, persistent uptrend."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -48,15 +49,16 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ma50 = by_stock["close"].transform(lambda s: s.rolling(50, min_periods=50).mean())
     prior_peak10 = by_stock["high"].transform(lambda s: s.rolling(10, min_periods=8).max().shift(1))
     prior_trough5 = by_stock["low"].transform(lambda s: s.rolling(5, min_periods=4).min().shift(1))
-    down_days5 = (r1 < 0).astype(float).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.shift(1).rolling(5, min_periods=5).sum()
+    down_days5 = (
+        (r1 < 0)
+        .astype(float)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(5, min_periods=5).sum())
     )
     prior_close = by_stock["close"].shift(1)
     day_range = (high - low).where((high - low) > 0)
     close_location = (close - low) / day_range
-    breadth_input = pd.DataFrame(
-        {"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "r1": r1}
-    )
+    breadth_input = pd.DataFrame({"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "r1": r1})
     breadth = breadth_input.groupby("trade_date", sort=False).agg(
         breadth20=("above20", "mean"), median_r1=("r1", "median")
     )
@@ -98,13 +100,10 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     short_reclaim = (close > out["ma5"]) & (out["r1"] > 0) & (out["r2"] > 0)
     avoid_chase = (close <= out["ma5"] * 1.05) & (close <= out["ma20"] * 1.16)
     buy = (
-        breadth_ok
-        & long_trend
-        & sharp_pullback
-        & short_reclaim
-        & avoid_chase
-        & (out["close_location"] > 0.74)
-    ).fillna(False).astype(bool)
+        (breadth_ok & long_trend & sharp_pullback & short_reclaim & avoid_chase & (out["close_location"] > 0.74))
+        .fillna(False)
+        .astype(bool)
+    )
     short_failure = (close < out["ma5"]) & (out["r2"] < -0.015)
     long_failure = ((close < out["ma20"]) & (out["r5"] < 0)) | (close < out["ma50"])
     sell = (short_failure | long_failure).fillna(False).astype(bool)

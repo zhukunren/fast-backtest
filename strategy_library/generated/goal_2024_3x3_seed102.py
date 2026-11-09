@@ -1,9 +1,17 @@
 """Gap-down reclaim reversal in established daily uptrends."""
+
 from __future__ import annotations
 
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -16,7 +24,9 @@ STRATEGY_META = {
     "portfolio_num_i": 3,
 }
 STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
-STRATEGY_META["hypothesis"] = "A sharp opening gap down that is fully reclaimed by a strong close can mark a failed selloff when the medium trend is positive."
+STRATEGY_META["hypothesis"] = (
+    "A sharp opening gap down that is fully reclaimed by a strong close can mark a failed selloff when the medium trend is positive."
+)
 STRATEGY_META["universe_assumption"] = {"source": "runtime"}
 STRATEGY_DESCRIPTION = {
     "profile": {
@@ -45,8 +55,15 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     out["ma10"] = grouped["close"].transform(lambda s: s.rolling(10, min_periods=8).mean())
     out["ma20"] = grouped["close"].transform(lambda s: s.rolling(20, min_periods=15).mean())
     out["ma60"] = grouped["close"].transform(lambda s: s.rolling(60, min_periods=45).mean())
-    out["vol_ratio"] = vol / grouped["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean()).replace(0, pd.NA)
-    gap_event = (out["gap_return"].between(-0.06, -0.025)) & (close >= prev_close * 0.995) & (out["close_location"] >= 0.78) & (out["lower_wick"] >= 0.35)
+    out["vol_ratio"] = vol / grouped["volume"].transform(
+        lambda s: s.shift(1).rolling(20, min_periods=15).mean()
+    ).replace(0, pd.NA)
+    gap_event = (
+        (out["gap_return"].between(-0.06, -0.025))
+        & (close >= prev_close * 0.995)
+        & (out["close_location"] >= 0.78)
+        & (out["lower_wick"] >= 0.35)
+    )
     out["prior_gap_event"] = gap_event.groupby(df["stock_code"], sort=False).shift(1).fillna(False)
     out["prior_high"] = grouped["high"].shift(1)
     out["prior_low"] = prev_low
@@ -57,7 +74,14 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
     trend = (out["close"] > out["ma60"]) & (out["ma20"] > out["ma60"])
     follow_through = out["prior_gap_event"] & (out["close"] > out["prior_high"])
-    buy = trend & follow_through & (out["ret5"] > 0) & (out["ret20"] > 0.05) & (out["close_location"] > 0.75) & out["vol_ratio"].between(1.05, 2.8)
+    buy = (
+        trend
+        & follow_through
+        & (out["ret5"] > 0)
+        & (out["ret20"] > 0.05)
+        & (out["close_location"] > 0.75)
+        & out["vol_ratio"].between(1.05, 2.8)
+    )
     sell = (out["close"] < out["ma10"] * 0.98) | (out["close"] < out["ma60"] * 0.95)
     out["candidate_priority"] = (
         out["reclaim"].fillna(-1.0) * 2.0

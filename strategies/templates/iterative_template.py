@@ -58,7 +58,7 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     """生成对齐的买入候选、退出意图和候选优先级；当前中性实现不产生任何信号。"""
-    out = df.copy()
+    out = df.copy(deep=False)
     buy_cond = pd.Series(False, index=out.index, dtype=bool)
     sell_cond = pd.Series(False, index=out.index, dtype=bool)
     out["candidate_priority"] = 0.0

@@ -128,6 +128,55 @@ def _df_to_json_safe(df: pd.DataFrame) -> list[dict[str, Any]]:
     return records
 
 
+def _target_weight_latest_signals(execution: Any) -> dict[str, Any] | None:
+    intents = getattr(execution, "intents_df", None)
+    targets = getattr(execution, "targets_df", None)
+    if not isinstance(intents, pd.DataFrame) or not isinstance(targets, pd.DataFrame):
+        return None
+    if not {"target_id", "decision_date"}.issubset(targets.columns):
+        return None
+    if not {"target_id", "stock_code", "side"}.issubset(intents.columns):
+        return None
+
+    def text(value: Any) -> str:
+        return "" if value is None or pd.isna(value) else str(value).strip()
+
+    decision_dates: dict[str, str] = {}
+    for _, row in targets.loc[:, ["target_id", "decision_date"]].iterrows():
+        target_id = text(row.get("target_id"))
+        date = pd.to_datetime(row.get("decision_date"), errors="coerce")
+        if target_id and not pd.isna(date):
+            decision_dates.setdefault(target_id, pd.Timestamp(date).normalize().strftime("%Y-%m-%d"))
+
+    events: dict[str, list[dict[str, str]]] = {"buy": [], "sell": []}
+    for _, row in intents.iterrows():
+        side = text(row.get("side")).casefold()
+        code = text(row.get("stock_code"))
+        date = decision_dates.get(text(row.get("target_id")))
+        if side not in events or not code or not date:
+            continue
+        events[side].append({"date": date, "code": code, "name": text(row.get("stock_name"))})
+
+    summaries: dict[str, Any] = {"missing_code": False}
+    for side, side_events in events.items():
+        if not side_events:
+            summaries[side] = {"date": "", "items": []}
+            continue
+        latest_date = max(event["date"] for event in side_events)
+        items_by_code: dict[str, dict[str, str]] = {}
+        for event in side_events:
+            if event["date"] != latest_date:
+                continue
+            item = items_by_code.setdefault(event["code"], {"code": event["code"], "name": ""})
+            if event["name"]:
+                item["name"] = event["name"]
+        summaries[side] = {
+            "date": latest_date,
+            "items": [items_by_code[code] for code in sorted(items_by_code, key=str.casefold)],
+        }
+    return summaries
+
+
 @_memoized_payload
 def build_net_value_payload(result: RunResult) -> dict[str, Any] | None:
     payload = result.payload
@@ -204,6 +253,11 @@ def build_trades_payload(result: RunResult) -> dict[str, Any] | None:
     stage_diagnostics = getattr(execution, "diagnostics", None)
     if isinstance(stage_diagnostics, dict) and stage_diagnostics:
         payload["diagnostics"] = stage_diagnostics
+    latest_signals = getattr(getattr(result_payload, "decision_artifacts", None), "latest_signals", None)
+    if not isinstance(latest_signals, dict):
+        latest_signals = _target_weight_latest_signals(execution)
+    if isinstance(latest_signals, dict):
+        payload["latest_signals"] = latest_signals
 
     df = _resolved_trades_df(result)
     if isinstance(df, pd.DataFrame) and not df.empty:

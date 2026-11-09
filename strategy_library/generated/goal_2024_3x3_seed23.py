@@ -1,4 +1,5 @@
 """Float-cap adjusted turnover acceleration with price momentum confirmation."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -11,10 +12,7 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "stock",
     "name": "goal_2024_3x3_seed23",
-    "required_fields": [
-        "trade_date", "stock_code", "open", "high", "low", "close", "volume",
-        "amount", "float_share",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", "float_share"],
     "price_columns": ["amount", "float_share"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
@@ -101,8 +99,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)

@@ -1,10 +1,18 @@
 """OHLCV-derived accumulation-flow improvement within medium-term uptrends."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -119,9 +127,19 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     )
     participation = out["volume_ratio"].between(0.87, 2.8)
     rank_consistency = out["cmf_rank"] >= out["ret20_rank"] - 0.08
-    buy = trend & broad & (out["breadth_change5"] > -0.05) & flow_accumulation & price_confirmation & participation & rank_consistency
-    sell = (out["close"] < out["ma30"]) | ((out["close"] < out["ma60"]) & (out["ret20"] < -0.02)) | (
-        out["close"] < out["peak60_prior"] * 0.85
+    buy = (
+        trend
+        & broad
+        & (out["breadth_change5"] > -0.05)
+        & flow_accumulation
+        & price_confirmation
+        & participation
+        & rank_consistency
+    )
+    sell = (
+        (out["close"] < out["ma30"])
+        | ((out["close"] < out["ma60"]) & (out["ret20"] < -0.02))
+        | (out["close"] < out["peak60_prior"] * 0.85)
     )
     out["candidate_priority"] = (
         out["ret60_rank"].fillna(0) * 0.30

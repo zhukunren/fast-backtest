@@ -1,9 +1,17 @@
 """Quiet-base expansion and controlled gap continuation rule."""
+
 from __future__ import annotations
 
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -19,7 +27,12 @@ STRATEGY_META = {
     "portfolio_num_i": 3,
 }
 STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
-STRATEGY_DESCRIPTION = {"profile": {"summary": "Compression breakout with limited gap extension.", "buy_logic": "Require a low-volatility base, close above the prior range, and a small positive opening gap; a pure close breakout is an alternative."}}
+STRATEGY_DESCRIPTION = {
+    "profile": {
+        "summary": "Compression breakout with limited gap extension.",
+        "buy_logic": "Require a low-volatility base, close above the prior range, and a small positive opening gap; a pure close breakout is an alternative.",
+    }
+}
 
 
 def _features(df: pd.DataFrame) -> pd.DataFrame:
@@ -28,8 +41,10 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     c, o, h, l, v = (df[k].astype(float) for k in ("close", "open", "high", "low", "volume"))
     prev_c = g["close"].shift(1).astype(float)
     ret = g["close"].pct_change()
-    tr = pd.concat([(h-l), (h-prev_c).abs(), (l-prev_c).abs()], axis=1).max(axis=1)
-    out["atr_pct"] = tr.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(14, min_periods=11).mean()) / c.replace(0, float("nan"))
+    tr = pd.concat([(h - l), (h - prev_c).abs(), (l - prev_c).abs()], axis=1).max(axis=1)
+    out["atr_pct"] = tr.groupby(df["stock_code"], sort=False).transform(
+        lambda s: s.rolling(14, min_periods=11).mean()
+    ) / c.replace(0, float("nan"))
     out["rv10"] = ret.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(10, min_periods=8).std())
     out["rv40"] = ret.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(40, min_periods=32).std())
     out["prior_high20"] = g["high"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).max())
@@ -37,9 +52,11 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     out["ma20"] = g["close"].transform(lambda s: s.rolling(20, min_periods=16).mean())
     out["ma60"] = g["close"].transform(lambda s: s.rolling(60, min_periods=48).mean())
     out["ma120"] = g["close"].transform(lambda s: s.rolling(120, min_periods=96).mean())
-    out["volume_ratio"] = v / g["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean()).replace(0, float("nan"))
+    out["volume_ratio"] = v / g["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean()).replace(
+        0, float("nan")
+    )
     out["gap"] = o / prev_c.replace(0, float("nan")) - 1
-    out["close_location"] = (c-l) / (h-l).replace(0, float("nan"))
+    out["close_location"] = (c - l) / (h - l).replace(0, float("nan"))
     out["mom20"] = g["close"].pct_change(20)
     out["mom60"] = g["close"].pct_change(60)
     return out
@@ -50,12 +67,23 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     compressed = out["rv10"] < out["rv40"] * 0.78
     trend = (out["close"] > out["ma60"]) & (out["ma60"] > out["ma120"])
     breakout = (out["close"] > out["prior_high10"]) & (out["close"] > out["prior_high20"] * 0.985)
-    buy = compressed & trend & breakout & (out["mom20"] > 0.0) & (out["mom60"] > 0.12) & out["gap"].between(0.0, 0.012) & out["volume_ratio"].between(0.95, 2.0) & (out["close_location"] > 0.86)
+    buy = (
+        compressed
+        & trend
+        & breakout
+        & (out["mom20"] > 0.0)
+        & (out["mom60"] > 0.12)
+        & out["gap"].between(0.0, 0.012)
+        & out["volume_ratio"].between(0.95, 2.0)
+        & (out["close_location"] > 0.86)
+    )
     sell = (out["close"] < out["ma20"] * 0.98) | (out["close"] < out["ma60"] * 0.91)
     out["candidate_priority"] = (
-        out["mom60"].fillna(-1) * 0.62 + out["mom20"].fillna(-1) * 0.24
+        out["mom60"].fillna(-1) * 0.62
+        + out["mom20"].fillna(-1) * 0.24
         + out["volume_ratio"].clip(upper=2).fillna(0) * 0.05
-        + out["close_location"].fillna(0) * 0.18 - out["atr_pct"].fillna(1) * 1.35
+        + out["close_location"].fillna(0) * 0.18
+        - out["atr_pct"].fillna(1) * 1.35
     )
     return buy.fillna(False), sell.fillna(False), out
 

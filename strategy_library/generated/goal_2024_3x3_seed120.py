@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 
 STRATEGY_META = {
@@ -160,26 +167,21 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & out["volume_ratio"].between(0.8, 2.0)
         & (out["vol20"] < 0.06)
     )
-    reversion_regime = (
-        (out["breadth20"] > 0.40)
-        & (out["breadth_change5"] > 0.0)
-    )
+    reversion_regime = (out["breadth20"] > 0.40) & (out["breadth_change5"] > 0.0)
     reversion_buy = reversion_regime & range_reversion
     buy = trend_buy | reversion_buy
 
-    trend_sell = (out["close"] < out["ma30"]) | (
-        (out["close"] < out["ma60"]) & (out["ret20"] < -0.02)
-    ) | (out["close"] < out["peak60_prior"] * 0.85)
+    trend_sell = (
+        (out["close"] < out["ma30"])
+        | ((out["close"] < out["ma60"]) & (out["ret20"] < -0.02))
+        | (out["close"] < out["peak60_prior"] * 0.85)
+    )
     reversion_sell = (
         ((out["close"] >= out["profit_band"]) & (out["ret3"] < 0.02))
         | (out["close"] < out["lower_band"] * 0.82)
         | (out["ret5"] < -0.12)
     )
-    trend_sell_mode = (
-        (out["close"] > out["ma60"])
-        & (out["ma60"] > out["ma120"])
-        & (out["ret60"] > 0.08)
-    )
+    trend_sell_mode = (out["close"] > out["ma60"]) & (out["ma60"] > out["ma120"]) & (out["ret60"] > 0.08)
     sell = (trend_sell_mode & trend_sell) | (~trend_sell_mode & reversion_sell)
 
     trend_priority = (

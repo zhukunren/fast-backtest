@@ -1,10 +1,18 @@
 """Market breadth gated pullback reversal within durable uptrends."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -49,8 +57,10 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ret5 = by["close"].pct_change(5)
     ret20 = by["close"].pct_change(20)
     vol_avg = by["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean())
-    day_range = (high-low) / close.replace(0, np.nan)
-    avg_range20 = day_range.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).mean())
+    day_range = (high - low) / close.replace(0, np.nan)
+    avg_range20 = day_range.groupby(df["stock_code"], sort=False).transform(
+        lambda s: s.rolling(20, min_periods=16).mean()
+    )
     above20 = (close / ma20.replace(0, np.nan) > 1).where(ma20.notna())
     above60 = (close / ma60.replace(0, np.nan) > 1).where(ma60.notna())
     breadth20 = above20.groupby(df["trade_date"], sort=False).transform("mean")
@@ -75,7 +85,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     out["avg_range20"] = avg_range20
     out["breadth20"] = breadth20
     out["breadth60"] = breadth60
-    out["close_location"] = (close-low) / (high-low).replace(0, np.nan)
+    out["close_location"] = (close - low) / (high - low).replace(0, np.nan)
     out["ma20_gap"] = close / ma20.replace(0, np.nan) - 1
     return out
 
@@ -96,11 +106,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (out["low5"] < out["ma20"] * 1.025)
         & (out["close"] > out["ma20"] * 0.92)
     )
-    first_strength = (
-        (out["close"] > out["open"])
-        & (out["close"] > out["prior_high"])
-        & (out["close_location"] > 0.68)
-    )
+    first_strength = (out["close"] > out["open"]) & (out["close"] > out["prior_high"]) & (out["close_location"] > 0.68)
     volume_confirm = out["volume_ratio"].between(0.7, 2.8)
     buy = breadth_ok & trend & pullback & first_strength & volume_confirm
     # Exit on a failed pullback stop or a confirmed break of the medium trend.

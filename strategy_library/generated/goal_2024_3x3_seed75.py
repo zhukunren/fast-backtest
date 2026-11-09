@@ -1,4 +1,5 @@
 """MA10 recovery after a multi-day pullback with ATR and structure exits."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -52,8 +53,11 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ma20_lag10 = ma20.groupby(df["stock_code"], sort=False).shift(10)
     ma50_lag20 = ma50.groupby(df["stock_code"], sort=False).shift(20)
     ma100_lag20 = ma100.groupby(df["stock_code"], sort=False).shift(20)
-    down_days8 = (r1 < 0).astype(float).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.shift(1).rolling(8, min_periods=8).sum()
+    down_days8 = (
+        (r1 < 0)
+        .astype(float)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(8, min_periods=8).sum())
     )
     prior_peak20 = by_stock["high"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).max())
     prior_trough8 = by_stock["low"].transform(lambda s: s.shift(1).rolling(8, min_periods=6).min())
@@ -61,14 +65,10 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     true_range = pd.concat(
         [(high - low), (high - prev_close_series).abs(), (low - prev_close_series).abs()], axis=1
     ).max(axis=1)
-    atr14 = true_range.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(14, min_periods=10).mean()
-    )
+    atr14 = true_range.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(14, min_periods=10).mean())
     day_range = (high - low).where((high - low) > 0)
     close_location = (close - low) / day_range
-    breadth_data = pd.DataFrame(
-        {"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "r1": r1}
-    )
+    breadth_data = pd.DataFrame({"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "r1": r1})
     breadth = breadth_data.groupby("trade_date", sort=False).agg(
         breadth20=("above20", "mean"), median_r1=("r1", "median")
     )
@@ -126,13 +126,10 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     )
     reclaim = (close > out["ma10"]) & (out["prev_close"] <= out["prev_ma10"]) & (out["r1"] > 0)
     buy = (
-        market_ok
-        & trend
-        & pullback
-        & reclaim
-        & (out["r60_rank"] >= 0.70)
-        & (out["close_location"] > 0.72)
-    ).fillna(False).astype(bool)
+        (market_ok & trend & pullback & reclaim & (out["r60_rank"] >= 0.70) & (out["close_location"] > 0.72))
+        .fillna(False)
+        .astype(bool)
+    )
     structure_stop = out["prior_trough8"] - 0.75 * out["atr14"]
     trend_stop = out["ma20"] - 1.25 * out["atr14"]
     atr_structure_exit = close < pd.concat([structure_stop, trend_stop], axis=1).max(axis=1)

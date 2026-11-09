@@ -1,4 +1,5 @@
 """Flow acceleration and trend continuation hypothesis."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -15,8 +16,15 @@ STRATEGY_META = {
     "hypothesis": "Persistent positive net active money flow relative to traded value may confirm continuation in an established uptrend.",
     "universe_assumption": {"source": "runtime"},
     "required_fields": [
-        "trade_date", "stock_code", "open", "high", "low", "close", "volume",
-        "amount", "net_mf_amount",
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "net_mf_amount",
     ],
     "price_columns": ["amount", "net_mf_amount"],
     "sort_spec": ["-candidate_priority"],
@@ -86,16 +94,17 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
     trend = (out["close"] > out["ma20"]) & (out["ma20"] > out["ma60"])
-    flow_confirm = (
-        (out["flow_ratio_5"] > 0.005)
-        & (out["flow_ratio_10"] > 0.0)
-        & (out["flow_positive_count_10"] >= 6)
-    )
+    flow_confirm = (out["flow_ratio_5"] > 0.005) & (out["flow_ratio_10"] > 0.0) & (out["flow_positive_count_10"] >= 6)
     pullback_reclaim = (out["close"] > out["ma5"]) & (out["close"] > out["high10_prev"] * 0.96)
-    buy = trend & flow_confirm & pullback_reclaim & (out["ret20"] > 0.08) & (out["ret60"] > 0.15) & (out["close_location"] > 0.5)
-    sell = (out["close"] < out["ma20"] * 0.98) | (
-        (out["flow_ratio_10"] < -0.015) & (out["close"] < out["ma10"])
+    buy = (
+        trend
+        & flow_confirm
+        & pullback_reclaim
+        & (out["ret20"] > 0.08)
+        & (out["ret60"] > 0.15)
+        & (out["close_location"] > 0.5)
     )
+    sell = (out["close"] < out["ma20"] * 0.98) | ((out["flow_ratio_10"] < -0.015) & (out["close"] < out["ma10"]))
     out["candidate_priority"] = (
         out["ret20"].fillna(-1.0) * 0.45
         + out["ret60"].fillna(-1.0) * 0.25
@@ -112,8 +121,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)

@@ -9,7 +9,7 @@ import pytest
 
 from strategies.api import FeatureBatch, PanelView, compute_feature_batch
 from strategies.spec import get_strategy_spec
-from strategies.templates import factor_template, iterative_template, template
+from strategies.templates import capability_showcase, factor_template, iterative_template, template
 from strategies.templates.examples import mean_reversion_example, minimal_momentum, moneyflow_example
 from tests_support.panel_native_fixtures import run_panel_strategy
 
@@ -245,3 +245,40 @@ def test_default_template_requires_no_optional_timing_hooks_or_empty_limits() ->
     assert not hasattr(strategy, "build_board_time_ok")
     assert "STRATEGY_LIMITS" not in iterative_template.__dict__
     assert strategy.STRATEGY_LIMITS == {}
+
+
+@pytest.mark.parametrize("module", [iterative_template, capability_showcase])
+@pytest.mark.parametrize("copy_on_write", [False, True])
+def test_authoring_hooks_share_readonly_inputs_without_copying_wide_panel(module, copy_on_write):
+    from strategies.api import PANEL_SORTED_ATTR
+
+    frame = _canonical(_panel())
+    frame["amount"] = frame["close"] * frame["volume"]
+    frame["pct_chg"] = frame.groupby("stock_code", sort=False)["close"].pct_change().fillna(0) * 100
+    # Extra loaded columns must not be replicated by every author hook.
+    frame = pd.concat([frame, pd.DataFrame({f"unused_{i}": frame["close"] for i in range(32)})], axis=1)
+    frame.index = pd.RangeIndex(100, 100 + len(frame))
+    frame.attrs[PANEL_SORTED_ATTR] = True
+    original = frame.copy(deep=True)
+    with pd.option_context("mode.copy_on_write", copy_on_write):
+        features = module._compute_panel_features(frame)
+        assert not (set(KEY_AND_OHLCV[2:]) & set(features))
+        pd.testing.assert_index_equal(features.index, frame.index)
+        if module is capability_showcase:
+            # Obtain framework-injected ranks and aggregates through the real adapter.
+            source = (
+                run_panel_strategy(module.Strategy(), frame, spec=get_strategy_spec(module=module))
+                .signal_frame()
+                .drop(columns=["showcase_score", "buy_signal_raw", "sell_signal_raw", "direction"])
+            )
+        else:
+            source = frame
+        source.index = pd.RangeIndex(100, 100 + len(source))
+        before = source.copy(deep=True)
+        buy, sell, output = module._compute_panel_signals(source)
+        pd.testing.assert_index_equal(buy.index, source.index)
+        pd.testing.assert_index_equal(sell.index, source.index)
+        for name in KEY_AND_OHLCV[2:]:
+            assert np.shares_memory(output[name].to_numpy(copy=False), source[name].to_numpy(copy=False))
+        pd.testing.assert_frame_equal(source, before, check_exact=True)
+    pd.testing.assert_frame_equal(frame, original, check_exact=True)

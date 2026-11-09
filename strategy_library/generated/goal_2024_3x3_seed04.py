@@ -1,4 +1,5 @@
 """Volatility contraction and range expansion continuation hypothesis."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -33,7 +34,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     low = df["low"].astype(float)
     volume = df["volume"].astype(float)
     prev_close = grouped["close"].shift(1).astype(float)
-    tr = pd.concat([(high-low), (high-prev_close).abs(), (low-prev_close).abs()], axis=1).max(axis=1)
+    tr = pd.concat([(high - low), (high - prev_close).abs(), (low - prev_close).abs()], axis=1).max(axis=1)
     atr = tr.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(14, min_periods=10).mean())
     atr_pct = atr / close.replace(0, np.nan)
     short_vol = grouped["close"].transform(lambda s: s.pct_change().rolling(5, min_periods=4).std())
@@ -51,7 +52,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     out["ma10"] = ma10
     out["ma60"] = ma60
     out["volume_ratio"] = volume / vol_ma.replace(0, np.nan)
-    out["close_location"] = (close-low) / (high-low).replace(0, np.nan)
+    out["close_location"] = (close - low) / (high - low).replace(0, np.nan)
     out["return_20"] = grouped["close"].pct_change(20)
     return out
 
@@ -79,8 +80,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)

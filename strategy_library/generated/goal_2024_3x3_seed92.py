@@ -5,12 +5,20 @@ rising intermediate trend indicates absorption. A controlled return toward
 the 20-session mean followed by a firm close is used to avoid buying the most
 extended day. Flow pressure, medium-term return and volatility determine rank.
 """
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -36,8 +44,12 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     high_low = (x["high"] - x["low"]).replace(0.0, np.nan)
     close_location = ((2.0 * x["close"] - x["high"] - x["low"]) / high_low).clip(-1.0, 1.0).fillna(0.0)
     signed_volume = close_location * x["volume"].astype(float)
-    x["flow20"] = signed_volume.groupby(x["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).sum()) / grouped["volume"].transform(lambda s: s.rolling(20, min_periods=16).sum()).replace(0.0, np.nan)
-    x["flow10"] = signed_volume.groupby(x["stock_code"], sort=False).transform(lambda s: s.rolling(10, min_periods=8).sum()) / grouped["volume"].transform(lambda s: s.rolling(10, min_periods=8).sum()).replace(0.0, np.nan)
+    x["flow20"] = signed_volume.groupby(x["stock_code"], sort=False).transform(
+        lambda s: s.rolling(20, min_periods=16).sum()
+    ) / grouped["volume"].transform(lambda s: s.rolling(20, min_periods=16).sum()).replace(0.0, np.nan)
+    x["flow10"] = signed_volume.groupby(x["stock_code"], sort=False).transform(
+        lambda s: s.rolling(10, min_periods=8).sum()
+    ) / grouped["volume"].transform(lambda s: s.rolling(10, min_periods=8).sum()).replace(0.0, np.nan)
     x["ma20"] = close.transform(lambda s: s.rolling(20, min_periods=20).mean())
     x["ma50"] = close.transform(lambda s: s.rolling(50, min_periods=50).mean())
     x["ma50_lag10"] = close.transform(lambda s: s.rolling(50, min_periods=50).mean().shift(10))
@@ -63,12 +75,10 @@ def _signals(df: pd.DataFrame):
     buy = (trend & pullback & flow & turn & (x["ret20"] > 0.01) & (x["ret60"] > 0.08)).fillna(False)
     sell = ((x["close"] < x["ma50"] * 0.97) | (x["drawdown20"] < -0.15) | (x["flow20"] < -0.18)).fillna(False)
     x["priority"] = (
-        1.2 * x["flow20"]
-        + 0.55 * x["flow10"]
-        + 0.28 * x["ret20"]
-        + 0.22 * x["ret60"]
-        - 0.20 * x["volatility20"]
-    ).replace([np.inf, -np.inf], np.nan).fillna(-1e6)
+        (1.2 * x["flow20"] + 0.55 * x["flow10"] + 0.28 * x["ret20"] + 0.22 * x["ret60"] - 0.20 * x["volatility20"])
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(-1e6)
+    )
     return buy, sell, x
 
 

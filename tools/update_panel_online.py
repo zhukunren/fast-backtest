@@ -13,7 +13,7 @@ import sys
 import threading
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, as_completed, wait
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -61,13 +61,14 @@ from tools._support.panel_build_stats import (  # noqa: E402
     VerifyStats,
 )
 from tools._support.panel_build_stats import StatsAccumulator as _StatsAccumulator
+from tools._support.panel_daily_cache import DailyFrameCache
 from tools._support.panel_online_io import atomic_write_frame as _atomic_write_frame  # noqa: E402
 from tools._support.panel_online_io import cleanup_sidecars as _cleanup_sidecars
-from tools._support.panel_online_io import load_existing as _load_existing
-from tools._support.panel_online_io import merge_frames as _merge
 from tools._support.panel_online_io import publish_sidecars as _publish_sidecars
 from tools._support.panel_online_io import stage_sidecars as _stage_sidecars
 from tools._support.panel_online_io import write_manifest as _write_manifest
+from tools._support.panel_online_stream import load_existing_metadata as _load_existing_metadata
+from tools._support.panel_online_stream import stream_incremental_update as _stream_incremental_update
 
 TUSHARE_DAILY_FIELDS = "ts_code,trade_date,open,high,low,close,pre_close,change,pct_chg,vol,amount"
 TUSHARE_PRO_BAR_MAX_ROWS = int(os.getenv("PANEL_TUSHARE_MAX_ROWS", "6000"))
@@ -97,6 +98,7 @@ class _CallLimiter:
 
 
 _CALL_LIMITER = _CallLimiter(TUSHARE_MIN_INTERVAL_SEC)
+_LOG_LOCK = threading.Lock()
 
 
 def _resolve_output_path(raw: str, *, cfg) -> Path:
@@ -183,6 +185,10 @@ def _call_with_retry(operation, *, label: str, token: str):
             if attempt >= TUSHARE_RETRY_ATTEMPTS:
                 break
             delay = min(TUSHARE_RETRY_MAX_DELAY_SEC, TUSHARE_RETRY_DELAY_SEC * (TUSHARE_RETRY_BACKOFF ** (attempt - 1)))
+            message = redact_tushare_error(exc, token=token)
+            _print_update_log(
+                f"{label}失败 · 第 {attempt}/{TUSHARE_RETRY_ATTEMPTS} 次尝试 · {delay:.1f} 秒后重试 · {message}"
+            )
             if delay > 0:
                 time.sleep(delay)
     message = redact_tushare_error(last_error, token=token)
@@ -431,8 +437,131 @@ def _full_build(*, args, cfg, pro, token, stock_rows, columns, output, start_dat
         tmp.unlink(missing_ok=True)
 
 
+def _print_update_log(message: str) -> None:
+    with _LOG_LOCK:
+        print(f"[{datetime.now():%H:%M:%S}] {message}", flush=True)
+
+
+def _report_progress(
+    args,
+    stage: str,
+    *,
+    completed: int = 0,
+    total: int = 0,
+    unit: str = "",
+    last_trade_date: str = "",
+    downloaded_rows: int = 0,
+    current_rows: int = 0,
+    cached: bool = False,
+    saved_to_disk: bool = False,
+) -> None:
+    if not getattr(args, "quiet", False):
+        started = getattr(args, "_progress_started", None)
+        if started is None:
+            started = args._progress_started = time.perf_counter()
+        labels = {
+            "preparing": "开始更新行情",
+            "loading_history": "读取本地历史行情元数据",
+            "catalog": "获取股票列表与交易日历",
+            "downloading": "下载全市场行情",
+            "merging": "合并并整理行情",
+            "writing": "检查行情数据（试运行）" if args.dry_run else "保存行情",
+            "verifying": "校验行情",
+            "publishing": "发布行情目录与最新日期",
+            "completed": "行情更新完成",
+        }
+        message = labels.get(stage, stage)
+        if stage == "downloading":
+            if cached:
+                message = "复用已落盘的全市场行情"
+            percent = completed / total * 100 if total else 0
+            if last_trade_date:
+                date = datetime.strptime(last_trade_date, "%Y%m%d").strftime("%Y-%m-%d")
+                message += f" · {date} · 本日 {current_rows:,} 条 · 累计 {downloaded_rows:,} 条"
+                if saved_to_disk and not cached:
+                    message += " · 已落盘"
+            message += f" · {completed}/{total} 个交易日 ({percent:.1f}%)"
+        elif unit == "rows" and total:
+            message += f" · {completed:,}/{total:,} 行 ({completed / total * 100:.1f}%)"
+        elapsed = time.perf_counter() - started
+        _print_update_log(f"{message} · 已耗时 {elapsed:.1f} 秒")
+    raw_path = getattr(args, "progress_json", "")
+    if not raw_path:
+        return
+    path = Path(raw_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
+    payload = {"stage": stage, "completed": completed, "total": total, "unit": unit, "dry_run": bool(args.dry_run)}
+    if unit == "trade_dates":
+        payload.update(last_trade_date=last_trade_date, downloaded_rows=downloaded_rows)
+    try:
+        tmp.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _download_daily_dates(*, args, pro, token: str, dates: list[str], columns: list[str], cache=None) -> pd.DataFrame:
+    frames: dict[str, pd.DataFrame] = {}
+    downloaded_rows = 0
+    completed = 0
+    workers = _resolve_workers(args.workers, count=max(1, len(dates)))
+    _report_progress(args, "downloading", total=len(dates), unit="trade_dates")
+
+    def fetch(date: str):
+        cached_frame = cache.load(date) if cache is not None else None
+        if cached_frame is not None:
+            return cached_frame, True
+        frame = _daily(pro, trade_date=date, columns=columns, token=token)
+        if cache is not None:
+            cache.save(date, frame)
+        return frame, False
+
+    def record(date: str, result) -> None:
+        nonlocal downloaded_rows, completed
+        frame, cached = result
+        if cache is None:
+            frames[date] = frame
+        completed += 1
+        downloaded_rows += len(frame)
+        _report_progress(
+            args,
+            "downloading",
+            completed=completed,
+            total=len(dates),
+            unit="trade_dates",
+            last_trade_date=date,
+            downloaded_rows=downloaded_rows,
+            current_rows=len(frame),
+            cached=cached,
+            saved_to_disk=cache is not None,
+        )
+
+    if workers <= 1:
+        for date in dates:
+            record(date, fetch(date))
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            date_iterator = iter(dates)
+            futures = {executor.submit(fetch, date): date for date in dates[:workers]}
+            for _ in range(min(workers, len(dates))):
+                next(date_iterator)
+            while futures:
+                done, _ = wait(futures, return_when=FIRST_COMPLETED)
+                for future in sorted(done, key=lambda item: futures[item]):
+                    record(futures.pop(future), future.result())
+                    date = next(date_iterator, None)
+                    if date is not None:
+                        futures[executor.submit(fetch, date)] = date
+    if cache is not None:
+        return cache.read_dates(dates)
+    nonempty = [frames[date] for date in sorted(frames) if not frames[date].empty]
+    return pd.concat(nonempty, ignore_index=True) if nonempty else pd.DataFrame(columns=columns)
+
+
 def update_panel(args: argparse.Namespace):
     started = time.perf_counter()
+    _report_progress(args, "preparing")
     cfg = get_config(reload=True)
     policy = configured_incomplete_ohlcv_policy(cfg)
     output = _resolve_output_path(args.output, cfg=cfg)
@@ -464,12 +593,13 @@ def update_panel(args: argparse.Namespace):
             return fetch(client, token=token, trade_date=date)
 
         return enrich_raw_field(args, output=output, fetch_day=fetch_day, field=field)
-    existing = None
+    existing_columns = None
     manifest = None
     if requested_mode == "incremental" or (
         requested_mode == "auto" and output.is_file() and _manifest_path(output).is_file()
     ):
-        existing, manifest = _load_existing(output, policy=policy)
+        _report_progress(args, "loading_history")
+        existing_columns, manifest = _load_existing_metadata(output)
         mode = "incremental"
     else:
         mode = "full"
@@ -486,13 +616,14 @@ def update_panel(args: argparse.Namespace):
         default_end = datetime.now().strftime("%Y%m%d")
     else:
         default_start = calendar_start
-        default_end = calendar_end
+        default_end = min(calendar_end, datetime.now().strftime("%Y%m%d"))
     start_date = _normalize_date(args.start_date or default_start, field="start_date")
     end_date = _normalize_date(args.end_date or default_end, field="end_date")
     if start_date > end_date:
         raise DataValidationError(f"行情更新起始日期不能晚于截止日期: {start_date} > {end_date}")
     token = resolve_required_tushare_token(cfg=cfg)
     pro = _client(cfg, timeout=resolve_tushare_timeout(args.tushare_timeout), token=token)
+    _report_progress(args, "catalog")
     stock_basic = _stock_basic(pro, token=token)
     stock_rows = _select_tushare_stock_rows(
         stock_basic, include=_parse_include_stock_codes(args.include), stock_limit=max(0, int(args.stock_limit or 0))
@@ -504,58 +635,66 @@ def update_panel(args: argparse.Namespace):
         end_date=calendar_end,
         token=token,
     )
-    if mode == "incremental":
-        columns = list(existing.columns)
+    cache = None
+    dates = []
+    if mode == "incremental" or getattr(args, "full_source", "pro_bar") == "daily":
+        columns = existing_columns if mode == "incremental" else requested_columns
         dates = sorted(
-            {
-                str(value)
-                for value in trade_calendar.loc[trade_calendar["cal_date"].between(start_date, end_date), "cal_date"]
-            }
+            str(value)
+            for value in trade_calendar.loc[
+                trade_calendar["cal_date"].between(start_date, end_date), "cal_date"
+            ].unique()
         )
-        incoming_frames = []
-        workers = _resolve_workers(args.workers, count=max(1, len(dates)))
-        incoming_frames = _fetch_many(
-            dates,
-            lambda date: _daily(pro, trade_date=date, columns=columns, token=token),
-            workers=workers,
-            description="TuShare daily",
-            unit="date",
-            quiet=args.quiet,
-            progress_every=args.progress_every,
-            item_label=str,
-        )
-        incoming = (
-            pd.concat([frame for frame in incoming_frames if not frame.empty], ignore_index=True)
-            if any(not frame.empty for frame in incoming_frames)
-            else pd.DataFrame(columns=columns)
-        )
-        merged = _merge(existing, incoming)
-        del existing, incoming, incoming_frames
-        normalized = _normalize_panel_frame(merged, incomplete_ohlcv_policy=policy)
-        del merged
-        stats = _stats(normalized, incomplete_ohlcv_policy=policy)
-        if stats.duplicate_keys:
-            raise DataValidationError(f"合并后的 Panel 存在重复 stock_code+trade_date: {stats.duplicate_keys}")
-        _atomic_write_frame(normalized, output, dry_run=args.dry_run)
-        del normalized
+        cache = DailyFrameCache(output, columns=columns, fields=TUSHARE_DAILY_FIELDS)
+        incoming = _download_daily_dates(args=args, pro=pro, token=token, dates=dates, columns=columns, cache=cache)
+        _report_progress(args, "merging")
+        if mode == "incremental":
+            stats, verify = _stream_incremental_update(
+                output,
+                incoming,
+                policy=policy,
+                dry_run=args.dry_run,
+                verify=args.verify,
+                progress=lambda stage, **details: _report_progress(args, stage, **details),
+            )
+        else:
+            if args.include or args.stock_limit:
+                included = {str(row["ts_code"]).upper() for row in stock_rows}
+                incoming = incoming.loc[incoming["stock_code"].astype(str).str.upper().isin(included)]
+            if incoming.empty:
+                raise DataSourceError(f"TuShare daily 在 {start_date}~{end_date} 未读取到任何行情")
+            normalized = _normalize_panel_frame(incoming, incomplete_ohlcv_policy=policy)
+            stats = _stats(normalized, incomplete_ohlcv_policy=policy)
+            if stats.duplicate_keys:
+                raise DataValidationError(f"Panel 存在重复 stock_code+trade_date: {stats.duplicate_keys}")
+            _report_progress(args, "writing")
+            _atomic_write_frame(normalized, output, dry_run=args.dry_run)
+            _report_progress(args, "verifying")
+            verify = (
+                verify_panel_parquet(output, incomplete_ohlcv_policy=policy)
+                if args.verify and not args.dry_run
+                else None
+            )
         source = "tushare_daily"
     else:
-        columns = requested_columns
         stats = _full_build(
             args=args,
             cfg=cfg,
             pro=pro,
             token=token,
             stock_rows=stock_rows,
-            columns=columns,
+            columns=requested_columns,
             output=output,
             start_date=start_date,
             end_date=end_date,
         )
         source = "tushare_pro_bar"
-    verify = verify_panel_parquet(output, incomplete_ohlcv_policy=policy) if args.verify and not args.dry_run else None
+        verify = (
+            verify_panel_parquet(output, incomplete_ohlcv_policy=policy) if args.verify and not args.dry_run else None
+        )
     sidecars = None
     if not args.dry_run:
+        _report_progress(args, "publishing")
         sidecars, staged = _stage_sidecars(output, stock_basic, trade_calendar)
         try:
             _publish_sidecars(staged)
@@ -588,6 +727,9 @@ def update_panel(args: argparse.Namespace):
         path = Path(args.json_out)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(result, ensure_ascii=False, indent=2), encoding="utf-8")
+    _report_progress(args, "completed", completed=1, total=1)
+    if cache is not None and not args.dry_run:
+        cache.cleanup(dates)
     return result
 
 
@@ -599,6 +741,8 @@ def build_parser() -> argparse.ArgumentParser:
         choices=("auto", "full", "incremental", "enrich-moneyflow", "enrich-float-share", "enrich-total-share"),
         default="auto",
     )
+    parser.add_argument("--full-source", choices=("pro_bar", "daily"), default="pro_bar")
+    parser.add_argument("--progress-json", default="", help="原子写入实时更新进度 JSON，供维护台轮询。")
     parser.add_argument("--columns", default=",".join(DEFAULT_COLUMNS))
     parser.add_argument("--include", default="")
     parser.add_argument("--stock-limit", type=int, default=0)
@@ -617,7 +761,11 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    result = update_panel(build_parser().parse_args(argv))
+    try:
+        result = update_panel(build_parser().parse_args(argv))
+    except (DataSourceError, DataValidationError, OSError) as exc:
+        print(f"[{datetime.now():%H:%M:%S}] 行情更新失败 · {exc}", file=sys.stderr, flush=True)
+        return 1
     print(
         "panel_online_update_done "
         f"source_table={result['source_table']} mode={result['mode']} "

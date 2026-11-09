@@ -1,10 +1,18 @@
 """Cross-sectional risk-normalized momentum after a quiet trend flag."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -44,9 +52,11 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ma60_lag = by["close"].transform(lambda s: s.shift(20).rolling(60, min_periods=45).mean())
     high20_prior = by["high"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).max())
     high10_prior = by["high"].transform(lambda s: s.shift(1).rolling(10, min_periods=8).max())
-    range_pct = (high-low) / close.replace(0, np.nan)
+    range_pct = (high - low) / close.replace(0, np.nan)
     range_avg = range_pct.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(10, min_periods=8).mean())
-    range_baseline = range_pct.groupby(df["stock_code"], sort=False).transform(lambda s: s.shift(10).rolling(40, min_periods=30).mean())
+    range_baseline = range_pct.groupby(df["stock_code"], sort=False).transform(
+        lambda s: s.shift(10).rolling(40, min_periods=30).mean()
+    )
     vol_avg = by["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean())
     risk_adj = ret60 / (vol60 * np.sqrt(60)).replace(0, np.nan)
     # Complete-date ranks use the entire eligible panel; no cross-date information is used.
@@ -64,7 +74,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     out["range_avg"] = range_avg
     out["range_baseline"] = range_baseline
     out["volume_ratio"] = volume / vol_avg.replace(0, np.nan)
-    out["close_location"] = (close-low) / (high-low).replace(0, np.nan)
+    out["close_location"] = (close - low) / (high - low).replace(0, np.nan)
     out["rs_rank"] = risk_adj.groupby(df["trade_date"], sort=False).rank(pct=True, method="average")
     out["mom_rank"] = ret60.groupby(df["trade_date"], sort=False).rank(pct=True, method="average")
     return out
@@ -74,7 +84,11 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
     long_trend = (out["close"] > out["ma120"]) & (out["ma60"] > out["ma120"]) & (out["ma60"] > out["ma60_lag"])
     strong_momentum = (out["ret60"] > 0.12) & (out["rs_rank"] > 0.78) & (out["mom_rank"] > 0.72)
-    quiet_flag = (out["range_avg"] < out["range_baseline"] * 0.78) & (out["close"] > out["ma20"] * 0.97) & (out["close"] > out["high20_prior"] * 0.91)
+    quiet_flag = (
+        (out["range_avg"] < out["range_baseline"] * 0.78)
+        & (out["close"] > out["ma20"] * 0.97)
+        & (out["close"] > out["high20_prior"] * 0.91)
+    )
     restart = (out["close"] > out["high10_prior"]) & (out["close"] > out["open"]) & (out["close_location"] > 0.68)
     buy = long_trend & strong_momentum & quiet_flag & restart & out["volume_ratio"].between(0.8, 3.2)
     sell = (out["close"] < out["ma20"] * 0.97) | ((out["close"] < out["ma60"]) & (out["ret20"] < -0.04))

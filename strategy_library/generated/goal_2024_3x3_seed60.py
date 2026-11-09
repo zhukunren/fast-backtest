@@ -1,4 +1,5 @@
 """High-long-trend leaders bought on an extreme three-day pullback recovery."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -78,14 +79,18 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     oversold = out["r3_rank"] <= 0.10
     intraday_recovery = (low <= out["prev_close"]) & (close > out["prev_close"]) & (out["r1"] > 0)
     buy = (
-        long_trend
-        & relative_leader
-        & oversold
-        & (close >= out["ma20"])
-        & (close > out["ma10"])
-        & intraday_recovery
-        & (out["close_location"] > 0.85)
-    ).fillna(False).astype(bool)
+        (
+            long_trend
+            & relative_leader
+            & oversold
+            & (close >= out["ma20"])
+            & (close > out["ma10"])
+            & intraday_recovery
+            & (out["close_location"] > 0.85)
+        )
+        .fillna(False)
+        .astype(bool)
+    )
     peak_exit = out["drawdown20"] <= -0.14
     medium_trend_exit = (close < out["ma20"]) & (out["r5"] < 0)
     long_trend_exit = (close < out["ma60"]) & (out["r20"] < 0)

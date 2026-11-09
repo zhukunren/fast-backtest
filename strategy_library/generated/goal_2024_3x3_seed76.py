@@ -1,15 +1,23 @@
 """Expansion-day supply absorption followed by a first high reclaim in growth-board trends."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
     "execution_mode": "panel",
-    "feature_scope": "stock",
+    "feature_scope": "cross_section",
     "name": "goal_2024_3x3_seed76",
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "sort_spec": ["-candidate_priority"],
@@ -77,9 +85,9 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
         & (volume / volume_base.replace(0, np.nan) < 1.2)
     ).fillna(False)
     # Pullback confirmation is restricted to the same expansion event id.
-    prior_contraction = contraction_day.groupby(
-        [df["stock_code"], event_number], sort=False
-    ).transform(lambda s: s.shift(1).rolling(5, min_periods=1).max())
+    prior_contraction = contraction_day.groupby([df["stock_code"], event_number], sort=False).transform(
+        lambda s: s.shift(1).rolling(5, min_periods=1).max()
+    )
     above20 = (close > ma20).where(ma20.notna())
     breadth20_by_date = above20.groupby(df["trade_date"], sort=False).mean().sort_index()
     breadth20 = df["trade_date"].map(breadth20_by_date)

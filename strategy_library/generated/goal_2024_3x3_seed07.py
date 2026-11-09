@@ -1,9 +1,17 @@
 """Price and liquidity proxies for durable growth leadership."""
+
 from __future__ import annotations
 
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -19,7 +27,12 @@ STRATEGY_META = {
     "portfolio_num_i": 3,
 }
 STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
-STRATEGY_DESCRIPTION = {"profile": {"summary": "Long horizon price persistence and controlled pullback with turnover confirmation.", "buy_logic": "Price leadership proxy plus a shallow reset, resumed close strength, and non-extreme volume."}}
+STRATEGY_DESCRIPTION = {
+    "profile": {
+        "summary": "Long horizon price persistence and controlled pullback with turnover confirmation.",
+        "buy_logic": "Price leadership proxy plus a shallow reset, resumed close strength, and non-extreme volume.",
+    }
+}
 
 
 def _features(df: pd.DataFrame) -> pd.DataFrame:
@@ -39,7 +52,9 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     out["peak20"] = g["high"].transform(lambda s: s.rolling(20, min_periods=16).max())
     out["vol20"] = r.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).std())
     out["vol60"] = r.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(60, min_periods=48).std())
-    out["volume_ratio"] = v / g["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean()).replace(0, float("nan"))
+    out["volume_ratio"] = v / g["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean()).replace(
+        0, float("nan")
+    )
     out["close_location"] = (c - l) / (h - l).replace(0, float("nan"))
     out["day_return"] = r
     return out
@@ -50,9 +65,19 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     trend = (out["close"] > out["ma60"]) & (out["ma60"] > out["ma120"])
     persistent = (out["mom_120"] > 0.28) & (out["mom_60"] > 0.10)
     pullback = out["close"] / out["peak20"].replace(0, float("nan"))
-    resumed = (out["close"] > out["ma20"]) & (out["close"] > out["close"].groupby(out["stock_code"], sort=False).shift(1))
+    resumed = (out["close"] > out["ma20"]) & (
+        out["close"] > out["close"].groupby(out["stock_code"], sort=False).shift(1)
+    )
     smooth = out["vol20"] < out["vol60"] * 1.25
-    buy = trend & persistent & pullback.between(0.93, 0.995) & resumed & smooth & out["volume_ratio"].between(0.75, 2.2) & (out["close_location"] > 0.62)
+    buy = (
+        trend
+        & persistent
+        & pullback.between(0.93, 0.995)
+        & resumed
+        & smooth
+        & out["volume_ratio"].between(0.75, 2.2)
+        & (out["close_location"] > 0.62)
+    )
     sell = (out["close"] < out["ma60"] * 0.975) | (out["day_return"] < -0.085)
     out["candidate_priority"] = (
         out["mom_120"].fillna(-1) * 0.70

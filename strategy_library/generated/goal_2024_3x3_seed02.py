@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -50,11 +57,16 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     range_pct = (high - low) / prev_close.replace(0.0, np.nan)
     close_location = (close - low) / (high - low).replace(0.0, np.nan)
     # 前一日吸收：相对成交额放大、下跌幅度有限、收盘处于日内区间上部。
-    absorb = (groups["amount"].shift(1).astype(float) /
-              groups["amount"].transform(lambda x: x.shift(1).rolling(20, min_periods=20).mean()).replace(0.0, np.nan))
+    absorb = groups["amount"].shift(1).astype(float) / groups["amount"].transform(
+        lambda x: x.shift(1).rolling(20, min_periods=20).mean()
+    ).replace(0.0, np.nan)
     prev_ret = groups["close"].shift(1).astype(float) / groups["close"].shift(2).astype(float) - 1.0
-    prev_range = (groups["high"].shift(1).astype(float) - groups["low"].shift(1).astype(float)) / groups["close"].shift(2).astype(float)
-    prev_loc = (groups["close"].shift(1).astype(float) - groups["low"].shift(1).astype(float)) / (groups["high"].shift(1).astype(float) - groups["low"].shift(1).astype(float)).replace(0.0, np.nan)
+    prev_range = (groups["high"].shift(1).astype(float) - groups["low"].shift(1).astype(float)) / groups["close"].shift(
+        2
+    ).astype(float)
+    prev_loc = (groups["close"].shift(1).astype(float) - groups["low"].shift(1).astype(float)) / (
+        groups["high"].shift(1).astype(float) - groups["low"].shift(1).astype(float)
+    ).replace(0.0, np.nan)
     prev_high = groups["high"].shift(1).astype(float)
     out["ret1"] = ret1
     out["ret5"] = ret5
@@ -69,9 +81,14 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     out["prev_range"] = prev_range
     out["prev_loc"] = prev_loc
     out["prev_high"] = prev_high
-    out["priority"] = (ret5 * 0.40 + ret20 * 0.25 + np.log(amt_ratio.clip(lower=0.01)) * 0.08
-                       + np.log(absorb.clip(lower=0.01)) * 0.12 + close_location * 0.10
-                       - range_pct.clip(lower=0.0) * 0.05)
+    out["priority"] = (
+        ret5 * 0.40
+        + ret20 * 0.25
+        + np.log(amt_ratio.clip(lower=0.01)) * 0.08
+        + np.log(absorb.clip(lower=0.01)) * 0.12
+        + close_location * 0.10
+        - range_pct.clip(lower=0.0) * 0.05
+    )
     return out
 
 

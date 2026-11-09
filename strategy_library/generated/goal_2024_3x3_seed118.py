@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -43,9 +50,7 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     down_move = prev_low - low
     plus_dm = up_move.where((up_move > down_move) & (up_move > 0.0), 0.0)
     minus_dm = down_move.where((down_move > up_move) & (down_move > 0.0), 0.0)
-    true_range = pd.concat(
-        [high - low, (high - prev_close).abs(), (low - prev_close).abs()], axis=1
-    ).max(axis=1)
+    true_range = pd.concat([high - low, (high - prev_close).abs(), (low - prev_close).abs()], axis=1).max(axis=1)
     tr14 = true_range.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(14, min_periods=12).sum())
     plus14 = plus_dm.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(14, min_periods=12).sum())
     minus14 = minus_dm.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(14, min_periods=12).sum())
@@ -100,11 +105,7 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
         & (out["close"] > out["ma20"])
         & (out["ma20"] > out["ma50"] * 0.98)
     ).fillna(False)
-    sell = (
-        (out["adx"] < 10.0)
-        | (out["close"] < out["ma20"] * 0.97)
-        | (out["r20"] < -0.08)
-    ).fillna(False)
+    sell = ((out["adx"] < 10.0) | (out["close"] < out["ma20"] * 0.97) | (out["r20"] < -0.08)).fillna(False)
     return buy.astype(bool), sell.astype(bool), out
 
 

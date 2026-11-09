@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -63,8 +70,7 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     out["above20"] = above20
 
     daily = out.groupby("trade_date", sort=True).agg(
-        market_breadth=("above20", "mean"),
-        market_return20=("ret20", "median"),
+        market_breadth=("above20", "mean"), market_return20=("ret20", "median")
     )
     daily["breadth_mean5"] = daily["market_breadth"].rolling(5, min_periods=5).mean()
     daily["breadth_change5"] = daily["market_breadth"] - daily["breadth_mean5"]

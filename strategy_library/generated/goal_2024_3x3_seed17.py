@@ -1,4 +1,5 @@
 """Long-window price discovery breakout with a volatility-aware trailing exit."""
+
 from __future__ import annotations
 
 import pandas as pd

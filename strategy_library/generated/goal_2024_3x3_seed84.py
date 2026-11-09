@@ -1,4 +1,5 @@
 """Accumulation-flow confirmation for range-bound trend leaders."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -52,14 +53,14 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     signed_volume = volume * np.sign(daily_return.fillna(0.0))
     flow20 = signed_volume.groupby(df["stock_code"], sort=False).transform(
         lambda s: s.rolling(20, min_periods=16).sum()
-    ) / volume.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(20, min_periods=16).sum()
-    ).replace(0.0, np.nan)
+    ) / volume.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).sum()).replace(
+        0.0, np.nan
+    )
     flow60 = signed_volume.groupby(df["stock_code"], sort=False).transform(
         lambda s: s.rolling(60, min_periods=45).sum()
-    ) / volume.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(60, min_periods=45).sum()
-    ).replace(0.0, np.nan)
+    ) / volume.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(60, min_periods=45).sum()).replace(
+        0.0, np.nan
+    )
     flow20_lag10 = flow20.groupby(df["stock_code"], sort=False).shift(10)
     volume_mean20_prior = by_stock["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean())
     prior_peak20 = by_stock["close"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).max())

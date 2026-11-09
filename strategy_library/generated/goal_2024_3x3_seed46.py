@@ -1,10 +1,18 @@
 """Stock-local volatility squeeze followed by first confirmed upside expansion."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -39,10 +47,14 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     atr40 = tr.groupby(df["stock_code"], sort=False).transform(lambda s: s.shift(10).rolling(40, min_periods=30).mean())
     daily_range = (high - low) / close.replace(0, np.nan)
     range10 = daily_range.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(10, min_periods=8).mean())
-    range40 = daily_range.groupby(df["stock_code"], sort=False).transform(lambda s: s.shift(10).rolling(40, min_periods=30).mean())
+    range40 = daily_range.groupby(df["stock_code"], sort=False).transform(
+        lambda s: s.shift(10).rolling(40, min_periods=30).mean()
+    )
     close_ret = by["close"].pct_change()
     vol10 = close_ret.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(10, min_periods=8).std())
-    vol40 = close_ret.groupby(df["stock_code"], sort=False).transform(lambda s: s.shift(10).rolling(40, min_periods=30).std())
+    vol40 = close_ret.groupby(df["stock_code"], sort=False).transform(
+        lambda s: s.shift(10).rolling(40, min_periods=30).std()
+    )
     high20 = by["high"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).max())
     prior_high20 = by["high"].transform(lambda s: s.shift(2).rolling(20, min_periods=16).max())
     low20 = by["low"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).min())

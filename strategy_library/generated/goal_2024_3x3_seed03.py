@@ -1,4 +1,5 @@
 """Breadth-confirmed relative strength with controlled pullback entries."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -45,7 +46,9 @@ def _make_features(df: pd.DataFrame) -> pd.DataFrame:
     rolling_high20 = grouped["close"].transform(lambda s: s.rolling(20, min_periods=10).max())
     vol20 = grouped["close"].transform(lambda s: s.pct_change().rolling(20, min_periods=15).std())
     breadth = pd.DataFrame({"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "ret5": r5})
-    market = breadth.groupby("trade_date", sort=False).agg(breadth20=("above20", "mean"), market_ret5=("ret5", "median"))
+    market = breadth.groupby("trade_date", sort=False).agg(
+        breadth20=("above20", "mean"), market_ret5=("ret5", "median")
+    )
     market["breadth_change"] = market["breadth20"] - market["breadth20"].shift(5)
     out["r5"] = r5.to_numpy()
     out["r20"] = r20.to_numpy()

@@ -1,0 +1,12 @@
+[Unit]
+Description=Trading-day market/backtest refresh at 20:00 Asia/Shanghai
+
+[Timer]
+OnCalendar=*-*-* 20:00:00 Asia/Shanghai
+AccuracySec=1s
+RandomizedDelaySec=0
+Persistent=true
+Unit=fast-backtest-daily-refresh.service
+
+[Install]
+WantedBy=timers.target

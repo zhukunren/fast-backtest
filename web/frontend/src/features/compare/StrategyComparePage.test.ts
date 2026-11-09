@@ -3,6 +3,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent } from 'vue'
 
 import type { EnhancedCompareResponse, LibraryCatalogResponse, NetValuePayload } from '../../types/library'
+import BacktestPeriodDialog from '../../components/BacktestPeriodDialog.vue'
+import { workspaceTasks, trackBacktest } from '../../stores/workspaceTasks'
 import StrategyComparePage from './StrategyComparePage.vue'
 
 const libraryApi = vi.hoisted(() => ({
@@ -12,6 +14,12 @@ const libraryApi = vi.hoisted(() => ({
 }))
 
 vi.mock('../../api/strategies', () => libraryApi)
+const backtestApi = vi.hoisted(() => ({
+  startBacktestRun: vi.fn(),
+  fetchBacktestStatus: vi.fn(),
+  loadTrackedStrategyRunId: vi.fn(() => ''),
+}))
+vi.mock('../../api/backtest', () => backtestApi)
 
 const catalog: LibraryCatalogResponse = {
   overview: { total: 2, cached: 2, completed: 2, positive: 2 },
@@ -95,6 +103,7 @@ function mountPage(names = ['alpha', 'beta']) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  workspaceTasks.value = []
   window.history.replaceState({}, '', '/strategies/compare?names=alpha,beta')
   window.sessionStorage.clear()
   libraryApi.fetchLibraryCatalog.mockResolvedValue(catalog)
@@ -103,6 +112,101 @@ beforeEach(() => {
 })
 
 describe('StrategyComparePage', () => {
+  it('submits equal dates for all selected strategies and refreshes comparison after successful completion', async () => {
+    backtestApi.startBacktestRun.mockResolvedValue({
+      ok: true,
+      status: 202,
+      data: { progress: { task_id: 'unified', running: true, total: 2, completed: 0 } },
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '统一区间并回测')!
+      .trigger('click')
+    wrapper.findComponent(BacktestPeriodDialog).vm.$emit('submit', { start_time: '20240101', end_time: '20241231' })
+    await flushPromises()
+    expect(backtestApi.startBacktestRun).toHaveBeenCalledWith({
+      names: ['alpha', 'beta'],
+      date_overrides: {
+        alpha: { start_time: '20240101', end_time: '20241231' },
+        beta: { start_time: '20240101', end_time: '20241231' },
+      },
+    })
+    const requests = libraryApi.fetchLibraryCatalog.mock.calls.length
+    trackBacktest({
+      task_id: 'unified',
+      running: false,
+      total: 2,
+      completed: 2,
+      results: [{ status: 'completed' }, { status: 'completed' }],
+    })
+    await flushPromises()
+    expect(libraryApi.fetchLibraryCatalog.mock.calls.length).toBeGreaterThan(requests)
+    expect(workspaceTasks.value[0]?.href).toContain('task=unified')
+  })
+  it('does not treat an unrelated busy task as an accepted comparison backtest', async () => {
+    backtestApi.startBacktestRun.mockResolvedValue({
+      ok: false,
+      status: 409,
+      data: { progress: { task_id: 'other', running: true } },
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    wrapper.findComponent(BacktestPeriodDialog).vm.$emit('submit', { start_time: '20240101', end_time: '20241231' })
+    await flushPromises()
+    expect(wrapper.findComponent(BacktestPeriodDialog).props('error')).toContain('已有回测任务')
+    expect(workspaceTasks.value).toHaveLength(0)
+  })
+
+  it.each([
+    [0.2, 'metric-up'],
+    [-0.2, 'metric-down'],
+    [0, ''],
+  ])('uses return direction colors for %s and keeps ratios neutral', async (value, tone) => {
+    libraryApi.fetchLibraryCatalog.mockResolvedValue({
+      ...catalog,
+      items: [
+        { ...catalog.items[0], cum_return: value, calmar: 2 },
+        { ...catalog.items[1], cum_return: Number(value) - 0.1, calmar: 1 },
+      ],
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const conclusionValues = wrapper.findAll('.compare-conclusion-grid dd > span')
+    expect(conclusionValues[0].attributes('class') || '').toBe(tone)
+    expect(conclusionValues[1].classes()).toContain('metric-down')
+    expect(conclusionValues[2].classes()).not.toContain('metric-up')
+    expect(conclusionValues[2].classes()).not.toContain('metric-down')
+    const summaryValues = wrapper.find('.compare-summary-card').findAll('.compare-summary-value')
+    expect(summaryValues[0].classes().filter((className) => className.startsWith('metric-'))).toEqual(
+      tone ? [tone] : [],
+    )
+    expect(summaryValues[1].classes()).toContain('metric-down')
+    wrapper.unmount()
+  })
+
+  it.each([2, 3, 4])('lays out %i strategies evenly and puts curves before repeated metrics', async (count) => {
+    const names = ['alpha', 'beta', 'gamma', 'delta'].slice(0, count)
+    libraryApi.fetchLibraryCatalog.mockResolvedValue({
+      ...catalog,
+      items: names.map((name, index) => ({ ...catalog.items[index % 2], name, title: `${name} 策略` })),
+    })
+    libraryApi.fetchLibraryNetValue.mockImplementation(() => Promise.resolve(netValues.alpha))
+    const wrapper = mountPage(names)
+    await flushPromises()
+    expect(wrapper.findAll('.compare-summary-card')).toHaveLength(count)
+    expect(wrapper.get('.compare-summary-grid').attributes('style')).toContain(`--compare-strategy-count: ${count}`)
+    expect(wrapper.findAll('button').filter((button) => /选择策略|调整对比策略/.test(button.text()))).toHaveLength(1)
+    const html = wrapper.html()
+    expect(html.indexOf('id="compare-curves"')).toBeLessThan(html.indexOf('id="compare-summary"'))
+    expect(html.indexOf('id="compare-curves"')).toBeLessThan(html.indexOf('id="compare-score"'))
+    await wrapper.get('.repository-pick-strategies').trigger('click')
+    await flushPromises()
+    expect(wrapper.findAll('.repository-picker-list input:checked')).toHaveLength(count)
+    wrapper.unmount()
+  })
+
   it('selects strategies from the live catalog when opened without names', async () => {
     const wrapper = mountPage([])
     await flushPromises()

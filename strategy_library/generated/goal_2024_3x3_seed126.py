@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 
 STRATEGY_META = {
@@ -155,10 +162,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
     # Three distinct states: expansion, stable range, and no-entry transition/risk states.
     expansion = (out["breadth20"] >= 0.60) & (out["breadth_change5"] > 0.02)
-    stable_range = (
-        out["breadth20"].between(0.28, 0.52)
-        & out["breadth_change5"].between(-0.02, 0.02)
-    )
+    stable_range = out["breadth20"].between(0.28, 0.52) & out["breadth_change5"].between(-0.02, 0.02)
 
     flow_trend = (
         (out["close"] > out["ma60"])
@@ -196,9 +200,11 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     buy = (breakout_entry | range_reversion_entry).fillna(False).astype(bool)
 
     hard_exit = (out["breadth20"] < 0.24) | (out["close"] < out["ma50"] * 0.94)
-    trend_exit = (out["close"] < out["ma30"]) | (
-        (out["close"] < out["ma60"]) & (out["ret20"] < -0.02)
-    ) | (out["close"] < out["peak60_prior"] * 0.85)
+    trend_exit = (
+        (out["close"] < out["ma30"])
+        | ((out["close"] < out["ma60"]) & (out["ret20"] < -0.02))
+        | (out["close"] < out["peak60_prior"] * 0.85)
+    )
     range_exit = (
         ((out["close"] >= out["profit_band"]) & (out["ret3"] < 0.0045))
         | (out["close"] < out["lower_band"] * 0.82)

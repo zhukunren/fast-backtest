@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { NetValuePayload } from '../types/library'
 import NetValueChartPanel from './NetValueChartPanel.vue'
+import { buildDailyReturns } from '../utils/chartDayDetails'
 
 const chartApi = vi.hoisted(() => ({
   init: vi.fn(),
@@ -102,6 +103,121 @@ beforeEach(() => {
 })
 
 describe('NetValueChartPanel', () => {
+  it('shows daily return and exact-day stocks, including flat and missing dates, with safe tooltip text', async () => {
+    const chartDates = ['2025-01-03', '2025-01-06', '2025-01-07']
+    const mock = createChart(chartDates)
+    chartApi.init.mockReturnValue(mock.chart)
+    const wrapper = mount(NetValueChartPanel, {
+      props: {
+        data: { dates: chartDates, net_value: [1.1, 0.99, 1.02] },
+        focusDate: chartDates[0],
+        variant: 'workbench',
+        presentation: 'editorial',
+        showHoldings: true,
+        holdingsLoaded: true,
+        dailyReturns: buildDailyReturns({ dates: ['2025-01-02', ...chartDates], net_value: [1, 1.1, 0.99, 1.02] }, 1),
+        holdings: {
+          dates: chartDates.slice(0, 2),
+          summary_by_date: {},
+          holdings_by_date: {
+            '20250103': [
+              {
+                code: '000001.SZ',
+                name: '<img src=x onerror=alert(1)>',
+                shares: 100,
+                cost_value: 1000,
+                unrealized_pnl: 100,
+              },
+              {
+                code: '000001.SZ',
+                name: '<img src=x onerror=alert(1)>',
+                shares: 200,
+                cost_value: 3000,
+                unrealized_pnl: -60,
+              },
+            ],
+          },
+        },
+      },
+    })
+    await flushPromises()
+    const formatter = fullOption(mock.chart).tooltip.formatter!
+    const first = formatter([{ dataIndex: 0 }])
+    expect(first).toContain('当日涨跌')
+    expect(first).toContain('+10.00%')
+    expect(first).toContain('当日持仓 · 1 只')
+    expect(first).toContain('浮动盈亏（元 / 比例）')
+    expect(first).toContain('+40.00 元')
+    expect(first).toContain('+1.00%')
+    expect(first.match(/data-holding-code="000001.SZ"/g)).toHaveLength(1)
+    expect(first).toContain('&lt;img')
+    expect(first).not.toContain('<img')
+    const flat = formatter([{ dataIndex: 1 }])
+    expect(flat).toContain('-10.00%')
+    expect(flat).toContain('空仓')
+    expect(flat).not.toContain('000001.SZ')
+    expect(formatter([{ dataIndex: 2 }])).toContain('当日持仓数据未提供')
+    wrapper.unmount()
+  })
+
+  it('refreshes the current hover when holdings arrive without changing the pinned date or chart window', async () => {
+    const mock = createChart(dates)
+    chartApi.init.mockReturnValue(mock.chart)
+    const wrapper = mount(NetValueChartPanel, {
+      props: { data: payload, focusDate: '', variant: 'workbench', presentation: 'editorial', showHoldings: true },
+    })
+    await flushPromises()
+    setChartDimensions(wrapper)
+    expect(wrapper.emitted('requestHoldings')).toBeUndefined()
+    mock.zrHandlers.get('mousemove')!({ offsetX: 500, offsetY: 100 })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.emitted('requestHoldings')).toEqual([[false]])
+    const formatter = fullOption(mock.chart).tooltip.formatter!
+    await wrapper.setProps({ holdingsLoading: true })
+    expect(formatter([{ dataIndex: 5 }])).toContain('持仓加载中')
+    mock.chart.setOption.mockClear()
+    mock.chart.dispatchAction.mockClear()
+    await wrapper.setProps({
+      holdingsLoading: false,
+      holdingsLoaded: true,
+      holdings: {
+        dates: [dates[5]!],
+        summary_by_date: {},
+        holdings_by_date: { [dates[5]!]: [{ code: '600000.SH', name: '浦发银行', shares: 100 }] },
+      },
+    })
+    await flushPromises()
+    expect(mock.chart.dispatchAction).toHaveBeenLastCalledWith({ type: 'showTip', seriesIndex: 0, dataIndex: 5 })
+    expect(formatter([{ dataIndex: 5 }])).toContain('浦发银行')
+    expect(mock.chart.setOption).not.toHaveBeenCalled()
+    expect(wrapper.emitted('focusDate')).toBeUndefined()
+    await wrapper.setProps({ holdingsGeneration: 'different-run' })
+    expect(formatter([{ dataIndex: 5 }])).toContain('版本与当前结果不一致')
+    expect(formatter([{ dataIndex: 5 }])).not.toContain('浦发银行')
+    await wrapper.setProps({ holdingsLoaded: false, holdingsError: '加载失败' })
+    expect(formatter([{ dataIndex: 5 }])).toContain('持仓加载失败')
+    await wrapper.get('.chart-inspector-holdings button').trigger('click')
+    expect(wrapper.emitted('requestHoldings')?.at(-1)).toEqual([true])
+    wrapper.unmount()
+  })
+  it('expands mobile chart tools without resetting the selected interaction or curves', async () => {
+    const mock = createChart(dates)
+    chartApi.init.mockReturnValue(mock.chart)
+    const wrapper = mount(NetValueChartPanel, {
+      props: { data: payload, focusDate: dates[0], presentation: 'editorial' },
+    })
+    const toggle = wrapper.get('.chart-mobile-tools-toggle')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    const select = wrapper.findAll('.chart-interaction-modes button')[1]
+    await select.trigger('click')
+    await toggle.trigger('click')
+    await toggle.trigger('click')
+    expect(select.attributes('aria-pressed')).toBe('true')
+    expect(wrapper.get('.chart-interaction-toolbar').classes()).toContain('is-tools-open')
+    wrapper.unmount()
+  })
   it('selects a historical scenario into the existing range statistics and zoom', async () => {
     const scenarioDates = ['2024-01-02', '2024-01-03', '2024-02-08', '2024-02-09']
     const mock = createChart(scenarioDates)
@@ -326,6 +442,13 @@ describe('NetValueChartPanel', () => {
     expect(
       option.tooltip.position([790, 10], null, null, null, { contentSize: [200, 100], viewSize: [800, 500] }),
     ).toEqual([588, 12])
+    const tooltipElement = document.createElement('div')
+    const [, tooltipTop] = option.tooltip.position([100, 150], null, tooltipElement, null, {
+      contentSize: [240, 600],
+      viewSize: [300, 300],
+    })
+    expect(tooltipElement.style.boxSizing).toBe('border-box')
+    expect(Number.parseFloat(tooltipElement.style.maxHeight) + tooltipTop!).toBeLessThanOrEqual(300)
     const defaultYAxis = option.yAxis as {
       min: (axis: { min: number }) => number
       axisLabel: { formatter: (value: number) => string }

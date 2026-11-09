@@ -1,9 +1,17 @@
 """Short-horizon relative-value rebound within medium-term leaders."""
+
 from __future__ import annotations
 
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -16,7 +24,9 @@ STRATEGY_META = {
     "portfolio_num_i": 3,
 }
 STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe": "daily"}
-STRATEGY_META["hypothesis"] = "Short pullbacks in medium-term leaders can rebound; ranking controls relative-value selection."
+STRATEGY_META["hypothesis"] = (
+    "Short pullbacks in medium-term leaders can rebound; ranking controls relative-value selection."
+)
 STRATEGY_META["universe_assumption"] = {"source": "runtime"}
 STRATEGY_DESCRIPTION = {
     "profile": {

@@ -485,7 +485,7 @@ def test_cancellation_authorization_and_worker_completion_are_one_ordered_transa
 
 def test_account_failure_never_starts_task(monkeypatch, request_data):
     monkeypatch.setattr(service, "account_operation", lambda op: {"authenticated": False})
-    with pytest.raises(service.CodexRequestError, match="登录"):
+    with pytest.raises(service.CodexRequestError, match="连接策略研究服务"):
         service.start_run(request_data)
 
 

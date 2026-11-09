@@ -6,12 +6,20 @@ cannot show the exact intraday path, so close-location and recovery thresholds
 are used as a conservative observable proxy. A rising intermediate trend is
 required to avoid treating every falling-knife bounce as accumulation.
 """
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -68,12 +76,16 @@ def _build_signals(df: pd.DataFrame):
     buy = (follow_through & structure & activity & (x["ret20"] > 0.02) & (x["ret60"] > 0.08)).fillna(False)
     sell = (x["close"] < x["ma20"] * 0.96).fillna(False)
     x["priority"] = (
-        1.2 * x["recovery_return"]
-        + 0.45 * x["ret20"]
-        + 0.30 * x["ret60"]
-        + 0.15 * x["close_location"]
-        - 0.22 * x["volatility"]
-    ).replace([np.inf, -np.inf], np.nan).fillna(-1e6)
+        (
+            1.2 * x["recovery_return"]
+            + 0.45 * x["ret20"]
+            + 0.30 * x["ret60"]
+            + 0.15 * x["close_location"]
+            - 0.22 * x["volatility"]
+        )
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(-1e6)
+    )
     return buy, sell, x
 
 

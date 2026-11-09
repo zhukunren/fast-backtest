@@ -1,4 +1,5 @@
 """Breakout retest with a causal, per-stock prior breakout reference."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -94,7 +95,11 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (close >= out["ma20"] * 0.975)
     )
     first_turn = (close > out["prior_local_high2"]) & (out["prior_close"] <= out["prior_local_high2"])
-    buy = (trend & retest_window & structure_holds & first_turn & (out["r1"] > 0) & (out["r2"] > 0)).fillna(False).astype(bool)
+    buy = (
+        (trend & retest_window & structure_holds & first_turn & (out["r1"] > 0) & (out["r2"] > 0))
+        .fillna(False)
+        .astype(bool)
+    )
     structure_failure = close < out["breakout_level"] * 0.965
     moving_average_failure = (close < out["ma20"]) & (out["r2"] < 0)
     peak_failure = out["drawdown_from_peak20"] <= -0.14

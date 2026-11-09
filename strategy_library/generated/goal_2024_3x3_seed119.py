@@ -1,10 +1,18 @@
 """Risk-adjusted smooth-drift selection with a controlled pullback profile."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -43,8 +51,8 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ma10 = by["close"].transform(lambda s: s.rolling(10, min_periods=8).mean())
     ma60 = by["close"].transform(lambda s: s.rolling(60, min_periods=45).mean())
     ma60_lag = by["close"].transform(lambda s: s.shift(10).rolling(60, min_periods=45).mean())
-    abs_move20 = ret1.abs().groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(20, min_periods=16).sum()
+    abs_move20 = (
+        ret1.abs().groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).sum())
     )
     efficiency20 = ret20.abs() / abs_move20.replace(0, np.nan)
     peak20 = by["close"].transform(lambda s: s.rolling(20, min_periods=16).max())

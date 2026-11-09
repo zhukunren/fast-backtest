@@ -1,4 +1,5 @@
 """15-percent expansion, contracted-volume pause, and confirmed secondary launch."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -52,9 +53,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     event_low = low.where(event).groupby(df["stock_code"], sort=False).ffill()
     event_low_by_segment = low.where(~event).groupby([df["stock_code"], event_id], sort=False).cummin()
 
-    volume_mean20_prior = by_stock["volume"].transform(
-        lambda s: s.shift(1).rolling(20, min_periods=15).mean()
-    )
+    volume_mean20_prior = by_stock["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean())
     volume_ratio = volume / volume_mean20_prior.replace(0.0, np.nan)
     previous_volume_ratio = volume_ratio.groupby(df["stock_code"], sort=False).shift(1)
     ma20 = by_stock["close"].transform(lambda s: s.rolling(20, min_periods=18).mean())
@@ -112,9 +111,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (close >= out["event_close"] * 0.97)
     )
     second_launch = (
-        (close > out["prior_high3"])
-        & (out["prior_close"] <= out["prior_high3"])
-        & (out["close_location"] > 0.75)
+        (close > out["prior_high3"]) & (out["prior_close"] <= out["prior_high3"]) & (out["close_location"] > 0.75)
     )
     buy = (market_ok & trend & consolidation & second_launch).fillna(False).astype(bool)
     event_low_break = close < out["event_low"]

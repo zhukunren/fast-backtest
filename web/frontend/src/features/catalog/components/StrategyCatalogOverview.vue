@@ -33,9 +33,9 @@ defineProps<{
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px 22px;
-  margin: 0 0 20px;
-  padding: 12px 0;
+  gap: 6px 18px;
+  margin: 0 0 12px;
+  padding: 8px 0;
   border-block: 1px solid var(--ui-border-subtle);
   color: var(--ui-text-muted);
   font-size: 12px;

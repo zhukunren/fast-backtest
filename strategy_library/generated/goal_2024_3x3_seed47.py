@@ -1,4 +1,5 @@
 """Low-volatility liquid trend continuation after a quiet MA20 consolidation."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -11,9 +12,7 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "stock",
     "name": "goal_2024_3x3_seed47",
-    "required_fields": [
-        "trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "price_columns": ["amount"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
@@ -47,12 +46,8 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     prior_peak20 = grouped["close"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).max())
 
     daily_ret = grouped["close"].pct_change()
-    vol20 = daily_ret.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(20, min_periods=15).std()
-    )
-    vol60 = daily_ret.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(60, min_periods=45).std()
-    )
+    vol20 = daily_ret.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=15).std())
+    vol60 = daily_ret.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(60, min_periods=45).std())
     range_fraction = (high - low) / close.replace(0, np.nan)
     range10 = range_fraction.groupby(df["stock_code"], sort=False).transform(
         lambda s: s.rolling(10, min_periods=8).mean()
@@ -61,8 +56,10 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
         lambda s: s.rolling(30, min_periods=24).mean()
     )
     amount_ma20 = grouped["amount"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean())
-    near_ma20 = ((close / ma20 - 1).abs() <= 0.035).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.shift(1).rolling(10, min_periods=6).max()
+    near_ma20 = (
+        ((close / ma20 - 1).abs() <= 0.035)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(10, min_periods=6).max())
     )
     ret60 = grouped["close"].pct_change(60)
     ret120 = grouped["close"].pct_change(120)
@@ -118,8 +115,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)

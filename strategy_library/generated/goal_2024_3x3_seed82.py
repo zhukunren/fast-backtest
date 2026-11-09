@@ -1,4 +1,5 @@
 """Low-bandwidth trend squeeze release with volume-confirmed breakout."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -44,9 +45,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     r20 = by_stock["close"].pct_change(20)
     r60 = by_stock["close"].pct_change(60)
     r120 = by_stock["close"].pct_change(120)
-    daily_vol = r1.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(20, min_periods=15).std()
-    )
+    daily_vol = r1.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=15).std())
     ma20 = by_stock["close"].transform(lambda s: s.rolling(20, min_periods=20).mean())
     ma60 = by_stock["close"].transform(lambda s: s.rolling(60, min_periods=50).mean())
     ma120 = by_stock["close"].transform(lambda s: s.rolling(120, min_periods=100).mean())
@@ -58,24 +57,20 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     width_baseline60 = bb_width20.groupby(df["stock_code"], sort=False).transform(
         lambda s: s.shift(1).rolling(60, min_periods=45).mean()
     )
-    prior_squeeze_ratio = (bb_width20 / width_baseline60.replace(0.0, np.nan)).groupby(
-        df["stock_code"], sort=False
-    ).shift(1)
+    prior_squeeze_ratio = (
+        (bb_width20 / width_baseline60.replace(0.0, np.nan)).groupby(df["stock_code"], sort=False).shift(1)
+    )
     volume_mean20 = by_stock["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean())
     volume_ratio = volume / volume_mean20.replace(0.0, np.nan)
     prev_close_series = by_stock["close"].shift(1)
     true_range = pd.concat(
         [(high - low), (high - prev_close_series).abs(), (low - prev_close_series).abs()], axis=1
     ).max(axis=1)
-    atr20 = true_range.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(20, min_periods=15).mean()
-    )
+    atr20 = true_range.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=15).mean())
     day_range = (high - low).where((high - low) > 0.0)
     close_location = (close - low) / day_range
     r60_rank = pd.Series(r60, index=df.index).groupby(df["trade_date"], sort=False).rank(pct=True)
-    breadth_data = pd.DataFrame(
-        {"trade_date": df["trade_date"], "above60": (close > ma60).astype(float), "r1": r1}
-    )
+    breadth_data = pd.DataFrame({"trade_date": df["trade_date"], "above60": (close > ma60).astype(float), "r1": r1})
     breadth = breadth_data.groupby("trade_date", sort=False).agg(
         breadth60=("above60", "mean"), median_r1=("r1", "median")
     )

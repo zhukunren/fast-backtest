@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -55,9 +62,7 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     breakout_distance = close / prior_high55 - 1.0
     rebound_distance = close / prior_low20 - 1.0
     above20 = (close > ma20).astype(float)
-    breadth_frame = pd.DataFrame(
-        {"trade_date": df["trade_date"], "above20": above20, "ret1": ret1}
-    )
+    breadth_frame = pd.DataFrame({"trade_date": df["trade_date"], "above20": above20, "ret1": ret1})
     breadth = breadth_frame.groupby("trade_date", sort=True).agg(
         breadth20=("above20", "mean"), median_r1=("ret1", "median")
     )

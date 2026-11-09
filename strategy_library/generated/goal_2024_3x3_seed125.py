@@ -1,10 +1,18 @@
 """Staircase support trend based on persistent higher daily lows."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -43,23 +51,27 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ma60 = by["close"].transform(lambda s: s.rolling(60, min_periods=45).mean())
     ma60_lag = by["close"].transform(lambda s: s.shift(10).rolling(60, min_periods=45).mean())
     low_change = low - by["low"].shift(1)
-    higher_low_count5 = (low_change > 0).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(5, min_periods=5).sum()
+    higher_low_count5 = (
+        (low_change > 0).groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(5, min_periods=5).sum())
     )
     close_change = close - by["close"].shift(1)
-    higher_close_count5 = (close_change > 0).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(5, min_periods=5).sum()
+    higher_close_count5 = (
+        (close_change > 0).groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(5, min_periods=5).sum())
     )
-    lower_low_count3 = (low_change < 0).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(3, min_periods=3).sum()
+    lower_low_count3 = (
+        (low_change < 0).groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(3, min_periods=3).sum())
     )
     vol20 = ret1.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).std())
     vol_mean20 = by["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean())
     volume_ratio = volume / vol_mean20.replace(0, np.nan)
     close_location = (close - low) / (high - low).replace(0, np.nan)
     range_pct = (high - low) / close.replace(0, np.nan)
-    range_mean5 = range_pct.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(5, min_periods=4).mean())
-    range_mean20 = range_pct.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).mean())
+    range_mean5 = range_pct.groupby(df["stock_code"], sort=False).transform(
+        lambda s: s.rolling(5, min_periods=4).mean()
+    )
+    range_mean20 = range_pct.groupby(df["stock_code"], sort=False).transform(
+        lambda s: s.rolling(20, min_periods=16).mean()
+    )
     out["ret5"] = ret5
     out["ret20"] = ret20
     out["ret60"] = ret60

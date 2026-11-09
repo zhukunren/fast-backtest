@@ -1,10 +1,18 @@
 """Long-trend narrow closing-range base with renewed turnover and first breakout."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -51,7 +59,9 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ret60 = by["close"].pct_change(60)
     ret120 = by["close"].pct_change(120)
     vol10 = ret1.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(10, min_periods=8).std())
-    vol40 = ret1.groupby(df["stock_code"], sort=False).transform(lambda s: s.shift(10).rolling(40, min_periods=30).std())
+    vol40 = ret1.groupby(df["stock_code"], sort=False).transform(
+        lambda s: s.shift(10).rolling(40, min_periods=30).std()
+    )
     volume_mean20_prior = by["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean())
     volume_base20 = by["volume"].transform(lambda s: s.shift(5).rolling(20, min_periods=16).mean())
     volume_base5 = by["volume"].transform(lambda s: s.shift(1).rolling(5, min_periods=4).mean())
@@ -119,7 +129,15 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (out["volume_ratio"].between(1.15, 3.5))
     )
     broad = out["breadth20"] > 0.53
-    buy = broad & long_trend & narrow_base & first_up_break & turnover_revival & (out["ret60_rank"] > 0.72) & (out["close_location"] > 0.72)
+    buy = (
+        broad
+        & long_trend
+        & narrow_base
+        & first_up_break
+        & turnover_revival
+        & (out["ret60_rank"] > 0.72)
+        & (out["close_location"] > 0.72)
+    )
     sell = (out["close"] < out["ma20"] * 0.97) | (out["close"] < out["ma60"])
     out["candidate_priority"] = (
         out["ret60_rank"].fillna(0) * 0.28

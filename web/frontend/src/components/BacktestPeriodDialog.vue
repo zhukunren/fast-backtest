@@ -10,6 +10,7 @@ const props = defineProps<{
   end?: string
   pending: boolean
   error?: string
+  requireDates?: boolean
 }>()
 const emit = defineEmits<{ close: []; submit: [dates: { start_time?: string; end_time?: string }] }>()
 const panel = ref<HTMLElement | null>(null),
@@ -51,6 +52,10 @@ function submit() {
   if (props.pending) return
   const start = startDate.value || calendar(props.start),
     end = endDate.value || calendar(props.end)
+  if (props.requireDates && (!start || !end)) {
+    validation.value = '请填写所有策略共同使用的起止日期。'
+    return
+  }
   if (start && end && start > end) {
     validation.value = '起始日期不能晚于截止日期。'
     return
@@ -97,15 +102,23 @@ function keydown(event: KeyboardEvent) {
           <div>
             <p>回测区间</p>
             <h2 id="detail-run-title">回测 {{ title }}</h2>
-            <span>日期留空时使用策略配置区间。</span>
+            <span>{{
+              requireDates
+                ? '所有所选策略将使用相同日期重新回测，其他配置保持各自设置。'
+                : '日期留空时使用策略配置区间。'
+            }}</span>
           </div>
           <button type="button" aria-label="关闭回测窗口" :disabled="pending" @click="emit('close')">
             <X :size="18" />
           </button>
         </header>
         <div class="backtest-dialog-fields">
-          <label><span>起始日期</span><input ref="first" v-model="startDate" type="date" :disabled="pending" /></label
-          ><label><span>截止日期</span><input v-model="endDate" type="date" :disabled="pending" /></label>
+          <label
+            ><span>起始日期</span
+            ><input ref="first" v-model="startDate" type="date" :required="requireDates" :disabled="pending" /></label
+          ><label
+            ><span>截止日期</span><input v-model="endDate" type="date" :required="requireDates" :disabled="pending"
+          /></label>
         </div>
         <p v-if="validation || error" class="backtest-dialog-error" role="alert">
           <UserFacingMessage

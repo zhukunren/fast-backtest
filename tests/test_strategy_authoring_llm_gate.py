@@ -212,6 +212,8 @@ def test_llm_authoring_gate_keeps_contract_tool_and_engine_stages() -> None:
         assert (ROOT / path).is_file()
     assert "tests/test_agent_strategy_backtest_tool.py" in pytest_command
     assert "tests/test_codex_strategy_runtime.py" in pytest_command
+    assert "tests/test_publication_product_panel_contract.py" in pytest_command
+    assert "tests/test_web_strategy_inventory.py" in pytest_command
     assert "tests/test_factor_authoring_tools.py" in pytest_command
     assert "web/tests/test_factor_templates_api.py" in pytest_command
     assert steps[1].display_command == "python -B tests/test_offline_smoke.py"

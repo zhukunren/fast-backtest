@@ -8,6 +8,13 @@ const libraryApi = vi.hoisted(() => ({
   fetchLibraryCatalog: vi.fn(),
   fetchLibraryNetValue: vi.fn().mockResolvedValue({ dates: [], net_value: [] }),
   fetchLibraryDetail: vi.fn().mockResolvedValue({}),
+  fetchLibraryMetrics: vi.fn().mockResolvedValue({}),
+  fetchLibraryHoldingsSummary: vi
+    .fn()
+    .mockResolvedValue({ dates: [], summary_by_date: {}, latest_date: '', latest_holdings_preview: [], summary: {} }),
+  fetchLibraryTradeSummary: vi
+    .fn()
+    .mockResolvedValue({ latest_signals: { buy: { date: '', items: [] }, sell: { date: '', items: [] } } }),
   libraryExportUrl: vi.fn((format: string) => `/api/strategies/export?format=${format}`),
 }))
 
@@ -138,6 +145,67 @@ afterEach(() => {
 })
 
 describe('StrategyLibraryPage catalog workflow', () => {
+  it('keeps saved filters beside search and restores them without leaving the catalog', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const toolbar = wrapper.get('.catalog-workspace-toolbar')
+    expect(toolbar.find('input[type="search"]').exists()).toBe(true)
+    expect(toolbar.find('[aria-label="策略排序"]').exists()).toBe(true)
+    await wrapper.get('input[type="search"]').setValue('alpha')
+    await toolbar.get('.saved-research-toggle').trigger('click')
+    await toolbar.get('.saved-research input').setValue('动量观察')
+    await toolbar.get('.saved-research form').trigger('submit')
+    await wrapper.get('input[type="search"]').setValue('gamma')
+    await toolbar.get('.saved-research li button').trigger('click')
+    expect(strategyTitles(wrapper)).toEqual(['Alpha 动量'])
+    expect(toolbar.find('.saved-research-content').exists()).toBe(false)
+    expect(document.activeElement).toBe(toolbar.get('.saved-research-toggle').element)
+    wrapper.unmount()
+  })
+
+  it('remembers sidebar width and visibility while preserving the selected strategy when collapsed', async () => {
+    let wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('[aria-label="预览 Alpha 动量"]').trigger('click')
+    const separator = wrapper.get('[role="separator"]')
+    await separator.trigger('keydown', { key: 'ArrowLeft' })
+    expect(separator.attributes('aria-valuenow')).toBe('360')
+    await wrapper.get('[aria-label="收起预览侧栏"]').trigger('click')
+    expect(wrapper.find('.repository-research-aside').exists()).toBe(false)
+    expect(wrapper.get('.repository-index-entry.is-expanded').text()).toContain('Alpha 动量')
+    expect(document.activeElement).toBe(wrapper.get('.catalog-preview-toggle').element)
+    await wrapper.get('.catalog-preview-toggle').trigger('click')
+    expect(wrapper.get('.featured-carousel-title').text()).toContain('Alpha 动量')
+    expect(wrapper.get('[role="separator"]').attributes('aria-valuenow')).toBe('360')
+    await wrapper.get('.catalog-preview-toggle').trigger('click')
+    wrapper.unmount()
+    wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.find('.repository-research-aside').exists()).toBe(false)
+    await wrapper.get('[aria-label="预览 Alpha 动量"]').trigger('click')
+    expect(wrapper.get('[role="separator"]').attributes('aria-valuenow')).toBe('360')
+    wrapper.unmount()
+  })
+
+  it('bounds pointer resizing and releases drag listeners when the sidebar is hidden', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    const separator = wrapper.get('[role="separator"]')
+    await separator.trigger('pointerdown', { button: 0, pointerId: 4, clientX: 900 })
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 4, clientX: 500 }))
+    await wrapper.vm.$nextTick()
+    expect(separator.attributes('aria-valuenow')).toBe('440')
+    await separator.trigger('keydown', { key: 'Home' })
+    expect(separator.attributes('aria-valuenow')).toBe('280')
+    await wrapper.get('.catalog-preview-toggle').trigger('click')
+    expect(document.body.style.cursor).toBe('')
+    expect(document.body.style.userSelect).toBe('')
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 4, clientX: 600 }))
+    await wrapper.get('.catalog-preview-toggle').trigger('click')
+    expect(wrapper.get('[role="separator"]').attributes('aria-valuenow')).toBe('280')
+    wrapper.unmount()
+  })
+
   it('shows restored filters while collapsed and removes one without clearing the others', async () => {
     window.history.replaceState({}, '', '/strategies?q=动量&family=momentum&status=completed')
     const wrapper = mountPage()
@@ -167,7 +235,7 @@ describe('StrategyLibraryPage catalog workflow', () => {
     await flushPromises()
     expect(wrapper.find('.repository-research-aside').exists()).toBe(true)
     expect(wrapper.get('.repository-catalog-layout').classes()).not.toContain('is-focused')
-    expect(libraryApi.fetchLibraryNetValue).toHaveBeenCalled()
+    expect(libraryApi.fetchLibraryNetValue).not.toHaveBeenCalled()
 
     await wrapper.get('input[aria-label="加入对比 Alpha 动量"]').setValue(true)
     expect(wrapper.get('.compare-toolbar').text()).not.toContain('回测全部')
@@ -506,7 +574,7 @@ describe('StrategyLibraryPage catalog workflow', () => {
     wrapper.unmount()
   })
 
-  it('expands the live research summary inline and preserves keyboard selection', async () => {
+  it('previews the selected row, expands its summary and preserves keyboard selection', async () => {
     const wrapper = mountPage()
     await flushPromises()
 
@@ -515,7 +583,15 @@ describe('StrategyLibraryPage catalog workflow', () => {
     expect(wrapper.find('.strategy-preview-panel').exists()).toBe(false)
     await firstEntry.trigger('click')
     expect(firstEntry.attributes('aria-expanded')).toBe('true')
-    expect(wrapper.find('.strategy-preview-panel.is-embedded').exists()).toBe(true)
+    expect(wrapper.find('.index-expanded-summary').text()).toBe('质量动量策略')
+    expect(wrapper.get('.featured-carousel-title').text()).toContain('Gamma 质量')
+    expect(wrapper.findAll('.library-result-link')).toHaveLength(3)
+    expect(wrapper.find('.repository-featured-open').exists()).toBe(false)
+    await flushPromises()
+    expect(wrapper.findAll('.preview-performance-grid > div')).toHaveLength(12)
+    expect(wrapper.find('.preview-holdings').exists()).toBe(true)
+    expect(wrapper.find('.preview-signals').exists()).toBe(true)
+    expect(libraryApi.fetchLibraryHoldingsSummary).toHaveBeenCalledWith('gamma', expect.any(AbortSignal))
 
     // Initially Gamma is first in risk_adjusted sort (lowest drawdown)
     expect(wrapper.find('.repository-index-entry.is-expanded').text()).toContain('Gamma 质量')
@@ -543,8 +619,62 @@ describe('StrategyLibraryPage catalog workflow', () => {
     // Escape collapses the inline summary without changing filters.
     window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await flushPromises()
-    expect(wrapper.find('.strategy-preview-panel').exists()).toBe(false)
+    expect(wrapper.find('.index-expanded-summary').exists()).toBe(false)
+    expect(wrapper.find('.featured-carousel-title').exists()).toBe(false)
+    expect(wrapper.get('.repository-filter-summary').text()).toContain('3 个策略符合条件')
 
     wrapper.unmount()
+  })
+  it('offers compact density in index view and resets the preview when filters change', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('[aria-label="紧凑视图"]').trigger('click')
+    expect(wrapper.get('.strategy-index').classes()).toContain('is-compact')
+    expect(wrapper.get('[aria-label="紧凑视图"]').attributes('aria-pressed')).toBe('true')
+    await wrapper.get('button[aria-label="预览 Alpha 动量"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.featured-carousel-title').text()).toContain('Alpha 动量')
+    expect(libraryApi.fetchLibraryNetValue).toHaveBeenCalledWith('alpha', expect.any(AbortSignal))
+    await wrapper.get('input[type="search"]').setValue('gamma')
+    expect(wrapper.find('.featured-carousel-title').exists()).toBe(false)
+    expect(wrapper.find('.index-expanded-summary').exists()).toBe(false)
+    expect(wrapper.get('[aria-label="研究聚焦筛选摘要"]').text()).toContain('搜索：gamma')
+    expect(strategyTitles(wrapper)).toEqual(['Gamma 质量'])
+    wrapper.unmount()
+  })
+  it('keeps one interactive curve beside the selected summary on mobile and on viewport changes', async () => {
+    const media = {
+      matches: true,
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+    }
+    const mediaSpy = vi.spyOn(window, 'matchMedia').mockReturnValue(media as unknown as MediaQueryList)
+    const wrapper = mountPage()
+    try {
+      await flushPromises()
+      expect(wrapper.find('.repository-research-aside').exists()).toBe(false)
+      expect(wrapper.find('.focus-nav-chart').exists()).toBe(false)
+      expect(libraryApi.fetchLibraryNetValue).not.toHaveBeenCalled()
+      await wrapper.get('button[aria-label="预览 Alpha 动量"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.findAll('.focus-nav-chart')).toHaveLength(1)
+      expect(wrapper.get('.index-entry-mobile-chart').text()).toContain('净值预览')
+      expect(libraryApi.fetchLibraryNetValue).toHaveBeenCalledWith('alpha', expect.any(AbortSignal))
+      const onChange = media.addEventListener.mock.calls[0]![1] as (event: MediaQueryListEvent) => void
+      onChange({ matches: false } as MediaQueryListEvent)
+      await flushPromises()
+      expect(wrapper.find('.index-entry-mobile-chart').exists()).toBe(false)
+      expect(wrapper.findAll('.focus-nav-chart')).toHaveLength(1)
+      expect(wrapper.get('.featured-carousel-title').text()).toContain('Alpha 动量')
+      onChange({ matches: true } as MediaQueryListEvent)
+      await flushPromises()
+      expect(wrapper.find('.repository-research-aside').exists()).toBe(false)
+      expect(wrapper.findAll('.focus-nav-chart')).toHaveLength(1)
+      await wrapper.get('button[aria-label="收起预览 Alpha 动量"]').trigger('click')
+      expect(wrapper.find('.focus-nav-chart').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+      mediaSpy.mockRestore()
+    }
   })
 })

@@ -1,4 +1,5 @@
 """Breadth washout recovery with oversold entries in long-term leaders."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -55,7 +56,11 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     day_range = (high - low).where((high - low) > 0.0)
     close_location = (close - low) / day_range
     breadth_source = pd.DataFrame(
-        {"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "above50": (close > ma50).astype(float)}
+        {
+            "trade_date": df["trade_date"],
+            "above20": (close > ma20).astype(float),
+            "above50": (close > ma50).astype(float),
+        }
     )
     breadth = breadth_source.groupby("trade_date", sort=False).agg(
         breadth20=("above20", "mean"), breadth50=("above50", "mean")

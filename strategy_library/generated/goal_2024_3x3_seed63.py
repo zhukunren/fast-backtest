@@ -1,4 +1,5 @@
 """Volume and range contraction before a moderate-gap trend continuation."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -68,12 +69,14 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 
     ret20 = grouped["close"].pct_change(20)
     ret60 = grouped["close"].pct_change(60)
-    prior_ret5 = grouped["close"].pct_change(5).shift(1)
+    prior_ret5 = grouped["close"].transform(lambda s: s.pct_change(5).shift(1))
     above20 = (close > ma20).where(ma20.notna())
     breadth = above20.groupby(df["trade_date"], sort=False).transform("mean")
-    near_ma20_prior = ((close / ma20 - 1.0).between(-0.04, 0.04)).groupby(
-        df["stock_code"], sort=False
-    ).transform(lambda s: s.shift(1).rolling(10, min_periods=5).max())
+    near_ma20_prior = (
+        ((close / ma20 - 1.0).between(-0.04, 0.04))
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(10, min_periods=5).max())
+    )
 
     out["prior_close"] = prior_close
     out["ma5"] = ma5
@@ -150,8 +153,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)

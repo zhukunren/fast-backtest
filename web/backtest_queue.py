@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
+from web.memory_admission import MemoryAdmissionSettings, memory_admission
 from web.progress_state import snapshot_progress, start_progress
 from web.task_coordinator import DEFAULT_EXCLUSIVE_GROUP, SharedProgressState
 from web.task_store import SQLiteTaskStore, _expire_payload
@@ -46,6 +47,7 @@ class WebWorkerSettings:
     timeout_sec: float = 1800.0
     resource_wait_sec: float = 120.0
     kernel_threads: int = 1
+    max_jobs_per_worker: int = 32
 
     @classmethod
     def from_environment(cls) -> "WebWorkerSettings":
@@ -61,6 +63,9 @@ class WebWorkerSettings:
     @classmethod
     def _from_environment(cls, *, default_workers: int, default_memory_mb: int) -> "WebWorkerSettings":
         workers = min(os.cpu_count() or 1, _integer_setting("WEB_BACKTEST_WORKERS", default_workers))
+        uses_swap = MemoryAdmissionSettings.from_environment().swap_budget_bytes > 0
+        if uses_swap:
+            workers = 1
         threads = _integer_setting("WEB_BACKTEST_KERNEL_THREADS", 1)
         return cls(
             workers=max(1, workers),
@@ -71,6 +76,7 @@ class WebWorkerSettings:
             timeout_sec=_positive_setting("WEB_BACKTEST_TIMEOUT_SEC", 1800),
             resource_wait_sec=_positive_setting("WEB_BACKTEST_RESOURCE_WAIT_SEC", 120),
             kernel_threads=min(os.cpu_count() or 1, max(1, threads)) if workers == 1 else 1,
+            max_jobs_per_worker=_integer_setting("WEB_BACKTEST_MAX_JOBS_PER_WORKER", 1 if uses_swap else 32),
         )
 
     def required_memory(self, occupied_slots: int, *, commit_aware: bool) -> tuple[int, int | None]:
@@ -239,6 +245,8 @@ class WebBacktestQueue:
         # With measured commit headroom, reserve the full private allocation
         # budget plus physical startup memory. Windows may page cold memory.
         # Unknown commit retains the full physical-memory admission rule.
+        admission = memory_admission(available_bytes)
+        available_bytes = admission.budget_bytes
         physical, commit = settings.required_memory(0, commit_aware=available_commit is not None)
         if available_bytes is None or available_bytes < physical:
             return None
@@ -259,7 +267,8 @@ class WebBacktestQueue:
             ):
                 connection.commit()
                 return None
-            if (lease.task_id, lease._owner_token) not in owners or len(live) >= settings.workers:
+            worker_limit = 1 if admission.serial_only else settings.workers
+            if (lease.task_id, lease._owner_token) not in owners or len(live) >= worker_limit:
                 connection.commit()
                 return None
             current = next(item for row, item in active if row["task_id"] == lease.task_id)

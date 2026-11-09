@@ -280,7 +280,7 @@ export function useStrategyData(getName: () => string) {
     }
     if (holdingsSummaryResult.status === 'fulfilled') {
       holdingsSummaryPayload.value = holdingsSummaryResult.value
-      holdings.value = projectHoldingsSummary(holdingsSummaryResult.value)
+      if (!fullHoldingsLoaded.value) holdings.value = projectHoldingsSummary(holdingsSummaryResult.value)
     }
 
     const failedSources = [
@@ -350,6 +350,8 @@ export function useStrategyData(getName: () => string) {
     if (currentToken !== loadToken) return
     if (sectionId === 'holdings') {
       await Promise.all([loadFullHoldings(currentToken), loadFullTrades(currentToken)])
+    } else if (sectionId === 'chart') {
+      await loadFullHoldings(currentToken)
     } else if (sectionId === 'details' || sectionId === 'performance') {
       await loadFullTrades(currentToken)
     }

@@ -1,4 +1,5 @@
 """Relative-strength leaders reclaim short-term highs after pullbacks as breadth improves."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -48,9 +49,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 
     above20 = (close > ma20).where(ma20.notna())
     breadth = above20.groupby(df["trade_date"], sort=False).transform("mean")
-    breadth_by_date = pd.to_numeric(
-        breadth.groupby(df["trade_date"], sort=False).first(), errors="coerce"
-    ).sort_index()
+    breadth_by_date = pd.to_numeric(breadth.groupby(df["trade_date"], sort=False).first(), errors="coerce").sort_index()
     breadth_slope5 = df["trade_date"].map(breadth_by_date - breadth_by_date.shift(5))
     ret60_rank = ret60.groupby(df["trade_date"], sort=False).rank(pct=True, method="average")
 
@@ -123,8 +122,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)

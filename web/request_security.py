@@ -12,15 +12,30 @@ from flask import Response, g, jsonify, request
 
 SENSITIVE_API_ENDPOINTS = frozenset(
     {
+        "strategy_assistant.status",
+        "strategy_assistant.conversations",
+        "strategy_assistant.create",
+        "strategy_assistant.detail",
+        "strategy_assistant.message",
+        "strategy_assistant.cancel",
+        "strategy_assistant.files",
+        "strategy_assistant.download",
         "codex_api.status",
         "codex_api.capabilities",
         "codex_api.login",
         "codex_api.runs",
         "codex_api.submit",
         "codex_api.run_detail",
+        "codex_api.remove_run",
         "codex_api.cancel",
-        "codex_api.source",
+        "codex_api.resume",
+        "codex_api.run_config",
         "codex_api.install",
+        "codex_api.conversations",
+        "codex_api.new_conversation",
+        "codex_api.conversation_detail",
+        "codex_api.conversation_message",
+        "codex_api.conversation_cancel",
         "operations_api.client_log",
         "operations_api.log_tail",
         "operations_api.logs",
@@ -51,7 +66,7 @@ _SENSITIVE_CONFIG_TOKENS = frozenset(
 
 
 def authorize_sensitive_request():
-    """Authorize a local-only or token-authenticated sensitive request."""
+    """Authorize access APIs separately from administrator-only maintenance."""
     if request.method == "OPTIONS":
         return None
 
@@ -60,10 +75,14 @@ def authorize_sensitive_request():
         return origin_error
 
     configured_token = str(os.environ.get("WEB_ADMIN_TOKEN") or "")
-    if configured_token:
-        supplied_token = str(request.headers.get("X-Web-Admin-Token") or "")
-        if hmac.compare_digest(supplied_token, configured_token):
-            return None
+    supplied_token = str(request.headers.get("X-Web-Admin-Token") or "")
+    if configured_token and hmac.compare_digest(supplied_token, configured_token):
+        return None
+
+    access_token = "" if request.blueprint == "admin_api" else str(os.environ.get("WEB_ACCESS_TOKEN") or "")
+    if access_token and hmac.compare_digest(str(request.headers.get("X-Web-Access-Token") or ""), access_token):
+        return None
+    if configured_token or access_token:
         return jsonify({"error": "admin_auth_required"}), 401
 
     if os.environ.get("WEB_CODEX_USERS_FILE"):
@@ -80,8 +99,19 @@ def authorize_sensitive_request():
 
 def apply_security_response_headers(response: Response) -> Response:
     """Prevent UI redressing and caching of authenticated operational data."""
-    response.headers["Content-Security-Policy"] = _content_security_policy()
-    response.headers["X-Frame-Options"] = "DENY"
+    allow_same_origin_frame = (
+        request.endpoint == "pages.frontend_asset"
+        and (request.view_args or {}).get("filename") == "portfolio-rules/index.html"
+        and (200 <= response.status_code < 300 or response.status_code == 304)
+        and response.mimetype == "text/html"
+    )
+    if request.endpoint == "strategy_assistant.download" and response.mimetype == "application/octet-stream":
+        response.headers["Content-Security-Policy"] = "sandbox; default-src 'none'"
+    else:
+        response.headers["Content-Security-Policy"] = _content_security_policy(
+            allow_same_origin_frame=allow_same_origin_frame
+        )
+    response.headers["X-Frame-Options"] = "SAMEORIGIN" if allow_same_origin_frame else "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
     if request.blueprint == "admin_api" or request.endpoint in SENSITIVE_API_ENDPOINTS:
@@ -193,7 +223,7 @@ def _origin_source(origin: tuple[str, str, int | None]) -> str:
     return f"{scheme}://{rendered_host}{suffix}"
 
 
-def _content_security_policy() -> str:
+def _content_security_policy(*, allow_same_origin_frame: bool = False) -> str:
     script_sources = ["'self'"]
     connect_sources = ["'self'"]
     image_sources = ["'self'", "data:", "blob:"]
@@ -215,7 +245,7 @@ def _content_security_policy() -> str:
         f"connect-src {' '.join(connect_sources)}",
         f"font-src {' '.join(font_sources)}",
         "form-action 'self'",
-        "frame-ancestors 'none'",
+        "frame-ancestors 'self'" if allow_same_origin_frame else "frame-ancestors 'none'",
         f"img-src {' '.join(image_sources)}",
         "object-src 'none'",
         f"script-src {' '.join(script_sources)}",

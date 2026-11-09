@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -40,14 +47,36 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     intraday_ret = close / open_px.replace(0.0, np.nan) - 1.0
     overnight_ret = open_px / prev_close.replace(0.0, np.nan) - 1.0
     close_ret = close / prev_close.replace(0.0, np.nan) - 1.0
-    intraday_sum5 = intraday_ret.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(5, min_periods=5).sum())
-    intraday_sum20 = intraday_ret.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).sum())
-    intraday_sum60 = intraday_ret.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(60, min_periods=55).sum())
-    overnight_sum20 = overnight_ret.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).sum())
-    total_sum20 = close_ret.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).sum())
-    intraday_positive_share20 = intraday_ret.gt(0.0).groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).mean())
-    intraday_positive_share60 = intraday_ret.gt(0.0).groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(60, min_periods=55).mean())
-    intraday_abs_sum20 = intraday_ret.abs().groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).sum())
+    intraday_sum5 = intraday_ret.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(5, min_periods=5).sum()
+    )
+    intraday_sum20 = intraday_ret.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(20, min_periods=18).sum()
+    )
+    intraday_sum60 = intraday_ret.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(60, min_periods=55).sum()
+    )
+    overnight_sum20 = overnight_ret.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(20, min_periods=18).sum()
+    )
+    total_sum20 = close_ret.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(20, min_periods=18).sum()
+    )
+    intraday_positive_share20 = (
+        intraday_ret.gt(0.0)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda x: x.rolling(20, min_periods=18).mean())
+    )
+    intraday_positive_share60 = (
+        intraday_ret.gt(0.0)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda x: x.rolling(60, min_periods=55).mean())
+    )
+    intraday_abs_sum20 = (
+        intraday_ret.abs()
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda x: x.rolling(20, min_periods=18).sum())
+    )
     intraday_efficiency20 = intraday_sum20 / intraday_abs_sum20.replace(0.0, np.nan)
     ma20 = grouped["close"].transform(lambda x: x.rolling(20, min_periods=20).mean())
     ma60 = grouped["close"].transform(lambda x: x.rolling(60, min_periods=60).mean())
@@ -95,9 +124,7 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
         & (out["ma20"] > out["ma60"])
     ).fillna(False)
     sell = (
-        (out["close"] < out["ma20"] * 0.97)
-        | (out["intraday_sum20"] < -0.02)
-        | (out["total_sum20"] < -0.08)
+        (out["close"] < out["ma20"] * 0.97) | (out["intraday_sum20"] < -0.02) | (out["total_sum20"] < -0.08)
     ).fillna(False)
     return buy.astype(bool), sell.astype(bool), out
 

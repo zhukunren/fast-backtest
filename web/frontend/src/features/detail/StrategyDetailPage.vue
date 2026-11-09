@@ -14,11 +14,14 @@ import {
 } from 'vue'
 import {
   ArrowLeft,
+  ArrowUp,
   Fingerprint,
   GitCompareArrows,
   ChartNoAxesCombined,
   CircleCheck,
   Info,
+  MoreHorizontal,
+  MessageCircle,
   Play,
   RefreshCw,
   ReceiptText,
@@ -36,6 +39,7 @@ import DetailReviewSection from './components/DetailReviewSection.vue'
 import DetailRulesSection from './components/DetailRulesSection.vue'
 import BacktestPeriodDialog from '../../components/BacktestPeriodDialog.vue'
 import { useCompareSelection } from '../catalog/useCompareSelection'
+import { buildDailyReturns } from '../../utils/chartDayDetails'
 
 import { formatPercent, formatPlainNumber, metricTrendClass, normalizeDateKey, readNumber } from './detailFormatters'
 import { useDetailBacktestPolling } from './useDetailBacktestPolling'
@@ -60,11 +64,53 @@ import { STOCK_DRILLDOWN, type StockSelection } from './stockDrilldown'
 const NetValueChartPanel = defineAsyncComponent(() => import('../../components/NetValueChartPanel.vue'))
 const BacktestHistoryPanel = defineAsyncComponent(() => import('./components/BacktestHistoryPanel.vue'))
 const StockDrilldownDrawer = defineAsyncComponent(() => import('./components/StockDrilldownDrawer.vue'))
+const StrategyAssistantPanel = defineAsyncComponent(() => import('./components/StrategyAssistantPanel.vue'))
+const assistantConversationId = new URLSearchParams(window.location.search).get('assistant') || ''
+const assistantOpen = ref(Boolean(assistantConversationId))
+const assistantInterval = ref<{ start: string; end: string } | null>(null)
+const assistantTradeContext = ref('')
 const stockSelection = ref<StockSelection | null>(null)
 
 const props = defineProps<{
   name: string
   returnTo?: string | null
+}>()
+const assistantContext = computed(
+  () =>
+    assistantTradeContext.value ||
+    (assistantInterval.value
+      ? `净值区间 ${assistantInterval.value.start} 至 ${assistantInterval.value.end}`
+      : holdingsState.showcaseFocusDate.value
+        ? `净值日期 ${holdingsState.showcaseFocusDate.value}`
+        : `净值区间 ${performanceState.visibleDateRangeText.value}`),
+)
+function focusAssistantDate(date: string) {
+  handleChartFocusDate(date)
+  assistantTradeContext.value = ''
+}
+function selectAssistantInterval(range: { start: string; end: string } | null) {
+  assistantInterval.value = range
+  assistantTradeContext.value = ''
+}
+function locateAssistantEvidence(target: { kind: 'date' | 'stock'; value: string }) {
+  if (target.kind === 'date') {
+    activeSection.value = 'overview'
+    visitedSections.value.add('overview')
+    handleChartFocusDate(target.value)
+  } else
+    stockSelection.value = {
+      symbol: target.value,
+      date: holdingsState.showcaseFocusDate.value || '',
+      generation: String(dataState.detail.value?.cache_generation_id || ''),
+    }
+}
+async function askAboutTrade() {
+  stockSelection.value = null
+  await nextTick()
+  assistantOpen.value = true
+}
+const emit = defineEmits<{
+  'page-title': [page: { name: string; title: string }]
 }>()
 
 const returnHref = computed(() => safeWorkspaceReturnTarget(props.returnTo ?? null, 'strategies') || '/strategies')
@@ -167,7 +213,6 @@ const DETAIL_SUBSECTIONS: ReadonlyArray<DetailSubsectionNavItem> = [
 const activeSection = ref('overview')
 const visitedSections = ref(new Set(['overview']))
 const activeSubsection = ref<string | null>(null)
-const currentSection = computed(() => DETAIL_SECTIONS.find((section) => section.id === activeSection.value)!)
 const detailViewMode = ref<'simple' | 'advanced'>('advanced')
 const isResearchMode = computed(() => detailViewMode.value === 'advanced')
 
@@ -234,6 +279,12 @@ function setDetailViewMode(mode: 'simple' | 'advanced') {
 
 // 1. Data Composable
 const dataState = useStrategyData(() => props.name)
+watch(
+  () => [dataState.detail.value?.name, dataState.pageTitle.value, props.name] as const,
+  ([name, title, requestedName]) => {
+    if (name && name === requestedName) emit('page-title', { name, title })
+  },
+)
 const definitionOnly = computed(() => dataState.detail.value?.view === 'definition')
 const { selectedNames: comparisonNames, toggle: toggleComparison } = useCompareSelection(
   computed(() => [{ name: props.name, title: dataState.pageTitle.value }]),
@@ -245,6 +296,12 @@ const resultInformation = computed(() => [
   { label: '源码版本', value: String(dataState.detail.value?.catalog_entry?.strategy_version || '—') },
   { label: '结果更新时间', value: dataState.detailCreatedDate.value || '—' },
 ])
+
+function closeMoreActions(event: KeyboardEvent) {
+  const disclosure = event.currentTarget as HTMLDetailsElement
+  disclosure.open = false
+  disclosure.querySelector<HTMLElement>(':scope > summary')?.focus()
+}
 
 // 2. Holdings Composable
 const holdingsState = useStrategyHoldings({
@@ -348,6 +405,12 @@ const showcaseHoldingTargetDate = computed(() => {
   return [...datedHoldings].reverse().find((item) => item.normalized <= target)?.date || datedHoldings[0]?.date || ''
 })
 const canOpenShowcaseHolding = computed(() => Boolean(showcaseHoldingTargetDate.value))
+const chartDailyReturns = computed(() => buildDailyReturns(dataState.netValue.value, 1))
+function loadChartHoldings(retry = false) {
+  if (dataState.fullHoldingsLoaded.value || dataState.fullHoldingsLoading.value) return
+  if (dataState.fullHoldingsError.value && !retry) return
+  void dataState.ensureFullDataForSection('chart')
+}
 
 async function openShowcaseHolding() {
   if (!showcaseHoldingTargetDate.value) return
@@ -647,6 +710,12 @@ provide(STOCK_DRILLDOWN, (symbol, row, source) => {
       '',
   )
   const key = rawDate.replaceAll('-', '').slice(0, 8)
+  assistantTradeContext.value = `${symbol} · ${rawDate} · ${source === 'holdings' ? '持仓' : '成交记录'}：${Object.entries(
+    row,
+  )
+    .slice(0, 16)
+    .map(([key, value]) => `${key}=${String(value)}`)
+    .join('，')}`
   stockSelection.value = {
     symbol,
     generation: generation || '',
@@ -695,21 +764,11 @@ watch(
       <section id="strategy-summary" class="strategy-identity-band" aria-labelledby="strategy-detail-title">
         <div class="repository-title-line">
           <div>
-            <p class="strategy-identity-overline">策略库 / 研究档案</p>
             <h1 id="strategy-detail-title">{{ dataState.pageTitle.value }}</h1>
           </div>
           <div class="research-topbar-actions">
-            <a
-              v-if="!definitionOnly"
-              class="primary-btn command-download"
-              :href="dataState.strategyReportUrl.value"
-              target="_blank"
-              rel="noreferrer"
-              aria-label="查看报告（新窗口）"
-              ><ReceiptText :size="14" />策略报告</a
-            >
             <button
-              class="secondary-btn rerun-command"
+              class="primary-btn rerun-command"
               type="button"
               aria-label="设置回测区间"
               :disabled="backtestActionPending"
@@ -719,33 +778,40 @@ watch(
                 rerunButtonText
               }}
             </button>
-            <span class="research-topbar-secondary" aria-label="其他操作">
-              <details class="repository-result-information">
-                <summary><Fingerprint :size="14" />结果信息</summary>
-                <dl>
-                  <div v-for="item in resultInformation" :key="item.label">
-                    <dt>{{ item.label }}</dt>
-                    <dd>{{ item.value }}</dd>
-                  </div>
-                </dl>
-              </details>
-              <button
-                class="secondary-btn detail-compare-button"
-                :aria-pressed="inComparison"
-                :disabled="!inComparison && comparisonNames.length >= 4"
-                @click="toggleComparison(props.name)"
-              >
-                <GitCompareArrows :size="14" />{{ inComparison ? '移出对比' : '加入对比' }}
-              </button>
-              <button
-                class="secondary-btn icon-btn command-refresh"
-                aria-label="刷新数据"
-                title="刷新数据"
-                @click="handlePageLoad"
-              >
-                <RefreshCw :size="14" />
-              </button>
-            </span>
+            <a
+              v-if="!definitionOnly"
+              class="secondary-btn command-download"
+              :href="dataState.strategyReportUrl.value"
+              target="_blank"
+              rel="noreferrer"
+              aria-label="查看报告（新窗口）"
+              ><ReceiptText :size="14" />策略报告</a
+            >
+            <button
+              class="secondary-btn detail-compare-button"
+              :aria-pressed="inComparison"
+              :disabled="!inComparison && comparisonNames.length >= 4"
+              @click="toggleComparison(props.name)"
+            >
+              <GitCompareArrows :size="14" />{{ inComparison ? '移出对比' : '加入对比' }}
+            </button>
+            <details class="repository-more-actions" @keydown.esc.prevent.stop="closeMoreActions">
+              <summary><MoreHorizontal :size="16" />更多</summary>
+              <div class="repository-more-content">
+                <details class="repository-result-information">
+                  <summary><Fingerprint :size="14" />结果信息</summary>
+                  <dl>
+                    <div v-for="item in resultInformation" :key="item.label">
+                      <dt>{{ item.label }}</dt>
+                      <dd>{{ item.value }}</dd>
+                    </div>
+                  </dl>
+                </details>
+                <button class="secondary-btn command-refresh" type="button" @click="handlePageLoad">
+                  <RefreshCw :size="14" />刷新数据
+                </button>
+              </div>
+            </details>
           </div>
         </div>
         <div class="strategy-identity-meta">
@@ -763,7 +829,6 @@ watch(
             dataState.detail.value.catalog_entry.portfolio_label
           }}</span>
         </div>
-        <p class="strategy-identity-description">{{ dataState.strategyDescription.value }}</p>
         <div
           v-if="dataState.entry.value.error && dataState.detailStatusClass.value === 'status-failed'"
           class="strategy-failure-alert"
@@ -797,16 +862,14 @@ watch(
             :aria-selected="activeSection === section.id"
             :aria-current="activeSection === section.id ? 'location' : undefined"
             :aria-controls="'repository-tab-' + section.id"
+            :title="section.note"
             @click.prevent="scrollToSection(section.id)"
             >{{ section.label }}</a
           >
         </nav>
-        <div class="detail-location-bar">
-          <span
-            ><strong>{{ currentSection.label }}</strong
-            ><span>{{ currentSection.note }}</span></span
-          ><button type="button" @click="returnToSectionTop">回到本页顶部</button>
-        </div>
+        <button class="detail-return-top" type="button" aria-label="回到本页顶部" @click="returnToSectionTop">
+          <ArrowUp :size="14" aria-hidden="true" /><span>页首</span>
+        </button>
       </div>
       <div v-if="dataState.coreDataWarning.value" class="strategy-data-notice warning" role="alert">
         <span>{{ dataState.coreDataWarning.value }}</span>
@@ -868,6 +931,20 @@ watch(
               v-if="dataState.netValue.value?.dates?.length"
               class="showcase-chart-panel"
               :data="performanceState.visibleNetValue.value"
+              :daily-returns="chartDailyReturns"
+              show-holdings
+              :holdings="dataState.holdings.value"
+              :holdings-loaded="dataState.fullHoldingsLoaded.value"
+              :holdings-loading="dataState.fullHoldingsLoading.value"
+              :holdings-error="dataState.fullHoldingsError.value"
+              :holdings-generation="
+                String(
+                  dataState.detail.value?.cache_generation_id ||
+                    dataState.detail.value?.catalog_entry?.cache_generation_id ||
+                    dataState.detail.value?.run_id ||
+                    '',
+                )
+              "
               :baseline-value="performanceState.activeRange.value === 'all' ? 1 : null"
               :focus-date="holdingsState.showcaseFocusDate.value"
               title="策略净值走势"
@@ -877,8 +954,10 @@ watch(
               variant="workbench"
               :show-summary="false"
               presentation="editorial"
-              @focus-date="handleChartFocusDate"
+              @focus-date="focusAssistantDate"
+              @analysis-range="selectAssistantInterval"
               @full-range="performanceState.setActiveRange('all')"
+              @request-holdings="loadChartHoldings"
             >
               <template #range-controls
                 ><button
@@ -990,6 +1069,20 @@ watch(
           /></template>
         </section>
       </div>
+      <Teleport to="body">
+        <button
+          class="strategy-ai-launcher"
+          type="button"
+          aria-label="打开 AI 助手"
+          aria-haspopup="dialog"
+          :aria-expanded="assistantOpen"
+          :tabindex="assistantOpen ? -1 : 0"
+          @click="assistantOpen = true"
+        >
+          <MessageCircle :size="20" aria-hidden="true" />
+          <span>AI 助手</span>
+        </button>
+      </Teleport>
     </template>
     <BacktestPeriodDialog
       :open="runDialogOpen"
@@ -1001,8 +1094,25 @@ watch(
       @close="runDialogOpen = false"
       @submit="submitDetailRun"
     />
-    <StockDrilldownDrawer :name="props.name" :selection="stockSelection" @close="stockSelection = null" />
+    <StockDrilldownDrawer
+      :name="props.name"
+      :selection="stockSelection"
+      @close="stockSelection = null"
+      @ask="askAboutTrade"
+    />
+    <StrategyAssistantPanel
+      v-if="assistantOpen"
+      :key="props.name"
+      :name="props.name"
+      :title="dataState.pageTitle.value"
+      :generation="String(dataState.detail.value?.cache_generation_id || '')"
+      :conversation-id="assistantConversationId"
+      :context="assistantContext"
+      @locate="locateAssistantEvidence"
+      @close="assistantOpen = false"
+    />
   </section>
 </template>
 
 <style src="./strategy-repository-detail.css"></style>
+<style src="./components/strategy-assistant-launcher.css"></style>

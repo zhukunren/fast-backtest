@@ -1,4 +1,5 @@
 """Liquidity expansion with accelerating price trend."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -56,7 +57,9 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     out["ma60"] = grouped["close"].transform(lambda s: s.rolling(60, min_periods=45).mean())
     amount_avg = grouped["amount"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean())
     out["amount_ratio"] = amount / amount_avg.replace(0, float("nan"))
-    out["amount_trend"] = amount_avg / grouped["amount"].transform(lambda s: s.shift(1).rolling(60, min_periods=40).mean()).replace(0, float("nan"))
+    out["amount_trend"] = amount_avg / grouped["amount"].transform(
+        lambda s: s.shift(1).rolling(60, min_periods=40).mean()
+    ).replace(0, float("nan"))
     out["close"] = close
     out["high"] = df["high"].astype(float)
     return out

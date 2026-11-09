@@ -292,6 +292,44 @@ def test_resident_workers_reuse_slots_and_emit_input_order(owner, monkeypatch):
     assert owner.slot_count() == 0
 
 
+@pytest.mark.parametrize("max_jobs", [1, 2])
+def test_worker_recycling_releases_process_before_readmission_and_keeps_all_results(owner, monkeypatch, max_jobs):
+    created = []
+    settings = WebWorkerSettings(workers=1, max_jobs_per_worker=max_jobs)
+
+    class Worker:
+        def __init__(self, *, slot, **kwargs):
+            assert all(worker.closed for worker in created)
+            self.slot = slot
+            self.name = ""
+            self.jobs = []
+            self.closed = False
+            created.append(self)
+
+        def submit(self, name, *_args):
+            self.name = name
+            self.jobs.append(name)
+
+        def poll(self, _timeout):
+            return {"name": self.name, "status": "completed", "duration_sec": 0.01}
+
+        def close(self, *, force=False):
+            self.closed = True
+
+    monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: 32 * 1024**3)
+    names = ["alpha", "beta", "gamma", "delta", "epsilon"]
+    lease = owner.enqueue(names, settings)
+    library_queue_runtime.run_queued_library_task(
+        owner=owner, lease=lease, names=names, dates={}, windows={}, settings=settings, worker_factory=Worker
+    )
+    progress = owner.get(lease.task_id)
+    assert progress["status"] == "completed"
+    assert [item["name"] for item in progress["results"]] == names
+    assert len(created) == (len(names) + max_jobs - 1) // max_jobs
+    assert all(len(worker.jobs) <= max_jobs and worker.closed for worker in created)
+    assert owner.slot_count() == 0
+
+
 def test_cancellation_stops_owned_workers_before_releasing_exclusion(owner, monkeypatch):
     entered = threading.Event()
     cleaned = threading.Event()
@@ -405,10 +443,33 @@ def test_internal_parallelism_requires_an_explicit_single_outer_worker(monkeypat
         WebWorkerSettings.from_environment()
 
 
-@pytest.mark.parametrize("name", ["WEB_BACKTEST_WORKERS", "WEB_BACKTEST_QUEUE_CAPACITY", "WEB_BACKTEST_KERNEL_THREADS"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "WEB_BACKTEST_WORKERS",
+        "WEB_BACKTEST_QUEUE_CAPACITY",
+        "WEB_BACKTEST_KERNEL_THREADS",
+        "WEB_BACKTEST_MAX_JOBS_PER_WORKER",
+    ],
+)
 def test_fractional_worker_limits_are_rejected(monkeypatch, name):
     monkeypatch.setenv(name, "1.5")
     with pytest.raises(ValueError, match="integer"):
+        WebWorkerSettings.from_environment()
+
+
+def test_swap_workers_default_to_one_job_and_allow_explicit_reuse(monkeypatch):
+    monkeypatch.delenv("WEB_BACKTEST_MAX_JOBS_PER_WORKER", raising=False)
+    monkeypatch.setenv("WEB_BACKTEST_SWAP_BUDGET_MB", "0")
+    assert WebWorkerSettings.from_environment().max_jobs_per_worker == 32
+    monkeypatch.setenv("WEB_BACKTEST_SWAP_BUDGET_MB", "1536")
+    settings = WebWorkerSettings.from_environment()
+    assert settings.max_jobs_per_worker == 1
+    assert settings.workers == 1
+    monkeypatch.setenv("WEB_BACKTEST_MAX_JOBS_PER_WORKER", "2")
+    assert WebWorkerSettings.from_environment().max_jobs_per_worker == 2
+    monkeypatch.setenv("WEB_BACKTEST_MAX_JOBS_PER_WORKER", "0")
+    with pytest.raises(ValueError, match="positive"):
         WebWorkerSettings.from_environment()
 
 

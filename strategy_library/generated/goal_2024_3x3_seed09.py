@@ -1,4 +1,5 @@
 """Market breadth conditioned second-leg continuation after pullbacks."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -47,8 +48,10 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     # Cross-sectional state is computed over the complete date panel from same-day prices.
     above20 = (close > ma20).where(ma20.notna())
     breadth = above20.groupby(df["trade_date"], sort=False).transform("mean")
-    pullback = ((close / ma20 - 1).between(-0.06, 0.035)).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.shift(1).rolling(8, min_periods=3).max()
+    pullback = (
+        ((close / ma20 - 1).between(-0.06, 0.035))
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(8, min_periods=3).max())
     )
     out["ma5"] = ma5
     out["ma10"] = ma10
@@ -72,11 +75,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
     market_ok = out["breadth"] > 0.581
-    trend = (
-        (out["close"] > out["ma20"])
-        & (out["ma20"] > out["ma60"])
-        & (out["close"] > out["ma5"])
-    )
+    trend = (out["close"] > out["ma20"]) & (out["ma20"] > out["ma60"]) & (out["close"] > out["ma5"])
     rebound = (out["close"] > out["prior_high5"]) & (out["ret20"] > 0.04)
     quality_confirm = (out["close_location"] > 0.75) & out["volume_ratio"].between(1.0, 3.5)
     buy = market_ok & trend & out["had_pullback"].fillna(False) & rebound & quality_confirm
@@ -98,8 +97,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)

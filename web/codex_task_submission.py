@@ -10,16 +10,22 @@ from web.codex_runtime_port import CodexRequestError, CodexRuntimePort, pending_
 
 
 def start_run(
-    data: object, *, principal: CodexPrincipal = OPERATOR, resume_from: str | None = None, runtime: CodexRuntimePort
+    data: object,
+    *,
+    principal: CodexPrincipal = OPERATOR,
+    resume_from: str | None = None,
+    runtime: CodexRuntimePort,
+    conversation_id=None,
+    on_start=None,
+    context_provider=None,
 ) -> dict:
     if not principal.operator:
         # User identities can be provisioned and tested before execution is
         # isolated. Never route them through the existing trusted worker.
         raise CodexRequestError("当前账号暂不能创建策略任务，请联系管理员。", 503)
-    state = runtime.state("codex-" + "0" * 32)
-    from web.codex_isolation_lifecycle import reconcile_pending_sandboxes
-
-    reconcile_pending_sandboxes(state.task_store, "codex-run:")
+    execution_mode = os.environ.get("WEB_CODEX_EXECUTION_MODE", "native").strip()
+    if execution_mode not in {"native", "project"}:
+        raise CodexRequestError("WEB_CODEX_EXECUTION_MODE 必须为 native 或 project", 503)
     try:
         request = normalize_request(data)
     except (ValueError, TypeError, OverflowError) as exc:
@@ -30,9 +36,17 @@ def start_run(
             raise CodexRequestError("托管模型认证尚未完成上线验收，不能使用本机操作者登录提供托管策略服务。", 503)
         account = runtime.account_operation("status")
         if not account.get("authenticated"):
-            raise CodexRequestError("请先登录本机 Codex 账号", 409)
+            raise CodexRequestError("请先连接策略研究服务", 409)
+        if execution_mode == "project" and not request["model"]:
+            request["model"] = next((m["id"] for m in account["models"] if m.get("default")), "")
         if request["model"] and request["model"] not in {m["id"] for m in account["models"]}:
             raise CodexRequestError("当前账号不支持所选模型")
+    if conversation_id is not None and not callable(on_start):
+        raise CodexRequestError("对话关联无效")
+    state = runtime.state("codex-" + "0" * 32)
+    from web.codex_isolation_lifecycle import reconcile_pending_sandboxes
+
+    reconcile_pending_sandboxes(state.task_store, "codex-run:")
     task_id = "codex-" + uuid4().hex
     lease = runtime.state(task_id).start_task(total=request["iterations"], task_id=task_id)
     if lease is None:
@@ -45,8 +59,10 @@ def start_run(
             cancellation_requested=False,
             owner_id=principal.user_id,
             artifact_storage_version=2,
-            public_contract_version="web-strategy-authoring-v1",
-            execution_backend="isolated_preview",
+            public_contract_version="web-project-authoring-v1"
+            if execution_mode == "project"
+            else "web-strategy-authoring-v1",
+            execution_backend="trusted_project" if execution_mode == "project" else "isolated_preview",
             resume_thread_id=None if resumed is None else resumed["thread_id"],
             resume_task_id=resume_from,
             **(
@@ -55,7 +71,13 @@ def start_run(
                 else {}
             ),
         )
-        thread = threading.Thread(target=runtime.execute_run, args=(lease, request), daemon=True, name=task_id)
+        if conversation_id is not None:
+            on_start(conversation_id, task_id, request)
+            lease.update_metadata(conversation_id=conversation_id)
+        execution_kwargs = {"context_provider": context_provider} if context_provider is not None else {}
+        thread = threading.Thread(
+            target=runtime.execute_run, args=(lease, request), kwargs=execution_kwargs, daemon=True, name=task_id
+        )
         thread.start()
     except Exception as exc:
         runtime.finish(lease, "failed", error=str(exc))

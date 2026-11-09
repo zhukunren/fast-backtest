@@ -1,4 +1,5 @@
 """Close-location volume accumulation with medium and long trend persistence."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -53,12 +54,8 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     daily_range = (high - low).where((high - low) > 0.0)
     money_flow_multiplier = ((2.0 * close - high - low) / daily_range).clip(-1.0, 1.0)
     money_flow_volume = money_flow_multiplier.fillna(0.0) * volume
-    volume_sum20 = volume.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(20, min_periods=16).sum()
-    )
-    volume_sum60 = volume.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(60, min_periods=45).sum()
-    )
+    volume_sum20 = volume.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).sum())
+    volume_sum60 = volume.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(60, min_periods=45).sum())
     flow_volume20 = money_flow_volume.groupby(df["stock_code"], sort=False).transform(
         lambda s: s.rolling(20, min_periods=16).sum()
     )
@@ -111,10 +108,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (out["ma120_slope20"] > -0.005)
     )
     accumulation = (
-        (out["cmf20"] > 0.10)
-        & (out["cmf60"] > 0.04)
-        & (out["cmf20_change10"] > 0.03)
-        & (out["cmf60_rank"] >= 0.70)
+        (out["cmf20"] > 0.10) & (out["cmf60"] > 0.04) & (out["cmf20_change10"] > 0.03) & (out["cmf60_rank"] >= 0.70)
     )
     leadership = (out["r20"] > 0.02) & (out["r60"] > 0.08) & (out["r60_rank"] >= 0.70)
     buy = (market_ok & long_trend & accumulation & leadership).fillna(False).astype(bool)

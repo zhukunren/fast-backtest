@@ -1,10 +1,18 @@
 """Limit-up continuation after a short, orderly consolidation."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -12,7 +20,10 @@ STRATEGY_META = {
     "feature_scope": "stock",
     "name": "goal_2024_3x3_seed12",
     "hypothesis": "Stocks that hit their board-specific daily price limit and then consolidate briefly may continue when they reclaim short-term resistance with strong closes.",
-    "universe_assumption": {"source": "runtime", "filters": {"description": "Main, ChiNext, STAR and Beijing A-share listings as provided by runtime."}},
+    "universe_assumption": {
+        "source": "runtime",
+        "filters": {"description": "Main, ChiNext, STAR and Beijing A-share listings as provided by runtime."},
+    },
     "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
@@ -47,13 +58,12 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
         lambda s: s.shift(1).rolling(6, min_periods=1).max()
     )
     recent_age = limit_up.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.shift(1).rolling(6, min_periods=1).apply(
-            lambda x: (len(x) - 1 - np.where(x.astype(bool))[0][-1]) if np.any(x) else 99,
-            raw=True,
-        )
+        lambda s: s.shift(1)
+        .rolling(6, min_periods=1)
+        .apply(lambda x: (len(x) - 1 - np.where(x.astype(bool))[0][-1]) if np.any(x) else 99, raw=True)
     )
-    prior_limit_close = close.where(limit_up).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.ffill().shift(1)
+    prior_limit_close = (
+        close.where(limit_up).groupby(df["stock_code"], sort=False).transform(lambda s: s.ffill().shift(1))
     )
     prior_high5 = grouped["high"].transform(lambda s: s.shift(1).rolling(5, min_periods=4).max())
     prior_high3 = grouped["high"].transform(lambda s: s.shift(1).rolling(3, min_periods=3).max())
@@ -93,7 +103,16 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     continuation = (out["close"] > out["prior_high3"]) & (out["close"] > out["open"])
     structure = (out["close"] > out["ma10"]) & (out["ma10"] > out["ma20"] * 0.98)
     momentum = out["ret1"].between(0.02, 0.09) & out["ret5"].between(-0.01, 0.20)
-    buy = event & orderly_pause & holds_event_gain & continuation & structure & momentum & (out["close_loc"] > 0.82) & out["volume_ratio"].between(1.0, 3.5)
+    buy = (
+        event
+        & orderly_pause
+        & holds_event_gain
+        & continuation
+        & structure
+        & momentum
+        & (out["close_loc"] > 0.82)
+        & out["volume_ratio"].between(1.0, 3.5)
+    )
     sell = (out["close"] < out["ma5"] * 0.985) | (out["close"] < out["ma10"] * 0.94) | (out["ret5"] > 0.08)
     out["candidate_priority"] = (
         out["ret20"].fillna(-1) * 0.55

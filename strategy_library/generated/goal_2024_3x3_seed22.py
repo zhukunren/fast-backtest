@@ -1,4 +1,5 @@
 """Improving breadth and persistent relative strength with peak-pullback protection."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -43,9 +44,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ma50 = by_stock["close"].transform(lambda s: s.rolling(50, min_periods=50).mean())
     prior_peak18 = by_stock["close"].transform(lambda s: s.rolling(18, min_periods=12).max().shift(1))
     # Breadth uses all names in the supplied eligible panel and same-day information only.
-    breadth_src = pd.DataFrame(
-        {"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "return5": r5}
-    )
+    breadth_src = pd.DataFrame({"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "return5": r5})
     breadth = breadth_src.groupby("trade_date", sort=False).agg(
         breadth20=("above20", "mean"), median_return5=("return5", "median")
     )

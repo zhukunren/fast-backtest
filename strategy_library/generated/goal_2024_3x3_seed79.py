@@ -1,10 +1,18 @@
 """Mean-reversion reclaim after a recent overextension within a strong trend."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -54,9 +62,10 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     prior_volume_max5 = by["volume"].transform(lambda s: s.shift(1).rolling(5, min_periods=4).max())
     prior_range10_low = by["low"].transform(lambda s: s.shift(1).rolling(10, min_periods=8).min())
     extension = ((close / ma20.replace(0, np.nan) - 1) > 0.12) | (ret5 > 0.14)
-    recent_extension = extension.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.shift(1).rolling(10, min_periods=1).max()
-    ) > 0
+    recent_extension = (
+        extension.groupby(df["stock_code"], sort=False).transform(lambda s: s.shift(1).rolling(10, min_periods=1).max())
+        > 0
+    )
     above20 = (close > ma20).where(ma20.notna())
     breadth_by_date = above20.groupby(df["trade_date"], sort=False).mean().sort_index()
     breadth20 = df["trade_date"].map(breadth_by_date)
@@ -109,10 +118,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (out["ma10_gap"] < 0.05)
         & (out["ret3"] < 0.04)
     )
-    volume_fade = (
-        (out["volume_decay_vs_recent_max"] < 0.70)
-        & (out["volume_ratio"] < 1.05)
-    )
+    volume_fade = (out["volume_decay_vs_recent_max"] < 0.70) & (out["volume_ratio"] < 1.05)
     first_reclaim = (
         (out["close"] > out["ma5"])
         & (out["prior_close"] <= out["prior_ma5"])

@@ -25,6 +25,7 @@ from web.library_worker_contract import (
     encode_message,
     parse_message,
 )
+from web.task_lease import TaskLeaseBinding
 
 
 def _exit_worker(code: int) -> None:
@@ -94,12 +95,30 @@ def _read_commands(commands: queue.Queue[WorkerCommand]) -> None:
                 _exit_worker(1)
 
 
-def main() -> None:
-    commands: queue.Queue[WorkerCommand] = queue.Queue(maxsize=2)
-    threading.Thread(target=_read_commands, args=(commands,), daemon=True).start()
-    setup = commands.get()
-    if not isinstance(setup, WorkerSetup):
-        raise WorkerProtocolError("worker setup must be the first message")
+def _watch_lease(binding: TaskLeaseBinding, stop: threading.Event) -> None:
+    from web.task_store import SQLiteTaskStore
+
+    try:
+        store = SQLiteTaskStore(binding.state_db, lease_timeout_sec=binding.lease_timeout_sec)
+    except Exception:
+        _exit_worker(1)
+        return
+    while not stop.wait(min(1.0, binding.lease_timeout_sec / 4)):
+        try:
+            active = store.is_active_owner(
+                state_key=binding.state_key, owner_token=binding.owner_token, task_id=binding.task_id
+            )
+        except Exception:
+            # An unreadable owner cannot authorize continued computation.
+            _exit_worker(1)
+            return
+        if not active:
+            print("Web strategy worker stopped: task lease inactive", flush=True)
+            _exit_worker(1)
+            return
+
+
+def _serve(setup: WorkerSetup, commands: queue.Queue[WorkerCommand]) -> None:
     print(f"Web strategy worker initializing pid={os.getpid()}", flush=True)
     faulthandler.dump_traceback_later(30)
     from app.runtime_host import RuntimeHost
@@ -157,11 +176,46 @@ def main() -> None:
                         "duration_sec": 0.0,
                         "publication_required": True,
                     }
+                    # Failed sessions need the same one-time reclamation as
+                    # successful jobs before this resident worker is reused.
+                    gc.collect()
                 message = WorkerResult.from_run_result(job, result)
                 path = job.result_path
                 temporary = path.with_suffix(".tmp")
                 temporary.write_text(encode_message(message), encoding="utf-8")
                 temporary.replace(path)
+
+
+def _reap_children() -> None:
+    """Release inherited log handles before a graceful worker exit."""
+    import psutil
+
+    children = psutil.Process().children(recursive=True)
+    for child in reversed(children):
+        try:
+            child.kill()
+        except psutil.NoSuchProcess:
+            pass
+    _, alive = psutil.wait_procs(children, timeout=5)
+    if any(child.is_running() and child.status() != psutil.STATUS_ZOMBIE for child in alive):
+        raise RuntimeError("Web strategy worker descendants could not be reaped")
+
+
+def main() -> None:
+    commands: queue.Queue[WorkerCommand] = queue.Queue(maxsize=2)
+    threading.Thread(target=_read_commands, args=(commands,), daemon=True).start()
+    setup = commands.get()
+    if not isinstance(setup, WorkerSetup):
+        raise WorkerProtocolError("worker setup must be the first message")
+    stop = threading.Event()
+    threading.Thread(target=_watch_lease, args=(setup.binding, stop), daemon=True).start()
+    try:
+        _serve(setup, commands)
+    finally:
+        stop.set()
+        # Once the parent exits Windows cannot kill its former tree by PID.
+        # Reap children while ownership can still be established here.
+        _reap_children()
 
 
 if __name__ == "__main__":

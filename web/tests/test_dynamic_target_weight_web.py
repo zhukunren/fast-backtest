@@ -278,7 +278,7 @@ def test_dynamic_reference_is_a_local_web_catalog_entry_without_slots(dynamic_re
     assert entry["portfolio_engine"] == "target_weight"
     assert entry["portfolio_mode"] == "target_weight"
     assert entry["is_dynamic_target_weight"] is True
-    assert entry["portfolio_label"] == "动态目标仓位"
+    assert entry["portfolio_label"] == "动态目标权重"
     assert entry["top_n"] is None
     assert entry["portfolio_num_j"] is None
     assert entry["portfolio_num_i"] is None

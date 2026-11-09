@@ -1,4 +1,5 @@
 """Market breadth conditioned pullback continuation with short-horizon rank priority."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -44,8 +45,10 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 
     above20 = (close > ma20).where(ma20.notna())
     breadth = above20.groupby(df["trade_date"], sort=False).transform("mean")
-    pullback = ((close / ma20 - 1).between(-0.06, 0.035)).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.shift(1).rolling(8, min_periods=3).max()
+    pullback = (
+        ((close / ma20 - 1).between(-0.06, 0.035))
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(8, min_periods=3).max())
     )
 
     out["ma5"] = ma5
@@ -88,8 +91,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)

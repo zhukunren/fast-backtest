@@ -1,10 +1,18 @@
 """Two-sleeve priority-ranked strategy with capped gap leaders and slow low-vol breakouts."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -53,12 +61,16 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ret20 = by["close"].pct_change(20)
     ret60 = by["close"].pct_change(60)
     ret120 = by["close"].pct_change(120)
-    path60 = close.groupby(df["stock_code"], sort=False).diff().abs().groupby(
-        df["stock_code"], sort=False
-    ).transform(lambda s: s.rolling(60, min_periods=45).sum())
+    path60 = (
+        close.groupby(df["stock_code"], sort=False)
+        .diff()
+        .abs()
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.rolling(60, min_periods=45).sum())
+    )
     efficiency60 = abs(close - by["close"].shift(60)) / path60.replace(0, np.nan)
     vol40 = ret1.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(40, min_periods=32).std())
-    tr = pd.concat([(high-low), (high-prior_close).abs(), (low-prior_close).abs()], axis=1).max(axis=1)
+    tr = pd.concat([(high - low), (high - prior_close).abs(), (low - prior_close).abs()], axis=1).max(axis=1)
     atr20 = tr.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).mean())
     volume_mean = by["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean())
     volume_std = by["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).std())

@@ -1,4 +1,5 @@
 """V59 gap-continuation baseline with a capped extension above the 20-day average."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -54,9 +55,11 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 
     above20 = (close > ma20).where(ma20.notna())
     breadth = above20.groupby(df["trade_date"], sort=False).transform("mean")
-    pullback_zone = ((close / ma20 - 1).between(-0.07, 0.025)).groupby(
-        df["stock_code"], sort=False
-    ).transform(lambda s: s.shift(1).rolling(10, min_periods=5).max())
+    pullback_zone = (
+        ((close / ma20 - 1).between(-0.07, 0.025))
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(10, min_periods=5).max())
+    )
     volume_ma20 = grouped["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean())
     volume_ratio = volume / volume_ma20.replace(0, np.nan)
     amount_ma20_prior = grouped["amount"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean())
@@ -130,8 +133,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)

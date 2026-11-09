@@ -21,6 +21,10 @@
       "sha256": "4776cf8a1990383169481ad89709491cd56dd1b77afc67e29a7401372ab9d650"
     },
     {
+      "path": "web/strategy_library/codex_12e8bc2e83eb49999c33ce8d171bb1b7/strategy.py",
+      "sha256": "952fc1fbc89a956000d92d8dda22c25a1e8ec82491baa551017e2cc28c93be2a"
+    },
+    {
       "path": "web/strategy_library/codex_2021_now_breadth_rotation_leaders_3x2/strategy.py",
       "sha256": "1848583be316839fcecf885d234efb78c2e6cf3259696d69059431f8cf731c29"
     },

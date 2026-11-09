@@ -1,4 +1,5 @@
 """Market breadth and pullback continuation confirmed by five-day net fund flow."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -12,8 +13,15 @@ STRATEGY_META = {
     "feature_scope": "cross_section",
     "name": "goal_2024_3x3_seed28",
     "required_fields": [
-        "trade_date", "stock_code", "open", "high", "low", "close", "volume",
-        "amount", "net_mf_amount",
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "net_mf_amount",
     ],
     "price_columns": ["amount", "net_mf_amount"],
     "sort_spec": ["-candidate_priority"],
@@ -49,8 +57,10 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 
     above20 = (close > ma20).where(ma20.notna())
     breadth = above20.groupby(df["trade_date"], sort=False).transform("mean")
-    pullback = ((close / ma20 - 1).between(-0.06, 0.035)).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.shift(1).rolling(8, min_periods=3).max()
+    pullback = (
+        ((close / ma20 - 1).between(-0.06, 0.035))
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(8, min_periods=3).max())
     )
 
     # Unit conversion: 10k CNY / k CNY = multiply the numerator by 10.
@@ -59,9 +69,12 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     net_flow_ratio_5 = net_flow_ratio.groupby(df["stock_code"], sort=False).transform(
         lambda s: s.rolling(5, min_periods=5).sum()
     )
-    net_flow_positive_days5 = (net_flow_ratio > 0).astype(float).groupby(
-        df["stock_code"], sort=False
-    ).transform(lambda s: s.rolling(5, min_periods=5).sum())
+    net_flow_positive_days5 = (
+        (net_flow_ratio > 0)
+        .astype(float)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.rolling(5, min_periods=5).sum())
+    )
     volume_ma20 = grouped["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean())
     volume_ratio = df["volume"].astype(float) / volume_ma20.replace(0, np.nan)
 
@@ -109,8 +122,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)

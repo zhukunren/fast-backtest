@@ -6,7 +6,8 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from web.cache_generation import WebCacheSnapshot
-from web.library_curves import get_library_daily_holdings, get_library_trades
+from web.library_cache import _resolve_library_cache_snapshot
+from web.library_curves import get_library_daily_holdings, get_library_positions, get_library_trades
 
 _TRADE_PREVIEW_DATE_KEYS: tuple[str, ...] = (
     "日期",
@@ -122,6 +123,37 @@ def _build_latest_signal_summary(records: Any, columns: Any) -> dict[str, Any]:
     return {"missing_code": False, "buy": summarize_column(buy_column), "sell": summarize_column(sell_column)}
 
 
+def _build_latest_signal_summary_from_positions(payload: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    groups = payload.get("records") if isinstance(payload, Mapping) else None
+    if not isinstance(groups, list):
+        return None
+    signal_rows: list[dict[str, Any]] = []
+    for group in groups:
+        records = group.get("records") if isinstance(group, Mapping) else None
+        if not isinstance(records, list):
+            continue
+        for row in records:
+            if not isinstance(row, Mapping):
+                continue
+            direction = str(row.get("direction") or "").strip().casefold()
+            if direction not in {"buy", "sell", "买入", "卖出"}:
+                continue
+            date = row.get("trade_date") or row.get("date")
+            if not _signal_date_key(date):
+                continue
+            signal_rows.append(
+                {
+                    "stock_code": row.get("stock_code"),
+                    "stock_name": row.get("stock_name"),
+                    "buy_date": date if direction in {"buy", "买入"} else "",
+                    "sell_date": date if direction in {"sell", "卖出"} else "",
+                }
+            )
+    if not signal_rows:
+        return None
+    return _build_latest_signal_summary(signal_rows, ["stock_code", "stock_name", "buy_date", "sell_date"])
+
+
 def _record_date_sort_key(row: Mapping[str, Any], date_keys: Sequence[str]) -> str:
     values = [
         str(row[key]).strip()
@@ -185,7 +217,11 @@ def summarize_trades_payload(
             execution_records, limit=preview_limit, date_keys=execution_date_keys
         ),
         "order_records_preview": _preview_records(order_records, limit=preview_limit, date_keys=execution_date_keys),
-        "latest_signals": _build_latest_signal_summary(records, payload.get("columns")),
+        "latest_signals": (
+            payload.get("latest_signals")
+            if isinstance(payload.get("latest_signals"), Mapping)
+            else _build_latest_signal_summary(records, payload.get("columns"))
+        ),
         "summary": {
             "record_count": len(records) if isinstance(records, list) else 0,
             "execution_record_count": (len(execution_records) if isinstance(execution_records, list) else 0),
@@ -266,8 +302,21 @@ def summarize_daily_holdings_payload(
 
 
 def get_library_trades_summary(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
     payload = get_library_trades(name, snapshot=snapshot)
-    return summarize_trades_payload(payload)
+    summary = summarize_trades_payload(payload)
+    if summary is None:
+        return None
+    if isinstance(payload, Mapping) and isinstance(payload.get("latest_signals"), Mapping):
+        summary["latest_signals_date_kind"] = "signal"
+        return summary
+    position_signals = _build_latest_signal_summary_from_positions(get_library_positions(name, snapshot=snapshot))
+    if position_signals is not None:
+        summary["latest_signals"] = position_signals
+        summary["latest_signals_date_kind"] = "signal"
+    else:
+        summary["latest_signals_date_kind"] = "trade"
+    return summary
 
 
 def get_library_daily_holdings_summary(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:

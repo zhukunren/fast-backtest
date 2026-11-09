@@ -1,4 +1,5 @@
 """Gap/pullback continuation ranked with lightweight volatility-risk adjustment."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -68,11 +69,11 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     range_size = (high - low).where((high - low) > 0)
     close_location = (close - low) / range_size
 
-    vol40 = daily_return.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(40, min_periods=30).std()
-    )
-    abs_path60 = daily_return.abs().groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(60, min_periods=50).sum()
+    vol40 = daily_return.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(40, min_periods=30).std())
+    abs_path60 = (
+        daily_return.abs()
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.rolling(60, min_periods=50).sum())
     )
     efficiency60 = ret60 / abs_path60
 
@@ -116,9 +117,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     )
     moderate_gap = out["gap_return"].between(0.005, 0.045)
     strong_intraday = (
-        (out["close_price"] > out["open_price"])
-        & (out["intraday_return"] > 0.005)
-        & (out["close_location"] > 0.75)
+        (out["close_price"] > out["open_price"]) & (out["intraday_return"] > 0.005) & (out["close_location"] > 0.75)
     )
     resumed = (out["close_price"] > out["ma5"]) & (out["close_price"] > out["prior_high5"])
     buy = (

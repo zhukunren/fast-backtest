@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ArrowLeft, CheckCircle2, RefreshCw } from '@lucide/vue'
+import { AlertTriangle, ArrowLeft, ChevronDown, Info, RefreshCw } from '@lucide/vue'
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { fetchFactorDailyIc, fetchFactorDetail, fetchFactorExposures, fetchFactorLayers } from '../../api/factors'
 import type {
@@ -13,8 +13,10 @@ import type {
 import { safeWorkspaceReturnTarget } from '../../app/researchRoutes'
 import FactorSeriesChart from './components/FactorSeriesChart.vue'
 import FactorStatusBadge from './components/FactorStatusBadge.vue'
+import { decayTrendLabel, factorAvailability, factorMetric as metric, neutralizationLabel } from './factorPresentation'
 
 const props = defineProps<{ name: string }>()
+const emit = defineEmits<{ 'page-title': [payload: { name: string; title: string }] }>()
 type DetailTab = 'overview' | 'ic' | 'decay' | 'layers' | 'exposures' | 'contract' | 'validity' | 'generations'
 
 const detail = ref<FactorDetailResponse | null>(null)
@@ -25,7 +27,8 @@ const loading = ref(true)
 const resourceLoading = ref(false)
 const error = ref('')
 const resourceError = ref('')
-const activeTab = ref<DetailTab>('overview')
+const activeTab = ref<DetailTab>(readDetailTab())
+const recordsOpen = ref(['contract', 'validity', 'generations'].includes(activeTab.value))
 const selectedHorizon = ref<number | null>(null)
 let detailRequest = 0
 let resourceRequest = 0
@@ -36,12 +39,16 @@ const tabs: Array<{ id: DetailTab; label: string }> = [
   { id: 'decay', label: '衰减' },
   { id: 'layers', label: '分层' },
   { id: 'exposures', label: '暴露' },
-  { id: 'contract', label: '合同' },
-  { id: 'validity', label: '有效性' },
-  { id: 'generations', label: 'Generations' },
+  { id: 'contract', label: '研究合同' },
+  { id: 'validity', label: '有效性检查' },
+  { id: 'generations', label: '结果版本' },
 ]
 
+const researchTabs = tabs.slice(0, 5)
+const recordTabs = tabs.slice(5)
+const isRecordTab = computed(() => recordTabs.some((tab) => tab.id === activeTab.value))
 const item = computed(() => detail.value?.item ?? null)
+const availability = computed(() => (item.value ? factorAvailability(item.value) : null))
 const dailyHorizons = computed(() =>
   [
     ...new Set([
@@ -81,9 +88,18 @@ const returnHref = computed(
   () => safeWorkspaceReturnTarget(new URLSearchParams(window.location.search).get('returnTo'), 'factors') || '/factors',
 )
 
-function metric(value: number | null | undefined, percent = false): string {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '--'
-  return percent ? `${(value * 100).toFixed(2)}%` : value.toFixed(3)
+function readDetailTab(): DetailTab {
+  const tab = new URLSearchParams(window.location.search).get('tab')
+  return ['overview', 'ic', 'decay', 'layers', 'exposures', 'contract', 'validity', 'generations'].includes(tab || '')
+    ? (tab as DetailTab)
+    : 'overview'
+}
+
+function syncDetailTab() {
+  if (window.location.pathname.replace(/\/$/, '') !== `/factors/${encodeURIComponent(props.name)}`) return
+  const tab = readDetailTab()
+  recordsOpen.value = ['contract', 'validity', 'generations'].includes(tab)
+  void selectTab(tab)
 }
 
 function layerEdge(analysis: FactorLayerHorizonAnalysis, edge: 'high' | 'low') {
@@ -108,6 +124,7 @@ async function loadDetail() {
     const response = await fetchFactorDetail(name)
     if (!isCurrent()) return
     detail.value = response
+    if (response.item) emit('page-title', { name, title: response.item.title })
     selectedHorizon.value = response.item?.objective_horizon ?? null
   } catch (cause) {
     if (isCurrent()) error.value = cause instanceof Error ? cause.message : '因子详情加载失败'
@@ -122,6 +139,11 @@ async function selectTab(tab: DetailTab) {
   const detailVersion = detailRequest
   const name = props.name
   activeTab.value = tab
+  if (['contract', 'validity', 'generations'].includes(tab)) recordsOpen.value = true
+  const url = new URL(window.location.href)
+  if (tab === 'overview') url.searchParams.delete('tab')
+  else url.searchParams.set('tab', tab)
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
   resourceError.value = ''
   resourceLoading.value = false
   if (loading.value || !item.value) return
@@ -157,12 +179,15 @@ async function selectTab(tab: DetailTab) {
 watch(
   () => props.name,
   () => {
-    activeTab.value = 'overview'
+    activeTab.value = readDetailTab()
+    recordsOpen.value = ['contract', 'validity', 'generations'].includes(activeTab.value)
     void loadDetail()
   },
   { immediate: true },
 )
+window.addEventListener('popstate', syncDetailTab)
 onBeforeUnmount(() => {
+  window.removeEventListener('popstate', syncDetailTab)
   ++detailRequest
   ++resourceRequest
 })
@@ -193,15 +218,35 @@ onBeforeUnmount(() => {
         </button>
       </header>
 
+      <section
+        v-if="availability"
+        class="factor-availability"
+        :class="{ 'needs-attention': item.status !== 'ready' || item.classification === 'Invalid' }"
+        aria-label="研究结果可用性"
+      >
+        <Info v-if="item.status === 'ready' && item.classification !== 'Invalid'" :size="18" aria-hidden="true" />
+        <AlertTriangle v-else :size="18" aria-hidden="true" />
+        <div>
+          <strong>{{ availability.title }}</strong>
+          <p>{{ availability.reason }}</p>
+          <p>{{ availability.next }}</p>
+          <details v-if="item.diagnostics.length" class="factor-diagnostics">
+            <summary>查看检查详情</summary>
+            <ul>
+              <li v-for="reason in item.diagnostics" :key="reason">{{ reason }}</li>
+            </ul>
+          </details>
+        </div>
+      </section>
       <div class="factor-evidence-banner">
-        <CheckCircle2 :size="17" aria-hidden="true" />
-        <span>{{ item.static_universe_limitation }}</span>
+        <AlertTriangle :size="17" aria-hidden="true" />
+        <span>静态股票池限制：结果基于固定股票快照，未控制幸存者偏差，不具备时点股票池证据。</span>
       </div>
 
       <dl class="factor-metric-strip">
         <div>
           <dt>目标周期</dt>
-          <dd>{{ item.objective_horizon ?? '--' }} 日</dd>
+          <dd>{{ item.objective_horizon === null ? '未生成' : `${item.objective_horizon} 日` }}</dd>
         </div>
         <div>
           <dt>Mean RankIC</dt>
@@ -223,7 +268,34 @@ onBeforeUnmount(() => {
 
       <nav class="factor-tabs" aria-label="因子详情视图">
         <button
-          v-for="tab in tabs"
+          v-for="tab in researchTabs"
+          :key="tab.id"
+          type="button"
+          :class="{ 'is-active': activeTab === tab.id }"
+          :aria-current="activeTab === tab.id ? 'page' : undefined"
+          @click="selectTab(tab.id)"
+        >
+          {{ tab.label }}
+        </button>
+        <button
+          type="button"
+          class="factor-records-toggle"
+          :class="{ 'is-active': isRecordTab }"
+          :aria-expanded="recordsOpen"
+          aria-controls="factor-research-record-tabs"
+          @click="recordsOpen = !recordsOpen"
+        >
+          研究记录<ChevronDown :size="13" />
+        </button>
+      </nav>
+      <nav
+        v-show="recordsOpen"
+        id="factor-research-record-tabs"
+        class="factor-tabs factor-record-tabs"
+        aria-label="研究记录"
+      >
+        <button
+          v-for="tab in recordTabs"
           :key="tab.id"
           type="button"
           :class="{ 'is-active': activeTab === tab.id }"
@@ -246,7 +318,15 @@ onBeforeUnmount(() => {
         <dl class="factor-definition-grid">
           <div>
             <dt>方向</dt>
-            <dd>{{ detail?.run_contract?.factor_direction === -1 ? '数值越低越优' : '数值越高越优' }}</dd>
+            <dd>
+              {{
+                detail?.run_contract?.factor_direction === -1
+                  ? '数值越低越优'
+                  : detail?.run_contract?.factor_direction === 1
+                    ? '数值越高越优'
+                    : '未生成'
+              }}
+            </dd>
           </div>
           <div>
             <dt>股票池范围</dt>
@@ -258,7 +338,7 @@ onBeforeUnmount(() => {
           </div>
           <div>
             <dt>中性化</dt>
-            <dd>{{ item.neutralization_state }}</dd>
+            <dd>{{ neutralizationLabel(item.neutralization_state) }}</dd>
           </div>
           <div>
             <dt>有效日期</dt>
@@ -266,7 +346,9 @@ onBeforeUnmount(() => {
           </div>
           <div>
             <dt>研究窗口</dt>
-            <dd>{{ item.evaluation_window.start_date || '--' }} 至 {{ item.evaluation_window.end_date || '--' }}</dd>
+            <dd>
+              {{ item.evaluation_window.start_date || '未生成' }} 至 {{ item.evaluation_window.end_date || '未生成' }}
+            </dd>
           </div>
           <div>
             <dt>源码版本</dt>
@@ -292,7 +374,7 @@ onBeforeUnmount(() => {
           :records="dailyRecords"
           :horizon="selectedHorizon"
           field="rank_ic"
-          :label="`${selectedHorizon ?? '--'} 日每日 RankIC 序列`"
+          :label="`${selectedHorizon ?? '未生成'} 日每日 RankIC 序列`"
         />
         <div class="factor-table-wrap compact">
           <table class="factor-table">
@@ -310,10 +392,10 @@ onBeforeUnmount(() => {
               <tr v-for="record in dailyRecords" :key="`${record.trade_date}-${record.horizon}`">
                 <td>{{ record.trade_date }}</td>
                 <td>{{ record.horizon }}</td>
-                <td>{{ record.count ?? '--' }}</td>
+                <td>{{ record.count ?? '未生成' }}</td>
                 <td>{{ metric(record.ic) }}</td>
                 <td>{{ metric(record.rank_ic) }}</td>
-                <td>{{ record.missing_reason || '--' }}</td>
+                <td>{{ record.missing_reason || '无' }}</td>
               </tr>
             </tbody>
           </table>
@@ -321,26 +403,32 @@ onBeforeUnmount(() => {
       </section>
 
       <section v-else-if="activeTab === 'decay'" class="factor-detail-section">
-        <h2>Horizon 衰减</h2>
+        <h2>周期衰减</h2>
         <dl v-if="decaySummary" class="factor-definition-grid factor-analysis-summary">
           <div>
             <dt>参考周期</dt>
-            <dd>{{ decaySummary.reference_horizon ?? '--' }} 日</dd>
+            <dd>{{ decaySummary.reference_horizon ?? '未生成' }} 日</dd>
           </div>
           <div>
             <dt>峰值周期</dt>
-            <dd>{{ decaySummary.peak_mean_rank_ic_horizon ?? '--' }} 日</dd>
+            <dd>{{ decaySummary.peak_mean_rank_ic_horizon ?? '未生成' }} 日</dd>
           </div>
           <div>
             <dt>趋势</dt>
-            <dd>{{ decaySummary.rank_ic_trend || '--' }}</dd>
+            <dd>{{ decayTrendLabel(decaySummary.rank_ic_trend) }}</dd>
           </div>
           <div>
             <dt>半保留周期</dt>
-            <dd>{{ decaySummary.estimated_half_retention_horizon?.toFixed(1) ?? '--' }} 日</dd>
+            <dd>{{ decaySummary.estimated_half_retention_horizon?.toFixed(1) ?? '未生成' }} 日</dd>
           </div>
         </dl>
-        <p v-if="decaySummary?.label" class="factor-analysis-note">{{ decaySummary.label }}</p>
+        <p v-if="decaySummary?.label" class="factor-analysis-note">
+          相对保留率以最短评价周期为参考，仅用于标签诊断，不代表策略半衰期。
+        </p>
+        <details v-if="decaySummary?.label" class="factor-diagnostics">
+          <summary>原始产物说明</summary>
+          <p>{{ decaySummary.label }}</p>
+        </details>
         <div class="factor-table-wrap compact">
           <table class="factor-table">
             <thead>
@@ -445,7 +533,7 @@ onBeforeUnmount(() => {
                 <td>{{ row.trade_date }}</td>
                 <td>{{ row.horizon }}</td>
                 <td>{{ row.layer }}</td>
-                <td>{{ row.count ?? '--' }}</td>
+                <td>{{ row.count ?? '未生成' }}</td>
                 <td>{{ metric(row.equal_weight_return, true) }}</td>
               </tr>
             </tbody>
@@ -455,7 +543,7 @@ onBeforeUnmount(() => {
 
       <section v-else-if="activeTab === 'exposures'" class="factor-detail-section">
         <h2>暴露与中性化</h2>
-        <p class="factor-section-status">{{ exposures?.status || item.neutralization_state }}</p>
+        <p class="factor-section-status">{{ neutralizationLabel(exposures?.status || item.neutralization_state) }}</p>
         <dl v-if="exposureSummary" class="factor-definition-grid factor-analysis-summary">
           <div>
             <dt>拟合日期</dt>
@@ -520,10 +608,10 @@ onBeforeUnmount(() => {
             </thead>
             <tbody>
               <tr v-for="row in exposures.daily" :key="String(row.trade_date)">
-                <td>{{ row.trade_date || '--' }}</td>
-                <td>{{ row.status || '--' }}</td>
-                <td>{{ row.candidate_samples ?? '--' }}</td>
-                <td>{{ row.fitted_samples ?? '--' }}</td>
+                <td>{{ row.trade_date || '未生成' }}</td>
+                <td>{{ typeof row.status === 'string' ? neutralizationLabel(row.status) : '未生成' }}</td>
+                <td>{{ row.candidate_samples ?? '未生成' }}</td>
+                <td>{{ row.fitted_samples ?? '未生成' }}</td>
                 <td>{{ metric(typeof row.r_squared === 'number' ? row.r_squared : null) }}</td>
                 <td>{{ metric(typeof row.residual_std === 'number' ? row.residual_std : null) }}</td>
               </tr>
@@ -533,7 +621,7 @@ onBeforeUnmount(() => {
       </section>
 
       <section v-else-if="activeTab === 'contract'" class="factor-detail-section">
-        <h2>RunContract</h2>
+        <h2>研究合同</h2>
         <pre>{{ JSON.stringify(detail?.run_contract || {}, null, 2) }}</pre>
       </section>
 
@@ -543,17 +631,17 @@ onBeforeUnmount(() => {
       </section>
 
       <section v-else class="factor-detail-section">
-        <h2>Generations</h2>
+        <h2>结果版本</h2>
         <ul class="factor-generation-list">
           <li v-for="generation in detail?.generations || []" :key="generation">
             <code>{{ generation }}</code
             ><span :class="{ 'is-current': generation === item.generation }">{{
-              generation === item.generation ? '当前' : 'Ready'
+              generation === item.generation ? '当前版本' : '已生成'
             }}</span>
           </li>
         </ul>
         <div v-if="detail?.latest_attempt" class="factor-attempt">
-          <strong>Latest attempt</strong>
+          <strong>最近评价尝试</strong>
           <pre>{{ JSON.stringify(detail.latest_attempt, null, 2) }}</pre>
         </div>
       </section>

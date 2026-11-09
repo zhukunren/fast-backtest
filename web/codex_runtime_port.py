@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 
@@ -27,6 +28,8 @@ def pending_strategy_save(task, request):
 
 @dataclass(frozen=True, slots=True)
 class CodexRuntimePort:
+    root: Path
+    wait_for_memory: Callable[..., None]
     state: Callable[..., Any]
     get_run: Callable[..., dict]
     paths: Callable[..., Any]

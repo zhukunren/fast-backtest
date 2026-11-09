@@ -1,10 +1,18 @@
 """Priority-layered A/B sleeves: oversold reclaims plus one daily right-tail breakout."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -129,9 +137,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     # each complete date panel and keep exactly the strongest one as a right-tail slot candidate.
     b_strength = 0.55 * out["ret60_rank"] + 0.30 * out["ret20_rank"] + 0.15 * out["close_location"]
     eligible_b_strength = b_strength.where(raw_breakout & ~reclaim_family)
-    b_daily_rank = eligible_b_strength.groupby(out["trade_date"], sort=False).rank(
-        method="first", ascending=False
-    )
+    b_daily_rank = eligible_b_strength.groupby(out["trade_date"], sort=False).rank(method="first", ascending=False)
     breakout_family = raw_breakout & ~reclaim_family & (b_daily_rank <= 1)
     buy = reclaim_family | breakout_family
 

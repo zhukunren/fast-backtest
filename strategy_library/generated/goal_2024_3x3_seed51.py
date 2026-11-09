@@ -1,10 +1,18 @@
 """Lower-wick absorption reversal during broad, medium-term uptrends."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -93,9 +101,8 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (out["ma120"] > out["ma120_lag"])
         & (out["ret60"] > 0.08)
     )
-    prior_pullback = (
-        (out["prior_ret3"] < -0.015)
-        | ((out["prior_ret5"] < -0.025) & (out["prior_low10"] < out["ma20"] * 1.025))
+    prior_pullback = (out["prior_ret3"] < -0.015) | (
+        (out["prior_ret5"] < -0.025) & (out["prior_low10"] < out["ma20"] * 1.025)
     )
     support_area = out["ma20_gap"].between(-0.065, 0.055) & (out["close"] > out["ma60"] * 0.97)
     absorption = (

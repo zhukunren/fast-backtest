@@ -1,4 +1,5 @@
 """Expansion-day continuation after a short, lower-volume consolidation."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -65,9 +66,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ma50 = by_stock["close"].transform(lambda s: s.rolling(50, min_periods=50).mean())
     prior_high2 = by_stock["high"].transform(lambda s: s.rolling(2, min_periods=2).max().shift(1))
     prior_peak15 = by_stock["close"].transform(lambda s: s.rolling(15, min_periods=12).max().shift(1))
-    breadth_src = pd.DataFrame(
-        {"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "r1": r1}
-    )
+    breadth_src = pd.DataFrame({"trade_date": df["trade_date"], "above20": (close > ma20).astype(float), "r1": r1})
     breadth = breadth_src.groupby("trade_date", sort=False).agg(
         breadth20=("above20", "mean"), median_r1=("r1", "median")
     )

@@ -1,4 +1,5 @@
 """Low-volatility trend pullback with price-volume absorption confirmation."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -72,7 +73,13 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 
 def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
-    trend = (out["close"] > out["ma20"]) & (out["ma20"] > out["ma60"]) & (out["ma20_slope"] > 0.035) & (out["ret20"] > 0.12) & (out["ret60"] > 0.18)
+    trend = (
+        (out["close"] > out["ma20"])
+        & (out["ma20"] > out["ma60"])
+        & (out["ma20_slope"] > 0.035)
+        & (out["ret20"] > 0.12)
+        & (out["ret60"] > 0.18)
+    )
     pullback = out["pullback_depth"].between(-0.10, -0.025) & (out["ret5"] < 0.015)
     recovery = (out["close"] > out["prior_high3"]) & (out["close_location"] > 0.72)
     absorption = out["volume_ratio"].between(0.75, 2.6) & (out["vol20"] < 0.07)

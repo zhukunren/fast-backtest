@@ -19,12 +19,12 @@ from web.library_metadata_contract import (
 
 PROFILE_FIELDS = ("title", "summary", "buy_logic", "sell_logic", "position_text", "style_label")
 ENGINE_LABELS = {
-    "slot_broker": ("槽位组合与成交账本", "逐槽现金管理，保留订单和成交账本。"),
+    "slot_broker": ("独立槽位", "逐槽现金管理，保留订单和成交账本。"),
     "slot": ("槽位现金组合", "按组合数量与每组持仓管理槽位现金。"),
     "broker": ("组合现金池", "按组合账户处理现金、订单和部分成交。"),
     "legacy": ("历史收益率口径", "按历史分段收益率计算，适合研究对照。"),
     "fixed_rebalance": ("固定权重再平衡", "直接回测用户配置的股票权重，无需模型生成代码。"),
-    "target_weight": ("动态目标仓位", "策略根据实际账户生成绝对目标权重，次日开盘执行。"),
+    "target_weight": ("动态目标权重", "策略根据实际账户生成绝对目标权重，次日开盘执行。"),
 }
 SYMBOL_PATTERN = re.compile(r"^\d{6}\.(SH|SZ)$")
 
@@ -135,7 +135,7 @@ def normalize_request(data: object) -> dict:
         "run_mode": mode,
     }
     _normalize_window(data, result)
-    result["iterations"] = 1 if engine == "fixed_rebalance" else _integer(data.get("iterations", 5), "iterations", 20)
+    result["iterations"] = 1 if engine == "fixed_rebalance" else _integer(data.get("iterations", 20), "iterations", 40)
     if mode != "single" and engine not in {"target_weight", "fixed_rebalance"}:
         for key, default in (("portfolio_num_j", 3), ("portfolio_num_i", 2)):
             result[key] = _integer(data.get(key, default), key, 20)
@@ -302,7 +302,10 @@ def validate_candidate(response: object, request: dict) -> tuple[str, dict]:
     validate_strategy_source(source, source_name="strategy.py")
     tree = ast.parse(source)
     _validate_meta(_source_meta(tree), request)
-    description = json.loads(response.get("description") or "null")
+    _reject_retired_feature_graph(tree)
+    _validate_feature_formula_projections(tree)
+    raw_description = response.get("description")
+    description = raw_description if isinstance(raw_description, dict) else json.loads(raw_description or "null")
     if not isinstance(description, dict):
         raise ValueError("策略说明必须是 JSON 对象")
     errors = validate_profile(description.get("profile")) + validate_runtime(description.get("runtime"))
@@ -348,7 +351,9 @@ def task_authoring_contract(request: dict) -> dict:
     return public_authoring_contract(request, data_inventory=inventory)
 
 
-def authoring_prompt(root: Path, request: dict, *, native_tools: bool = False) -> str:
+def authoring_prompt(root: Path, request: dict, *, native_tools: bool = False, memory_bytes: int | None = None) -> str:
+    if memory_bytes is not None:
+        return _project_authoring_prompt(root, request, memory_bytes=memory_bytes)
     interaction = (
         "通过 strategy_production 原生工具编写、实验、回测并修复同一个 V1 日线策略；长作业等待后端的真实反馈。"
         if native_tools
@@ -440,4 +445,110 @@ def installation_config(request: dict) -> str:
     return "\n".join(
         "[" + section + "]\n" + "\n".join(f"{key} = {value}" for key, value in fields.items()) + "\n"
         for section, fields in sections.items()
+    )
+
+
+def authoring_template(request: dict) -> str | None:
+    if request.get("run_mode") == "single":
+        return None
+    if request.get("portfolio_engine") == "target_weight":
+        return "strategy_library/generated/target_weight_reference.py"
+    return "strategies/templates/iterative_template.py"
+
+
+def _validate_feature_formula_projections(tree: ast.Module) -> None:
+    """Reject literal key-dropping returns in DataFrame feature callbacks.
+
+    This is intentionally a narrow, non-executing check. Dynamic projections
+    and array-native FeatureBatch hooks still use the runtime alignment check.
+    """
+    adapters = {
+        alias.asname or alias.name
+        for node in tree.body
+        if isinstance(node, ast.ImportFrom) and node.module == "strategies.api"
+        for alias in node.names
+        if alias.name == "compute_feature_batch"
+    }
+    builders = set()
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Name) or node.func.id not in adapters:
+            continue
+        builder = (
+            node.args[1]
+            if len(node.args) > 1
+            else next((item.value for item in node.keywords if item.arg == "builder"), None)
+        )
+        if isinstance(builder, ast.Name):
+            builders.add(builder.id)
+    for function in tree.body:
+        if not isinstance(function, ast.FunctionDef) or function.name not in builders:
+            continue
+        pending = list(function.body)
+        while pending:
+            node = pending.pop()
+            if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef, ast.Lambda)):
+                continue
+            pending.extend(ast.iter_child_nodes(node))
+            if not isinstance(node, ast.Return):
+                continue
+            value = node.value
+            if isinstance(value, ast.Call) and isinstance(value.func, ast.Attribute) and value.func.attr == "copy":
+                value = value.func.value
+            if not isinstance(value, ast.Subscript):
+                continue
+            columns = value.slice
+            if isinstance(value.value, ast.Attribute) and value.value.attr == "loc":
+                if not isinstance(columns, ast.Tuple) or len(columns.elts) != 2:
+                    continue
+                columns = columns.elts[1]
+            if not isinstance(columns, (ast.List, ast.Tuple)) or not all(
+                isinstance(item, ast.Constant) and isinstance(item.value, str) for item in columns.elts
+            ):
+                continue
+            missing = sorted({"stock_code", "trade_date"} - {item.value for item in columns.elts}, key=str.casefold)
+            if missing:
+                raise ValueError(
+                    f"{function.name} 的 DataFrame 返回值缺少 panel 键 {missing}；"
+                    "请返回包含原始 stock_code、trade_date 和派生特征的完整对齐 DataFrame，"
+                    "例如 out.loc[:, ['stock_code', 'trade_date', 'ret_1']]，不能仅返回特征列。"
+                    "compute_feature_batch 会提取派生特征；普通 hooks 由加载器自动编译。"
+                )
+
+
+def _reject_retired_feature_graph(tree: ast.Module) -> None:
+    legacy_names = {
+        alias.asname or alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom)
+        and node.module in {"strategies.api", "strategies.protocol", "strategies.feature_graph"}
+        for alias in node.names
+        if alias.name == "FeatureGraph"
+    }
+    if any(
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in legacy_names
+        for node in ast.walk(tree)
+    ):
+        raise ValueError(
+            "旧版 FeatureGraph 仅供作者兼容测试，不能用于生产 descriptor；请使用 build_shared_panel_feature_graph 或 SharedFeatureGraph/SharedFeatureNodeSpec"
+        )
+
+
+def _project_authoring_prompt(root, request, *, memory_bytes):
+    from web.codex_memory import memory_budget
+
+    return (
+        "在当前项目快照中持续修改同一策略，遵守 strategies/templates/README.md 与 CONTRACT.md。"
+        "用 .venv/bin/python .codex-task/backtest.py 提交正式回测，提交后释放本回合，等待宿主反馈。"
+        f"正式回测 RSS 硬上限为 {memory_bytes / 1024**2:.0f} MiB；超限先修复内存再优化绩效。"
+        "固定日期、股票池、费用、组合规则和目标；因果性、键、行序、OHLCV 不变量始终成立。"
+        "首次有效且所有目标达标后立即停止；诊断统计不替代正式回测。"
+        "项目会话允许在自己的工作区进行诊断，产物只写任务目录；保持其他策略源码完整。\n"
+        + json.dumps(
+            {
+                "request": request,
+                "memory_budget": memory_budget(memory_bytes),
+                "contract": task_authoring_contract(request),
+            },
+            ensure_ascii=False,
+        )
     )

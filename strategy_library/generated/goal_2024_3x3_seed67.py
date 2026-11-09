@@ -1,4 +1,5 @@
 """Gap-reclaim pullbacks filtered by trend efficiency and realized volatility."""
+
 from __future__ import annotations
 
 import pandas as pd
@@ -47,11 +48,11 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     r60 = by_stock["close"].pct_change(60)
     ma20 = by_stock["close"].transform(lambda s: s.rolling(20, min_periods=20).mean())
     ma60 = by_stock["close"].transform(lambda s: s.rolling(60, min_periods=50).mean())
-    vol40 = daily_return.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(40, min_periods=30).std()
-    )
-    abs_path60 = daily_return.abs().groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(60, min_periods=50).sum()
+    vol40 = daily_return.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(40, min_periods=30).std())
+    abs_path60 = (
+        daily_return.abs()
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.rolling(60, min_periods=50).sum())
     )
     efficiency60 = r60 / abs_path60
     prev_close_series = by_stock["close"].shift(1)
@@ -59,9 +60,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
         [(high - low), (high - prev_close_series).abs(), (low - prev_close_series).abs()], axis=1
     ).max(axis=1)
     atr20_pct = (
-        true_range.groupby(df["stock_code"], sort=False).transform(
-            lambda s: s.rolling(20, min_periods=15).mean()
-        )
+        true_range.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=15).mean())
         / close
     )
     prior_peak20 = by_stock["close"].transform(lambda s: s.rolling(20, min_periods=15).max().shift(1))

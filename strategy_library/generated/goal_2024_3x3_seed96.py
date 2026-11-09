@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -41,12 +48,26 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     ma20 = grouped["close"].transform(lambda x: x.rolling(20, min_periods=20).mean())
     ma60 = grouped["close"].transform(lambda x: x.rolling(60, min_periods=60).mean())
     abs_return = daily_return.abs()
-    abs_sum60 = abs_return.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(60, min_periods=55).sum())
+    abs_sum60 = abs_return.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(60, min_periods=55).sum()
+    )
     path_efficiency = ret60 / abs_sum60.replace(0.0, np.nan)
-    positive_fraction20 = daily_return.gt(0.0).groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).mean())
-    positive_fraction60 = daily_return.gt(0.0).groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(60, min_periods=55).mean())
-    return_vol20 = daily_return.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).std())
-    return_vol60 = daily_return.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(60, min_periods=55).std())
+    positive_fraction20 = (
+        daily_return.gt(0.0)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda x: x.rolling(20, min_periods=18).mean())
+    )
+    positive_fraction60 = (
+        daily_return.gt(0.0)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda x: x.rolling(60, min_periods=55).mean())
+    )
+    return_vol20 = daily_return.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(20, min_periods=18).std()
+    )
+    return_vol60 = daily_return.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(60, min_periods=55).std()
+    )
     out["ret20"] = ret20
     out["ret60"] = ret60
     out["ma20"] = ma20
@@ -86,7 +107,9 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
         & (out["ma20"] > out["ma60"])
         & (out["close"] > out["ma20"])
     ).fillna(False)
-    sell = ((out["close"] < out["ma20"] * 0.975) | (out["ret20"] < -0.04) | (out["path_efficiency"] < -0.10)).fillna(False)
+    sell = ((out["close"] < out["ma20"] * 0.975) | (out["ret20"] < -0.04) | (out["path_efficiency"] < -0.10)).fillna(
+        False
+    )
     return buy.astype(bool), sell.astype(bool), out
 
 

@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 
 STRATEGY_META = {
@@ -27,7 +34,9 @@ STRATEGY_SEMANTICS = {"strategy_type": "rule", "market": "A_share", "timeframe":
 STRATEGY_DESCRIPTION = {
     "hypothesis": "Use a causal equal-weight stock breadth regime switch: seek established trend expansion during rising broad participation, and use a low-band re-entry only during neutral breadth; keep a common severe-risk exit.",
     "universe_assumption": {"source": "runtime"},
-    "expected_market_regimes": ["breadth expansion for trend continuation and neutral breadth for short range reversion"],
+    "expected_market_regimes": [
+        "breadth expansion for trend continuation and neutral breadth for short range reversion"
+    ],
 }
 
 
@@ -70,9 +79,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 
     # Daily breadth is computed over the full supplied eligible panel and mapped to each row.
     above20 = (close > ma20).where(ma20.notna())
-    breadth_frame = pd.DataFrame(
-        {"trade_date": df["trade_date"], "above20": above20, "ret1": ret1}
-    )
+    breadth_frame = pd.DataFrame({"trade_date": df["trade_date"], "above20": above20, "ret1": ret1})
     breadth = breadth_frame.groupby("trade_date", sort=True).agg(
         breadth20=("above20", "mean"), median_r1=("ret1", "median")
     )
@@ -127,9 +134,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (out["ma20"] > out["ma50"])
         & (out["close_location"] > 0.65)
     )
-    lower_band_reentry = (out["prior_close"] <= out["lower_band_prior"]) & (
-        out["close"] > out["lower_band"]
-    )
+    lower_band_reentry = (out["prior_close"] <= out["lower_band_prior"]) & (out["close"] > out["lower_band"])
     range_reversion_entry = (
         neutral
         & lower_band_reentry
@@ -153,9 +158,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     )
     sell = (hard_exit | breakout_exit | range_reversion_exit).fillna(False).astype(bool)
 
-    out["priority"] = np.where(
-        risk_on, out["breakout_priority"], out["reversion_priority"]
-    )
+    out["priority"] = np.where(risk_on, out["breakout_priority"], out["reversion_priority"])
     return buy, sell, out
 
 

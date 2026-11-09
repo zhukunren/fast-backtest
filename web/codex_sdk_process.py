@@ -15,9 +15,10 @@ from uuid import uuid4
 
 from core.local_artifact_paths import cache_root, temporary_workspace_dir
 from web.codex_process_environment import sdk_process_environment
+from web.codex_process_resources import ROOT, worker_tree_rss
+from web.codex_process_resources import codex_worker_memory_bytes as codex_worker_memory_bytes
 from web.library_worker_process import terminate_worker_tree
 
-ROOT = Path(__file__).resolve().parents[1]
 MAX_RESPONSE_BYTES = 4 * 1024**2
 
 
@@ -41,25 +42,6 @@ def account_home() -> Path:
         except FileExistsError:
             pass
     return home
-
-
-def worker_tree_rss(process: subprocess.Popen) -> int | None:
-    """Measure live workers; normal exits during inspection are not failures."""
-    import psutil
-
-    try:
-        resident = psutil.Process(process.pid)
-        rss = resident.memory_info().rss
-        for child in resident.children(recursive=True):
-            try:
-                rss += child.memory_info().rss
-            except psutil.NoSuchProcess:
-                continue
-        return rss
-    except psutil.NoSuchProcess:
-        if process.poll() is not None:
-            return None
-        raise RuntimeError("worker memory monitoring failed")
 
 
 class CodexBridge:
@@ -261,11 +243,34 @@ class CodexBridge:
 
 _account_lock = threading.Lock()
 _account_bridge: CodexBridge | None = None
+_account_login_pending = False
 
 
 def account_operation(op: str) -> dict:
-    global _account_bridge
+    global _account_bridge, _account_login_pending
     with _account_lock:
-        if _account_bridge is None or _account_bridge.process.poll() is not None:
-            _account_bridge = CodexBridge()
-        return _account_bridge.call(op)
+        project = os.environ.get("WEB_CODEX_EXECUTION_MODE") == "project"
+        factory = CodexBridge
+        if project:
+            from web.codex_project_process import CodexBridge as ProjectBridge
+
+            factory = ProjectBridge
+        if _account_bridge is None or (
+            _account_bridge.process is not None and _account_bridge.process.poll() is not None
+        ):
+            _account_bridge = factory()
+            _account_login_pending = False
+        try:
+            result = _account_bridge.call(op)
+            if op == "login":
+                _account_login_pending = True
+            elif op == "status" and result.get("authenticated"):
+                _account_login_pending = False
+            return result
+        except BaseException:
+            _account_login_pending = False
+            raise
+        finally:
+            if project and not _account_login_pending:
+                _account_bridge.close()
+                _account_bridge = None

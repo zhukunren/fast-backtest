@@ -19,6 +19,26 @@ def test_default_library_root_is_inside_web_subsystem():
     assert library.LIBRARY_ROOT == ROOT / "web" / "strategy_library"
 
 
+def test_portfolio_filter_uses_chinese_engine_names_and_preserves_capacity_keys():
+    from web.library_catalog_views import build_catalog_filters
+
+    entries = [
+        {"portfolio": "slot_broker"},
+        {"portfolio": "fixed_rebalance"},
+        {"portfolio": "target_weight"},
+        {"portfolio": "4x2"},
+    ]
+    options = build_catalog_filters(entries)["portfolios"]
+    assert {item["value"]: item["label"] for item in options} == {
+        "all": "全部持仓",
+        "slot_broker": "独立槽位",
+        "fixed_rebalance": "固定权重再平衡",
+        "target_weight": "动态目标权重",
+        "4x2": "4x2",
+    }
+    assert next(item for item in options if item["value"] == "all")["count"] == 4
+
+
 def _write_strategy_module(module_path: Path, body: str) -> None:
     module_path.parent.mkdir(parents=True, exist_ok=True)
     module_path.write_text(body, encoding="utf-8")

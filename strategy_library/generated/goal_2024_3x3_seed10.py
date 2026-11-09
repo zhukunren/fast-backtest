@@ -1,10 +1,18 @@
 """Secondary repair after a sharp decline inside an established uptrend."""
+
 from __future__ import annotations
 
 import pandas as pd
 import numpy as np
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -66,7 +74,12 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 
 def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy()
-    trend = (out["close"] > out["ma20"]) & (out["ma20"] > out["ma60"]) & (out["ma60"] > out["ma60_lag10"]) & (out["ret60"] > 0.20)
+    trend = (
+        (out["close"] > out["ma20"])
+        & (out["ma20"] > out["ma60"])
+        & (out["ma60"] > out["ma60_lag10"])
+        & (out["ret60"] > 0.20)
+    )
     pullback = out["ret8"].between(-0.10, -0.025) | out["ret3"].between(-0.07, -0.02)
     repair = (out["daily_rebound"] > 0.025) & (out["close"] > out["prior_high1"]) & (out["close_location"] > 0.80)
     buy = trend & pullback & repair & (out["ret20"] > -0.04) & (out["reclaim5"] > 0.04)

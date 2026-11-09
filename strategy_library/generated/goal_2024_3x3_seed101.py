@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -41,12 +48,28 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     ma20 = grouped["close"].transform(lambda x: x.rolling(20, min_periods=20).mean())
     ma60 = grouped["close"].transform(lambda x: x.rolling(60, min_periods=60).mean())
 
-    daily_market = pd.DataFrame({"trade_date": df["trade_date"], "stock_ret": stock_ret}).groupby("trade_date", sort=True)["stock_ret"].mean()
+    daily_market = (
+        pd.DataFrame({"trade_date": df["trade_date"], "stock_ret": stock_ret})
+        .groupby("trade_date", sort=True)["stock_ret"]
+        .mean()
+    )
     market_ret = df["trade_date"].map(daily_market)
-    market_mean60 = market_ret.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(60, min_periods=55).mean())
-    stock_mean60 = stock_ret.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(60, min_periods=55).mean())
-    cross_mean60 = (stock_ret * market_ret).groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(60, min_periods=55).mean())
-    market_square_mean60 = (market_ret * market_ret).groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(60, min_periods=55).mean())
+    market_mean60 = market_ret.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(60, min_periods=55).mean()
+    )
+    stock_mean60 = stock_ret.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(60, min_periods=55).mean()
+    )
+    cross_mean60 = (
+        (stock_ret * market_ret)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda x: x.rolling(60, min_periods=55).mean())
+    )
+    market_square_mean60 = (
+        (market_ret * market_ret)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda x: x.rolling(60, min_periods=55).mean())
+    )
     covariance = cross_mean60 - stock_mean60 * market_mean60
     market_variance = market_square_mean60 - market_mean60 * market_mean60
     beta_trailing = covariance / market_variance.where(market_variance > 1e-8)
@@ -54,11 +77,22 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     residual = stock_ret - beta_prior * market_ret
     residual20 = residual.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).sum())
     residual60 = residual.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(60, min_periods=55).sum())
-    residual_vol20 = residual.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).std())
-    positive_residual20 = residual.gt(0.0).groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).mean())
-    alpha_efficiency = residual20 / (residual.abs().groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).sum()).replace(0.0, np.nan))
+    residual_vol20 = residual.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(20, min_periods=18).std()
+    )
+    positive_residual20 = (
+        residual.gt(0.0).groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).mean())
+    )
+    alpha_efficiency = residual20 / (
+        residual.abs()
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda x: x.rolling(20, min_periods=18).sum())
+        .replace(0.0, np.nan)
+    )
     risk_adjusted_alpha = residual20 / residual_vol20.replace(0.0, np.nan)
-    market_ret20 = market_ret.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=18).sum())
+    market_ret20 = market_ret.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(20, min_periods=18).sum()
+    )
 
     out["ret20"] = ret20
     out["ret60"] = ret60
@@ -100,11 +134,7 @@ def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.D
         & (out["close"] > out["ma20"] * 1.01)
         & (out["ma20"] > out["ma60"] * 1.02)
     ).fillna(False)
-    sell = (
-        (out["close"] < out["ma20"] * 0.98)
-        | (out["residual20"] < -0.04)
-        | (out["ret20"] < -0.10)
-    ).fillna(False)
+    sell = ((out["close"] < out["ma20"] * 0.98) | (out["residual20"] < -0.04) | (out["ret20"] < -0.10)).fillna(False)
     return buy.astype(bool), sell.astype(bool), out
 
 

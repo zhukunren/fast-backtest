@@ -70,7 +70,19 @@ describe('API endpoint adapters', () => {
   ])('maps the %s endpoint to its stable route', (_label, request, expectedUrl) => {
     request()
 
-    expect(getJsonMock).toHaveBeenLastCalledWith(expectedUrl)
+    expect(getJsonMock).toHaveBeenCalledTimes(1)
+    expect(getJsonMock.mock.calls[0]?.[0]).toBe(expectedUrl)
+  })
+
+  it.each([
+    ['trades/summary', fetchLibraryTradeSummary],
+    ['holdings/history', fetchLibraryHoldingsHistory],
+    ['holdings/summary', fetchLibraryHoldingsSummary],
+    ['metrics', fetchLibraryMetrics],
+  ])('forwards preview cancellation to %s', (path, request) => {
+    const controller = new AbortController()
+    request('alpha/beta', controller.signal)
+    expect(getJsonMock).toHaveBeenCalledWith(`/api/strategies/alpha%2Fbeta/${path}`, controller.signal)
   })
 
   it('forwards cancellation to net-value requests', () => {

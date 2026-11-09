@@ -94,7 +94,7 @@ describe('FactorDetailPage', () => {
     const wrapper = mount(FactorDetailPage, { props: { name: 'factor_a' }, attachTo: document.body })
     await flushPromises()
     expect(wrapper.get('h1').text()).toBe('质量因子')
-    expect(wrapper.text()).toContain('固定静态股票池')
+    expect(wrapper.text()).toContain('静态股票池限制')
     expect(factorApi.fetchFactorDailyIc).not.toHaveBeenCalled()
     await wrapper
       .findAll('.factor-tabs button')
@@ -122,7 +122,7 @@ describe('FactorDetailPage', () => {
       .trigger('click')
     await flushPromises()
     expect(factorApi.fetchFactorExposures).toHaveBeenCalledTimes(1)
-    expect(wrapper.text()).toContain('not_requested')
+    expect(wrapper.text()).toContain('未启用中性化')
   })
 
   it('renders layer, exposure, and decay analysis when the enhanced artifacts are present', async () => {
@@ -251,7 +251,7 @@ describe('FactorDetailPage', () => {
       .trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('半保留周期')
-    expect(wrapper.text()).toContain('decaying')
+    expect(wrapper.text()).toContain('随周期衰减')
     await wrapper
       .findAll('.factor-tabs button')
       .find((button) => button.text() === '分层')!
@@ -304,6 +304,58 @@ describe('FactorDetailPage', () => {
       .trigger('click')
     await flushPromises()
     expect(wrapper.text()).toContain('0.120')
+  })
+
+  it('puts stale result reasons before metrics and retains real zero values', async () => {
+    factorApi.fetchFactorDetail.mockResolvedValueOnce({
+      item: {
+        ...item,
+        status: 'stale',
+        classification: 'Invalid',
+        mean_rank_ic: null,
+        mean_long_short: 0,
+        coverage: null,
+        diagnostics: ['stale factor_sha256', 'stale description_sha256'],
+      },
+    })
+    const wrapper = mount(FactorDetailPage, { props: { name: 'factor_a' } })
+    await flushPromises()
+    expect(wrapper.get('.factor-availability').text()).toContain('因子源码已变化、因子说明已变化')
+    expect(wrapper.get('.factor-availability').text()).toContain('重新评价')
+    expect(wrapper.get('.factor-metric-strip').text()).toContain('未生成')
+    expect(wrapper.get('.factor-metric-strip').text()).toContain('0.00%')
+    expect(wrapper.get('.factor-evidence-banner').find('svg.lucide-check-circle-2').exists()).toBe(false)
+    expect(wrapper.emitted('page-title')).toEqual([[{ name: 'factor_a', title: '质量因子' }]])
+  })
+
+  it('restores research record deep links and writes the same tab IDs', async () => {
+    window.history.replaceState({}, '', '/factors/factor_a?tab=contract&returnTo=%2Ffactors')
+    const wrapper = mount(FactorDetailPage, { props: { name: 'factor_a' }, attachTo: document.body })
+    await flushPromises()
+    expect(wrapper.get('#factor-research-record-tabs').isVisible()).toBe(true)
+    expect(wrapper.get('.factor-detail-section h2').text()).toBe('研究合同')
+    await wrapper
+      .findAll('#factor-research-record-tabs button')
+      .find((button) => button.text() === '结果版本')!
+      .trigger('click')
+    expect(window.location.search).toContain('tab=generations')
+    expect(window.location.search).toContain('returnTo=%2Ffactors')
+    await wrapper
+      .findAll('.factor-tabs button')
+      .find((button) => button.text() === '概览')!
+      .trigger('click')
+    expect(window.location.search).not.toContain('tab=')
+    expect(factorApi.fetchFactorDailyIc).not.toHaveBeenCalled()
+  })
+
+  it('does not rewrite another page query when browser history leaves the factor detail', async () => {
+    const wrapper = mount(FactorDetailPage, { props: { name: 'factor_a' } })
+    await flushPromises()
+    window.history.replaceState({}, '', '/strategies/a?tab=positions')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    expect(window.location.search).toBe('?tab=positions')
+    wrapper.unmount()
   })
 
   it('renders a bounded error state', async () => {

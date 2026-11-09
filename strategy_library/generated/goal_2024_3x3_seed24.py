@@ -6,12 +6,20 @@ intermediate trend, marks a supply-demand imbalance that can persist.
 An alternative is to buy pullbacks within the trend; the compression-release
 rule waits for range expansion and accepts fewer but later entries.
 """
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -36,11 +44,14 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     c = g["close"]
     previous_close = c.shift(1)
     true_range = pd.concat(
-        [x["high"] - x["low"], (x["high"] - previous_close).abs(), (x["low"] - previous_close).abs()],
-        axis=1,
+        [x["high"] - x["low"], (x["high"] - previous_close).abs(), (x["low"] - previous_close).abs()], axis=1
     ).max(axis=1)
-    x["atr10"] = true_range.groupby(x["stock_code"], sort=False).transform(lambda s: s.rolling(10, min_periods=8).mean())
-    x["atr50"] = true_range.groupby(x["stock_code"], sort=False).transform(lambda s: s.rolling(50, min_periods=40).mean())
+    x["atr10"] = true_range.groupby(x["stock_code"], sort=False).transform(
+        lambda s: s.rolling(10, min_periods=8).mean()
+    )
+    x["atr50"] = true_range.groupby(x["stock_code"], sort=False).transform(
+        lambda s: s.rolling(50, min_periods=40).mean()
+    )
     x["compression"] = x["atr10"] / x["atr50"].replace(0.0, np.nan)
     x["compression_prev"] = x["compression"].groupby(x["stock_code"], sort=False).shift(1)
     x["range_high20_prev"] = g["high"].transform(lambda s: s.rolling(20, min_periods=20).max().shift(1))
@@ -67,12 +78,16 @@ def _signals(df: pd.DataFrame):
     buy = (compressed & release & trend & participation & (x["ret20"] > 0) & (x["ret60"] > 0)).fillna(False)
     sell = ((x["close"] < x["ma20"] * 0.97) | (x["close"] < x["range_low10_prev"] * 0.99)).fillna(False)
     x["priority"] = (
-        1.8 * x["breakout_margin"]
-        + 0.40 * x["ret20"]
-        + 0.25 * x["ret60"]
-        + 0.10 * x["volume_ratio"].clip(0.0, 4.0)
-        - 0.15 * x["compression"]
-    ).replace([np.inf, -np.inf], np.nan).fillna(-1e6)
+        (
+            1.8 * x["breakout_margin"]
+            + 0.40 * x["ret20"]
+            + 0.25 * x["ret60"]
+            + 0.10 * x["volume_ratio"].clip(0.0, 4.0)
+            - 0.15 * x["compression"]
+        )
+        .replace([np.inf, -np.inf], np.nan)
+        .fillna(-1e6)
+    )
     return buy, sell, x
 
 

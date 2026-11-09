@@ -1,4 +1,5 @@
 """Medium-term leaders resume after a low-volume pullback with prior net-flow support."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -12,8 +13,15 @@ STRATEGY_META = {
     "feature_scope": "cross_section",
     "name": "goal_2024_3x3_seed66",
     "required_fields": [
-        "trade_date", "stock_code", "open", "high", "low", "close", "volume",
-        "amount", "net_mf_amount",
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "net_mf_amount",
     ],
     "price_columns": ["amount", "net_mf_amount"],
     "sort_spec": ["-candidate_priority"],
@@ -65,9 +73,11 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     prior_volume_ratio5 = volume_ratio.groupby(df["stock_code"], sort=False).transform(
         lambda s: s.shift(1).rolling(5, min_periods=4).mean()
     )
-    near_ma20_prior = ((close / ma20 - 1.0).between(-0.07, 0.03)).groupby(
-        df["stock_code"], sort=False
-    ).transform(lambda s: s.shift(1).rolling(10, min_periods=5).max())
+    near_ma20_prior = (
+        ((close / ma20 - 1.0).between(-0.07, 0.03))
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(10, min_periods=5).max())
+    )
 
     above20 = (close > ma20).where(ma20.notna())
     breadth = above20.groupby(df["trade_date"], sort=False).transform("mean")
@@ -136,8 +146,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)

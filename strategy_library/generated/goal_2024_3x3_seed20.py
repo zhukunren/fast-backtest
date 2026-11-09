@@ -1,10 +1,18 @@
 """Low-amplitude flag continuation with a one-day breakout crossing trigger."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -47,9 +55,13 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     high60 = by["high"].transform(lambda s: s.shift(1).rolling(60, min_periods=45).max())
     range_pct = (high - low) / close.replace(0, np.nan)
     range10 = range_pct.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(10, min_periods=8).mean())
-    range50 = range_pct.groupby(df["stock_code"], sort=False).transform(lambda s: s.shift(10).rolling(50, min_periods=38).mean())
+    range50 = range_pct.groupby(df["stock_code"], sort=False).transform(
+        lambda s: s.shift(10).rolling(50, min_periods=38).mean()
+    )
     vol10 = ret1.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(10, min_periods=8).std())
-    vol50 = ret1.groupby(df["stock_code"], sort=False).transform(lambda s: s.shift(10).rolling(50, min_periods=38).std())
+    vol50 = ret1.groupby(df["stock_code"], sort=False).transform(
+        lambda s: s.shift(10).rolling(50, min_periods=38).std()
+    )
     vol_mean = by["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean())
     out["ma10"] = ma10
     out["ma20"] = ma20

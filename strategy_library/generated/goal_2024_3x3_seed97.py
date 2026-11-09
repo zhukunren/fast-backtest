@@ -1,4 +1,5 @@
 """Staircase-trend continuation ranked by return consistency and relative strength."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -46,11 +47,17 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ma100 = by_stock["close"].transform(lambda s: s.rolling(100, min_periods=80).mean())
     ma20_lag5 = ma20.groupby(df["stock_code"], sort=False).shift(5)
     ma60_lag20 = ma60.groupby(df["stock_code"], sort=False).shift(20)
-    up_ratio20 = (daily_return > 0).astype(float).groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(20, min_periods=16).mean()
+    up_ratio20 = (
+        (daily_return > 0)
+        .astype(float)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.rolling(20, min_periods=16).mean())
     )
-    down_semivol20 = daily_return.clip(upper=0.0).pow(2).groupby(df["stock_code"], sort=False).transform(
-        lambda s: np.sqrt(s.rolling(20, min_periods=16).mean())
+    down_semivol20 = (
+        daily_return.clip(upper=0.0)
+        .pow(2)
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: np.sqrt(s.rolling(20, min_periods=16).mean()))
     )
     prior_peak20 = by_stock["close"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).max())
     prior_peak60 = by_stock["close"].transform(lambda s: s.shift(1).rolling(60, min_periods=45).max())
@@ -92,11 +99,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (out["ma20_slope5"] > 0)
         & (out["ma60_slope20"] > 0)
     )
-    staircase = (
-        (out["up_ratio20"] >= 0.72)
-        & (out["drawdown20"] >= -0.05)
-        & (out["down_semivol20"] < 0.02)
-    )
+    staircase = (out["up_ratio20"] >= 0.72) & (out["drawdown20"] >= -0.05) & (out["down_semivol20"] < 0.02)
     leadership = (out["r20"] > 0.04) & (out["r60"] > 0.10) & (out["r60_rank"] >= 0.90)
     buy = (market_ok & trend & staircase & leadership).fillna(False).astype(bool)
     consistency_failure = out["up_ratio20"] < 0.45

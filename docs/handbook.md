@@ -6,7 +6,7 @@
 
 ## 1. 项目定位
 
-本项目是性能优先的 A 股日线级回测系统。主项目只保留 V1 引擎，Web Codex 生产任务调用 canonical 作者工具，不把研究脚本或 replacement 逻辑混入主执行链。
+本项目是性能优先的 A 股日线级回测系统。主项目只保留 V1 引擎，不把研究脚本或 replacement 逻辑混入主执行链。
 
 V2、V3 已迁移到主项目上级目录的 sibling 项目 `../engine_v2/`、`../engine_v3/`，作为独立项目维护；主项目不依赖它们的文件。
 
@@ -260,6 +260,7 @@ panel 不在当前 Git 历史中时，新的 freeze 会开启新的 evidence ser
 ```powershell
 python tools\output_gc.py paths
 python tools\output_gc.py prune --older-than-hours 168
+python tools\output_gc.py artifacts --retention-days 7
 python tools\output_gc.py logs --retention-days 30
 ```
 
@@ -268,6 +269,13 @@ python tools\output_gc.py logs --retention-days 30
 未过期路径和链接均受保护。`output/paper_archive/`、`output/paper_experiments/` 和
 `output/paper_release/` 由研究证据所有者管理，`logs` 将旧 Web/进程日志集中到
 `output/logs/<component>/`，并只把超过保留期的运维日志列为删除候选。
+
+`artifacts` 只处理 `output/tools/*` 和无关联的 `output/codex_web_runs/*`，默认保留 7 天，
+使用整棵子树的最新修改时间；嵌套 `PIN`/`ACTIVE`（也支持带点前缀）、根链接和忙碌回测锁均保护，
+不跟随子树中的链接。Web 运行识别 `codex-<32位ID>` 及 `test_<32位ID>` 测试产物。
+Web 数据库中的所有任务及已安装策略关联的目录保留；数据库不可读时保留全部 Web 运行目录。
+执行删除前重新检查。每日北京时间 04:30 的 systemd 定时清理安装说明见 `docs/STORAGE_GOVERNANCE.md`；
+每轮 JSON 报告覆盖写入 `output/logs/maintenance/output-gc-*.json`。
 
 写盘模式把 V1 后端产物发布到 release 隔离目录：
 
@@ -318,6 +326,12 @@ python web\tools\manage_cache_generations.py prune --keep-last 3
 
 ## 9. Web 策略库与维护台
 
+详情页右下角悬浮的“AI 助手”在滚动时保持可见，提供绑定策略和回测 generation 的 Codex 分析会话。原生命令可在独立 analysis 目录
+创建工具、报告和图表，项目及策略源码受沙箱保护。正式诊断重跑只提交可选日期，经后端运行冻结的原策略，
+先释放 Codex 进程、再启动既有受预算保护的 worker，结果反馈给同一个原生线程；不会发布到策略库当前版本。
+新诊断结果与历史证据分别标识，源码无法匹配历史版本时禁用重跑。讨论范围由提示词约束，
+共享访问令牌与浏览器会话绑定不构成租户级的数据读取隔离。配置、容量与中断恢复边界见 `web/README.md`“AI 助手”。
+
 启动：
 
 ```powershell
@@ -336,11 +350,20 @@ Web 的主产品面仍是策略库：
 - 首页负责策略搜索、来源/状态筛选、排序和结果概览，并通过轻量弹窗发起单策略或全部策略回测。
 - 首页统一展示回测进度，任务运行期间禁用重复提交，完成后自动刷新结果。
 - 详情页展示指标、净值、收益、持仓和成交明细，并提供单策略重跑与导出。
+- 绩效图光标使用完整净值序列计算策略当日涨跌，并按相同日期读取持仓快照；个股浮动盈亏跨槽位合计，比例使用合计成本，不直接平均各槽位比例。缺失快照不以邻日持仓替代，缺失盈亏不补零。
 - `/strategies/compare?names=a,b` 是主前端路由，展示 2-4 个策略的净值、超额、热力图、相关性和核心指标。
 - 读取 `web/strategy_library/<name>/config.ini` 和 `strategy.py`。
 - 通过主项目 V1 session facade 执行回测。
 - schema-v2 cache 先进入 staging，严格校验 payload、manifest、READY、大小和 SHA-256 后才原子切换 current；reader 不回退到旧平面缓存。
 - 每策略仍先导出本轮 Web run 数据，再保存策略结果 CSV 并发布正式 cache generation；取消或失效租约禁止正式发布。
+
+`/admin` 的“更新数据”面板以控制台实时显示更新程序输出，逐行打印处理阶段、交易日、本日/累计行情条数、
+完成数量和比例、耗时、重试及失败原因；新日志自动跟随，向上查看时暂停跟随。面板显示已保存行情的最新日期，
+运行中每 2 秒刷新最近日志，成功结束后自动刷新日期。试运行不改写行情日期；状态读取只访问本地元数据与日志。
+在线增量更新准备时只读 manifest 与 Parquet footer，每个全市场交易日请求完成后立即写入本地暂存，
+并在控制台报告“已落盘”；失败后重跑复用校验通过的历史日期，当日和空响应始终重新请求。
+历史数据分批合并并写入临时 Parquet，打印已处理的历史行数；维护台使用 `--verify` 分批校验，
+成功后替换正式行情并发布 manifest/sidecar，再清理本轮暂存。试运行保留暂存供正式运行复用。
 
 `/admin` 提供受限维护台，可安装经过校验的 `.py/.zip` 策略、执行可恢复删除，以及触发固定的
 行情/panel 和 GitHub fast-forward 更新。策略源码必须通过路径、大小、静态风险筛查与合同校验；覆盖和
@@ -382,6 +405,22 @@ commit 不可测时使用完整物理预算准入。进程树 RSS、私有 commi
 取消先禁止发布，再清理所属进程树，
 最后释放槽位和维护互斥。参数与运维方式见 `web/README.md`；不可信策略和跨主机共享协调必须由部署层
 独立进程、容器或外部服务承担。
+
+Linux 低内存部署可显式配置 `WEB_BACKTEST_SWAP_BUDGET_MB`，默认 0 保持物理内存准入。
+启用后只允许 1 个批量 worker；有限 swap 额度受宿主机与全部祖先 cgroup 剩余额度约束，保留
+物理内存启动底线和未计入的 swap 余量，并在 memory PSI `full avg10` 达到 10% 或监测未知时排队。
+策略生产会话和回测复用该准入检查，独立 RSS 上限、取消、超时和金融语义保持原合同；
+swap 文件扩容及 systemd `MemorySwapMax` 配置见 `web/README.md`，专项测试见 `docs/validation/pydantic.md`。
+
+Linux 自动维护入口为 `python -m web.daily_refresh`，由 `web/systemd/` 的 timer 在北京时间每日
+20:00 唤起，交易所日历判定休市则跳过。行情更新并确认最新日期后，按当前结果起点逐个刷新全部
+Web 策略，每策略退出 worker。超时、清理、有限重试及状态文件见 `web/README.md`“交易日自动更新”。
+
+策略生产页 `/strategy-production` 默认展示新建策略，历史与正在运行的记录从左侧主动选择；
+轮询保持当前草稿。运行模式与组合方式位于默认折叠的高级设置，日期、持仓和目标直接展示。
+有效回测次数默认 20 次、上限 40 次，固定权重组合只运行 1 次；新建重置默认，复用条件保留原次数。
+`WEB_ACCESS_TOKEN` 用于普通策略服务，`WEB_ADMIN_TOKEN` 用于后台；前端分别存储，访问令牌不能执行 `/api/admin/*` 管理操作。
+结果页提供回测、日志与运行配置，不再查看或下载策略代码；配置通过受鉴权的 `/api/codex/runs/<task_id>/config` 读取，旧 `/source` 接口已移除。
 
 全部 28 个 checked-in Web 条目都由各自目录独立拥有 `config.ini` 和 `strategy.py`；其中 27 个是信号策略，1 个是动态目标仓位参考策略。
 `strategy.module` 固定为目录内相对路径 `strategy.py`。catalog、源码 hash、策略描述、缓存身份和
@@ -699,3 +738,10 @@ Web 与主体合同不导入因子业务实现，也不提供运行期服务发�
 与真实全量数据结论必须分开。性能记录应同时给出实际 worker、独立进程冷启动、预热和峰值内存口径。
 
 横截面接口与样本口径见 `strategies/templates/reference/cross_section.md`；单股投影与迭代诊断见同目录 `feedback.md`。
+
+
+### 研究操作连续性
+
+Web 将生产草稿与 AI 未发送问题、关注策略及命名研究条件保存在当前浏览器；访问令牌沿用独立认证存储。统一任务中心按服务端状态跟踪回测、生产和 AI 分析，刷新及切换页面可恢复；网络异常只标为同步待确认。对比页统一日期提交各策略，其他配置各自保留，冲突请求不视为已接受。桌面助手可并排查看图表、带入选中区间与交易；具体操作和存储边界见 `web/README.md`“研究操作连续性”。
+
+策略目录的两层工具栏集中搜索、筛选、关注、保存与排序/视图。桌面预览侧栏按当前可用宽度限制拖动范围，保存宽度和收起偏好；手机继续使用条目内预览。任务中心分别展示等待、执行、完成、未达目标、失败和取消；最后同步时间只随收到的任务状态更新，断网不刷新时间。抽屉打开时锁定背景和键盘焦点，Esc 关闭后恢复焦点。

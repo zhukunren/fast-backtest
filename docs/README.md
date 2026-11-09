@@ -112,9 +112,18 @@ TopN 排序的候选行内存边界、混合数值类型与串并行一致性回
 
 ### 开发指南
 
-Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机双行导航、按需展开、子锚点兼容及技术详情入口。
+- 研究操作连续性：生产与 AI 草稿恢复、统一任务中心、并排分析、策略关注、保存筛选/对比及统一区间回测，见 `web/README.md`“研究操作连续性”；交互验证边界见 `docs/validation/pydantic.md`。
+- Web HTTP 提问/保存兼容、存储受限时的偏好保留和任务旧响应隔离同见上述操作说明；对应前端回归场景见 `docs/validation/pydantic.md`。
+- 策略库两层工具栏、可调宽度与可收起的预览侧栏、任务状态/同步时间及抽屉键盘操作见 `web/README.md`；亮暗主题与窄屏验证边界见 `web/frontend/README.md`。
+- 绩效图十字光标的日涨跌、当日持仓与个股浮动盈亏口径见 `web/README.md`，日期对齐、跨槽位合并及异步加载验证见 `docs/validation/pydantic.md`。
 
-- `web/README.md` - 正式索引浏览策略仓库：精简首页、按需筛选与默认展示的研究聚焦、可移除条件标签、分层指标说明、原位预览、净值框选与历史情景、双版本回测比较、个股 K 线成交穿透、筛选分页、六页签详情、双栏规则、成交／订单账本、任务回测及维护台。
+Web 阅读体验、故障提示分层及生产启动的令牌长度配置见 `web/README.md`：固定页签、手机双行导航、按需展开、子锚点兼容及技术详情入口。
+维护台统一逐交易日拉取全市场行情；实时控制台日志、交易日下载计数、行情条数、处理阶段及试运行行为见 `web/README.md`“维护台”，
+专项验证见 `docs/validation/pydantic.md`。
+交易日 20:00 行情更新与全部策略串行回测的宿主机定时器、失败重试和状态查询见
+`web/README.md`“交易日自动更新”；进程树终止与异常恢复的测试边界见 `docs/validation/pydantic.md`。
+
+- `web/README.md` - 正式索引浏览策略仓库：精简首页、按需筛选、默认筛选概况与选中后的研究聚焦、可移除条件标签、分层指标说明、原位预览、净值框选与历史情景、双版本回测比较、个股 K 线成交穿透、筛选分页、六页签详情、双栏规则、成交／订单账本、任务回测及维护台。
 - **`docs/guides/VERIFICATION_GUIDE.md`** - 验证指南：决策树、门禁类型、验证级别
 - **`docs/TESTING.md`** - 测试指南：测试组织、编写测试、覆盖率要求
 - **`strategies/templates/README.md`** - 唯一策略作者入口：默认工作流、合同、能力目录和按需参考
@@ -139,9 +148,10 @@ Web 阅读体验与故障提示分层见 `web/README.md`：固定页签、手机
 - `tools/test_run_metrics.py` - 从 JUnit XML 生成测试耗时、失败定位、慢测试和多次运行波动率指标。
 - `tools/_support/public_surface_metrics.py` - 静态统计公共 CLI、Web route 声明、facade 和 compatibility surface；数量由 inventory 审计报告生成，显式路径与职责仍校验。
 - `config/web_strategy_drift_baseline.json` - Web 策略 drift 的受审计基线；只有确认 owner/迁移变化后才能更新。
+- `tests_support/web_strategy_inventory.py` - 按配置动态发现 Web 策略；历史迁移清单保留完整比较，新增策略自动进入产品合同与作者门禁，规则见 `docs/validation/pydantic.md`。
 - `config/web_strategy_drift_dispositions.json` - 6 个 Web logic drift owner 的人工处置记录；门禁要求每个漂移项都有明确保留或退役决定，不引入跨策略共享实现。
-- `docs/STORAGE_GOVERNANCE.md` - 存储治理指南：output/paper_archive 论文证据归档、.tmp/jshs 工作树清理、自动 GC 范围和定期维护流程。
-- `tools/output_gc.py` - 查看仓库外 cache/temp 共享路径并清理过期工作区和运维日志；所有变更默认 dry-run，研究证据目录不处理。
+- `docs/STORAGE_GOVERNANCE.md` - 存储治理指南：每日 04:30 的 output 定时清理、7 天工具/无关联运行产物、30 天日志、论文证据归档和工作树维护。
+- `tools/output_gc.py` - 查看 cache/temp 路径并清理过期工作区、工具产物、无关联 Web 运行和运维日志；默认 dry-run，保留任务、已安装策略与研究证据。定时配置见 `tools/output_gc.service` / `tools/output_gc.timer`。
 - `tools/cleanup_immediate.ps1` - 立即释放空间的安全清理脚本：删除历史重构工作树、prunable worktrees 和旧 agent 运行产物。
 - `docs/paper_submission/README.md` - 论文投稿入口；其中的 SoftwareX Current-Version V2 计划和稿件草稿是当前工作线，旧稿件、历史实验和 release 记录仍绑定不可变的 `softwarex-v1.0.0` 归档。
 - `docs/paper_submission/softwarex_current_v2_plan.md` - 基于当前 V1 工作区的 SoftwareX 研究问题、证据门禁、冻结发布和撰稿计划。
@@ -196,6 +206,9 @@ curve/assess 运行从本地 `stock_basic.csv` 和 `trade_calendar.csv` 读取�
 `STOCK_BASIC_PATH` / `TRADE_CALENDAR_PATH` 可分别覆盖 sidecar。指数行情在没有本地测试 fixture 时由
 AkShare 在线读取（包括板块指数），因此 token-free 不等于完全断网。TuShare token 只在维护环境运行
 `python tools/build_panel_parquet.py` 或管理后台更新 Panel 时需要。
+在线更新的逐日落盘、失败续传、元数据准备和分批历史合并见
+[`full/data_onboarding.md`](full/data_onboarding.md)；控制台行数进度和发布校验合同见
+[`validation/pydantic.md`](validation/pydantic.md)。
 
 执行时点默认是收盘后信号、次日开盘买入；科创板/创业板股票池可显式开启盘后固定价格卖出假设，
 具体约束和回测局限见 `docs/handbook.md`。
@@ -259,6 +272,23 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 - `strategies/templates/reference/` - 按需作者详情：数据、横截面、择时风控、权重、参数、反馈与验证
 
 ### Web 与前端
+- 站点统一使用 Vue 3 前端；旧三套视觉设计原型及选择页已退役，静态目录清理与公网 404 核对见 `web/frontend/README.md`，持仓规则教学页继续保留。
+- `web/frontend/README.md` - 策略生产默认新建、有效回测默认 20 次且上限 40 次、访问与管理令牌分离、运行模式与组合方式的高级设置、集中表单、真实模型名称与 GPT-5.6-Sol 默认值、Astra 禁选、折叠固定条件、结果/日志/运行配置页签及复用条件新建；停用策略代码查看和下载；前端构建、失败保留当前版本、原子入口切换、旧哈希资源保留及 Nginx 缺失资源回源；发布回归纳入 `test:unit`。
+  模型选择版发布证据位于 `output/tools/strategy_models_release_20261015/`。依赖修复、前端发布检查和公网资源核对见该文档与 `docs/validation/pydantic.md`；集中设置版证据归档于 `output/tools/strategy_settings_release_20261015/`，此前版本的发布记录保留于 `output/tools/strategy_workbench_release_20261014/`。
+  “页面阅读与视觉验证”章节说明策略与因子目录、详情和对比的密度、信息顺序、状态文案、真实面包屑与八页面视觉验收范围。
+  2026-10-16 逐页复核、320–1440px 亮暗主题、详情页签与弹窗证据见 `output/tools/page_visual_20261016/`；手机净值工具折叠、图表刻度、因子对比字段标签与暗色账本边界见该章节及 `docs/validation/pydantic.md`。
+  统一视觉与手机目录调整采用正文 13px／条目标题 14px／辅助信息 12px、无面板阴影、数字对齐，以及策略与因子逐条展开次要指标；本轮定向证据位于 `output/tools/visual_mobile_20261015/`，字号复核位于 `output/tools/font_scale_20261015/`。
+  “策略生产面板”章节说明 `/strategy-production` 入口与旧 `/codex` 链接兼容、仅有“独立槽位”“固定权重再平衡”“动态目标权重”三种中文组合选择、统一命名的 SVG 教学演示与直达入口、策略服务状态与登录，以及生产记录删除、缓存导出进度、可展开任务详情、全局任务中心及同标签页刷新恢复的使用与验证。
+  教学演示使用桌面左动画、右说明两栏与随视口适配的一屏画布，手机端可切换动画和文字说明；相对交易日 `T`、`T+1` 等日期、明确的候选评分标签及同步买卖、跌停受阻与跨日事件说明保留。
+  两栏演示的源码快照、逐步语义对照、视口测量、截图、发布备份和公网资源校验归档于 `output/tools/portfolio_demo_layout_release_20261015/`。
+  独立槽位示例按两组逐日建仓，每组取当日 Top4 候选的前两只：`T` 收盘计划在 `T+1` 开盘买入第一组，`T+1` 收盘的新计划在 `T+2` 开盘买入第二组。
+  候选区并排保留前一交易日与当日列表、买入槽位及信号到执行的时点；开盘不提前显示当日收盘信号。卖出信号独立展示待执行、跌停受阻、成交和跨日历史记录。
+  两日信号与卖出列表的逐步语义、紧凑一屏布局、发布及公网校验证据归档于 `output/tools/portfolio_signal_lists_release_20261015/`。
+  动画视觉优化采用固定槽位、金额色条、资金流向与可跳转章节，长说明按需展开；使用说明见上述前端文档，
+  金融事实对照与浏览器检查保存到 `output/tools/portfolio_visual_20261015/`，验收约束见 [Pydantic 验证](validation/pydantic.md)。
+  信号到持仓通过股票名称移动、金额转移与成交反馈连续展示；计划和受阻动作不会改变实际资金，逐帧浏览器证据保存到 `output/tools/portfolio_trade_flow_20261015/`。
+  买卖连线增加方向箭头，并在暂停和本步成交后保留；计划使用虚线，受阻显示停止叉号，方向与发布验证归档于 `output/tools/portfolio_connectors_20261015/`。
+  “管理后台”章节说明 `/admin` 状态概览、维护卡、折叠上传与控制台、移动端逐条管理操作、弹窗键盘操作及视觉验收边界。
 - `web/README.md` - Web 策略库、服务器策略管理、数据更新和 GitHub 更新运维。
 - **`web/frontend/ARCHITECTURE.md`** - 当前前端入口与职责：研究工作区 shell、History API 路由、Vue 响应式 store、fetch API 和修改落点。
 - **`web/SECURITY.md`** - Web 安全模型：部署模式、认证、CORS、安全头
@@ -300,3 +330,6 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
   `strategies/cross_section_ops.py` 和现有 FeatureGraph 执行器共同承担。
 - 横截面本地收口证据、最终源码重放入口及仍待资源/既有复杂度门禁的状态见
   [验证协议](validation/pydantic.md)末尾的 2026-10-28 记录。
+
+- [主线与服务器研究工作台整合](architecture/SERVER_MAIN_INTEGRATION_2026-11-09.md)：部署模式、功能保留范围与集成验证。
+- [变更记录](../CHANGELOG.md)：服务器研究工作台、会话恢复和行情更新的用户可见变化。

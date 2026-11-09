@@ -1,4 +1,5 @@
 """Short-horizon oversold recovery within an improving broad-market uptrend."""
+
 from __future__ import annotations
 
 import pandas as pd

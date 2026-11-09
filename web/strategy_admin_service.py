@@ -401,3 +401,17 @@ def delete_strategy(name: str) -> dict[str, Any]:
 
 
 __all__ = ["delete_strategy", "install_uploaded_strategy", "rename_strategy"]
+
+
+def install_generated_strategy(name: str, source: bytes, config: str, description: str) -> dict[str, Any]:
+    """Install a qualified generated package through the same upload validators."""
+    _require_strategy_name(name)
+    LIBRARY_ROOT.mkdir(parents=True, exist_ok=True)
+    _UPLOAD_TEMP_ROOT.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="codex-", dir=str(_UPLOAD_TEMP_ROOT)) as tmp_name:
+        materialized = Path(tmp_name) / "materialized"
+        materialized.mkdir()
+        (materialized / "strategy.py").write_bytes(source)
+        (materialized / "config.ini").write_text(config, encoding="utf-8")
+        (materialized / "strategy_description.json").write_text(description, encoding="utf-8")
+        return _install_materialized_strategy(name=name, materialized_dir=materialized, overwrite=False)

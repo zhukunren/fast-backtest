@@ -1,10 +1,18 @@
 """Cross-sectional trend acceleration and risk-adjusted momentum persistence."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -48,9 +56,13 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ret20_lag5 = ret20.groupby(df["stock_code"], sort=False).shift(5)
     vol20 = ret1.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=16).std())
     vol40 = ret1.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(40, min_periods=32).std())
-    abs_path60 = close.groupby(df["stock_code"], sort=False).diff().abs().groupby(
-        df["stock_code"], sort=False
-    ).transform(lambda s: s.rolling(60, min_periods=45).sum())
+    abs_path60 = (
+        close.groupby(df["stock_code"], sort=False)
+        .diff()
+        .abs()
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.rolling(60, min_periods=45).sum())
+    )
     eff60 = abs(close - by["close"].shift(60)) / abs_path60.replace(0, np.nan)
     risk_adjusted_momentum = ret60 / (vol40 * np.sqrt(40)).replace(0, np.nan)
     volume_mean20 = by["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=16).mean())
@@ -96,14 +108,18 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (out["ma60"] > out["ma60_lag"] * 1.015)
         & (out["ma120"] > out["ma120_lag"])
     )
-    positive_persistence = (out["ret5"] > 0.015) & (out["ret20"] > 0.06) & (out["ret60"] > 0.15) & (out["ret120"] > 0.20)
+    positive_persistence = (
+        (out["ret5"] > 0.015) & (out["ret20"] > 0.06) & (out["ret60"] > 0.15) & (out["ret120"] > 0.20)
+    )
     acceleration = ((out["ret20"] - out["ret20_lag5"]) > 0.025) & (out["acceleration_rank"] > 0.75)
     relative_leadership = (out["rs_rank"] > 0.80) & (out["risk_adjusted_momentum"] > 0.45) & (out["eff60"] > 0.25)
     market_support = out["breadth20"] > 0.53
     participation = out["volume_ratio"].between(0.7, 2.8) & (out["vol20"] < 0.06)
     buy = trend_stack & positive_persistence & acceleration & relative_leadership & market_support & participation
-    sell = (out["close"] < out["ma30"]) | ((out["close"] < out["ma60"]) & (out["ret20"] < 0)) | (
-        out["close"] < out["peak60_prior"] * 0.85
+    sell = (
+        (out["close"] < out["ma30"])
+        | ((out["close"] < out["ma60"]) & (out["ret20"] < 0))
+        | (out["close"] < out["peak60_prior"] * 0.85)
     )
     out["candidate_priority"] = (
         out["rs_rank"].fillna(0) * 0.34

@@ -1,4 +1,5 @@
 """Next-session continuation entry after a strong growth-board expansion day."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -54,9 +55,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     event_high = high.where(expansion_event).groupby(df["stock_code"], sort=False).ffill()
     event_low = low.where(expansion_event).groupby(df["stock_code"], sort=False).ffill()
     event_volume = volume.where(expansion_event).groupby(df["stock_code"], sort=False).ffill()
-    volume_mean20_prior = by_stock["volume"].transform(
-        lambda s: s.shift(1).rolling(20, min_periods=15).mean()
-    )
+    volume_mean20_prior = by_stock["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean())
     ma20 = by_stock["close"].transform(lambda s: s.rolling(20, min_periods=18).mean())
     ma60 = by_stock["close"].transform(lambda s: s.rolling(60, min_periods=50).mean())
     r2 = by_stock["close"].pct_change(2)
@@ -114,7 +113,11 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (out["volume_ratio"] >= 1.05)
         & (out["volume_vs_event"] >= 0.65)
     )
-    buy = (market_ok & trend & next_session & gentle_open & event_structure_holds & renewed_strength).fillna(False).astype(bool)
+    buy = (
+        (market_ok & trend & next_session & gentle_open & event_structure_holds & renewed_strength)
+        .fillna(False)
+        .astype(bool)
+    )
     event_low_break = close < out["event_low"]
     short_trend_failure = (close < out["ma20"]) & (out["r2"] < 0)
     peak_failure = out["drawdown15"] <= -0.14

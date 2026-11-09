@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -43,7 +50,9 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     bar_range = (high - low).replace(0.0, np.nan)
     close_location = ((2.0 * close - high - low) / bar_range).clip(-1.0, 1.0)
     money_flow = close_location * amount
-    flow_sum20 = money_flow.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=20).sum())
+    flow_sum20 = money_flow.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.rolling(20, min_periods=20).sum()
+    )
     amount_sum20 = amount.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(20, min_periods=20).sum())
     flow_sum5 = money_flow.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(5, min_periods=5).sum())
     amount_sum5 = amount.groupby(df["stock_code"], sort=False).transform(lambda x: x.rolling(5, min_periods=5).sum())
@@ -54,8 +63,12 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     ret20 = close / grouped["close"].shift(20).astype(float) - 1.0
     ma10 = grouped["close"].transform(lambda x: x.rolling(10, min_periods=10).mean())
     ma20 = grouped["close"].transform(lambda x: x.rolling(20, min_periods=20).mean())
-    amount_mean20 = amount.groupby(df["stock_code"], sort=False).transform(lambda x: x.shift(1).rolling(20, min_periods=20).mean())
-    volume_mean20 = volume.groupby(df["stock_code"], sort=False).transform(lambda x: x.shift(1).rolling(20, min_periods=20).mean())
+    amount_mean20 = amount.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.shift(1).rolling(20, min_periods=20).mean()
+    )
+    volume_mean20 = volume.groupby(df["stock_code"], sort=False).transform(
+        lambda x: x.shift(1).rolling(20, min_periods=20).mean()
+    )
     amount_multiple = amount / amount_mean20.replace(0.0, np.nan)
     volume_multiple = volume / volume_mean20.replace(0.0, np.nan)
     cmf_change = cmf5 - cmf20

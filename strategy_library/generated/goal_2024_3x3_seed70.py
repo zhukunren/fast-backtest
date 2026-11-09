@@ -1,4 +1,5 @@
 """Slow trend persistence and volatility-adjusted cross-sectional leadership."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -49,12 +50,8 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     ma20_lag10 = ma20.groupby(df["stock_code"], sort=False).shift(10)
     ma60_lag20 = ma60.groupby(df["stock_code"], sort=False).shift(20)
     ma120_lag20 = ma120.groupby(df["stock_code"], sort=False).shift(20)
-    vol20 = daily_return.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(20, min_periods=15).std()
-    )
-    vol60 = daily_return.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.rolling(60, min_periods=45).std()
-    )
+    vol20 = daily_return.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(20, min_periods=15).std())
+    vol60 = daily_return.groupby(df["stock_code"], sort=False).transform(lambda s: s.rolling(60, min_periods=45).std())
     risk_momentum20 = r20 / (vol20 * np.sqrt(20)).replace(0.0, np.nan)
     risk_momentum60 = r60 / (vol60 * np.sqrt(60)).replace(0.0, np.nan)
     amount_mean60 = by_stock["amount"].transform(lambda s: s.shift(1).rolling(60, min_periods=45).mean())

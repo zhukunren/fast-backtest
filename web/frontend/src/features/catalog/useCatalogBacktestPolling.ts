@@ -1,3 +1,4 @@
+import { trackBacktest } from '../../stores/workspaceTasks'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import {
   fetchBacktestStatus,
@@ -166,6 +167,7 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
     trackingActive = true
     trackedTaskId = String(initial?.task_id || '').trim()
     storeTrackedStrategyRunId(trackedTaskId)
+    if (initial?.task_id) trackBacktest(initial)
     handledResultKeys.clear()
     if (initial) progress.value = initial
   }

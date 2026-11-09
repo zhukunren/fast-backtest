@@ -1,10 +1,18 @@
 """Capitulation-volume absorption and first MA5 reclaim in strong trends."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -56,9 +64,12 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     candle_range = (high - low).replace(0, np.nan)
     close_location = (close - low) / candle_range
     selloff_event = (volume_ratio >= 2.0) & (close < open_) & (ret1 <= -0.02) & (close_location < 0.38)
-    recent_selloff = selloff_event.groupby(df["stock_code"], sort=False).transform(
-        lambda s: s.shift(1).rolling(5, min_periods=1).max()
-    ) > 0
+    recent_selloff = (
+        selloff_event.groupby(df["stock_code"], sort=False).transform(
+            lambda s: s.shift(1).rolling(5, min_periods=1).max()
+        )
+        > 0
+    )
     above20 = (close > ma20).where(ma20.notna())
     breadth_by_date = above20.groupby(df["trade_date"], sort=False).mean().sort_index()
     breadth20 = df["trade_date"].map(breadth_by_date)
@@ -99,11 +110,7 @@ def _signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
         & (out["ma120"] > out["ma120_lag"])
         & (out["ret60"] > 0.08)
     )
-    volume_absorbed = (
-        (out["recent_selloff"] > 0)
-        & (out["volume_contraction"] < 0.72)
-        & (out["volume_ratio"] < 1.4)
-    )
+    volume_absorbed = (out["recent_selloff"] > 0) & (out["volume_contraction"] < 0.72) & (out["volume_ratio"] < 1.4)
     stopped_falling = (out["low"] > out["prior_low"]) & (out["close"] > out["prior_close"])
     first_reclaim = (
         (out["close"] > out["ma5"])

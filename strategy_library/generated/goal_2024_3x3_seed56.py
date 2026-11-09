@@ -1,10 +1,18 @@
 """Strong-breadth gap-up continuation confirmed by lagged net main-fund flows."""
+
 from __future__ import annotations
 
 import numpy as np
 import pandas as pd
 
-from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, compute_feature_batch, compute_signal_batch
+from strategies.api import (
+    BaseStrategy,
+    FeatureBatch,
+    PanelView,
+    SignalBatch,
+    compute_feature_batch,
+    compute_signal_batch,
+)
 
 STRATEGY_META = {
     "strategy_contract_version": "2.0",
@@ -12,8 +20,15 @@ STRATEGY_META = {
     "feature_scope": "cross_section",
     "name": "goal_2024_3x3_seed56",
     "required_fields": [
-        "trade_date", "stock_code", "open", "high", "low", "close", "volume",
-        "amount", "net_mf_amount",
+        "trade_date",
+        "stock_code",
+        "open",
+        "high",
+        "low",
+        "close",
+        "volume",
+        "amount",
+        "net_mf_amount",
     ],
     "price_columns": ["amount", "net_mf_amount"],
     "sort_spec": ["-candidate_priority"],

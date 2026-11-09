@@ -1,4 +1,5 @@
 """Branch copy of the moderate gap-up trend continuation with high liquidity."""
+
 from __future__ import annotations
 
 import numpy as np
@@ -11,9 +12,7 @@ STRATEGY_META = {
     "execution_mode": "panel",
     "feature_scope": "cross_section",
     "name": "goal_2024_3x3_seed52_v59branch",
-    "required_fields": [
-        "trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount",
-    ],
+    "required_fields": ["trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount"],
     "price_columns": ["amount"],
     "sort_spec": ["-candidate_priority"],
     "portfolio_num_j": 3,
@@ -48,7 +47,7 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
     prior_peak15 = grouped["close"].transform(lambda s: s.shift(1).rolling(15, min_periods=10).max())
     ret3 = grouped["close"].pct_change(3)
     ret5 = grouped["close"].pct_change(5)
-    prior_ret5 = grouped["close"].pct_change(5).shift(1)
+    prior_ret5 = grouped["close"].transform(lambda s: s.pct_change(5).shift(1))
     ret20 = grouped["close"].pct_change(20)
     ret60 = grouped["close"].pct_change(60)
     gap_return = open_price / prior_close.replace(0, np.nan) - 1.0
@@ -56,12 +55,13 @@ def _features(df: pd.DataFrame) -> pd.DataFrame:
 
     above20 = (close > ma20).where(ma20.notna())
     breadth = above20.groupby(df["trade_date"], sort=False).transform("mean")
-    pullback_zone = ((close / ma20 - 1).between(-0.07, 0.025)).groupby(
-        df["stock_code"], sort=False
-    ).transform(lambda s: s.shift(1).rolling(10, min_periods=5).max())
+    pullback_zone = (
+        ((close / ma20 - 1).between(-0.07, 0.025))
+        .groupby(df["stock_code"], sort=False)
+        .transform(lambda s: s.shift(1).rolling(10, min_periods=5).max())
+    )
     volume_ma20 = grouped["volume"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean())
     amount_ma20_prior = grouped["amount"].transform(lambda s: s.shift(1).rolling(20, min_periods=15).mean())
-
 
     out["prior_close"] = prior_close
     out["ma5"] = ma5
@@ -133,8 +133,10 @@ class Strategy(BaseStrategy):
 
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         from strategies.api import compute_feature_batch
+
         return compute_feature_batch(panel, _features, strategy_meta=self.STRATEGY_META)
 
     def compute_signals(self, panel: PanelView) -> SignalBatch:
         from strategies.api import compute_signal_batch
+
         return compute_signal_batch(panel, _signals)
