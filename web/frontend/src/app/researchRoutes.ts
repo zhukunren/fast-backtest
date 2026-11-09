@@ -28,7 +28,7 @@ export function uniqueNames(search: string): string[] {
 }
 
 export function resolveResearchRoute(pathname: string, search = ''): ResearchRoute {
-  if (/^\/codex\/?$/.test(pathname)) return { workspace: 'strategies', view: 'codex' }
+  if (/^\/(?:strategy-production|codex)\/?$/.test(pathname)) return { workspace: 'strategies', view: 'codex' }
   if (/^\/strategies\/compare\/?$/.test(pathname)) {
     return {
       workspace: 'strategies',
@@ -82,6 +82,8 @@ export function safeWorkspaceReturnTarget(rawTarget: string | null, workspace: W
 
 export function isResearchPath(pathname: string): boolean {
   return (
-    pathname === '/' || /^\/(?:strategies|factors)(?:\/|$)/.test(pathname) || /^\/(?:admin|codex)\/?$/.test(pathname)
+    pathname === '/' ||
+    /^\/(?:strategies|factors)(?:\/|$)/.test(pathname) ||
+    /^\/(?:admin|strategy-production|codex)\/?$/.test(pathname)
   )
 }

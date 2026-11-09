@@ -96,6 +96,7 @@ def public_run(payload: dict) -> dict:
     request = {key: value for key, value in request.items() if key in _REQUEST_FIELDS}
     projected["request"] = request
     projected.update(_conversation_actions(payload, request))
+    projected.update(_server_progress(payload))
     results = []
     for result in payload.get("results", []) if isinstance(payload.get("results"), list) else []:
         if not isinstance(result, dict):
@@ -105,6 +106,7 @@ def public_run(payload: dict) -> dict:
         )
         feedback["iteration"] = result.get("iteration") if type(result.get("iteration")) is int else 0
         feedback["validated"] = result.get("validated") is True
+        feedback.update(_server_result_progress(result))
         results.append(feedback)
     projected["results"] = results
     projected["current"] = {
@@ -112,8 +114,11 @@ def public_run(payload: dict) -> dict:
         "generating": "Codex 正在生成策略",
         "backtesting": "正在执行真实回测",
         "experimenting": "正在执行隔离实验",
+        "waiting_memory": "等待可用内存",
         "cancelling": "正在取消任务",
     }.get(str(payload.get("status")), "")
+    if payload.get("error"):
+        projected["error"] = _known_failure(payload["error"]) or projected["error"]
     return projected
 
 
@@ -229,3 +234,96 @@ def project_panel_debug(value: object) -> dict:
         "rows": rows,
         "preview_truncated": value.get("preview_truncated") is True,
     }
+
+
+def _known_failure(value):
+    message = str(value).casefold()
+    if any(
+        code in message
+        for code in ("model_not_found", "unsupported_model", "model is not supported", "model is not available")
+    ):
+        return "当前账号不支持所选模型，请更换模型后重试。"
+    if "超出内存限制" in message or "memory limit" in message:
+        return "会话或回测超出内存限制；恢复后将携带实测反馈优化数据加载。"
+    return ""
+
+
+def _resource_usage(value):
+    return {
+        key: value[key]
+        for key in ("peak_rss_bytes", "limit_bytes")
+        if isinstance(value, dict) and type(value.get(key)) is int and value[key] >= 0
+    }
+
+
+def _server_result_progress(result):
+    projected = {"resource_usage": _resource_usage(result.get("resource_usage"))}
+    for key in ("valid_iteration", "previous_failure_iteration"):
+        if type(result.get(key)) is int and result[key] >= 0:
+            projected[key] = result[key]
+    if result.get("failure_code") in {"backtest_memory_limit", "duplicate_candidate", "agent_memory_limit"}:
+        projected["failure_code"] = result["failure_code"]
+    if type(result.get("retry_skipped")) is bool:
+        projected["retry_skipped"] = result["retry_skipped"]
+    if result.get("stage") in {"memory_repair", "backtest", "validation", "completed", "duplicate"}:
+        projected["stage"] = result["stage"]
+    return projected
+
+
+def _server_progress(payload):
+    projected = {}
+    for key in ("start_time", "finished_at", "valid_iterations", "repair_count", "max_repairs"):
+        value = payload.get(key)
+        if type(value) in (int, float) and math.isfinite(value) and value >= 0:
+            projected[key] = value
+    project = payload.get("execution_mode") == "project_agent" or payload.get("execution_backend") == "trusted_project"
+    projected["valid_backtests_only"] = project
+    if project:
+        projected["execution_mode"] = "project_agent"
+    projected["can_resume"] = bool(
+        project
+        and payload.get("thread_id")
+        and not payload.get("running")
+        and payload.get("status") in {"failed", "cancelled"}
+        and payload.get("valid_iterations", 0) < payload.get("request", {}).get("iterations", 0)
+        and payload.get("repair_count", 0) < payload.get("max_repairs", 8)
+    )
+    runtime = payload.get("runtime")
+    if isinstance(runtime, dict):
+        projected["runtime"] = {
+            key: value
+            for key, value in runtime.items()
+            if key in {"version", "model", "model_provider", "reasoning_effort"}
+            and isinstance(value, str)
+            and re.fullmatch(r"[a-zA-Z0-9_. -]{1,100}", value)
+        }
+    labels = {
+        "waiting": "等待可用资源",
+        "output": "正在生成策略与说明",
+        "finished": "本轮研究已结束",
+        "summary": "正在分析策略",
+        "message": "正在研究策略",
+        "stage": "正在执行研究步骤",
+        "tool": "正在执行诊断",
+        "reply": "正在整理研究反馈",
+    }
+    activities = []
+    for item in payload.get("activities", [])[-64:] if isinstance(payload.get("activities"), list) else []:
+        if not isinstance(item, dict) or item.get("kind") not in labels or type(item.get("id")) is not int:
+            continue
+        at = item.get("at", "")
+        if not isinstance(at, str) or not re.fullmatch(r"[0-9T:.+Z-]{1,40}", at):
+            continue
+        activities.append(
+            {
+                "id": item["id"],
+                "iteration": item.get("iteration", 0) if type(item.get("iteration", 0)) is int else 0,
+                "kind": item["kind"],
+                "text": labels[item["kind"]],
+                "at": at,
+            }
+        )
+    if activities:
+        projected["activities"] = activities
+        projected["activity_updated_at"] = activities[-1]["at"]
+    return projected

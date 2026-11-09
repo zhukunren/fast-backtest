@@ -207,6 +207,22 @@ class SQLiteTaskStore:
             return payload
         return self._expire_if_stale(state_key, now=now)
 
+    def is_active_owner(self, *, state_key: str, owner_token: str, task_id: str) -> bool:
+        """Check a worker's owner without renewing the parent's heartbeat."""
+        connection = self._connect()
+        try:
+            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
+        finally:
+            connection.close()
+        if row is None or row["owner_token"] != owner_token or row["task_id"] != task_id:
+            return False
+        payload = self._row_payload(row)
+        return bool(
+            payload.get("running")
+            and not payload.get("cancellation_requested")
+            and not self._is_stale(row, payload, now=time.time())
+        )
+
     def list_task_ids(self, *, state_key_prefix: str, owner_id: str | None = None, limit: int = 30) -> list[str]:
         """Select task identities before callers read and authorize current payloads."""
         query = "SELECT task_id FROM web_task_state WHERE state_key LIKE ?"

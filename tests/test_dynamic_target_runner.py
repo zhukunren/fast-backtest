@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -143,6 +145,41 @@ def test_first_day_without_prior_data_stays_cash_until_its_next_open():
     assert result.equity_curve.cash.tolist() == [10_000.0, 7000.0]
     assert result.equity_curve.position_count.tolist() == [0, 1]
     assert strategy.observed[0].decision_date == pd.Timestamp("2025-01-06")
+
+
+def test_declarative_daily_allocation_survives_a_missing_held_quote_and_recovers():
+    class Declarative(BaseStrategy):
+        STRATEGY_META = {
+            "strategy_contract_version": "2.0",
+            "execution_mode": "panel",
+            "portfolio_construction": {
+                "mode": "target_weight",
+                "allocation_method": "equal_weight",
+                "target_exposure": 0.3,
+            },
+        }
+
+        def compute_features(self, panel):
+            return FeatureBatch(columns={"eligible": np.ones(panel.row_count, dtype=bool)})
+
+    program, cfg, _ = _program(
+        _frame(["2025-01-03", "2025-01-06", "2025-01-08", "2025-01-09"]),
+        lambda context: {},
+        calendar=pd.to_datetime(["2025-01-03", "2025-01-06", "2025-01-07", "2025-01-08", "2025-01-09"]),
+    )
+    program.column_store.register("eligible", np.ones(program.price_panel.row_count, dtype=bool), owner="fixture")
+    descriptor = LoadedStrategyDescriptor.build(module_path="tests.declarative_runner_fixture", strategy=Declarative())
+    construction = PortfolioConstructionSpec.from_value(Declarative.STRATEGY_META["portfolio_construction"])
+    program = replace(
+        program, plan=descriptor.plan, policy=ResolvedPortfolioPolicy.resolve(cfg.portfolio, construction)
+    )
+    result = run_target_weight_program(program, runtime_config=cfg, start_time="20250106", end_time="20250109")
+    assert _dates(result.fills_df) == ["2025-01-06", "2025-01-08", "2025-01-09"]
+    assert result.fills_df.side.tolist() == ["buy", "sell", "buy"]
+    assert result.fills_df.qty.tolist() == [300, 300, 300]
+    assert result.equity_curve.cash.tolist() == [7000.0, 7000.0, 10_000.0, 7000.0]
+    assert result.equity_curve.equity.tolist() == [10_000.0] * 4
+    assert result.equity_curve.stale_price_count.tolist() == [0, 1, 0, 0]
 
 
 def test_daily_targets_add_reduce_and_clear_against_actual_inventory():

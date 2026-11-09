@@ -1,4 +1,4 @@
-import { withAdminToken } from './admin-auth'
+import { withAccessToken } from './access-auth'
 import { withCodexToken } from './codex-auth'
 
 const NETWORK_ERROR_MESSAGE = '无法连接 Web 服务，请确认服务正在运行后刷新页面重试。'
@@ -53,7 +53,12 @@ async function fetchResponse(...args: Parameters<typeof fetch>): Promise<Respons
 export async function getJson<T>(url: string, signal?: AbortSignal, adminAuth: boolean | 'codex' = false): Promise<T> {
   const headers = { Accept: 'application/json' }
   const response = await fetchResponse(url, {
-    headers: adminAuth === 'codex' ? withCodexToken(headers) : adminAuth ? withAdminToken(headers) : headers,
+    headers:
+      adminAuth === 'codex' || (adminAuth && url.startsWith('/api/codex/'))
+        ? withCodexToken(headers)
+        : adminAuth
+          ? withAccessToken(headers)
+          : headers,
     signal,
     cache: url.startsWith('/api/') ? 'no-store' : undefined,
   })
@@ -83,7 +88,12 @@ export async function postJson<T>(
   }
   const response = await fetchResponse(url, {
     method: 'POST',
-    headers: adminAuth === 'codex' ? withCodexToken(headers) : adminAuth ? withAdminToken(headers) : headers,
+    headers:
+      adminAuth === 'codex' || (adminAuth && url.startsWith('/api/codex/'))
+        ? withCodexToken(headers)
+        : adminAuth
+          ? withAccessToken(headers)
+          : headers,
     body: JSON.stringify(payload ?? {}),
   })
 
@@ -113,7 +123,12 @@ export async function deleteJson<T>(url: string, adminAuth = false): Promise<Jso
   const headers = { Accept: 'application/json' }
   const response = await fetchResponse(url, {
     method: 'DELETE',
-    headers: adminAuth ? withAdminToken(headers) : headers,
+    headers:
+      adminAuth && url.startsWith('/api/codex/')
+        ? withCodexToken(headers)
+        : adminAuth
+          ? withAccessToken(headers)
+          : headers,
   })
   return responseJsonResult<T>(response)
 }

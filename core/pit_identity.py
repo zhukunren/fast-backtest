@@ -145,7 +145,9 @@ def _manifest_location(root: Path, *, snapshot_id: str = "") -> tuple[Path, Path
 
     pointer: dict[str, Any] = {}
     pointer_path = root / "current.json"
-    if pointer_path.is_file():
+    # Explicit versions are independent of the mutable current pointer,
+    # including its manifest hint, hash and validity.
+    if not snapshot_id and pointer_path.is_file():
         try:
             payload = json.loads(pointer_path.read_text(encoding="utf-8"))
         except (OSError, json.JSONDecodeError) as exc:
@@ -161,7 +163,10 @@ def _manifest_location(root: Path, *, snapshot_id: str = "") -> tuple[Path, Path
         return manifest_path, manifest_path.parent, pointer
 
     if selected_id:
-        candidates = (root / "versions" / selected_id, root / selected_id)
+        candidates = (
+            _safe_child(root, "versions/" + selected_id, label="snapshot"),
+            _safe_child(root, selected_id, label="snapshot"),
+        )
         for candidate in candidates:
             if not candidate.is_dir():
                 continue
@@ -169,7 +174,10 @@ def _manifest_location(root: Path, *, snapshot_id: str = "") -> tuple[Path, Path
                 manifest_path = candidate / name
                 if manifest_path.is_file():
                     return manifest_path, candidate, pointer
-        raise PitIdentityError(f"PIT snapshot version is missing: root={root} snapshot_id={selected_id!r}")
+        # A root may itself be a snapshot directory. The caller below still
+        # verifies its manifest's id against the explicitly requested id.
+        if not snapshot_id or not any((root / name).is_file() for name in _MANIFEST_NAMES):
+            raise PitIdentityError(f"PIT snapshot version is missing: root={root} snapshot_id={selected_id!r}")
 
     for name in _MANIFEST_NAMES:
         manifest_path = root / name

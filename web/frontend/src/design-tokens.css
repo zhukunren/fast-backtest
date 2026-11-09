@@ -1,6 +1,15 @@
 :root {
   --ui-font-sans: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
   --ui-font-mono: 'Cascadia Mono', Consolas, 'SFMono-Regular', monospace;
+  --ui-font-size-body: 13px;
+  --ui-font-size-meta: 12px;
+  --ui-font-size-title: 14px;
+  --ui-space-1: 4px;
+  --ui-space-2: 8px;
+  --ui-space-3: 12px;
+  --ui-space-4: 16px;
+  --ui-space-6: 24px;
+  --ui-space-8: 32px;
 
   color-scheme: light;
   --ui-canvas: #f3f6fa;
@@ -49,10 +58,10 @@
 
   --ui-radius-xs: 6px;
   --ui-radius-sm: 8px;
-  --ui-radius-md: 12px;
+  --ui-radius-md: 8px;
   --ui-radius-pill: 999px;
-  --ui-shadow-panel: 0 2px 5px rgba(25, 52, 80, 0.025), 0 8px 24px rgba(25, 52, 80, 0.025);
-  --ui-shadow-raised: 0 8px 30px rgba(25, 52, 80, 0.09);
+  --ui-shadow-panel: none;
+  --ui-shadow-raised: 0 4px 16px rgba(25, 52, 80, 0.08);
   --ui-shadow-overlay: 0 20px 65px rgba(27, 57, 83, 0.18);
   --ui-focus-outline: rgba(10, 99, 143, 0.46);
   --ui-focus-shadow: 0 0 0 3px rgba(10, 99, 143, 0.13);
@@ -111,8 +120,8 @@
   --ui-sidebar-text: #e1e6ed;
   --ui-sidebar-muted: #8b95a3;
 
-  --ui-shadow-panel: 0 2px 8px rgba(0, 0, 0, 0.12);
-  --ui-shadow-raised: 0 8px 24px rgba(0, 0, 0, 0.45);
+  --ui-shadow-panel: none;
+  --ui-shadow-raised: 0 4px 16px rgba(0, 0, 0, 0.3);
   --ui-shadow-overlay: 0 24px 70px rgba(0, 0, 0, 0.7);
   --ui-focus-outline: rgba(101, 183, 213, 0.58);
   --ui-focus-shadow: 0 0 0 3px rgba(101, 183, 213, 0.18);

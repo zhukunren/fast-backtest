@@ -86,7 +86,9 @@ function mountPanel(props: { token?: string; busy?: boolean } = {}) {
   })
 }
 
-function chooseFile(wrapper: ReturnType<typeof mountPanel>, file: File) {
+async function chooseFile(wrapper: ReturnType<typeof mountPanel>, file: File) {
+  const toggle = wrapper.get('[aria-controls="strategy-upload-form"]')
+  if (toggle.attributes('aria-expanded') === 'false') await toggle.trigger('click')
   const input = wrapper.get('input[type="file"]')
   Object.defineProperty(input.element, 'files', {
     configurable: true,
@@ -126,6 +128,36 @@ beforeEach(() => {
 })
 
 describe('StrategyManagementPanel', () => {
+  it('keeps upload collapsed initially and preserves the selected package when folded', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const toggle = wrapper.get('[aria-controls="strategy-upload-form"]')
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('.strategy-upload-form').isVisible()).toBe(false)
+
+    await chooseFile(wrapper, new File(['zip'], 'selected.zip', { type: 'application/zip' }))
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('.strategy-upload-form').isVisible()).toBe(true)
+    await toggle.trigger('click')
+    expect(wrapper.get('.strategy-upload-form').isVisible()).toBe(false)
+    await toggle.trigger('click')
+    expect((wrapper.get('input[type="file"]').element as HTMLInputElement).files?.[0]?.name).toBe('selected.zip')
+    expect((wrapper.get('input[type="text"]').element as HTMLInputElement).value).toBe('selected')
+  })
+
+  it('distinguishes an empty library from an unavailable catalog and allows retry', async () => {
+    libraryApi.fetchLibraryCatalog.mockRejectedValueOnce(new Error('network unavailable'))
+    const wrapper = mountPanel()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('策略目录暂时无法加载')
+    expect(wrapper.text()).not.toContain('没有匹配的策略')
+    libraryApi.fetchLibraryCatalog.mockResolvedValueOnce({ ...catalog, items: [] })
+    await wrapper.get('.strategy-retry-button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('.strategy-admin-empty').text()).toContain('还没有服务器策略')
+  })
+
   it('keeps loading visible, then renders formatted catalog rows and search results', async () => {
     const request = deferred<LibraryCatalogResponse>()
     libraryApi.fetchLibraryCatalog.mockReturnValueOnce(request.promise)
@@ -145,6 +177,8 @@ describe('StrategyManagementPanel', () => {
     expect(wrapper.findAll('tbody tr')[1].text()).toContain('2025-07-02')
     expect(wrapper.findAll('tbody tr')[1].get('a').attributes('href')).toBe('/strategies/beta%2Freversal')
     expect(wrapper.findAll('tbody tr')[2].text()).toContain('-')
+    expect(wrapper.findAll('tbody tr')[2].get('.strategy-return').classes()).not.toContain('is-negative')
+    expect(wrapper.get('input[type="search"]').attributes('aria-label')).toBe('搜索服务器策略')
 
     await wrapper.get('input[type="search"]').setValue('反转')
     expect(wrapper.findAll('tbody tr')).toHaveLength(1)
@@ -227,6 +261,9 @@ describe('StrategyManagementPanel', () => {
     ).toBe(true)
     await wrapper.get('[role="dialog"] button[aria-label="关闭"]').trigger('click')
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
 
     deletion.resolve({ ok: true, archive_id: 'archive-001' })
     await flushPromises()
@@ -291,6 +328,7 @@ describe('StrategyManagementPanel', () => {
 
     expect(wrapper.emitted('error')?.at(-1)).toEqual(['名称已存在'])
     expect(wrapper.find('[role="dialog"]').exists()).toBe(true)
+    expect(wrapper.get('[role="dialog"] [role="alert"]').text()).toBe('名称已存在')
     await nextTick()
     expect(
       wrapper
@@ -298,6 +336,40 @@ describe('StrategyManagementPanel', () => {
         .findAll('button')
         .every((button) => button.attributes('disabled') === undefined),
     ).toBe(true)
+  })
+
+  it('focuses, traps keyboard navigation, and restores focus for strategy dialogs', async () => {
+    const wrapper = mountPanel()
+    await flushPromises()
+    const renameTrigger = wrapper.get('button[aria-label="重命名 Alpha 动量"]')
+    ;(renameTrigger.element as HTMLButtonElement).focus()
+    await renameTrigger.trigger('click')
+    await nextTick()
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(document.activeElement).toBe(dialog.findAll('input')[0].element)
+    await dialog.findAll('input')[0].setValue('alpha_updated')
+    const currentDialog = wrapper.get('[role="dialog"]')
+    const first = currentDialog.get('button[aria-label="关闭"]').element as HTMLButtonElement
+    const last = currentDialog.get('button[type="submit"]').element as HTMLButtonElement
+    last.focus()
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', cancelable: true }))
+    expect(document.activeElement).toBe(first)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, cancelable: true }))
+    expect(document.activeElement).toBe(last)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(renameTrigger.element)
+
+    const deleteTrigger = wrapper.get('button[aria-label="删除 Alpha 动量"]')
+    ;(deleteTrigger.element as HTMLButtonElement).focus()
+    await deleteTrigger.trigger('click')
+    await nextTick()
+    expect(document.activeElement).toBe(wrapper.get('[role="dialog"] [data-dialog-cancel]').element)
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(deleteTrigger.element)
   })
 
   it('recovers from catalog and delete failures and honors an externally busy state', async () => {

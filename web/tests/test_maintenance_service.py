@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -33,12 +36,173 @@ def test_build_data_update_tasks_uses_tushare_panel_builder(tmp_path, monkeypatc
 
     assert [task.kind for task in tasks] == ["rebuild_panel"]
     assert tasks[0].label == "更新 Panel"
-    assert tasks[0].command[-1] == "--quiet"
+    assert "--quiet" not in tasks[0].command
     assert tasks[0].command[tasks[0].command.index("--mode") + 1] == "auto"
     assert tasks[0].command[1].endswith("update_panel_online.py")
     assert "--verify" in tasks[0].command
     assert tasks[0].command[tasks[0].command.index("--workers") + 1] == "4"
     assert not any("update_data.py" in part or "--db" == part for part in tasks[0].command)
+
+
+def test_market_date_reads_configured_panel_and_refreshes_after_publication(tmp_path, monkeypatch):
+    import config
+
+    panel = tmp_path / "custom.parquet"
+    panel.write_bytes(b"panel")
+    manifest = panel.with_suffix(".manifest.json")
+    monkeypatch.setattr(config, "get_config", lambda: SimpleNamespace(panel=SimpleNamespace(path=str(panel))))
+    assert maintenance_common.get_maintenance_progress()["latest_trade_date"] is None
+    manifest.write_text(json.dumps({"max_trade_date": "20261012"}), encoding="utf-8")
+    assert maintenance_common.get_maintenance_progress()["latest_trade_date"] == "2026-10-12"
+    manifest.write_text(json.dumps({"max_trade_date": "2026-10-13"}), encoding="utf-8")
+    assert maintenance_common.get_maintenance_progress()["latest_trade_date"] == "2026-10-13"
+    manifest.write_text(json.dumps({"max_trade_date": "20261399"}), encoding="utf-8")
+    assert maintenance_common.get_maintenance_progress()["latest_trade_date"] is None
+    manifest.write_text("invalid json", encoding="utf-8")
+    assert maintenance_common.get_maintenance_progress()["latest_trade_date"] is None
+    panel.unlink()
+    assert maintenance_common.get_maintenance_progress()["latest_trade_date"] is None
+
+
+def test_data_update_targets_configured_panel(tmp_path, monkeypatch):
+    _materialize_update_scripts(tmp_path)
+    monkeypatch.setattr(maintenance_data, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(
+        maintenance_data,
+        "get_config",
+        lambda: SimpleNamespace(panel=SimpleNamespace(path="custom.parquet"), repo_root=tmp_path),
+    )
+    task = maintenance_data.build_data_update_tasks({})[0]
+    assert task.command[task.command.index("--output") + 1] == str(tmp_path / "custom.parquet")
+
+
+def test_data_update_does_not_write_into_frozen_snapshot_directory(tmp_path, monkeypatch):
+    _materialize_update_scripts(tmp_path)
+    monkeypatch.setattr(maintenance_data, "PROJECT_ROOT", tmp_path)
+    snapshot = tmp_path / "snapshots"
+    snapshot.mkdir()
+    monkeypatch.setattr(
+        maintenance_data, "get_config", lambda: SimpleNamespace(panel=SimpleNamespace(path=str(snapshot)))
+    )
+    with pytest.raises(MaintenanceRequestError, match="不能直接更新快照目录"):
+        maintenance_data.build_data_update_tasks({})
+
+
+def test_command_publishes_progress_before_child_finishes(tmp_path):
+    progress_path = tmp_path / "progress.json"
+    acknowledgement = tmp_path / "observed"
+    script = tmp_path / "worker.py"
+    script.write_text(
+        "import json, sys, time\n"
+        "from pathlib import Path\n"
+        "Path(sys.argv[1]).write_text(json.dumps({'completed': 2, 'total': 4}))\n"
+        "print('download 2/4 trade dates', flush=True)\n"
+        "deadline = time.monotonic() + 5\n"
+        "while not Path(sys.argv[2]).exists():\n"
+        "    if time.monotonic() > deadline: sys.exit(1)\n"
+        "    time.sleep(0.01)\n"
+        "print('update done')\n",
+        encoding="utf-8",
+    )
+    observed = []
+
+    def on_tick():
+        if progress_path.exists():
+            observed.append(json.loads(progress_path.read_text(encoding="utf-8")))
+
+    live_output = []
+
+    def on_output(stdout, stderr):
+        live_output.append((stdout, stderr))
+        if "download 2/4 trade dates" in stdout:
+            acknowledgement.touch()
+
+    task = maintenance_common.MaintenanceTask(
+        "panel", "更新 Panel", (sys.executable, str(script), str(progress_path), str(acknowledgement))
+    )
+    result = maintenance_common.run_command(task, timeout=10, on_tick=on_tick, on_output=on_output)
+    assert observed[0] == {"completed": 2, "total": 4}
+    assert result["status"] == "completed"
+    assert "update done" in result["stdout_tail"]
+    assert any("download 2/4 trade dates" in stdout and "update done" not in stdout for stdout, _ in live_output)
+    assert "update done" in live_output[-1][0]
+
+
+def test_command_bounds_live_output_and_preserves_child_append(tmp_path):
+    acknowledgement = tmp_path / "observed"
+    script = tmp_path / "worker.py"
+    script.write_text(
+        "import sys, time\n"
+        "from pathlib import Path\n"
+        "print('行情' * 5000, flush=True)\n"
+        "print('first output', flush=True)\n"
+        "deadline = time.monotonic() + 5\n"
+        "while not Path(sys.argv[1]).exists():\n"
+        "    if time.monotonic() > deadline: sys.exit(1)\n"
+        "    time.sleep(0.01)\n"
+        "print('second output', flush=True)\n"
+        "print('error detail', file=sys.stderr, flush=True)\n",
+        encoding="utf-8",
+    )
+    outputs = []
+
+    def on_output(stdout, stderr):
+        outputs.append((stdout, stderr))
+        assert len(stdout) <= maintenance_common.OUTPUT_TAIL_BYTES
+        if "first output" in stdout:
+            acknowledgement.touch()
+
+    task = maintenance_common.MaintenanceTask("panel", "Panel", (sys.executable, str(script), str(acknowledgement)))
+    result = maintenance_common.run_command(task, timeout=10, on_output=on_output)
+    assert result["status"] == "completed"
+    assert result["stdout_tail"].endswith("first output\nsecond output\n")
+    assert outputs[-1] == (result["stdout_tail"], "error detail\n")
+
+
+def test_command_timeout_preserves_diagnostics():
+    task = maintenance_common.MaintenanceTask(
+        "panel", "更新 Panel", (sys.executable, "-c", "import time; time.sleep(10)")
+    )
+    result = maintenance_common.run_command(task, timeout=0.1)
+    assert result["status"] == "failed"
+    assert result["return_code"] is None
+    assert "命令执行超时" in result["stderr_tail"]
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+def test_data_worker_publishes_live_progress_and_keeps_command_result(tmp_path, monkeypatch, status):
+    _materialize_update_scripts(tmp_path)
+    monkeypatch.setattr(maintenance_data, "PROJECT_ROOT", tmp_path)
+
+    class ImmediateThread:
+        def __init__(self, *, target, **kwargs):
+            self.target = target
+
+        def start(self):
+            self.target()
+
+    def run(task, *, on_tick, on_output):
+        progress_path = Path(task.command[task.command.index("--progress-json") + 1])
+        progress_path.write_text(
+            json.dumps({"stage": "downloading", "completed": 2, "total": 4, "unit": "trade_dates"}), encoding="utf-8"
+        )
+        on_tick()
+        on_output("download 2/4 trade dates\n", "retrying\n")
+        snapshot = maintenance_common.MAINTENANCE_PROGRESS.snapshot(deep=True)
+        assert snapshot["running"] is True
+        assert snapshot["completed"] == 0
+        assert snapshot["data_progress"]["completed"] == 2
+        assert snapshot["data_progress"]["total"] == 4
+        assert snapshot["data_log"] == {"stdout": "download 2/4 trade dates\n", "stderr": "retrying\n"}
+        return {"task": task.kind, "status": status}
+
+    monkeypatch.setattr(maintenance_data.threading, "Thread", ImmediateThread)
+    monkeypatch.setattr(maintenance_data, "run_command", run)
+    assert maintenance_data.start_data_update({}) is True
+    snapshot = maintenance_common.MAINTENANCE_PROGRESS.snapshot(deep=True)
+    assert snapshot["running"] is False
+    assert snapshot["failed"] is (status == "failed")
+    assert snapshot["results"][0]["status"] == status
 
 
 def test_build_data_update_tasks_supports_panel_dry_run(tmp_path, monkeypatch):

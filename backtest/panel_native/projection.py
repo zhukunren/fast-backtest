@@ -63,6 +63,36 @@ def project_daily_summary(panel: PricePanel, selection: SelectionBatch) -> pd.Da
     )
 
 
+def project_latest_signals(panel: PricePanel, selection: SelectionBatch) -> dict[str, object]:
+    """Project the latest selected buy and final sell signals by signal date."""
+    stock_names = panel.columns.get("stock_name")
+    summary: dict[str, object] = {"missing_code": False}
+    for kind, rows in (("buy", selection.selected_rows), ("sell", np.flatnonzero(selection.final_sell))):
+        if not len(rows):
+            summary[kind] = {"date": "", "items": []}
+            continue
+        dates = panel.index.trade_dates[rows]
+        latest_date = dates.max()
+        latest_rows = rows[dates == latest_date]
+        items_by_code: dict[str, dict[str, str]] = {}
+        for row in latest_rows:
+            code = str(panel.stock_code_by_row[int(row)]).strip()
+            if not code:
+                continue
+            name = ""
+            if stock_names is not None:
+                value = stock_names[int(row)]
+                name = "" if pd.isna(value) else str(value).strip()
+            item = items_by_code.setdefault(code, {"code": code, "name": ""})
+            if name:
+                item["name"] = name
+        summary[kind] = {
+            "date": pd.Timestamp(latest_date).strftime("%Y-%m-%d"),
+            "items": [items_by_code[code] for code in sorted(items_by_code, key=str.casefold)],
+        }
+    return summary
+
+
 def build_basic_stock_summaries(panel: PricePanel, selection: SelectionBatch) -> list[dict[str, object]]:
     summaries: list[dict[str, object]] = []
     for stock_id, code in enumerate(panel.index.stock_codes):
@@ -88,6 +118,7 @@ def build_basic_stock_summaries(panel: PricePanel, selection: SelectionBatch) ->
 __all__ = [
     "build_basic_stock_summaries",
     "project_daily_summary",
+    "project_latest_signals",
     "project_selection_frame",
     "project_selection_from_quotes",
 ]

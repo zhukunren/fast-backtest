@@ -39,7 +39,20 @@ const backtestApi = vi.hoisted(() => ({
 vi.mock('../../api/strategies', () => libraryApi)
 vi.mock('../../api/backtest', () => backtestApi)
 vi.mock('../../components/NetValueChartPanel.vue', () => ({
-  default: { template: '<div data-test="net-value-chart-stub" />' },
+  default: {
+    name: 'NetValueChartPanel',
+    props: [
+      'data',
+      'dailyReturns',
+      'holdings',
+      'holdingsLoaded',
+      'holdingsLoading',
+      'holdingsError',
+      'holdingsGeneration',
+    ],
+    emits: ['requestHoldings'],
+    template: '<div data-test="net-value-chart-stub" />',
+  },
 }))
 vi.mock('../../components/DrawdownChartPanel.vue', () => ({
   default: { template: '<div data-test="drawdown-chart-stub" />' },
@@ -186,10 +199,28 @@ function mountPage() {
     props: { name: 'alpha' },
     global: {
       stubs: {
+        StrategyAssistantPanel: {
+          name: 'StrategyAssistantPanel',
+          props: ['name', 'title', 'generation'],
+          template: '<aside />',
+        },
         BacktestPeriodDialog: false,
         UserFacingMessage: false,
         teleport: true,
-        NetValueChartPanel: true,
+        NetValueChartPanel: {
+          name: 'NetValueChartPanel',
+          props: [
+            'data',
+            'dailyReturns',
+            'holdings',
+            'holdingsLoaded',
+            'holdingsLoading',
+            'holdingsError',
+            'holdingsGeneration',
+          ],
+          emits: ['requestHoldings'],
+          template: '<div data-test="net-value-chart-stub" />',
+        },
         DrawdownChartPanel: true,
         ReturnHeatmapPanel: true,
         HoldingsHeatmapPanel: true,
@@ -252,6 +283,117 @@ afterEach(() => {
 })
 
 describe('StrategyDetailPage', () => {
+  it('loads chart holdings once on inspection and retains them if a slower summary arrives later', async () => {
+    let resolveSummary!: (value: DailyHoldingsSummaryPayload) => void
+    let resolveHistory!: (value: DailyHoldingsPayload) => void
+    libraryApi.fetchLibraryHoldingsSummary.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveSummary = resolve
+      }),
+    )
+    libraryApi.fetchLibraryHoldingsHistory.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveHistory = resolve
+      }),
+    )
+    const wrapper = mountPage()
+    await flushPromises()
+    const chart = wrapper.getComponent({ name: 'NetValueChartPanel' })
+    expect(libraryApi.fetchLibraryHoldingsHistory).not.toHaveBeenCalled()
+    chart.vm.$emit('requestHoldings', false)
+    chart.vm.$emit('requestHoldings', false)
+    await flushPromises()
+    expect(libraryApi.fetchLibraryHoldingsHistory).toHaveBeenCalledTimes(1)
+    expect(libraryApi.fetchLibraryTradeRecords).not.toHaveBeenCalled()
+    expect(chart.props('holdingsLoading')).toBe(true)
+    const full = {
+      dates: ['2025-01-02'],
+      summary_by_date: {},
+      holdings_by_date: { '2025-01-02': [{ code: '000001.SZ', name: '平安银行', shares: 100 }] },
+    }
+    resolveHistory(full)
+    await flushPromises()
+    expect(chart.props('holdings')).toEqual(full)
+    expect(chart.props('holdingsLoaded')).toBe(true)
+    resolveSummary(holdingsSummary)
+    await flushPromises()
+    expect(chart.props('holdings')).toEqual(full)
+    chart.vm.$emit('requestHoldings', false)
+    expect(libraryApi.fetchLibraryHoldingsHistory).toHaveBeenCalledTimes(1)
+    expect(chart.props('dailyReturns').get('20250106')).toBeCloseTo(1.2 / 1.05 - 1)
+    wrapper.unmount()
+  })
+
+  it('keeps failed holdings loads quiet until the user retries', async () => {
+    libraryApi.fetchLibraryHoldingsHistory.mockRejectedValueOnce(new Error('offline'))
+    const wrapper = mountPage()
+    await flushPromises()
+    const chart = wrapper.getComponent({ name: 'NetValueChartPanel' })
+    chart.vm.$emit('requestHoldings', false)
+    await flushPromises()
+    expect(chart.props('holdingsError')).toContain('加载失败')
+    chart.vm.$emit('requestHoldings', false)
+    await flushPromises()
+    expect(libraryApi.fetchLibraryHoldingsHistory).toHaveBeenCalledTimes(1)
+    chart.vm.$emit('requestHoldings', true)
+    await flushPromises()
+    expect(libraryApi.fetchLibraryHoldingsHistory).toHaveBeenCalledTimes(2)
+    expect(chart.props('holdingsError')).toBe('')
+    expect(chart.props('holdingsLoaded')).toBe(true)
+    wrapper.unmount()
+  })
+  it('opens the assistant with the displayed strategy and pinned generation', async () => {
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({ ...detail, cache_generation_id: 'pinned-run' })
+    const wrapper = mountPage()
+    await flushPromises()
+    const button = wrapper.get('.strategy-ai-launcher')
+    expect(button.text()).toBe('AI 助手')
+    expect(button.attributes('aria-haspopup')).toBe('dialog')
+    expect(button.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.find('.research-topbar-actions .strategy-ai-launcher').exists()).toBe(false)
+    await button.trigger('click')
+    await flushPromises()
+    const assistant = wrapper.findComponent({ name: 'StrategyAssistantPanel' })
+    expect(assistant.exists()).toBe(true)
+    expect(assistant.props()).toMatchObject({ name: 'alpha', title: 'Alpha 动量', generation: 'pinned-run' })
+    expect(wrapper.get('.strategy-ai-launcher').attributes('aria-expanded')).toBe('true')
+    assistant.vm.$emit('close')
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'StrategyAssistantPanel' }).exists()).toBe(false)
+    expect(wrapper.get('.strategy-ai-launcher').attributes('aria-expanded')).toBe('false')
+    wrapper.unmount()
+  })
+  it('prioritizes rerunning and returns keyboard focus when closing more actions', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('.rerun-command').classes()).toContain('primary-btn')
+    expect(wrapper.get('.command-download').classes()).toContain('secondary-btn')
+    expect(wrapper.find('.repository-more-actions .repository-result-information').exists()).toBe(true)
+    const disclosure = wrapper.get('.repository-more-actions')
+    ;(disclosure.element as HTMLDetailsElement).open = true
+    await disclosure.get('.command-refresh').trigger('keydown', { key: 'Escape' })
+    expect((disclosure.element as HTMLDetailsElement).open).toBe(false)
+    expect(document.activeElement).toBe(disclosure.get(':scope > summary').element)
+    wrapper.unmount()
+  })
+
+  it('publishes only a loaded title that belongs to the current strategy', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.emitted('page-title')).toEqual([[{ name: 'alpha', title: 'Alpha 动量' }]])
+    let resolveDetail!: (value: LibraryDetailResponse) => void
+    libraryApi.fetchLibraryDetail.mockImplementationOnce(
+      () => new Promise<LibraryDetailResponse>((resolve) => (resolveDetail = resolve)),
+    )
+    await wrapper.setProps({ name: 'beta' })
+    await flushPromises()
+    expect(wrapper.emitted('page-title')).toHaveLength(1)
+    resolveDetail({ ...detail, name: 'beta', title: 'Beta 反转', catalog_entry: { name: 'beta', title: 'Beta 反转' } })
+    await flushPromises()
+    expect(wrapper.emitted('page-title')?.at(-1)).toEqual([{ name: 'beta', title: 'Beta 反转' }])
+    wrapper.unmount()
+  })
+
   it('validates a chosen run window and submits only supported date overrides', async () => {
     libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
       ...detail,
@@ -325,13 +467,13 @@ describe('StrategyDetailPage', () => {
     expect(wrapper.find('.strategy-detail-state').exists()).toBe(false)
     expect(wrapper.get('#strategy-detail-title').text()).toBe('Alpha 动量')
     expect(libraryApi.fetchLibraryNetValue).toHaveBeenCalledWith('alpha')
-    expect(wrapper.find('net-value-chart-panel-stub').exists()).toBe(false)
+    expect(wrapper.find('[data-test="net-value-chart-stub"]').exists()).toBe(false)
 
     resolveNetValue(netValue)
     resolveMetrics(metrics)
     resolveAnalysis(analysis)
     await flushPromises()
-    expect(wrapper.find('net-value-chart-panel-stub').exists()).toBe(true)
+    expect(wrapper.find('[data-test="net-value-chart-stub"]').exists()).toBe(true)
     wrapper.unmount()
   })
 
@@ -477,7 +619,7 @@ describe('StrategyDetailPage', () => {
     const navigationLabels = wrapper.findAll('.repository-detail-tabs .research-main-tab').map((item) => item.text())
     expect(navigationLabels).toEqual(['绩效表现', '交易复盘', '持仓与仓位', '交易账本', '策略规则', '研究诊断'])
 
-    expect(wrapper.get('.strategy-identity-overline').text()).toContain('研究档案')
+    expect(wrapper.get('#strategy-detail-title').text()).toBe('Alpha 动量')
     await wrapper.get('.research-main-tab[href="#rules"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('.strategy-rules-panel').isVisible()).toBe(true)
@@ -490,7 +632,7 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
-  it('renders the LLM-authored strategy summary without interpreting source text', async () => {
+  it('keeps the detail heading free of strategy descriptions and source text', async () => {
     libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
       ...detail,
       catalog_entry: {
@@ -503,9 +645,9 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    const summary = wrapper.get('.strategy-identity-description').text()
-    expect(summary).toBe('LLM 摘要')
-    expect(summary).not.toContain('源码条件')
+    expect(wrapper.find('.strategy-identity-description').exists()).toBe(false)
+    expect(wrapper.get('.strategy-identity-band').text()).not.toContain('LLM 摘要')
+    expect(wrapper.get('.strategy-identity-band').text()).not.toContain('源码条件')
     wrapper.unmount()
   })
 
@@ -717,7 +859,7 @@ describe('StrategyDetailPage', () => {
     const summaryText = wrapper.get('.metrics-dashboard').text()
     expect(summaryText).toContain('-2.00%')
     expect(summaryText).toContain('-2.97%')
-    expect(wrapper.find('net-value-chart-panel-stub').attributes('baseline-value')).toBe('1')
+    expect(wrapper.find('[data-test="net-value-chart-stub"]').attributes('baseline-value')).toBe('1')
     expect(wrapper.find('drawdown-chart-panel-stub').exists()).toBe(false)
 
     await wrapper.get('.research-main-tab[href="#performance"]').trigger('click')
@@ -734,7 +876,7 @@ describe('StrategyDetailPage', () => {
     window.history.replaceState({}, '', '/strategies/alpha#performance/distribution')
     const wrapper = mountPage()
     await flushPromises()
-    expect(wrapper.get('.detail-location-bar').text()).toContain('研究诊断')
+    expect(wrapper.get('#repository-tab-control-performance').text()).toBe('研究诊断')
     expect(wrapper.get('#performance-distribution .collapsible-panel-trigger').attributes('aria-expanded')).toBe('true')
     expect(wrapper.get('#repository-tab-control-performance').attributes('tabindex')).toBe('0')
     expect(wrapper.findAll('.repository-tab-panel').filter((panel) => panel.isVisible())).toHaveLength(1)
@@ -742,7 +884,7 @@ describe('StrategyDetailPage', () => {
     await flushPromises()
     expect(wrapper.get('#repository-tab-control-overview').attributes('aria-selected')).toBe('true')
     expect(document.activeElement?.id).toBe('repository-tab-control-overview')
-    await wrapper.get('.detail-location-bar button').trigger('click')
+    await wrapper.get('.detail-return-top').trigger('click')
     expect(document.activeElement?.id).toBe('repository-tab-control-overview')
     wrapper.unmount()
   })

@@ -225,6 +225,51 @@ def test_context_without_universe_mask_allows_all_current_rows():
     assert frame.new_buy_eligible.tolist() == [True, True]
 
 
+@pytest.mark.parametrize("missing_session", [False, True])
+@pytest.mark.parametrize("method", ["equal_weight", "score_weight", "inverse_volatility"])
+@pytest.mark.parametrize("invalid_mask", [False, True])
+def test_declarative_allocation_keeps_missing_held_names_ineligible(missing_session, method, invalid_mask):
+    class Declarative(ContextStrategy):
+        STRATEGY_META = {
+            **ContextStrategy.STRATEGY_META,
+            "portfolio_construction": {
+                "mode": "target_weight",
+                "allocation_method": method,
+                "eligibility_col": "can_allocate",
+                "volatility_col": "score",
+                "target_exposure": 0.3,
+            },
+        }
+        build_target_weights = None
+
+    program = _program()
+    if missing_session:
+        frame = program.quote_store.to_frame()
+        program = _program(frame.loc[frame.trade_date != "2025-01-06"].copy())
+    program.column_store.register(
+        "can_allocate", np.ones(program.price_panel.row_count, dtype=int if invalid_mask else bool), owner="fixture"
+    )
+    descriptor = LoadedStrategyDescriptor.build(module_path="tests.declarative_context_fixture", strategy=Declarative())
+    program = replace(program, plan=descriptor.plan)
+    broker = _broker()
+    broker.buy(trade_date="2025-01-03", stock_code="000001.SZ", price=10.0, qty=100)
+    broker.buy(trade_date="2025-01-03", stock_code="000003.SZ", price=7.0, qty=100)
+    context = _context(program, broker)
+    if invalid_mask:
+        with pytest.raises(ValueError, match="eligibility must be non-null boolean"):
+            program.plan.execute_target_weights(context)
+        return
+    frame = context.market_slice.set_index("stock_code")
+    assert pd.api.types.is_bool_dtype(frame.can_allocate.dtype)
+    assert not frame.can_allocate.isna().any()
+    assert not frame.loc["000003.SZ", "can_allocate"]
+    assert frame.loc["000003.SZ", ["open", "high", "low", "close", "volume", "score"]].isna().all()
+    assert context.mark_prices["000003.SZ"] == 7.0
+    expected = {} if missing_session else {"000001.SZ": 0.3}
+    assert dict(program.plan.execute_target_weights(context)) == expected
+    assert program.column_store.column("can_allocate").all()
+
+
 def test_whole_missing_quote_session_preserves_positions_on_official_date():
     broker = _broker()
     broker.buy(trade_date="2025-01-03", stock_code="000001.SZ", price=10.0, qty=100)

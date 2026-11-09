@@ -6,7 +6,7 @@ import { fetchStockHistory, type StockHistory } from '../../../api/research'
 import type { StockSelection } from '../stockDrilldown'
 const StockPriceChart = defineAsyncComponent(() => import('./StockPriceChart.vue'))
 const props = defineProps<{ name: string; selection: StockSelection | null }>()
-const emit = defineEmits<{ close: [] }>()
+const emit = defineEmits<{ close: []; ask: [] }>()
 const panel = ref<HTMLElement | null>(null),
   closeButton = ref<HTMLButtonElement | null>(null)
 const loading = ref(false),
@@ -151,6 +151,7 @@ function keydown(event: KeyboardEvent) {
           </button>
         </header>
         <div class="stock-drawer-body">
+          <button class="secondary-btn" type="button" @click="emit('ask')">询问 AI：这笔交易与持仓</button>
           <div class="stock-range-chips" role="group" aria-label="行情观察区间">
             <button
               v-for="days in [90, 180, 365]"

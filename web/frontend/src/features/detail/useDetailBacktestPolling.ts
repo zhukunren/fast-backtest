@@ -1,3 +1,4 @@
+import { trackBacktest } from '../../stores/workspaceTasks'
 import { onBeforeUnmount, ref, toValue, type MaybeRefOrGetter } from 'vue'
 import {
   fetchBacktestStatus,
@@ -78,6 +79,8 @@ export function useDetailBacktestPolling(options: UseDetailBacktestPollingOption
     trackingActive = true
     trackedTaskId = String(progress?.task_id || '').trim()
     storeTrackedStrategyRunId(trackedTaskId)
+    if (progress?.task_id)
+      trackBacktest(progress, '策略回测', `/strategies/${encodeURIComponent(toValue(options.name))}`)
     handledResultKeys.clear()
     loadedResultKeys.clear()
   }

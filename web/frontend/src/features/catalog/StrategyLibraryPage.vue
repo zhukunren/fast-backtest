@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import SavedResearchViews from '../../components/SavedResearchViews.vue'
+import { useResearchPreferences } from '../../stores/researchPreferences'
 import UserFacingMessage from '../../components/UserFacingMessage.vue'
 import {
   ArrowDown,
@@ -11,6 +13,7 @@ import {
   Download,
   List,
   Play,
+  PanelRight,
   RefreshCw,
   Rows3,
   Search,
@@ -38,7 +41,10 @@ import StrategyCatalogOverview from './components/StrategyCatalogOverview.vue'
 import { useCatalogBacktestPolling } from './useCatalogBacktestPolling'
 import { useCatalogQueryState } from './useCatalogQueryState'
 import { useCompareSelection } from './useCompareSelection'
+import { useCatalogPreviewLayout } from './useCatalogPreviewLayout'
 
+const { favorites, feedback: preferenceFeedback } = useResearchPreferences()
+const favoritesOnly = ref(new URLSearchParams(window.location.search).get('favorites') === '1')
 const MAX_COMPARE_ITEMS = 4
 const CATALOG_SCROLL_KEY = 'strategy-library:scroll-position'
 
@@ -69,10 +75,17 @@ const {
 } = useCatalogQueryState()
 const splitView = ref(false)
 const activePreviewName = ref('')
+const inlinePreviewMedia = window.matchMedia('(max-width: 1000px)')
+const inlinePreview = ref(inlinePreviewMedia.matches)
+function updateInlinePreview(event: MediaQueryListEvent) {
+  inlinePreview.value = event.matches
+}
 const initialQuery = new URLSearchParams(window.location.search)
 const pageSize = ref([8, 16, 32].includes(Number(initialQuery.get('size'))) ? Number(initialQuery.get('size')) : 8)
 const page = ref(Math.max(1, Math.floor(Number(initialQuery.get('page')) || 1)))
 const indexView = ref(initialQuery.get('view') !== 'table')
+const catalogLayout = ref<HTMLElement | null>(null)
+const previewLayout = useCatalogPreviewLayout(catalogLayout, inlinePreview, indexView)
 const exportMenu = ref<HTMLDetailsElement | null>(null)
 const runMenu = ref<HTMLDetailsElement | null>(null)
 
@@ -114,6 +127,7 @@ const {
 const filteredItems = computed<StrategyLibraryItem[]>(() => {
   const query = searchQuery.value.trim().toLowerCase()
   const rows = items.value.filter((item) => {
+    if (favoritesOnly.value && !favorites.value.includes(item.name)) return false
     if (familyFilter.value !== 'all' && item.family !== familyFilter.value) return false
     if (!matchesCatalogStatus(item, statusFilter.value)) return false
     if (styleFilter.value !== 'all' && item.style !== styleFilter.value && item.style_label !== styleFilter.value)
@@ -135,6 +149,59 @@ const filteredItems = computed<StrategyLibraryItem[]>(() => {
   return sortCatalogItems(rows, sortMode.value)
 })
 
+const savedFilterValues = computed(() => ({
+  q: searchQuery.value,
+  family: familyFilter.value,
+  status: statusFilter.value,
+  style: styleFilter.value,
+  portfolio: portfolioFilter.value,
+  evaluation_window: evaluationWindowFilter.value,
+  sort: sortMode.value,
+  favorites: String(favoritesOnly.value),
+  view: indexView.value ? 'index' : 'table',
+}))
+function clearAllCatalogFilters() {
+  resetFilters()
+  favoritesOnly.value = false
+}
+function restoreSavedFilters(values: Record<string, string>) {
+  searchQuery.value = values.q || ''
+  familyFilter.value = values.family || 'all'
+  statusFilter.value = values.status || 'all'
+  styleFilter.value = values.style || 'all'
+  portfolioFilter.value = values.portfolio || 'all'
+  evaluationWindowFilter.value = values.evaluation_window || 'all'
+  if (
+    [
+      'risk_adjusted',
+      'return_desc',
+      'ann_return_desc',
+      'drawdown_asc',
+      'sharpe_desc',
+      'calmar_desc',
+      'win_desc',
+      'trades_desc',
+      'updated_desc',
+      'name',
+    ].includes(values.sort || '')
+  )
+    sortMode.value = values.sort as CatalogSortMode
+  favoritesOnly.value = values.favorites === 'true'
+  indexView.value = values.view !== 'table'
+  if (catalog.value) normalizeLoadedFilters(catalog.value.filters)
+  page.value = 1
+}
+function restoreFavoriteFilter() {
+  favoritesOnly.value = new URLSearchParams(window.location.search).get('favorites') === '1'
+}
+watch(favoritesOnly, (value) => {
+  page.value = 1
+  const url = new URL(window.location.href)
+  if (!['/', '/strategies'].includes(url.pathname)) return
+  if (value) url.searchParams.set('favorites', '1')
+  else url.searchParams.delete('favorites')
+  window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+})
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pageSize.value)))
 const pageItems = computed(() =>
   filteredItems.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value),
@@ -145,6 +212,7 @@ watch(pageCount, (value) => {
 watch([searchQuery, familyFilter, statusFilter, styleFilter, portfolioFilter, evaluationWindowFilter, sortMode], () => {
   page.value = 1
   splitView.value = false
+  activePreviewName.value = ''
 })
 watch([page, pageSize, indexView], () => {
   const url = new URL(window.location.href)
@@ -159,11 +227,31 @@ watch([page, pageSize, indexView], () => {
   }
   window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
 })
-function handleSelectPreview(name: string) {
-  splitView.value = !(splitView.value && activePreviewName.value === name)
-  activePreviewName.value = name
-  indexView.value = true
+function clearPreview() {
+  splitView.value = false
+  activePreviewName.value = ''
 }
+async function togglePreviewSidebar() {
+  previewLayout.toggle()
+  await nextTick()
+  document.querySelector<HTMLButtonElement>('.catalog-preview-toggle')?.focus()
+}
+function selectPreview(name: string) {
+  const index = filteredItems.value.findIndex((item) => item.name === name)
+  if (index < 0) return
+  splitView.value = true
+  activePreviewName.value = name
+  page.value = Math.floor(index / pageSize.value) + 1
+  indexView.value = true
+  previewLayout.show()
+}
+function handleSelectPreview(name: string) {
+  if (splitView.value && activePreviewName.value === name) clearPreview()
+  else selectPreview(name)
+}
+watch(filteredItems, (rows) => {
+  if (!rows.some((item) => item.name === activePreviewName.value)) clearPreview()
+})
 function closeExportMenu() {
   if (exportMenu.value) exportMenu.value.open = false
 }
@@ -220,11 +308,9 @@ const statusCounts = computed(() => {
   }
 })
 const featuredStrategies = computed(() =>
-  sortCatalogItems(
-    items.value.filter((item) => catalogItemState(item) === 'ready'),
-    'risk_adjusted',
-  ).map((item) => ({ item, detailHref: buildDetailHref(item.name) })),
+  filteredItems.value.map((item) => ({ item, detailHref: buildDetailHref(item.name) })),
 )
+const focusFilterSummary = computed(() => activeFilters.value.map((filter) => filter.label))
 const hasEvaluationSummary = computed(() =>
   Boolean(catalog.value?.evaluation || items.value.some(hasEvaluationMetadata)),
 )
@@ -432,6 +518,7 @@ function navigateStrategySelection(direction: 1 | -1) {
   }
   const targetItem = currentList[targetIndex]
   if (targetItem) {
+    previewLayout.show()
     activePreviewName.value = targetItem.name
     splitView.value = true
     indexView.value = true
@@ -479,7 +566,7 @@ function handleGlobalKeydown(event: KeyboardEvent) {
   } else if (event.key === 'Escape') {
     if (splitView.value) {
       event.preventDefault()
-      splitView.value = false
+      clearPreview()
     }
   }
 }
@@ -538,6 +625,8 @@ watch(runDialogOpen, async (open) => {
 
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
+  window.addEventListener('popstate', restoreFavoriteFilter)
+  inlinePreviewMedia.addEventListener('change', updateInlinePreview)
   await Promise.all([loadCatalog(), syncBacktestStatus()])
   await restoreCatalogScroll()
 })
@@ -548,6 +637,8 @@ onBeforeUnmount(() => {
   catalogController = null
   document.body.style.overflow = ''
   window.removeEventListener('keydown', handleGlobalKeydown)
+  window.removeEventListener('popstate', restoreFavoriteFilter)
+  inlinePreviewMedia.removeEventListener('change', updateInlinePreview)
 })
 </script>
 
@@ -564,7 +655,6 @@ onBeforeUnmount(() => {
       <div>
         <p class="strategy-kicker"><span></span>STRATEGY RESEARCH</p>
         <h1>策略库<span class="strategy-title-mark">.</span></h1>
-        <p class="strategy-hero-meta">点击策略名称看摘要，勾选 2–4 个策略做对比。</p>
       </div>
       <div class="catalog-page-actions">
         <button
@@ -624,7 +714,11 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <section class="catalog-toolbar" :class="{ 'is-expanded': filtersExpanded }" aria-label="筛选与排序">
+    <section
+      class="catalog-toolbar catalog-workspace-toolbar"
+      :class="{ 'is-expanded': filtersExpanded }"
+      aria-label="筛选与排序"
+    >
       <div id="catalog-filter-grid" class="catalog-filter-grid">
         <label class="strategy-search"
           ><span class="sr-only">搜索策略</span>
@@ -644,22 +738,61 @@ onBeforeUnmount(() => {
           <SlidersHorizontal :size="15" />{{ filtersExpanded ? '收起筛选' : '筛选'
           }}<span v-if="activeFilters.length"> · {{ activeFilters.length }}</span>
         </button>
-        <label class="repository-sort-filter"
-          ><span class="sr-only">策略排序</span
-          ><select v-model="sortMode" aria-label="策略排序">
-            <option value="risk_adjusted">风险调整优先</option>
-            <option value="return_desc">累计收益</option>
-            <option value="ann_return_desc">年化收益</option>
-            <option value="drawdown_asc">最大回撤</option>
-            <option value="sharpe_desc">Sharpe</option>
-            <option value="calmar_desc">Calmar</option>
-            <option value="win_desc">胜率</option>
-            <option value="trades_desc">交易数</option>
-            <option value="updated_desc">最近回测</option>
-            <option value="name">策略名称</option>
-          </select></label
+        <button
+          type="button"
+          class="catalog-favorites-toggle"
+          :aria-pressed="favoritesOnly"
+          @click="favoritesOnly = !favoritesOnly"
         >
+          我的关注 · {{ favorites.length }}
+        </button>
+        <SavedResearchViews compact kind="filters" :values="savedFilterValues" @select="restoreSavedFilters" />
       </div>
+      <div class="repository-index-tools">
+        <span class="catalog-result-count"><span class="catalog-section-marker"></span>{{ countText }}</span>
+        <div class="catalog-display-controls">
+          <label class="repository-sort-filter"
+            ><span class="sr-only">策略排序</span
+            ><select v-model="sortMode" aria-label="策略排序">
+              <option value="risk_adjusted">风险调整优先</option>
+              <option value="return_desc">累计收益</option>
+              <option value="ann_return_desc">年化收益</option>
+              <option value="drawdown_asc">最大回撤</option>
+              <option value="sharpe_desc">Sharpe</option>
+              <option value="calmar_desc">Calmar</option>
+              <option value="win_desc">胜率</option>
+              <option value="trades_desc">交易数</option>
+              <option value="updated_desc">最近回测</option>
+              <option value="name">策略名称</option>
+            </select></label
+          >
+          <div class="repository-view-control" role="group" aria-label="目录展示方式">
+            <button :aria-pressed="indexView" @click="indexView = true">
+              <List :size="14" aria-hidden="true" />策略索引</button
+            ><button :aria-pressed="!indexView" @click="indexView = false">
+              <Rows3 :size="14" aria-hidden="true" />指标表
+            </button>
+          </div>
+          <button
+            v-if="indexView && !inlinePreview"
+            class="catalog-preview-toggle"
+            type="button"
+            :aria-expanded="previewLayout.visible.value"
+            aria-controls="catalog-research-preview"
+            @click="togglePreviewSidebar"
+          >
+            <PanelRight :size="15" />{{ previewLayout.visible.value ? '收起侧栏' : '展开侧栏' }}
+          </button>
+          <div class="catalog-density-control" role="group" aria-label="列表密度">
+            <button title="舒适视图" aria-label="舒适视图" :aria-pressed="!compactRows" @click="compactRows = false">
+              <Rows3 :size="15" /></button
+            ><button title="紧凑视图" aria-label="紧凑视图" :aria-pressed="compactRows" @click="compactRows = true">
+              <List :size="15" />
+            </button>
+          </div>
+        </div>
+      </div>
+      <p v-if="preferenceFeedback" class="catalog-preference-feedback" role="status">{{ preferenceFeedback }}</p>
       <div v-show="filtersExpanded" id="repository-more-filters" class="repository-more-filters">
         <label v-if="showStyleFilter"
           >策略风格<select v-model="styleFilter" aria-label="策略风格">
@@ -717,29 +850,15 @@ onBeforeUnmount(() => {
           <span>{{ filter.label }}</span
           ><X :size="12" aria-hidden="true" />
         </button>
-        <button class="repository-reset" type="button" @click="resetFilters">清除筛选</button>
+        <button class="repository-reset" type="button" @click="clearAllCatalogFilters">清除筛选</button>
       </div>
     </section>
-    <div class="repository-index-tools">
-      <span class="catalog-result-count"><span class="catalog-section-marker"></span>{{ countText }}</span>
-      <div>
-        <div class="repository-view-control" role="group" aria-label="目录展示方式">
-          <button :aria-pressed="indexView" @click="indexView = true">
-            <List :size="14" aria-hidden="true" />策略索引</button
-          ><button :aria-pressed="!indexView" @click="indexView = false">
-            <Rows3 :size="14" aria-hidden="true" />指标表
-          </button>
-        </div>
-        <div v-if="!indexView" class="catalog-density-control" role="group" aria-label="列表密度">
-          <button title="舒适视图" aria-label="舒适视图" :aria-pressed="!compactRows" @click="compactRows = false">
-            <Rows3 :size="15" /></button
-          ><button title="紧凑视图" aria-label="紧凑视图" :aria-pressed="compactRows" @click="compactRows = true">
-            <List :size="15" />
-          </button>
-        </div>
-      </div>
-    </div>
-    <div class="repository-catalog-layout">
+    <div
+      ref="catalogLayout"
+      class="repository-catalog-layout catalog-resizable-layout"
+      :class="{ 'has-preview': previewLayout.visible.value }"
+      :style="{ '--catalog-preview-width': `${previewLayout.effectiveWidth.value}px` }"
+    >
       <div class="repository-catalog-content">
         <div v-if="loading" class="repository-index-loading" aria-label="正在加载策略">
           <div v-for="index in 5" :key="index" class="skeleton-row"><span></span><span></span><span></span></div>
@@ -757,11 +876,11 @@ onBeforeUnmount(() => {
         <div v-else-if="!filteredItems.length" class="catalog-state">
           <strong>没有匹配的策略</strong>
           <p>调整关键词或筛选条件后重试。</p>
-          <button @click="resetFilters">清除筛选</button>
+          <button @click="clearAllCatalogFilters">清除筛选</button>
         </div>
         <section v-else-if="indexView" class="repository-index-list" aria-label="策略研究索引">
           <div class="repository-index-head">
-            <span>策略 / RESEARCH INDEX</span><span>点击名称，原位展开研究摘要</span>
+            <span>策略研究索引</span><span>点击名称预览 · J / K 切换 · 空格对比</span>
           </div>
           <StrategyIndexEntry
             v-for="(item, index) in pageItems"
@@ -769,6 +888,7 @@ onBeforeUnmount(() => {
             :item="item"
             :display-rank="(page - 1) * pageSize + index + 1"
             :expanded="splitView && activePreviewName === item.name"
+            :inline-preview="inlinePreview"
             :running="backtestProgress.running && backtestProgress.current === item.name"
             :run-disabled="backtestBusy"
             :selected-for-compare="selectedCompareNames.includes(item.name)"
@@ -859,14 +979,37 @@ onBeforeUnmount(() => {
           >
         </div>
       </div>
+      <div
+        v-if="previewLayout.visible.value"
+        class="catalog-preview-resizer"
+        role="separator"
+        tabindex="0"
+        aria-orientation="vertical"
+        aria-label="调整预览侧栏宽度"
+        aria-controls="catalog-research-preview"
+        :aria-valuemin="previewLayout.minWidth"
+        :aria-valuemax="previewLayout.maxWidth.value"
+        :aria-valuenow="previewLayout.effectiveWidth.value"
+        :aria-valuetext="`${previewLayout.effectiveWidth.value} 像素`"
+        title="拖动调整宽度；左右方向键微调，Home / End 调整至最窄 / 最宽"
+        @pointerdown="previewLayout.startResize"
+        @keydown.stop="previewLayout.resizeKeydown"
+      >
+        <span></span>
+      </div>
       <StrategyResearchAside
-        v-if="indexView"
+        v-if="previewLayout.visible.value"
+        id="catalog-research-preview"
         :strategies="featuredStrategies"
+        :active-name="splitView ? activePreviewName : ''"
+        :filter-summary="focusFilterSummary"
         :styles="styleOptions"
         :style-filter="styleFilter"
         :loading="loading"
         @style="styleFilter = $event"
-        @open-detail="recordCatalogScroll"
+        @select="selectPreview"
+        @clear="clearPreview"
+        @collapse="togglePreviewSidebar"
       />
     </div>
     <CompareToolbar
@@ -938,3 +1081,45 @@ onBeforeUnmount(() => {
 </template>
 
 <style src="./strategy-index.css"></style>
+
+<style scoped>
+.research-saved-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0;
+}
+.catalog-favorites-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 8px 12px;
+  border-radius: 6px;
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  color: var(--ui-text);
+  cursor: pointer;
+  font: inherit;
+  font-size: 13px;
+}
+.catalog-favorites-toggle[aria-pressed='true'] {
+  color: var(--ui-primary);
+  background: var(--ui-primary-soft);
+  border-color: var(--ui-primary-border);
+}
+@media (pointer: coarse) {
+  .catalog-favorites-toggle {
+    min-height: 44px;
+  }
+}
+.research-saved-toolbar > button {
+  margin-top: 10px;
+}
+.research-saved-toolbar .saved-research {
+  flex: 1;
+  min-width: min(280px, 100%);
+}
+</style>
+
+<style src="./catalog-workspace.css"></style>

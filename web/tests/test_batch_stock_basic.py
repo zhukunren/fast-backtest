@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import queue
+import threading
 from contextlib import contextmanager
 from types import SimpleNamespace
 
@@ -31,7 +32,9 @@ def resident_worker(monkeypatch, tmp_path):
     commands.put(WorkerShutdown(lease.task_id))
     monkeypatch.setattr(library_worker, "queue", SimpleNamespace(Queue=lambda **kwargs: commands))
     monkeypatch.setattr(
-        library_worker, "threading", SimpleNamespace(Thread=lambda **kwargs: SimpleNamespace(start=lambda: None))
+        library_worker,
+        "threading",
+        SimpleNamespace(Event=threading.Event, Thread=lambda **kwargs: SimpleNamespace(start=lambda: None)),
     )
     for module in (library_metadata, library_runtime, library_cache_publication):
         monkeypatch.setattr(module, "LIBRARY_ROOT", tmp_path)

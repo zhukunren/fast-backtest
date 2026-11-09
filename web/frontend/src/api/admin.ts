@@ -22,6 +22,19 @@ export interface MaintenanceProgress {
   current?: string
   elapsed_sec?: number
   error?: string
+  failed?: boolean
+  cancelled?: boolean
+  latest_trade_date?: string | null
+  data_log?: { stdout: string; stderr: string }
+  data_progress?: {
+    stage: string
+    completed: number
+    total: number
+    unit?: 'stocks' | 'trade_dates' | string
+    dry_run?: boolean
+    last_trade_date?: string
+    downloaded_rows?: number
+  }
   results?: MaintenanceTaskResult[]
 }
 

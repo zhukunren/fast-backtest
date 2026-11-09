@@ -19,6 +19,7 @@ _EXPORTS = {
     "build_selection": ("backtest.panel_native.selection", "build_selection"),
     "finalize_raw_signals": ("backtest.panel_native.selection", "finalize_raw_signals"),
     "project_daily_summary": ("backtest.panel_native.projection", "project_daily_summary"),
+    "project_latest_signals": ("backtest.panel_native.projection", "project_latest_signals"),
     "project_selection_frame": ("backtest.panel_native.projection", "project_selection_frame"),
     "project_selection_from_quotes": ("backtest.panel_native.projection", "project_selection_from_quotes"),
     "resolve_board_keep_mask": ("backtest.panel_native.filters", "resolve_board_keep_mask"),

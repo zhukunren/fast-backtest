@@ -2,6 +2,10 @@
 import { ArrowLeft, ArrowUpRight, RefreshCw, SlidersHorizontal, X } from '@lucide/vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { fetchEnhancedCompare, fetchLibraryCatalog, fetchLibraryNetValue } from '../../api/strategies'
+import BacktestPeriodDialog from '../../components/BacktestPeriodDialog.vue'
+import SavedResearchViews from '../../components/SavedResearchViews.vue'
+import { startBacktestRun } from '../../api/backtest'
+import { trackBacktest, workspaceTasks } from '../../stores/workspaceTasks'
 import DataTable from '../../components/DataTable.vue'
 import type {
   EnhancedCompareResponse,
@@ -12,6 +16,7 @@ import type {
 } from '../../types/library'
 import {
   analyzeEvaluationComparability,
+  itemEvaluationWindow,
   formatEvaluationWindow,
   type EvaluationComparability,
 } from '../catalog/catalogModel'
@@ -150,11 +155,89 @@ const selectedEvaluationWindow = computed(() => {
   const windows = selectedEntries.value.map(formatEvaluationWindow).filter(Boolean)
   return new Set(windows).size === 1 ? windows[0] : ''
 })
+const unifiedDialog = ref(false),
+  unifiedPending = ref(false),
+  unifiedError = ref('')
+const unifiedTaskId = ref(new URLSearchParams(window.location.search).get('task') || '')
+const unifiedTask = computed(() =>
+  workspaceTasks.value.find((task) => task.kind === 'backtest' && task.id === unifiedTaskId.value),
+)
+const unifiedDates = computed(() => {
+  const windows = selectedEntries.value.map(itemEvaluationWindow)
+  const starts = windows
+    .map((item) => item.start)
+    .filter(Boolean)
+    .sort()
+  const ends = windows
+    .map((item) => item.end)
+    .filter(Boolean)
+    .sort()
+  const start = starts.at(-1) || '',
+    end = ends[0] || ''
+  return start <= end ? { start, end } : { start: '', end: '' }
+})
+function openUnifiedBacktest() {
+  unifiedError.value = ''
+  unifiedDialog.value = true
+}
+async function submitUnifiedBacktest(dates: { start_time?: string; end_time?: string }) {
+  if (unifiedPending.value || !dates.start_time || !dates.end_time) return
+  unifiedPending.value = true
+  unifiedError.value = ''
+  try {
+    const names = [...comparedNames.value]
+    const response = await startBacktestRun({
+      names,
+      date_overrides: Object.fromEntries(names.map((name) => [name, dates])),
+    })
+    if (!response.ok || !response.data?.progress?.task_id) {
+      unifiedError.value =
+        response.status === 409
+          ? '已有回测任务正在执行，请在任务中心查看，结束后再提交本次对比回测。'
+          : response.data?.error || '回测提交失败，请重试。'
+      return
+    }
+    unifiedTaskId.value = response.data.progress.task_id
+    const href = `${buildComparePath(names)}&task=${encodeURIComponent(unifiedTaskId.value)}`
+    trackBacktest(response.data.progress, `${names.length} 个策略 · 统一区间回测`, href)
+    window.history.replaceState(window.history.state, '', href)
+    unifiedDialog.value = false
+  } catch (reason) {
+    unifiedError.value = reason instanceof Error ? reason.message : '无法提交回测，请重试。'
+  } finally {
+    unifiedPending.value = false
+  }
+}
+watch(
+  () => unifiedTask.value?.status,
+  (status, previous) => {
+    if (status === 'completed' && previous && previous !== 'completed') void loadPage()
+  },
+)
+watch(
+  () => props.names.join(','),
+  () => {
+    unifiedTaskId.value = ''
+    unifiedDialog.value = false
+  },
+)
+function restoreComparison(values: Record<string, string>) {
+  const names = normalizeNames((values.names || '').split(',')).slice(0, 4)
+  if (names.length < 2) return
+  persistCompareSelection(names)
+  navigateWithinApp(buildComparePath(names))
+}
 interface CompareConclusionItem {
   label: string
   title: string
   value: string
+  valueClass: string
   detail: string
+}
+
+function metricDirectionClass(value?: number | null): string {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value === 0) return ''
+  return value > 0 ? 'metric-up' : 'metric-down'
 }
 
 const compareQuickConclusion = computed<{ items: CompareConclusionItem[]; sentence: string }>(() => {
@@ -176,6 +259,7 @@ const compareQuickConclusion = computed<{ items: CompareConclusionItem[]; senten
       label: '累计收益最高',
       title: highestReturn.title || highestReturn.name,
       value: formatPercent(highestReturn.cum_return),
+      valueClass: metricDirectionClass(highestReturn.cum_return),
       detail: '按当前共同评估区间',
     })
   }
@@ -184,6 +268,7 @@ const compareQuickConclusion = computed<{ items: CompareConclusionItem[]; senten
       label: '最大回撤最小',
       title: lowestDrawdown.title || lowestDrawdown.name,
       value: formatDrawdown(lowestDrawdown.max_drawdown),
+      valueClass: metricDirectionClass(-Math.abs(Number(lowestDrawdown.max_drawdown))),
       detail: '回撤绝对值较低',
     })
   }
@@ -192,6 +277,7 @@ const compareQuickConclusion = computed<{ items: CompareConclusionItem[]; senten
       label: riskMetric === 'calmar' ? 'Calmar 最优' : 'Sharpe 最优',
       title: bestRiskAdjusted.title || bestRiskAdjusted.name,
       value: formatNumber(bestRiskAdjusted[riskMetric], 2),
+      valueClass: '',
       detail: riskMetric === 'calmar' ? '收益与回撤的综合参考' : '收益与波动的综合参考',
     })
   }
@@ -201,8 +287,9 @@ const compareQuickConclusion = computed<{ items: CompareConclusionItem[]; senten
   return { items, sentence }
 })
 const compareSectionLinks = [
-  { id: 'compare-score', label: '评分' },
   { id: 'compare-curves', label: '净值曲线' },
+  { id: 'compare-summary', label: '策略指标' },
+  { id: 'compare-score', label: '评分' },
   { id: 'compare-heatmap', label: '收益热力图' },
   { id: 'compare-correlation', label: '相关性' },
 ]
@@ -419,11 +506,6 @@ function navigateWithinApp(target: string) {
   window.dispatchEvent(new PopStateEvent('popstate'))
 }
 
-function adjustCompareSelection() {
-  persistCompareSelection(comparedNames.value)
-  navigateWithinApp(catalogReturnHref.value)
-}
-
 function removeComparedStrategy(name: string) {
   const nextNames = comparedNames.value.filter((item) => item !== name)
   persistCompareSelection(nextNames)
@@ -459,7 +541,7 @@ function buildCompareCurves(
         .filter((date) => dateSets.every((set) => set.has(date)))
         .sort((left, right) => left.localeCompare(right))
     : []
-  const palette = ['#377fae', '#5e8aa5', '#208575', '#8c9caf']
+  const palette = ['#377fae', '#ba7b32', '#2b9081', '#9566ac']
   const benchmarkLabels = new Set<string>()
 
   const netSeries: CompareSeries[] = []
@@ -608,7 +690,7 @@ function formatNumber(value?: number | null, digits = 2): string {
 </script>
 
 <template>
-  <section class="detail-layout">
+  <section class="detail-layout repository-compare-page">
     <div class="detail-page-nav">
       <a class="secondary-btn" :href="catalogReturnHref"><ArrowLeft :size="16" aria-hidden="true" />返回策略列表</a>
       <button
@@ -618,9 +700,29 @@ function formatNumber(value?: number | null, digits = 2): string {
         aria-controls="repository-compare-picker"
         @click="pickerOpen ? (pickerOpen = false) : openPicker()"
       >
-        <SlidersHorizontal :size="15" />选择策略
+        <SlidersHorizontal :size="15" />{{ selectedEntries.length ? '调整对比策略' : '选择策略' }}
       </button>
     </div>
+    <SavedResearchViews
+      kind="comparison"
+      :values="{ names: normalizeNames(props.names).join(',') }"
+      :disabled="normalizeNames(props.names).length < 2"
+      @select="restoreComparison"
+    />
+    <p v-if="unifiedTask" class="compare-evaluation-notice" role="status">
+      {{ unifiedTask.message }}<span v-if="unifiedTask.syncError">{{ unifiedTask.syncError }}</span>
+    </p>
+    <BacktestPeriodDialog
+      :open="unifiedDialog"
+      :title="selectedEntries.map((item) => item.title || item.name).join('、')"
+      :start="unifiedDates.start"
+      :end="unifiedDates.end"
+      :pending="unifiedPending"
+      :error="unifiedError"
+      require-dates
+      @close="unifiedDialog = false"
+      @submit="submitUnifiedBacktest"
+    />
     <section
       v-if="pickerOpen"
       id="repository-compare-picker"
@@ -672,9 +774,8 @@ function formatNumber(value?: number | null, digits = 2): string {
     <template v-else>
       <section class="page-head compare-page-head">
         <div class="page-head-main">
-          <p class="eyebrow">Strategy Compare</p>
           <h1>净值与超额对比</h1>
-          <p class="intro">同一页面查看多个策略的净值曲线、超额曲线、收益热力图、相关性分析与核心绩效指标。</p>
+          <p class="intro">在共同区间内比较净值、超额收益与风险表现。</p>
         </div>
         <div class="page-side compare-head-side">
           <div class="page-count">已选 {{ selectedEntries.length }} 个策略</div>
@@ -691,14 +792,19 @@ function formatNumber(value?: number | null, digits = 2): string {
               </button>
             </span>
           </div>
-          <button class="secondary-btn" type="button" @click="adjustCompareSelection">
-            <SlidersHorizontal :size="16" aria-hidden="true" />调整对比策略
-          </button>
         </div>
       </section>
 
       <section class="compare-evaluation-notice" :class="`is-${evaluationComparison.status}`" aria-live="polite">
         <strong>{{ evaluationComparison.label }}</strong>
+        <button
+          type="button"
+          class="secondary-btn"
+          :disabled="unifiedPending || unifiedTask?.running"
+          @click="openUnifiedBacktest"
+        >
+          统一区间并回测
+        </button>
         <span>{{ evaluationComparison.detail }}</span>
         <span v-if="evaluationComparison.windowText || selectedEvaluationWindow">
           共同评估区间：{{ evaluationComparison.windowText || selectedEvaluationWindow }}
@@ -718,23 +824,31 @@ function formatNumber(value?: number | null, digits = 2): string {
             <dt>{{ item.label }}</dt>
             <dd>
               <strong>{{ item.title }}</strong>
-              <span>{{ item.value }}</span>
+              <span :class="item.valueClass">{{ item.value }}</span>
               <small>{{ item.detail }}</small>
             </dd>
           </div>
         </dl>
       </section>
 
+      <section id="compare-curves" class="compare-analysis-section"><CompareChartsPanel :curves="curves" /></section>
+
       <nav class="compare-section-nav" aria-label="对比分析导航">
         <span>分析目录</span>
         <a v-for="link in compareSectionLinks" :key="link.id" :href="`#${link.id}`">{{ link.label }}</a>
       </nav>
 
-      <div class="compare-summary-grid">
+      <div
+        id="compare-summary"
+        class="compare-summary-grid compare-analysis-section"
+        :style="{ '--compare-strategy-count': selectedEntries.length || 1 }"
+        aria-label="策略指标摘要"
+      >
         <article v-for="item in selectedEntries" :key="item.name" class="compare-summary-card">
           <h3 class="compare-summary-title">
-            <a :href="buildStrategyDetailHref(item.name)">
-              {{ item.title || item.name }}<ArrowUpRight :size="15" aria-hidden="true" />
+            <a :href="buildStrategyDetailHref(item.name)" :title="item.title || item.name">
+              <span class="compare-summary-name">{{ item.title || item.name }}</span
+              ><ArrowUpRight :size="15" aria-hidden="true" />
             </a>
           </h3>
           <p class="compare-summary-note">{{ item.name }}</p>
@@ -744,16 +858,17 @@ function formatNumber(value?: number | null, digits = 2): string {
           <div class="compare-summary-metrics">
             <div>
               <span class="metric-label">累计收益</span>
-              <span
-                class="compare-summary-value"
-                :class="{ 'metric-up': (item.cum_return ?? 0) >= 0, 'metric-down': (item.cum_return ?? 0) < 0 }"
-              >
+              <span class="compare-summary-value" :class="metricDirectionClass(item.cum_return)">
                 {{ formatPercent(item.cum_return) }}
               </span>
             </div>
             <div>
               <span class="metric-label">最大回撤</span>
-              <span class="compare-summary-value">{{ formatDrawdown(item.max_drawdown) }}</span>
+              <span
+                class="compare-summary-value"
+                :class="metricDirectionClass(item.max_drawdown == null ? null : -Math.abs(item.max_drawdown))"
+                >{{ formatDrawdown(item.max_drawdown) }}</span
+              >
             </div>
             <div>
               <span class="metric-label">交易笔数</span>
@@ -802,7 +917,6 @@ function formatNumber(value?: number | null, digits = 2): string {
         />
       </section>
 
-      <section id="compare-curves" class="compare-analysis-section"><CompareChartsPanel :curves="curves" /></section>
       <section id="compare-heatmap" class="compare-analysis-section">
         <CompareReturnHeatmapPanel :strategies="heatmapStrategies" />
       </section>

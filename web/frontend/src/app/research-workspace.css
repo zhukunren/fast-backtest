@@ -1,4 +1,5 @@
 .research-shell {
+  --workspace-nav-height: 55px;
   min-height: 100vh;
   color: var(--ui-text);
   background: var(--ui-canvas);
@@ -10,9 +11,9 @@
   z-index: 50;
   display: flex;
   align-items: center;
-  gap: 28px;
-  height: 76px;
-  min-height: 76px;
+  gap: 24px;
+  height: 68px;
+  min-height: 68px;
   padding: 0 clamp(20px, 3vw, 46px);
   border-top: 0;
   border-bottom: 1px solid var(--ui-border);
@@ -60,7 +61,7 @@
   padding-left: 17px;
   border-left: 1px solid var(--ui-border);
   color: var(--ui-brand);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 650;
   letter-spacing: 0.02em;
   line-height: 28px;
@@ -71,8 +72,9 @@
   display: flex;
   align-items: center;
   gap: 11px;
+  min-width: 0;
   color: var(--ui-text-faint);
-  font-size: 12px;
+  font-size: var(--ui-font-size-meta);
 }
 
 .repository-breadcrumb i {
@@ -82,6 +84,19 @@
 
 .repository-breadcrumb span:last-child {
   color: var(--ui-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.repository-breadcrumb a {
+  flex-shrink: 0;
+  color: var(--ui-text-faint);
+  text-decoration: none;
+}
+
+.repository-breadcrumb a:hover {
+  color: var(--ui-primary);
 }
 
 .research-header-right {
@@ -103,7 +118,7 @@
 
 .research-admin-link {
   padding: 0 10px;
-  font-size: 12px;
+  font-size: var(--ui-font-size-meta);
 }
 
 .research-admin-link span {
@@ -116,6 +131,9 @@
 }
 
 .repository-navigation {
+  position: sticky;
+  top: 0;
+  z-index: 40;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -142,7 +160,7 @@
   margin-block: auto;
   padding: 7px 8px;
   border-radius: 0;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   white-space: nowrap;
   transition:
@@ -179,7 +197,7 @@
   align-items: center;
   gap: 8px;
   color: var(--ui-text-faint);
-  font-size: 10px;
+  font-size: var(--ui-font-size-meta);
   letter-spacing: 0.12em;
 }
 
@@ -213,6 +231,12 @@
   padding-inline: clamp(14px, 2vw, 28px);
 }
 
+.research-shell-main {
+  --research-title-size: 26px;
+  --research-title-line-height: 1.35;
+  --research-header-gap: 18px;
+}
+
 .repository-page-footer {
   display: flex;
   justify-content: space-between;
@@ -221,7 +245,7 @@
   padding-top: 16px;
   border-top: 1px solid var(--ui-border);
   color: var(--ui-text-faint);
-  font-size: 11px;
+  font-size: var(--ui-font-size-meta);
   letter-spacing: 0.02em;
 }
 
@@ -241,6 +265,26 @@
 }
 
 @media (max-width: 740px) {
+  .research-shell-main {
+    --research-title-size: 24px;
+    --research-header-gap: 18px;
+  }
+
+  .research-shell:is([data-view='detail'], [data-view='compare']) .research-shell-header {
+    flex-wrap: wrap;
+    height: auto;
+    padding-block: 12px;
+    row-gap: 12px;
+  }
+
+  .research-shell:is([data-view='detail'], [data-view='compare']) .repository-breadcrumb {
+    display: flex;
+    order: 3;
+    flex: 0 0 100%;
+    gap: 8px;
+    font-size: var(--ui-font-size-meta);
+  }
+
   .research-admin-link span {
     display: none;
   }
@@ -276,6 +320,10 @@
 }
 
 @media (max-width: 480px) {
+  .research-shell {
+    --workspace-nav-height: 49px;
+  }
+
   .research-shell-header {
     height: 62px;
     min-height: 62px;
@@ -317,7 +365,7 @@
   }
 
   .research-workspace-switch a {
-    font-size: 12px;
+    font-size: var(--ui-font-size-meta);
     min-height: 48px;
   }
 
@@ -333,7 +381,7 @@
 
   .repository-page-footer {
     gap: 12px;
-    font-size: 10px;
+    font-size: var(--ui-font-size-meta);
   }
 
   .research-shell-main.is-factors,
@@ -342,10 +390,27 @@
   }
 }
 
+@media (max-width: 360px) {
+  .research-workspace-switch a {
+    min-width: 0;
+    padding-inline: 4px;
+  }
+
+  .research-workspace-switch a > svg {
+    display: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .research-shell * {
     scroll-behavior: auto !important;
     transition-duration: 0.01ms !important;
     animation-duration: 0.01ms !important;
+  }
+}
+
+@media (min-width: 1100px) {
+  body[data-assistant-docked] .research-shell {
+    padding-right: var(--assistant-width, 460px);
   }
 }

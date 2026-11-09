@@ -12,6 +12,8 @@ import argparse
 import json
 import os
 import sys
+import threading
+from contextlib import contextmanager
 from dataclasses import asdict, is_dataclass
 from datetime import datetime
 from pathlib import Path
@@ -43,6 +45,50 @@ PROTECTED_OVERRIDE_PREFIXES = ("paths.", "mysql.", "tushare.")
 DRAFT_STATIC_CHECK_PROFILE = "draft"
 PROMOTION_STATIC_CHECK_PROFILE = "promotion"
 SKIPPED_STATIC_CHECK_PROFILE = "skipped"
+
+
+@contextmanager
+def _memory_stage_diagnostics(output_dir: Path | None):
+    """Expose a bounded stack location for the Web parent's RSS sampler."""
+    if output_dir is None or os.environ.get("CODEX_BACKTEST_MEMORY_DIAGNOSTICS") != "1":
+        yield
+        return
+    output_dir.mkdir(parents=True, exist_ok=True)
+    stopped = threading.Event()
+    main_thread = threading.get_ident()
+
+    def sample() -> None:
+        while not stopped.is_set():
+            frame = sys._current_frames().get(main_thread)
+            locations = []
+            try:
+                while frame is not None:
+                    filename = Path(frame.f_code.co_filename)
+                    if filename.is_relative_to(ROOT):
+                        relative = filename.relative_to(ROOT)
+                        if relative.parts[0] not in {".venv", ".local_tools"}:
+                            locations.append(f"{relative}:{frame.f_code.co_name}:{frame.f_lineno}")
+                    frame = frame.f_back
+            finally:
+                del frame
+            # Store strings only; holding live frames would retain whole panels.
+            if locations:
+                try:
+                    _write_json(
+                        output_dir / "memory_stage.json",
+                        {"pid": os.getpid(), "stage": locations[0], "stack": locations[:12]},
+                    )
+                except OSError:
+                    return  # Optional diagnostics must not fail the backtest.
+            stopped.wait(0.2)
+
+    thread = threading.Thread(target=sample, name="backtest-memory-stage", daemon=True)
+    thread.start()
+    try:
+        yield
+    finally:
+        stopped.set()
+        thread.join(timeout=1)
 
 
 def _json_safe(value: Any) -> Any:
@@ -1319,27 +1365,28 @@ def main(argv: Sequence[str] | None = None) -> int:
             extra_overrides = target_weight_assess_overrides(extra_overrides)
         min_slots = parse_min_slots(args.min_slots)
         output_dir = Path(args.output_dir) if str(args.output_dir or "").strip() else None
-        payload = run_agent_strategy_backtest(
-            module_or_path=args.module,
-            start_time=args.start_time,
-            end_time=args.end_time,
-            output_dir=output_dir,
-            panel_source=args.panel_source,
-            panel_path=args.panel_path,
-            profile_timing=bool(args.profile_timing),
-            panel_debug_stock=args.panel_debug_stock,
-            allow_outside_generated=bool(args.allow_outside_generated),
-            skip_static_check=bool(args.skip_static_check),
-            promotion_check=bool(args.promotion),
-            extra_overrides=extra_overrides,
-            min_return=args.min_return,
-            max_drawdown=args.max_drawdown,
-            min_win_rate=args.min_win_rate,
-            min_slots=min_slots,
-            campaign_id=str(args.campaign_id or "").strip(),
-            candidate_id=str(args.candidate_id or "").strip(),
-            campaign_db=(Path(args.campaign_db) if str(args.campaign_db).strip() else None),
-        )
+        with _memory_stage_diagnostics(output_dir):
+            payload = run_agent_strategy_backtest(
+                module_or_path=args.module,
+                start_time=args.start_time,
+                end_time=args.end_time,
+                output_dir=output_dir,
+                panel_source=args.panel_source,
+                panel_path=args.panel_path,
+                profile_timing=bool(args.profile_timing),
+                panel_debug_stock=args.panel_debug_stock,
+                allow_outside_generated=bool(args.allow_outside_generated),
+                skip_static_check=bool(args.skip_static_check),
+                promotion_check=bool(args.promotion),
+                extra_overrides=extra_overrides,
+                min_return=args.min_return,
+                max_drawdown=args.max_drawdown,
+                min_win_rate=args.min_win_rate,
+                min_slots=min_slots,
+                campaign_id=str(args.campaign_id or "").strip(),
+                candidate_id=str(args.candidate_id or "").strip(),
+                campaign_db=(Path(args.campaign_db) if str(args.campaign_db).strip() else None),
+            )
     except Exception as exc:
         payload = {"ok": False, "status": "argument_failed", "reason": str(exc)}
         payload.update(

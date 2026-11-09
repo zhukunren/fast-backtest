@@ -21,6 +21,7 @@ import numpy as np
 import pandas as pd
 
 from strategies.api import (
+    PANEL_SORTED_ATTR,
     BaseStrategy,
     FeatureBatch,
     PanelView,
@@ -237,7 +238,11 @@ def _rolling_std(frame: pd.DataFrame, column: str, window: int) -> pd.Series:
 
 def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
     """Build all stock-local features before any full-panel market stage."""
-    out = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
+    # Production inputs are already sealed in stock/date order. Only standalone
+    # callers need sorting; never repeat a wide-panel sort in the runtime path.
+    out = df.copy(deep=False)
+    if not df.attrs.get(PANEL_SORTED_ATTR, False):
+        out = out.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
     grouped = out.groupby("stock_code", sort=False)
     momentum_window = int(PARAMETERS["momentum_lookback"])
     fast_window = int(PARAMETERS["fast_window"])
@@ -267,7 +272,7 @@ def feature_engine(df: pd.DataFrame) -> pd.DataFrame:
 
 def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
     """Produce only stock-local sources consumed by the framework market stage."""
-    out = df.copy()
+    out = df.copy(deep=False)
     out["mf_momentum"] = (0.70 * out["ret_momentum"] + 0.30 * out["ret_5"]).replace([np.inf, -np.inf], np.nan)
     out["mf_liquidity"] = (0.60 * out["volume_ratio"] + 0.40 * out["amount_ratio"]).replace([np.inf, -np.inf], np.nan)
     out["mf_low_volatility"] = out["volatility_20"].replace([np.inf, -np.inf], np.nan)
@@ -280,7 +285,13 @@ def market_feature_sources(df: pd.DataFrame) -> pd.DataFrame:
 
 def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
     """Run the formula once; declared market sources remain aligned panel columns."""
-    return market_feature_sources(feature_engine(df))
+    out = market_feature_sources(feature_engine(df))
+    # Project keys and declared features without retaining duplicate OHLCV blocks.
+    return pd.DataFrame(
+        {name: out[name] for name in out if name in ("stock_code", "trade_date") or name not in df},
+        index=out.index,
+        copy=False,
+    )
 
 
 def _required_signal_columns() -> tuple[str, ...]:
@@ -310,7 +321,8 @@ def _required_signal_columns() -> tuple[str, ...]:
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     """Combine injected framework columns into raw intent and TopN priority."""
-    out = df.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True).copy()
+    # Signals consume materialized features and preserve the input index/order.
+    out = df.copy(deep=False)
     missing = sorted(set(_required_signal_columns()) - set(out.columns), key=str.casefold)
     if missing:
         raise ValueError(f"capability showcase signal stage is missing columns: {missing}")

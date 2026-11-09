@@ -71,6 +71,8 @@ def terminate_worker_tree(process: subprocess.Popen[bytes]) -> None:
 class LibraryWorkerProcess:
     """One serial resident host, reusable for this task's remaining targets."""
 
+    worker_module = "web.library_worker"
+
     def __init__(
         self, *, queue_owner: WebBacktestQueue, lease: TaskLease, settings: WebWorkerSettings, slot: str, work_dir: Path
     ):
@@ -115,9 +117,9 @@ class LibraryWorkerProcess:
             from web.library_metadata import LIBRARY_ROOT
 
             self.process = subprocess.Popen(
-                [sys.executable, "-m", "web.library_worker"],
+                [sys.executable, "-m", self.worker_module],
                 cwd=Path(__file__).resolve().parents[1],
-                env=env,
+                env=self._worker_environment(env),
                 stdin=subprocess.PIPE,
                 stdout=self.log,
                 stderr=self.log,
@@ -137,6 +139,9 @@ class LibraryWorkerProcess:
                 terminate_worker_tree(process)
             self.log.close()
             raise
+
+    def _worker_environment(self, environment: dict[str, str]) -> dict[str, str]:
+        return environment
 
     def _send(self, message: WorkerCommand) -> None:
         pipe = self.process.stdin
@@ -252,8 +257,9 @@ class LibraryWorkerProcess:
                     self.process.wait(timeout=3)
                 except (OSError, subprocess.TimeoutExpired):
                     force = True
-            if force or self.process.poll() is None:
-                terminate_worker_tree(self.process)
+            # A graceful worker exit can still leave a strategy's children in
+            # its process group. Reap those before returning its slot.
+            terminate_worker_tree(self.process)
             self._closed = True
         finally:
             if self._closed:

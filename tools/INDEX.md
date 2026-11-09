@@ -80,7 +80,7 @@ Status: active
 </details>
 
 <details>
-<summary>内部实现与 worker（43 个模块）</summary>
+<summary>内部实现与 worker（46 个模块）</summary>
 
 | 模块 | 类别 | 用途 |
 | --- | --- | --- |
@@ -92,6 +92,7 @@ Status: active
 | [_support/hotpath_protocol.py](_support/hotpath_protocol.py) | internal | Shared validation primitives for hot-path timing reports. |
 | [_support/maintainability_scope.py](_support/maintainability_scope.py) | internal | — |
 | [_support/module_inventory.py](_support/module_inventory.py) | internal | Discover managed Python sources and derive tool registry documentation. |
+| [_support/output_gc_artifacts.py](_support/output_gc_artifacts.py) | internal | Expire tool artifacts and orphan Web runs without touching retained results. |
 | [_support/output_gc_logs.py](_support/output_gc_logs.py) | internal | Consolidate legacy operational logs and enforce bounded retention. |
 | [_support/output_gc_pruning.py](_support/output_gc_pruning.py) | internal | Discover and prune stale temporary workspaces and partial cache files. |
 | [_support/output_gc_safety.py](_support/output_gc_safety.py) | internal | Filesystem safety primitives shared by output garbage-collection flows. |
@@ -102,7 +103,9 @@ Status: active
 | [_support/panel_build_runtime.py](_support/panel_build_runtime.py) | internal | Runtime orchestration for the distributable Panel builder. |
 | [_support/panel_build_sources.py](_support/panel_build_sources.py) | internal | TuShare catalog and MySQL source readers for Panel builds. |
 | [_support/panel_build_stats.py](_support/panel_build_stats.py) | internal | Stable contracts and aggregation state for Panel builds. |
+| [_support/panel_daily_cache.py](_support/panel_daily_cache.py) | internal | Atomic, validated daily download checkpoints for the online updater. |
 | [_support/panel_online_io.py](_support/panel_online_io.py) | internal | Shared atomic I/O for the online Panel updater. |
+| [_support/panel_online_stream.py](_support/panel_online_stream.py) | internal | Bounded reads and publication for an incremental, stock-major Panel. |
 | [_support/public_surface_metrics.py](_support/public_surface_metrics.py) | internal | Build deterministic counts for the supported public surface. |
 | [_support/quality_gate_output.py](_support/quality_gate_output.py) | internal | — |
 | [_support/quality_gate_plan.py](_support/quality_gate_plan.py) | internal | Canonical required/additional command plans for the full quality gate. |

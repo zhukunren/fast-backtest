@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
+import os
+
 from flask import Blueprint, jsonify, request
 
 from web.codex_contract import authoring_capabilities
+from web.codex_conversations import (
+    bind_run,
+    cancel_reply,
+    create_conversation,
+    generation_context,
+    get_conversation,
+    list_conversations,
+    send_message,
+)
 from web.codex_identity import authorize_codex_request, current_principal
 from web.codex_result_projection import public_error, public_run
 from web.codex_sdk_process import account_operation
@@ -12,10 +23,11 @@ from web.codex_service import (
     CodexRequestError,
     cancel_run,
     config_for_run,
+    delete_run,
     get_run,
     install_run,
     list_runs,
-    source_for_run,
+    resume_run,
     start_run,
 )
 from web.maintenance_common import MaintenanceRequestError
@@ -30,6 +42,8 @@ def authorize():
     error = authorize_codex_request()
     if error is not None or request.method == "OPTIONS":
         return error
+    if request.path.startswith("/api/codex/conversations") and not current_principal().operator:
+        return jsonify({"error": "该会话仅供服务器授权使用"}), 403
     if request.endpoint == "codex_api.install" and not current_principal().operator:
         try:
             get_run((request.view_args or {}).get("task_id", ""), principal=current_principal())
@@ -57,7 +71,14 @@ def artifact_error(exc):
 @codex_api.get("/status")
 def status():
     try:
-        return jsonify({"available": True, "operator": current_principal().operator, **account_operation("status")})
+        return jsonify(
+            {
+                "available": True,
+                "operator": current_principal().operator,
+                "valid_backtests_only": os.environ.get("WEB_CODEX_EXECUTION_MODE") == "project",
+                **account_operation("status"),
+            }
+        )
     except Exception as exc:
         return jsonify(
             {
@@ -81,7 +102,7 @@ def login():
     from web.request_security import _is_loopback_request, _is_loopback_request_host
 
     if not current_principal().operator or not _is_loopback_request() or not _is_loopback_request_host():
-        return jsonify({"error": "请在服务器本机打开面板完成 Codex 账号登录"}), 403
+        return jsonify({"error": "请联系管理员在服务器本机连接策略研究服务"}), 403
     try:
         return jsonify(account_operation("login"))
     except Exception as exc:
@@ -96,9 +117,16 @@ def runs():
 @codex_api.post("/runs")
 def submit():
     try:
-        return jsonify(
-            {"run": public_run(start_run(request.get_json(silent=True), principal=current_principal()))}
-        ), 202
+        data = request.get_json(silent=True)
+        conversation_id = data.pop("conversation_id", None) if isinstance(data, dict) else None
+        if conversation_id is not None:
+            if not current_principal().operator:
+                return jsonify({"error": "对话不存在"}), 404
+            get_conversation(conversation_id)
+        kwargs = {"principal": current_principal()}
+        if conversation_id is not None:
+            kwargs.update(conversation_id=conversation_id, on_start=bind_run, context_provider=generation_context)
+        return jsonify({"run": public_run(start_run(data, **kwargs))}), 202
     except RuntimeError as exc:
         return jsonify({"error": public_error(exc)}), 503
 
@@ -111,14 +139,6 @@ def run_detail(task_id: str):
 @codex_api.post("/runs/<task_id>/cancel")
 def cancel(task_id: str):
     return jsonify({"run": public_run(cancel_run(task_id, principal=current_principal()))})
-
-
-@codex_api.get("/runs/<task_id>/source")
-def source(task_id: str):
-    principal = current_principal()
-    return jsonify(
-        {"source": source_for_run(task_id, principal=principal), "config": config_for_run(task_id, principal=principal)}
-    )
 
 
 @codex_api.post("/runs/<task_id>/install")
@@ -139,14 +159,6 @@ def saved_strategy(strategy_id):
     from web.strategy_artifact_store import load_strategy_revision, public_strategy
 
     return jsonify({"strategy": public_strategy(load_strategy_revision(current_principal(), strategy_id))})
-
-
-@codex_api.get("/strategies/<strategy_id>/source")
-def saved_source(strategy_id):
-    from web.strategy_artifact_store import load_strategy_revision
-
-    record = load_strategy_revision(current_principal(), strategy_id)
-    return jsonify({"source": record["source"], "revision": record["revision"]})
 
 
 @codex_api.post("/strategies/<strategy_id>/runs")
@@ -181,3 +193,48 @@ def steer_session(task_id):
     from web.codex_conversation_service import steer_conversation
 
     return jsonify(steer_conversation(task_id, request.get_json(silent=True), principal=current_principal()))
+
+
+@codex_api.get("/conversations")
+def conversations():
+    return jsonify({"conversations": list_conversations()})
+
+
+@codex_api.post("/conversations")
+def new_conversation():
+    return jsonify({"conversation": create_conversation(request.get_json(silent=True))}), 201
+
+
+@codex_api.get("/conversations/<conversation_id>")
+def conversation_detail(conversation_id):
+    return jsonify({"conversation": get_conversation(conversation_id)})
+
+
+@codex_api.post("/conversations/<conversation_id>/messages")
+def conversation_message(conversation_id):
+    try:
+        return jsonify({"conversation": send_message(conversation_id, request.get_json(silent=True))}), 202
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)[:2000]}), 503
+
+
+@codex_api.post("/conversations/<conversation_id>/cancel")
+def conversation_cancel(conversation_id):
+    return jsonify({"conversation": cancel_reply(conversation_id)})
+
+
+@codex_api.delete("/runs/<task_id>")
+def remove_run(task_id: str):
+    return jsonify(delete_run(task_id, principal=current_principal()))
+
+
+@codex_api.post("/runs/<task_id>/resume")
+def resume(task_id: str):
+    return jsonify(
+        {"run": public_run(resume_run(task_id, principal=current_principal(), context_provider=generation_context))}
+    ), 202
+
+
+@codex_api.get("/runs/<task_id>/config")
+def run_config(task_id: str):
+    return jsonify({"config": config_for_run(task_id, principal=current_principal())})

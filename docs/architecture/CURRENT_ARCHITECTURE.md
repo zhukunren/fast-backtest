@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-11-06
+**更新日期**: 2026-11-09
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -15,7 +15,7 @@
 3 对原样保留，噪声场景可补至 7 对；原 G3 15 对门槛不变。资源不足保留待验并支持原协议续跑。
 
 Web `/codex` 策略生产由 `web/codex_routes.py`、`codex_service.py` 与独立 SDK worker 所有。
-模型策略统一通过原生工具研究；固定配置与已保存候选各执行一次回测。`codex_service.execute_run`
+默认 native 模式通过原生工具研究；固定配置与已保存候选各执行一次回测。`codex_service.execute_run`
 单一拥有资源清理、取消、终态和保存。后端固定条件、预算和 canonical 回测反馈；长实验/回测由后台作业执行。
 生成与回测/维护共享 SQLite 互斥和租约。新任务始终隔离，合格组合策略保存到仓库外个人产物库；
 Codex 历史任务只读；旧受信安装分支已删除，保存统一经过隔离产物合同。普通产物的目录/批量/缓存/导出全链还需 P5 验收，使用与权限边界见 `web/README.md`。
@@ -689,6 +689,12 @@ Web 策略均提供当前 panel feature/signal hooks 或动态目标 provider；
 凭据和资源隔离只能由部署层独立进程、容器或外部服务提供。SQLite、静态检查、线程池和 owner lease
 均不是策略沙箱。
 
+Codex 项目任务使用提交后结束回合的串行回测协议：宿主机保存源码快照并确认提交，
+释放项目会话进程树后执行固定条件回测，再恢复同一线程提供反馈。待执行请求及已提交结果
+保存在不可由项目代理写入的宿主机日志中，通过 `request_id` 去重；恢复先处理待执行请求。
+内存未知或不足时在任务总时长内排队，保留源码快照且不消耗策略修复次数。
+项目会话和正式回测各自的进程树内存上限、准入余量及取消/租约保护继续生效。
+
 V1 后端 writer 在写入点返回包含 physical path、stable relative path、catalog key 和 required 的
 `ArtifactSource`。`ArtifactSpec` 冻结 owner、schema、writer/reader、generation rule、media type、
 受限 exact/template path rule 和 cardinality；路径只正向验证显式 key，不再决定语义。生产
@@ -820,3 +826,5 @@ FeatureGraph 编译器和日期分块执行器，资格掩码随分块传递。�
 和 `hot_root`，不通过标准 CLI/Web 配置启用。PIT 快照的数据身份与可用时间校验仍是正式数据合同；
 策略级 auxiliary/reference 注入及 position policy 的声明合同不代表标准 session 已接通，能力目录和
 preflight 继续明确其运行时可用性，不能静默忽略声明。
+
+服务器整合另提供显式 `WEB_CODEX_EXECUTION_MODE=project`，其工作区、诊断、暂停恢复与资源保护仍通过主线请求/任务/回测合同接入。默认 native 入口与私有产物库保持原生工具语义；部署、策略迁移和验证范围见 `SERVER_MAIN_INTEGRATION_2026-11-09.md`。

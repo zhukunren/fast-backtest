@@ -12,6 +12,8 @@ import tushare
 
 import tools.update_panel_online as online
 from core.exceptions import DataValidationError
+from tools._support import panel_online_stream as streaming
+from tools._support.panel_online_io import merge_frames
 
 pytestmark = pytest.mark.unit
 
@@ -150,23 +152,22 @@ def test_online_update_uses_daily_after_existing_manifest(monkeypatch, tmp_path,
     monkeypatch.setattr(online, "_daily", _daily)
 
     frame_refs = []
-    for name in ("_load_existing", "_merge", "_normalize_panel_frame"):
-        original = getattr(online, name)
+    original_normalize = streaming._normalize_batch
 
-        def track_frame(*args, _original=original, **kwargs):
-            result = _original(*args, **kwargs)
-            frame_refs.append(weakref.ref(result[0] if isinstance(result, tuple) else result))
-            return result
+    def track_frame(*args, **kwargs):
+        result = original_normalize(*args, **kwargs)
+        frame_refs.append(weakref.ref(result))
+        return result
 
-        monkeypatch.setattr(online, name, track_frame)
-    original_verify = online.verify_panel_parquet
+    monkeypatch.setattr(streaming, "_normalize_batch", track_frame)
+    original_verify = streaming.verify_streamed_panel
 
     def verify_after_release(*args, **kwargs):
-        assert len(frame_refs) == 3
+        assert frame_refs
         assert all(reference() is None for reference in frame_refs)
         return original_verify(*args, **kwargs)
 
-    monkeypatch.setattr(online, "verify_panel_parquet", verify_after_release)
+    monkeypatch.setattr(streaming, "verify_streamed_panel", verify_after_release)
     args = _args(output)
     args.verify = verify
     result = online.update_panel(args)
@@ -256,7 +257,7 @@ def test_online_merge_deduplicates_canonical_keys_and_keeps_incoming_values(inco
     )
     incoming = pd.DataFrame({"stock_code": [" 000001.sz "], "trade_date": [incoming_date], "close": [10.5]})
     before = existing.copy()
-    merged = online._merge(existing, incoming)
+    merged = merge_frames(existing, incoming)
 
     assert len(merged) == 2
     assert merged["stock_code"].tolist() == ["000001.SZ", "600000.SH"]

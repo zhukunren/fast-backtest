@@ -1,0 +1,30 @@
+[Unit]
+Description=Update market data and refresh all Web strategy backtests
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=24h
+StartLimitBurst=3
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/fast-backtest
+EnvironmentFile=-/etc/default/fast-backtest-web
+EnvironmentFile=/etc/default/fast-backtest-tushare
+EnvironmentFile=-/etc/default/fast-backtest-memory
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONUNBUFFERED=1
+Environment=WEB_BACKTEST_WORKERS=1
+Environment=WEB_BACKTEST_MAX_JOBS_PER_WORKER=1
+Environment=WEB_BACKTEST_KERNEL_THREADS=1
+ExecStart=/home/ubuntu/fast-backtest/.venv/bin/python -u -m web.daily_refresh
+TimeoutStartSec=12h
+TimeoutStopSec=30s
+KillMode=control-group
+MemoryHigh=1536M
+MemoryMax=3G
+MemorySwapMax=4G
+OOMPolicy=kill
+Restart=on-abnormal
+RestartSec=120s
+UMask=0077

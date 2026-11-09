@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import json
 import sys
+import tempfile
 import threading
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
+from config import get_config
+from data.market_panel import panel_path_from_env
 from web.log_service import log_event
 from web.maintenance_common import (
     PROJECT_ROOT,
@@ -41,16 +47,28 @@ def build_data_update_tasks(payload: dict[str, Any]) -> list[MaintenanceTask]:
     dry_run = _as_bool(payload.get("dry_run"))
     if not panel_script.is_file():
         raise MaintenanceRequestError("Panel 缓存脚本不存在", status_code=500)
+    cfg = get_config()
+    output = Path(panel_path_from_env(cfg=cfg))
+    if not output.is_absolute():
+        base = (
+            getattr(cfg, "repo_root", None) or getattr(getattr(cfg, "paths", None), "repo_root", None) or PROJECT_ROOT
+        )
+        output = Path(base) / output
+    if output.is_dir():
+        raise MaintenanceRequestError("行情更新目标必须是 Parquet 文件，不能直接更新快照目录。")
 
     command = [
         sys.executable,
         str(panel_script),
         "--mode",
         "auto",
+        "--full-source",
+        "daily",
+        "--output",
+        str(output.resolve()),
         "--verify",
         "--workers",
         str(max_workers),
-        "--quiet",
     ]
     if dry_run:
         command.append("--dry-run")
@@ -63,6 +81,10 @@ def start_data_update(payload: dict[str, Any]) -> bool:
     if task_lease is None:
         return False
     set_last_task_kind("data_update", task_lease=task_lease)
+    task_lease.update_metadata(
+        data_progress={"stage": "preparing", "completed": 0, "total": 0, "unit": ""},
+        data_log={"stdout": "", "stderr": ""},
+    )
     log_event("INFO", "maintenance", "Data update started", tasks=[task.kind for task in tasks])
 
     def _worker() -> None:
@@ -83,7 +105,26 @@ def start_data_update(payload: dict[str, Any]) -> bool:
                         "stderr_tail": "前序数据更新失败，已跳过缓存重建。",
                     }
                 else:
-                    result = run_command(task)
+                    with tempfile.TemporaryDirectory(prefix="web-panel-progress-") as progress_dir:
+                        progress_path = Path(progress_dir) / "progress.json"
+                        last_progress = None
+
+                        def sync_progress() -> None:
+                            nonlocal last_progress
+                            checkpoint_task(task_lease)
+                            if not progress_path.is_file():
+                                return
+                            progress = json.loads(progress_path.read_text(encoding="utf-8"))
+                            if progress != last_progress:
+                                task_lease.update_metadata(data_progress=progress)
+                                last_progress = progress
+
+                        def sync_output(stdout: str, stderr: str) -> None:
+                            checkpoint_task(task_lease)
+                            task_lease.update_metadata(data_log={"stdout": stdout, "stderr": stderr})
+
+                        tracked_task = replace(task, command=(*task.command, "--progress-json", str(progress_path)))
+                        result = run_command(tracked_task, on_tick=sync_progress, on_output=sync_output)
                 if result["status"] == "failed":
                     has_failure = True
                     failed_count += 1

@@ -1,0 +1,19 @@
+[Unit]
+Description=Expire disposable fast-backtest output artifacts and operational logs
+
+[Service]
+Type=oneshot
+User=ubuntu
+WorkingDirectory=/home/ubuntu/fast-backtest
+EnvironmentFile=-/etc/default/fast-backtest-web
+Environment=TZ=Asia/Shanghai
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/ubuntu/fast-backtest/.venv/bin/python tools/output_gc.py artifacts --retention-days 7 --apply --json-out output/logs/maintenance/output-gc-artifacts.json
+ExecStart=/home/ubuntu/fast-backtest/.venv/bin/python tools/output_gc.py logs --retention-days 30 --apply --json-out output/logs/maintenance/output-gc-logs.json
+TimeoutStartSec=10min
+MemoryMax=256M
+Nice=10
+IOSchedulingClass=idle
+NoNewPrivileges=true
+PrivateTmp=true
+UMask=0077
