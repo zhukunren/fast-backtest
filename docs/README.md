@@ -97,7 +97,7 @@ TopN 排序的候选行内存边界、混合数值类型与串并行一致性回
 ### 核心文档
 
 - `docs/handbook.md` - 日常操作、数据准备、交易语义、验证命令与长任务进度。
-- `docs/architecture/CURRENT_ARCHITECTURE.md` - 会话/准备/执行/发布合同、账户政策、数据所有权和依赖边界。
+- `docs/architecture/CURRENT_ARCHITECTURE.md` - 会话/准备/执行/发布合同、账户政策、数据读取编排与查询所有权、依赖边界。
 - `docs/architecture/MODULE_OWNERSHIP.md` - 模块职责与消费者；数量从实际 inventory 审计读取。
 - `docs/validation/pydantic.md` - 必须保留的验证合同、证据边界与相关专项测试。
 - `docs/parallelization.md` - 并行调度、状态边界与真实性能验收。

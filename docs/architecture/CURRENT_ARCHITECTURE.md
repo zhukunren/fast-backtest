@@ -146,10 +146,10 @@ main.py
 - `backtest/artifacts/`：frozen `ArtifactSpec` catalog、显式 `ArtifactSource`、release 隔离的
   generation staging/publish、完整性 reader 和 current 指针回切。
   行情快照与回测产物共用 `core.output_utils` 的原子 JSON 写入及原有规范字节编码。
-- `data/`：行情、交易日历、股票池和 panel 数据读取；`market_data.py` 保留稳定 reader facade，
+- `data/`：行情、交易日历、股票池和 panel 数据读取；`market_data.py` 保留稳定 reader facade，直接拥有配置、连接准备和读取编排，
   `panel_contract.py` 的 `PanelContract` 单一拥有 panel 请求规范化、stock/date/OHLCV 不变量和
   manifest fail-closed 校验，`market_panel.py` 只负责 Parquet IO、过滤和 preload 编排；
-  `market_data_mysql.py` 通过 frozen `_MysqlReadContext` 拥有 MySQL 读取/异常/候选探测，
+  `market_data_mysql.py` 通过 frozen `_MysqlReadContext` 提供共享查询执行、异常转换和候选探测；
   `market_data_frames.py` 拥有列与 query/frame 纯构造，`market_data_l2.py` 独立拥有 Parquet L2
   policy、窗口校验与缓存 IO。`core.panel_identity` 定义稳定 panel 数据身份，
   离线 fixture 和研究输入构造复用同一身份函数；

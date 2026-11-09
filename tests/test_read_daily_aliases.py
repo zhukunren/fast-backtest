@@ -4,7 +4,7 @@ import sys
 from dataclasses import FrozenInstanceError
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import MagicMock, Mock, patch
 
 import pandas as pd
 import pytest
@@ -145,6 +145,61 @@ def test_build_mysql_read_runtime_reuses_engine_guard_and_trade_window_parser() 
     assert resolved_params == params
     engine_mock.assert_called_once_with(context, cfg=cfg)
     window_mock.assert_called_once_with("20240102", "20240131")
+
+
+@pytest.mark.parametrize(
+    "reader,symbol,db",
+    [
+        ("read_daily_from_mysql", "AAA.SZ", "stock_data"),
+        ("read_thsindex_daily_from_mysql", "883300.TI", "ths_daily"),
+        ("read_thsindex_member_from_mysql", "883300.TI", "ths_members"),
+        ("probe_ohlcv_availability", ["AAA.SZ"], "stock_data"),
+    ],
+)
+def test_mysql_readers_resolve_injected_configuration_once(reader, symbol, db) -> None:
+    cfg = _make_cfg()
+    cfg.mysql.ths_index_db, cfg.mysql.ths_index_member_db = "ths_daily", "ths_members"
+    loader = Mock(return_value=cfg)
+    engine = MagicMock()
+    frame = pd.DataFrame({"trade_date": ["20240102"], "row_count": [1]})
+    with (
+        patch("data.market_data._get_local_data_dir", return_value=None),
+        patch("data.market_data._get_mysql_engine", return_value=engine) as engine_mock,
+        patch("data.market_data.pd.read_sql", return_value=frame) as query_mock,
+    ):
+        getattr(market_data, reader)(symbol, cfg=None, config_loader=loader)
+    loader.assert_called_once_with()
+    engine_mock.assert_called_once_with(db, cfg=cfg, config_loader=loader)
+    query_mock.assert_called_once()
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_thsindex_member_checks_table_before_reading(exists) -> None:
+    cfg = SimpleNamespace(mysql=SimpleNamespace(ths_index_member_db="ths_members"))
+    engine = MagicMock()
+    execute = engine.connect.return_value.__enter__.return_value.execute
+    execute.return_value.fetchone.return_value = (1,) if exists else None
+    expected = pd.DataFrame({"stock_code": ["AAA.SZ"]})
+    with (
+        patch("data.market_data._get_mysql_engine", return_value=engine),
+        patch("data.market_data.pd.read_sql", return_value=expected) as query_mock,
+    ):
+        if exists:
+            assert market_data.read_thsindex_member_from_mysql("883300.TI", cfg=cfg) is expected
+            query_mock.assert_called_once_with("SELECT * FROM `883300_ti`", con=engine)
+        else:
+            with pytest.raises(market_data.TableNotFoundError, match=r"ths_members\.883300_ti"):
+                market_data.read_thsindex_member_from_mysql("883300.TI", cfg=cfg)
+            query_mock.assert_not_called()
+    assert execute.call_args.args[1] == {"db": "ths_members", "tbl": "883300_ti"}
+
+
+def test_thsindex_member_validates_identifier_before_acquiring_engine() -> None:
+    cfg = SimpleNamespace(mysql=SimpleNamespace(ths_index_member_db="ths_members"))
+    with patch("data.market_data._get_mysql_engine") as engine_mock:
+        with pytest.raises(DataValidationError, match="非法 SQL table"):
+            market_data.read_thsindex_member_from_mysql("invalid;table", cfg=cfg)
+    engine_mock.assert_not_called()
 
 
 def test_build_daily_mysql_query_context_normalizes_columns_and_preserves_query_shape() -> None:

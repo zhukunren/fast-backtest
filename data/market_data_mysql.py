@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import NoReturn
 
 import pandas as pd
@@ -11,22 +11,12 @@ import pandas as pd
 from core.exceptions import DataSourceError, DataValidationError, PriceDataError
 
 from .market_data_frames import (
-    _build_daily_mysql_query_context,
-    _build_mysql_coverage_query_context,
     _build_mysql_select_query,
     _build_ohlcv_mysql_probe_columns,
-    _build_ths_index_mysql_column_candidates,
-    _build_trade_date_query_window,
-    _finalize_daily_frame,
-    _finalize_ths_index_daily_frame,
     _normalize_mysql_trade_date_frame,
     _resolve_mysql_select_columns,
-    _ths_index_daily_table_candidates,
-    _thsindex_member_table_name,
 )
-from .mysql_support import TableNotFoundError, _format_sa_error, _get_mysql_engine, _quote_sql_identifier
-
-ConfigLoader = Callable[[], object]
+from .mysql_support import TableNotFoundError, _format_sa_error, _quote_sql_identifier
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,40 +43,6 @@ def _is_missing_column_validation_error(exc: Exception) -> bool:
 
 def _missing_mysql_engine_message(context: _MysqlReadContext) -> str:
     return f"MySQL engine 为空: db={context.db_name!r} {context.code_label}={context.code_value!r}"
-
-
-def _require_mysql_engine(
-    context: _MysqlReadContext,
-    *,
-    cfg,
-    config_loader: ConfigLoader | None = None,
-    engine_loader: Callable[..., object | None] = _get_mysql_engine,
-):
-    engine = (
-        engine_loader(context.db_name, cfg=cfg)
-        if config_loader is None
-        else engine_loader(context.db_name, cfg=cfg, config_loader=config_loader)
-    )
-    if engine is None:
-        raise DataSourceError(_missing_mysql_engine_message(context))
-    return engine
-
-
-def _build_mysql_read_runtime(
-    context: _MysqlReadContext,
-    *,
-    cfg,
-    config_loader: ConfigLoader | None = None,
-    require_engine: Callable[..., object] = _require_mysql_engine,
-    window_builder: Callable[..., tuple[list[str], dict[str, str]]] = _build_trade_date_query_window,
-):
-    engine = (
-        require_engine(context, cfg=cfg)
-        if config_loader is None
-        else require_engine(context, cfg=cfg, config_loader=config_loader)
-    )
-    where, params = window_builder(context.start_date, context.end_date)
-    return engine, where, params
 
 
 def _empty_mysql_result_message(context: _MysqlReadContext, *, table_name: str) -> str:
@@ -209,49 +165,6 @@ def _probe_ths_index_mysql_candidates(
     )
 
 
-def _read_daily_mysql(
-    context: _MysqlReadContext,
-    *,
-    columns: list[str] | None,
-    cfg,
-    config_loader: ConfigLoader | None,
-    runtime_builder: Callable[..., tuple[object, list[str], dict[str, str]]],
-    query_reader: Callable[..., pd.DataFrame],
-) -> pd.DataFrame:
-    engine, where, params = runtime_builder(context, cfg=cfg, config_loader=config_loader)
-    table_name, wanted_cols, query = _build_daily_mysql_query_context(context.code_value, columns=columns, where=where)
-    df = query_reader(
-        context=context, query=query, engine=engine, params=params, table_name=table_name, wanted_cols=wanted_cols
-    )
-    df = _finalize_nonempty_mysql_trade_date_frame(df, context, table_name=table_name)
-    return _finalize_daily_frame(df)
-
-
-def _read_thsindex_daily_mysql(
-    context: _MysqlReadContext,
-    *,
-    columns: list[str] | None,
-    cfg,
-    config_loader: ConfigLoader | None,
-    runtime_builder: Callable[..., tuple[object, list[str], dict[str, str]]],
-    query_reader: Callable[..., pd.DataFrame],
-) -> pd.DataFrame:
-    engine, where, params = runtime_builder(context, cfg=cfg, config_loader=config_loader)
-    table_candidates = _ths_index_daily_table_candidates(context.code_value)
-    col_candidates = _build_ths_index_mysql_column_candidates(columns)
-    df, used_table_name, used_columns = _probe_ths_index_mysql_candidates(
-        context,
-        engine=engine,
-        table_candidates=table_candidates,
-        col_candidates=col_candidates,
-        where=where,
-        params=params,
-        query_reader=query_reader,
-    )
-    df = _finalize_nonempty_mysql_trade_date_frame(df, context, table_name=used_table_name)
-    return _finalize_ths_index_daily_frame(df, used_columns)
-
-
 def _ensure_thsindex_member_mysql_table_exists(context: _MysqlReadContext, *, engine, table_name: str) -> None:
     with engine.connect() as conn:
         from sqlalchemy import text
@@ -269,16 +182,6 @@ def _ensure_thsindex_member_mysql_table_exists(context: _MysqlReadContext, *, en
         ).fetchone()
         if not exists:
             raise TableNotFoundError(f"表不存在: {context.db_name}.{table_name} (由 {context.code_value} 映射)")
-
-
-def _read_thsindex_member_mysql(
-    context: _MysqlReadContext, *, cfg, config_loader: ConfigLoader | None, require_engine: Callable[..., object]
-) -> pd.DataFrame:
-    table_name = _thsindex_member_table_name(context.code_value)
-    table_ident = _quote_sql_identifier(table_name, kind="table")
-    engine = require_engine(context, cfg=cfg, config_loader=config_loader)
-    _ensure_thsindex_member_mysql_table_exists(context, engine=engine, table_name=table_name)
-    return pd.read_sql(f"SELECT * FROM {table_ident}", con=engine)
 
 
 def _probe_ohlcv_mysql_candidates(
@@ -316,36 +219,3 @@ def _probe_ohlcv_mysql_candidates(
     if last_col_error is not None:
         raise last_col_error
     raise PriceDataError(f"读取行情失败: symbol_code={context.code_value!r}")
-
-
-def _probe_mysql_ohlcv_availability(
-    symbol_codes: tuple[str, ...],
-    context: _MysqlReadContext,
-    *,
-    cfg,
-    config_loader: ConfigLoader | None,
-    runtime_builder: Callable[..., tuple[object, list[str], dict[str, str]]],
-    query_reader: Callable[..., pd.DataFrame],
-) -> dict[str, bool]:
-    engine, where, params = runtime_builder(context, cfg=cfg, config_loader=config_loader)
-    out: dict[str, bool] = {}
-    for symbol in symbol_codes:
-        symbol_context = replace(context, code_value=symbol)
-        table_name, query = _build_mysql_coverage_query_context(symbol, where=where)
-        try:
-            df = query_reader(
-                context=symbol_context,
-                query=query,
-                engine=engine,
-                params=params,
-                table_name=table_name,
-                wanted_cols=("trade_date",),
-            )
-        except FileNotFoundError:
-            out[symbol] = False
-            continue
-        if df.empty or "row_count" not in df.columns:
-            out[symbol] = False
-            continue
-        out[symbol] = int(df["row_count"].iloc[0] or 0) > 0
-    return out

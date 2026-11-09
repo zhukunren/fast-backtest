@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Callable, Iterable, Optional, TypeVar
 
 import pandas as pd
 
-from core.exceptions import ConfigurationError, PriceDataError
+from core.exceptions import ConfigurationError, DataSourceError, PriceDataError
 
 from . import market_data_mysql as _market_data_mysql
 from .incomplete_ohlcv import configured_incomplete_ohlcv_policy
@@ -17,11 +18,16 @@ from .local_source import (
     _resolve_local_price_path,
 )
 from .market_data_frames import (
+    _build_daily_mysql_query_context,
+    _build_mysql_coverage_query_context,
+    _build_ths_index_mysql_column_candidates,
     _build_trade_date_query_window,
+    _finalize_daily_frame,
     _finalize_ohlcv_frame,
     _finalize_ths_index_daily_frame,
     _mysql_daily_db_name,
     _resolve_ohlcv_base_columns,
+    _ths_index_daily_table_candidates,
     _thsindex_member_table_name,
 )
 from .market_data_l2 import (
@@ -32,7 +38,7 @@ from .market_data_l2 import (
     _write_local_ohlcv_to_l2,
     _write_mysql_ohlcv_to_l2,
 )
-from .mysql_support import TableNotFoundError, _get_mysql_engine
+from .mysql_support import TableNotFoundError, _get_mysql_engine, _quote_sql_identifier
 
 ConfigLoader = Callable[[], object]
 _ItemT = TypeVar("_ItemT")
@@ -103,19 +109,24 @@ def _try_read_local_ohlcv_frame(
 
 
 def _require_mysql_engine(context: _MysqlReadContext, *, cfg, config_loader: ConfigLoader | None = None):
-    return _market_data_mysql._require_mysql_engine(
-        context, cfg=cfg, config_loader=config_loader, engine_loader=_get_mysql_engine
+    engine = (
+        _get_mysql_engine(context.db_name, cfg=cfg)
+        if config_loader is None
+        else _get_mysql_engine(context.db_name, cfg=cfg, config_loader=config_loader)
     )
+    if engine is None:
+        raise DataSourceError(_market_data_mysql._missing_mysql_engine_message(context))
+    return engine
 
 
 def _build_mysql_read_runtime(context: _MysqlReadContext, *, cfg, config_loader: ConfigLoader | None = None):
-    return _market_data_mysql._build_mysql_read_runtime(
-        context,
-        cfg=cfg,
-        config_loader=config_loader,
-        require_engine=_require_mysql_engine,
-        window_builder=_build_trade_date_query_window,
+    engine = (
+        _require_mysql_engine(context, cfg=cfg)
+        if config_loader is None
+        else _require_mysql_engine(context, cfg=cfg, config_loader=config_loader)
     )
+    where, params = _build_trade_date_query_window(context.start_date, context.end_date)
+    return engine, where, params
 
 
 def _iter_unique_nonempty_symbol_codes(symbol_codes: Iterable[object]) -> Iterable[str]:
@@ -162,14 +173,13 @@ def read_daily_from_mysql(
         start_date=start_date,
         end_date=end_date,
     )
-    return _market_data_mysql._read_daily_mysql(
-        context,
-        columns=columns,
-        cfg=cfg,
-        config_loader=config_loader,
-        runtime_builder=_build_mysql_read_runtime,
-        query_reader=_read_mysql_query_frame,
+    engine, where, params = _build_mysql_read_runtime(context, cfg=cfg, config_loader=config_loader)
+    table_name, wanted_cols, query = _build_daily_mysql_query_context(symbol_code, columns=columns, where=where)
+    df = _read_mysql_query_frame(
+        context=context, query=query, engine=engine, params=params, table_name=table_name, wanted_cols=wanted_cols
     )
+    df = _market_data_mysql._finalize_nonempty_mysql_trade_date_frame(df, context, table_name=table_name)
+    return _finalize_daily_frame(df)
 
 
 def read_thsindex_daily_from_mysql(
@@ -194,14 +204,18 @@ def read_thsindex_daily_from_mysql(
         start_date=start_date,
         end_date=end_date,
     )
-    return _market_data_mysql._read_thsindex_daily_mysql(
+    engine, where, params = _build_mysql_read_runtime(context, cfg=cfg, config_loader=config_loader)
+    df, used_table_name, used_columns = _market_data_mysql._probe_ths_index_mysql_candidates(
         context,
-        columns=columns,
-        cfg=cfg,
-        config_loader=config_loader,
-        runtime_builder=_build_mysql_read_runtime,
+        engine=engine,
+        table_candidates=_ths_index_daily_table_candidates(ths_index_code),
+        col_candidates=_build_ths_index_mysql_column_candidates(columns),
+        where=where,
+        params=params,
         query_reader=_read_mysql_query_frame,
     )
+    df = _market_data_mysql._finalize_nonempty_mysql_trade_date_frame(df, context, table_name=used_table_name)
+    return _finalize_ths_index_daily_frame(df, used_columns)
 
 
 def read_thsindex_member_from_mysql(
@@ -215,9 +229,11 @@ def read_thsindex_member_from_mysql(
         start_date=None,
         end_date=None,
     )
-    return _market_data_mysql._read_thsindex_member_mysql(
-        context, cfg=cfg, config_loader=config_loader, require_engine=_require_mysql_engine
-    )
+    table_name = _thsindex_member_table_name(ths_index_code)
+    table_ident = _quote_sql_identifier(table_name, kind="table")
+    engine = _require_mysql_engine(context, cfg=cfg, config_loader=config_loader)
+    _market_data_mysql._ensure_thsindex_member_mysql_table_exists(context, engine=engine, table_name=table_name)
+    return pd.read_sql(f"SELECT * FROM {table_ident}", con=engine)
 
 
 def read_ohlcv_from_mysql(
@@ -289,14 +305,28 @@ def probe_ohlcv_availability(
         start_date=start_date,
         end_date=end_date,
     )
-    return _market_data_mysql._probe_mysql_ohlcv_availability(
-        symbols,
-        context,
-        cfg=cfg,
-        config_loader=config_loader,
-        runtime_builder=_build_mysql_read_runtime,
-        query_reader=_read_mysql_query_frame,
-    )
+    engine, where, params = _build_mysql_read_runtime(context, cfg=cfg, config_loader=config_loader)
+    out: dict[str, bool] = {}
+    for symbol in symbols:
+        symbol_context = replace(context, code_value=symbol)
+        table_name, query = _build_mysql_coverage_query_context(symbol, where=where)
+        try:
+            df = _read_mysql_query_frame(
+                context=symbol_context,
+                query=query,
+                engine=engine,
+                params=params,
+                table_name=table_name,
+                wanted_cols=("trade_date",),
+            )
+        except FileNotFoundError:
+            out[symbol] = False
+            continue
+        if df.empty or "row_count" not in df.columns:
+            out[symbol] = False
+            continue
+        out[symbol] = int(df["row_count"].iloc[0] or 0) > 0
+    return out
 
 
 def preload_ohlcv_frames(
