@@ -438,15 +438,15 @@ def test_diagnostic_summaries_and_result_files_are_downloadable_only_by_the_owne
     listed = client.get(url, headers=headers).get_json()["files"]
     assert sorted(item["path"] for item in listed) == sorted(expected)
     for item in listed:
-        response = client.get(url + "/" + item["path"], headers=headers)
-        assert response.status_code == 200
-        assert response.headers["Cache-Control"] == "no-store"
-        assert "attachment" in response.headers["Content-Disposition"]
-        assert response.headers["Content-Security-Policy"] == "sandbox; default-src 'none'"
+        with client.get(url + "/" + item["path"], headers=headers) as response:
+            assert response.status_code == 200
+            assert response.headers["Cache-Control"] == "no-store"
+            assert "attachment" in response.headers["Content-Disposition"]
+            assert response.headers["Content-Security-Policy"] == "sandbox; default-src 'none'"
         assert app.test_client().get(url + "/" + item["path"], headers=headers).status_code == 404
         assert client.get(url + "/" + item["path"]).status_code == 401
-    downloaded = client.get(url + f"/runs/{identity}/summary.json", headers=headers)
-    assert json.loads(downloaded.data) == summary
+    with client.get(url + f"/runs/{identity}/summary.json", headers=headers) as downloaded:
+        assert json.loads(downloaded.data) == summary
     for private in (
         "meta.json",
         "worker/worker.log",
