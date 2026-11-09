@@ -7,6 +7,7 @@ import {
   trackBacktest,
   trackProduction,
   trackAssistant,
+  forgetWorkspaceTask,
   workspaceTasks,
   taskNotices,
 } from './workspaceTasks'
@@ -28,6 +29,16 @@ vi.mock('../api/http', async (original) => ({
   getJson: api.getJson,
 }))
 
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  let reject!: (reason: unknown) => void
+  const promise = new Promise<T>((accept, fail) => {
+    resolve = accept
+    reject = fail
+  })
+  return { promise, resolve, reject }
+}
+
 beforeEach(() => {
   vi.useFakeTimers()
   workspaceTasks.value = []
@@ -40,6 +51,87 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe('research task continuity', () => {
+  it('ignores a production response after tracking stops', async () => {
+    const run = {
+      task_id: 'production',
+      running: true,
+      status: 'generating',
+      total: 20,
+      results: [],
+      request: { requirement: '动量策略' },
+    } as unknown as Run
+    trackProduction(run)
+    const pending = deferred<{ runs: Run[] }>()
+    api.getJson.mockReturnValueOnce(pending.promise)
+    startWorkspaceTracking()
+    stopWorkspaceTracking()
+    pending.resolve({ runs: [{ ...run, running: false, status: 'unmet' }] })
+    await flushPromises()
+    expect(workspaceTasks.value[0]?.running).toBe(true)
+    expect(taskNotices.value).toEqual([])
+    await vi.advanceTimersByTimeAsync(6000)
+    expect(api.getJson).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not let an old poll overwrite completion reported by the active page', async () => {
+    const running = { task_id: 'one', running: true, total: 1, completed: 0 }
+    trackBacktest(running)
+    const pending = deferred<typeof running>()
+    api.fetchBacktestStatus.mockReturnValueOnce(pending.promise)
+    const refresh = refreshWorkspaceTasks()
+    trackBacktest({ ...running, running: false, completed: 1, results: [{ status: 'completed' }] })
+    pending.resolve(running)
+    await refresh
+    expect(workspaceTasks.value[0]?.status).toBe('completed')
+    expect(taskNotices.value).toHaveLength(1)
+  })
+
+  it('does not restore a completed task removed while an earlier poll is pending', async () => {
+    const running = { task_id: 'one', running: true, total: 1 }
+    trackBacktest(running)
+    const pending = deferred<typeof running>()
+    api.fetchBacktestStatus.mockReturnValueOnce(pending.promise)
+    const refresh = refreshWorkspaceTasks()
+    trackBacktest({ ...running, running: false, completed: 1, results: [{ status: 'completed' }] })
+    forgetWorkspaceTask('backtest:one')
+    pending.resolve(running)
+    await refresh
+    expect(workspaceTasks.value).toEqual([])
+    expect(taskNotices.value).toEqual([])
+  })
+
+  it('ignores late errors after a newer task update', async () => {
+    const running = { task_id: 'one', running: true, total: 1 }
+    trackBacktest(running)
+    const pending = deferred<typeof running>()
+    api.fetchBacktestStatus.mockReturnValueOnce(pending.promise)
+    const refresh = refreshWorkspaceTasks()
+    trackBacktest({ ...running, running: false, cancelled: true })
+    pending.reject(new Error('offline'))
+    await refresh
+    expect(workspaceTasks.value[0]?.status).toBe('cancelled')
+    expect(workspaceTasks.value[0]?.syncError).toBeUndefined()
+  })
+
+  it('keeps a new assistant job running when an earlier poll returns the previous reply', async () => {
+    const conversation = {
+      id: 'chat',
+      title: '分析',
+      active_job: 'old-job',
+      messages: [],
+    } as unknown as AssistantConversation
+    trackAssistant('alpha', conversation)
+    const pending = deferred<{ conversation: AssistantConversation }>()
+    api.assistantConversation.mockReturnValueOnce(pending.promise)
+    const refresh = refreshWorkspaceTasks()
+    trackAssistant('alpha', { ...conversation, active_job: 'new-job' })
+    pending.resolve({ conversation: { ...conversation, active_job: undefined } })
+    await refresh
+    expect(workspaceTasks.value[0]?.running).toBe(true)
+    expect(workspaceTasks.value[0]?.jobId).toBe('new-job')
+    expect(taskNotices.value).toEqual([])
+  })
+
   it('restores a submitted backtest after navigation/reload and reports completion only once', async () => {
     trackBacktest(
       { task_id: 'one', running: true, total: 2, completed: 0 },

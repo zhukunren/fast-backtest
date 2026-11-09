@@ -2143,6 +2143,14 @@
   gap: 5px;
   margin-left: auto;
 }
+.repository-detail .chart-inspector-daily-return strong {
+  min-width: 64px;
+  text-align: right;
+}
+.repository-detail .chart-inspector-holdings {
+  flex-wrap: wrap;
+  min-width: 180px;
+}
 .repository-detail .chart-inspector-navigation button {
   min-height: 30px;
   font-size: var(--ui-font-size-meta);
@@ -2948,6 +2956,10 @@
   }
   .repository-detail .chart-point-inspector .chart-inspector-date {
     grid-column: 1 / -1;
+  }
+  .repository-detail .chart-point-inspector .chart-inspector-holdings {
+    grid-column: 1 / -1;
+    min-width: 0;
   }
   .repository-detail .chart-point-inspector .chart-inspector-navigation {
     margin-left: 0;

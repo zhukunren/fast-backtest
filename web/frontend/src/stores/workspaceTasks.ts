@@ -20,6 +20,7 @@ export interface WorkspaceTask {
   elapsed: number
   started: number
   syncError?: string
+  lastSynced?: number
 }
 const STORAGE_KEY = 'jshs.workspace-tasks.v1'
 export const workspaceTasks = ref<WorkspaceTask[]>([])
@@ -63,7 +64,7 @@ export function forgetWorkspaceTask(key: string) {
   dismissTaskNotice(key)
   persist()
 }
-export function trackBacktest(progress: BacktestProgress, title = '策略回测', href = '/strategies') {
+export function trackBacktest(progress: BacktestProgress, title = '策略回测', href = '/strategies', synced = true) {
   if (!progress.task_id) return
   const key = `backtest:${progress.task_id}`
   const old = workspaceTasks.value.find((item) => item.key === key)
@@ -84,7 +85,15 @@ export function trackBacktest(progress: BacktestProgress, title = '策略回测'
     title: old?.title || title,
     href: old?.href || href,
     running: progress.running,
-    status: progress.running ? 'running' : cancelled ? 'cancelled' : complete ? 'completed' : 'failed',
+    status: progress.running
+      ? ['queued', 'pending', 'cancelling'].includes(progress.status || '')
+        ? progress.status!
+        : 'running'
+      : cancelled
+        ? 'cancelled'
+        : complete
+          ? 'completed'
+          : 'failed',
     message: progress.running
       ? `${progress.status === 'queued' || progress.status === 'pending' ? '排队等待' : '回测中'} · 已完成 ${progress.completed || 0}/${progress.total || 0}${progress.current ? ` · ${progress.current}` : ''}`
       : cancelled
@@ -94,6 +103,7 @@ export function trackBacktest(progress: BacktestProgress, title = '策略回测'
           : '回测未完整成功，请查看执行结果',
     elapsed: progress.elapsed_sec || 0,
     started: old?.started || Date.now(),
+    lastSynced: synced ? Date.now() : old?.lastSynced,
   })
 }
 export function trackProduction(run: Run) {
@@ -123,6 +133,7 @@ export function trackProduction(run: Run) {
     message: `${labels[run.status] || '任务处理中'} · ${run.valid_iterations ?? run.results.filter((item) => item.valid).length}/${run.total} 次有效回测`,
     elapsed: run.elapsed_sec || 0,
     started: old?.started || (run.start_time ? run.start_time * 1000 : Date.now()),
+    lastSynced: Date.now(),
   })
 }
 export function trackAssistant(name: string, conversation: AssistantConversation) {
@@ -141,7 +152,7 @@ export function trackAssistant(name: string, conversation: AssistantConversation
     title: conversation.title || '策略分析',
     href: `/strategies/${encodeURIComponent(name)}?assistant=${encodeURIComponent(conversation.id)}`,
     running: Boolean(conversation.active_job),
-    status: conversation.active_job ? 'running' : last?.status || 'complete',
+    status: conversation.active_job ? 'running' : last?.error ? 'failed' : last?.status || 'complete',
     message: conversation.active_job
       ? last?.activity || '正在分析'
       : last?.error
@@ -151,6 +162,7 @@ export function trackAssistant(name: string, conversation: AssistantConversation
           : '分析完成，可查看回复和诊断结果',
     elapsed: Math.max(0, Math.round((Date.now() - started) / 1000)),
     started,
+    lastSynced: Date.now(),
   })
 }
 
@@ -164,22 +176,28 @@ export async function refreshWorkspaceTasks() {
     : null
   await Promise.allSettled(
     tasks.map(async (task) => {
+      // A page update or another poll replaces the task object. Only the request
+      // for the still-current snapshot may publish progress or a sync error.
+      const isCurrent = () =>
+        requestEpoch === epoch &&
+        !signal?.aborted &&
+        workspaceTasks.value.find((item) => item.key === task.key) === task
       try {
         if (task.kind === 'backtest') {
           const result = await fetchBacktestStatus(task.id, signal)
-          if (requestEpoch === epoch && !signal?.aborted) trackBacktest(result, task.title, task.href)
+          if (isCurrent()) trackBacktest(result, task.title, task.href)
         } else if (task.kind === 'production') {
           const result = await production!
           const run = result.runs.find((item) => item.task_id === task.id)
-          if (requestEpoch !== epoch || signal?.aborted) return
+          if (!isCurrent()) return
           if (!run) throw new Error('生产记录暂不可用，请打开详情确认')
           trackProduction(run)
         } else {
           const result = await assistantConversation(task.name!, task.id, signal)
-          if (requestEpoch === epoch && !signal?.aborted) trackAssistant(task.name!, result.conversation)
+          if (isCurrent()) trackAssistant(task.name!, result.conversation)
         }
       } catch (reason) {
-        if (requestEpoch !== epoch || signal?.aborted) return
+        if (!isCurrent()) return
         const current = workspaceTasks.value.find((item) => item.key === task.key)
         if (!current) return
         current.syncError =
@@ -218,7 +236,12 @@ export function startWorkspaceTracking() {
   }
   const tracked = loadTrackedStrategyRunId()
   if (tracked && !workspaceTasks.value.some((item) => item.id === tracked)) {
-    trackBacktest({ task_id: tracked, running: true, total: 0, completed: 0, results: [] })
+    trackBacktest(
+      { task_id: tracked, running: true, total: 0, completed: 0, results: [] },
+      '策略回测',
+      '/strategies',
+      false,
+    )
   }
   const currentEpoch = epoch
   async function poll() {

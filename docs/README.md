@@ -39,6 +39,8 @@ Last verified: 2026-10-04
 - Web 策略批量回测使用有限任务队列和受内存预算限制的独立 worker 进程；同一请求内复用 RuntimeHost，
   保留两段导出。配置项与取消/租约边界见 `web/README.md`，owner 分工见 `docs/architecture/CURRENT_ARCHITECTURE.md`。
 - 策略服务 `WEB_CODEX_BIN` 的命令名与路径解析、无效配置排查和重启步骤见 `web/README.md`。
+- 策略服务真实回合错误、模型与账号不兼容排查，以及项目会话超限后携带实测反馈恢复和完整分批诊断见
+  `web/README.md`；专项回归边界见 `docs/validation/pydantic.md`。
 - 策略详情右下角悬浮“AI 助手”的原生 Codex 会话、独立分析工作区、受保护源码、诊断回测与身份边界见 `web/README.md`“AI 助手”；验证合同见 `docs/validation/pydantic.md`。
 - 诊断会话冻结费用与组合规则、历史 PIT 版本选择、执行前快照校验和诊断摘要/结果下载的回归边界见 `docs/validation/pydantic.md`。
 - 策略生产的低内存模板、任务预算与超限修复见 `strategies/templates/README.md`、`web/README.md`；
@@ -63,6 +65,9 @@ Last verified: 2026-10-04
 ### 开发指南
 
 - 研究操作连续性：生产与 AI 草稿恢复、统一任务中心、并排分析、策略关注、保存筛选/对比及统一区间回测，见 `web/README.md`“研究操作连续性”；交互验证边界见 `docs/validation/pydantic.md`。
+- Web HTTP 提问/保存兼容、存储受限时的偏好保留和任务旧响应隔离同见上述操作说明；对应前端回归场景见 `docs/validation/pydantic.md`。
+- 策略库两层工具栏、可调宽度与可收起的预览侧栏、任务状态/同步时间及抽屉键盘操作见 `web/README.md`；亮暗主题与窄屏验证边界见 `web/frontend/README.md`。
+- 绩效图十字光标的日涨跌、当日持仓与个股浮动盈亏口径见 `web/README.md`，日期对齐、跨槽位合并及异步加载验证见 `docs/validation/pydantic.md`。
 
 Web 阅读体验、故障提示分层及生产启动的令牌长度配置见 `web/README.md`：固定页签、手机双行导航、按需展开、子锚点兼容及技术详情入口。
 维护台统一逐交易日拉取全市场行情；实时控制台日志、交易日下载计数、行情条数、处理阶段及试运行行为见 `web/README.md`“维护台”，

@@ -4,7 +4,14 @@ import StrategyResearchAside from './StrategyResearchAside.vue'
 
 const strategies = [
   {
-    item: { name: 'alpha', title: '趋势策略', status: 'completed', cum_return: 0.12, sparkline: [1, 1.12] },
+    item: {
+      name: 'alpha',
+      title: '趋势策略',
+      status: 'completed',
+      cum_return: 0.12,
+      max_drawdown: -0.08,
+      sparkline: [1, 1.12],
+    },
     detailHref: '/strategies/alpha?returnTo=%2F',
   },
   {
@@ -30,6 +37,15 @@ const mountAside = (activeName = '') =>
   })
 
 describe('StrategyResearchAside', () => {
+  it('shows risk beside returns and collapses the sidebar without clearing the selection', async () => {
+    const wrapper = mountAside('alpha')
+    expect(wrapper.get('.repository-preview-metrics').text()).toContain('最大回撤-8.00%')
+    await wrapper.get('[aria-label="收起预览侧栏"]').trigger('click')
+    expect(wrapper.emitted('collapse')).toHaveLength(1)
+    expect(wrapper.emitted('clear')).toBeUndefined()
+    await wrapper.setProps({ activeName: 'beta' })
+    expect(wrapper.get('.repository-preview-metrics').text()).toContain('最大回撤—')
+  })
   it('shows the current filters before a strategy is selected and exposes a preview action', async () => {
     const wrapper = mountAside()
     expect(wrapper.text()).toContain('2 个策略符合条件')

@@ -39,6 +39,7 @@ import DetailReviewSection from './components/DetailReviewSection.vue'
 import DetailRulesSection from './components/DetailRulesSection.vue'
 import BacktestPeriodDialog from '../../components/BacktestPeriodDialog.vue'
 import { useCompareSelection } from '../catalog/useCompareSelection'
+import { buildDailyReturns } from '../../utils/chartDayDetails'
 
 import { formatPercent, formatPlainNumber, metricTrendClass, normalizeDateKey, readNumber } from './detailFormatters'
 import { useDetailBacktestPolling } from './useDetailBacktestPolling'
@@ -404,6 +405,12 @@ const showcaseHoldingTargetDate = computed(() => {
   return [...datedHoldings].reverse().find((item) => item.normalized <= target)?.date || datedHoldings[0]?.date || ''
 })
 const canOpenShowcaseHolding = computed(() => Boolean(showcaseHoldingTargetDate.value))
+const chartDailyReturns = computed(() => buildDailyReturns(dataState.netValue.value, 1))
+function loadChartHoldings(retry = false) {
+  if (dataState.fullHoldingsLoaded.value || dataState.fullHoldingsLoading.value) return
+  if (dataState.fullHoldingsError.value && !retry) return
+  void dataState.ensureFullDataForSection('chart')
+}
 
 async function openShowcaseHolding() {
   if (!showcaseHoldingTargetDate.value) return
@@ -924,6 +931,20 @@ watch(
               v-if="dataState.netValue.value?.dates?.length"
               class="showcase-chart-panel"
               :data="performanceState.visibleNetValue.value"
+              :daily-returns="chartDailyReturns"
+              show-holdings
+              :holdings="dataState.holdings.value"
+              :holdings-loaded="dataState.fullHoldingsLoaded.value"
+              :holdings-loading="dataState.fullHoldingsLoading.value"
+              :holdings-error="dataState.fullHoldingsError.value"
+              :holdings-generation="
+                String(
+                  dataState.detail.value?.cache_generation_id ||
+                    dataState.detail.value?.catalog_entry?.cache_generation_id ||
+                    dataState.detail.value?.run_id ||
+                    '',
+                )
+              "
               :baseline-value="performanceState.activeRange.value === 'all' ? 1 : null"
               :focus-date="holdingsState.showcaseFocusDate.value"
               title="策略净值走势"
@@ -936,6 +957,7 @@ watch(
               @focus-date="focusAssistantDate"
               @analysis-range="selectAssistantInterval"
               @full-range="performanceState.setActiveRange('all')"
+              @request-holdings="loadChartHoldings"
             >
               <template #range-controls
                 ><button

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { BookOpen, ChevronLeft, ChevronRight, Compass, Eye, X } from '@lucide/vue'
+import { BookOpen, ChevronLeft, ChevronRight, Compass, Eye, PanelRightClose, X } from '@lucide/vue'
 import { computed } from 'vue'
 import type { FilterOption, StrategyLibraryItem } from '../../../types/library'
 import { catalogItemState, formatEvaluationWindow } from '../catalogModel'
@@ -17,6 +17,7 @@ const emit = defineEmits<{
   style: [value: string]
   select: [name: string]
   clear: []
+  collapse: []
 }>()
 const activeIndex = computed(() => props.strategies.findIndex((entry) => entry.item.name === props.activeName))
 const item = computed(() => props.strategies[activeIndex.value]?.item)
@@ -24,6 +25,11 @@ const state = computed(() => (item.value ? catalogItemState(item.value) : 'idle'
 const totalReturn = computed(() =>
   state.value === 'ready' && typeof item.value?.cum_return === 'number' && Number.isFinite(item.value.cum_return)
     ? `${item.value.cum_return > 0 ? '+' : ''}${(item.value.cum_return * 100).toFixed(2)}%`
+    : '—',
+)
+const maxDrawdown = computed(() =>
+  state.value === 'ready' && typeof item.value?.max_drawdown === 'number' && Number.isFinite(item.value.max_drawdown)
+    ? `${(-Math.abs(item.value.max_drawdown) * 100).toFixed(2)}%`
     : '—',
 )
 function moveStrategy(step: number) {
@@ -37,6 +43,15 @@ function moveStrategy(step: number) {
   <aside class="repository-research-aside" aria-label="选中策略预览">
     <div class="repository-margin-title">
       <Compass :size="15" aria-hidden="true" /><span>研究聚焦</span><small>选中策略预览</small>
+      <button
+        type="button"
+        class="preview-collapse-button"
+        aria-label="收起预览侧栏"
+        title="收起侧栏，保留当前选择"
+        @click="emit('collapse')"
+      >
+        <PanelRightClose :size="15" />
+      </button>
     </div>
     <section
       class="repository-featured-result"
@@ -85,12 +100,16 @@ function moveStrategy(step: number) {
         </div>
         <template v-if="state === 'ready'">
           <StrategyFocusChart :item="item" />
-          <div class="repository-featured-return">
-            <span>累计收益</span
-            ><strong :class="(item.cum_return || 0) >= 0 ? 'metric-positive' : 'metric-negative'">{{
-              totalReturn
-            }}</strong>
-          </div>
+          <dl class="repository-preview-metrics">
+            <div class="repository-featured-return">
+              <dt>累计收益</dt>
+              <dd :class="(item.cum_return || 0) >= 0 ? 'metric-positive' : 'metric-negative'">{{ totalReturn }}</dd>
+            </div>
+            <div>
+              <dt>最大回撤</dt>
+              <dd>{{ maxDrawdown }}</dd>
+            </div>
+          </dl>
         </template>
         <p v-else class="repository-aside-empty">
           {{

@@ -169,6 +169,61 @@ def test_stream_coalesces_large_bursts_and_rejects_incomplete_turn():
     assert len(updates[-1]["text"]) == 2000
 
 
+@pytest.mark.parametrize("source", ["turn", "notification", "ended_stream"])
+def test_failed_turn_preserves_public_provider_error(source):
+    message = "The 'gpt-5.6-sol' model is not supported when using Codex with a ChatGPT account."
+    error = SimpleNamespace(
+        message=json.dumps({"error": {"code": "model_not_found", "message": message}}),
+        additional_details="request-id: example",
+    )
+    closed = []
+
+    def stream():
+        try:
+            if source != "turn":
+                yield SimpleNamespace(method="error", payload=SimpleNamespace(error=error, will_retry=False))
+            if source != "ended_stream":
+                yield SimpleNamespace(
+                    method="turn/completed",
+                    payload=SimpleNamespace(
+                        turn=SimpleNamespace(
+                            status=SimpleNamespace(value="failed"), error=error if source == "turn" else None
+                        )
+                    ),
+                )
+        finally:
+            closed.append(True)
+
+    thread = SimpleNamespace(id="thread", turn=lambda *args, **kwargs: SimpleNamespace(id="turn", stream=stream))
+    with pytest.raises(RuntimeError) as failure:
+        worker.stream_generation(thread, {"op": "research", "prompt": "test"}, lambda event: None)
+    assert message in str(failure.value)
+    assert "model_not_found" in str(failure.value)
+    assert "request-id: example" in str(failure.value)
+    assert closed == [True]
+
+
+def test_retried_error_does_not_fail_successful_turn_or_replace_interruption():
+    def stream(status):
+        yield SimpleNamespace(
+            method="error", payload=SimpleNamespace(error=SimpleNamespace(message="temporary failure"), will_retry=True)
+        )
+        yield SimpleNamespace(
+            method="turn/completed", payload=SimpleNamespace(turn=SimpleNamespace(status=SimpleNamespace(value=status)))
+        )
+
+    def thread(status):
+        return SimpleNamespace(
+            id="thread", turn=lambda *args, **kwargs: SimpleNamespace(id="turn", stream=lambda: stream(status))
+        )
+
+    assert worker.stream_generation(thread("completed"), {"op": "research", "prompt": "test"}, lambda event: None)
+    with pytest.raises(RuntimeError, match="did not complete \\(interrupted\\)") as failure:
+        worker.stream_generation(thread("interrupted"), {"op": "research", "prompt": "test"}, lambda event: None)
+    assert "temporary failure" not in str(failure.value)
+    assert len(worker.turn_failure_message(None, SimpleNamespace(message="x" * 10000))) <= 1900
+
+
 def test_chat_stream_returns_plain_reply_without_json_schema_or_private_reasoning():
     updates = []
     arguments = []

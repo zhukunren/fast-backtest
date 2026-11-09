@@ -52,6 +52,7 @@ function open(realTeleport = false) {
 }
 beforeEach(() => {
   vi.useFakeTimers()
+  vi.resetAllMocks()
   api.assistantConversations.mockResolvedValue({ conversations: [] })
   api.assistantStatus.mockResolvedValue({
     authenticated: true,
@@ -73,6 +74,43 @@ afterEach(() => {
 })
 
 describe('strategy analysis panel', () => {
+  it('leaves the composer usable if creating a request ID fails', async () => {
+    const randomUUID = vi.spyOn(crypto, 'randomUUID').mockImplementationOnce(() => {
+      throw new Error('浏览器暂时无法创建请求，请重试')
+    })
+    const view = open()
+    await flushPromises()
+    await view.get('textarea').setValue('请分析回撤')
+    await view.get('.assistant-composer').trigger('submit')
+    await flushPromises()
+    expect(api.sendAssistantMessage).not.toHaveBeenCalled()
+    expect(view.text()).toContain('浏览器暂时无法创建请求，请重试')
+    expect((view.get('textarea').element as HTMLTextAreaElement).value).toBe('请分析回撤')
+    randomUUID.mockRestore()
+    await view.get('.assistant-composer').trigger('submit')
+    await flushPromises()
+    expect(api.sendAssistantMessage).toHaveBeenCalledTimes(1)
+    expect(view.text()).toContain('停止分析')
+  })
+
+  it('sends over HTTP without randomUUID and keeps the same request ID when retrying', async () => {
+    vi.stubGlobal('crypto', { getRandomValues: crypto.getRandomValues.bind(crypto) })
+    api.sendAssistantMessage.mockRejectedValueOnce(new Error('连接中断'))
+    const view = open()
+    await flushPromises()
+    await view.get('textarea').setValue('请分析回撤')
+    await view.get('.assistant-composer').trigger('submit')
+    await flushPromises()
+    expect(api.sendAssistantMessage).toHaveBeenCalledTimes(1)
+    const requestId = api.sendAssistantMessage.mock.calls[0]![3]
+    expect(requestId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/)
+    await view.get('.assistant-composer').trigger('submit')
+    await flushPromises()
+    expect(api.sendAssistantMessage).toHaveBeenCalledTimes(2)
+    expect(api.sendAssistantMessage.mock.calls[1]![3]).toBe(requestId)
+    expect(view.text()).toContain('停止分析')
+  })
+
   it('shows the host diagnostic summary and exposes its result downloads', async () => {
     const path = `runs/${'a'.repeat(32)}/summary.json`
     api.assistantConversations.mockResolvedValue({ conversations: [chat()] })

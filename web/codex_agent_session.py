@@ -33,6 +33,7 @@ class AgentSession:
         self.source_path, self.run_root = service._paths(lease.task_id)
         self.run_root.mkdir(parents=True, exist_ok=True)
         saved = service.get_run(lease.task_id)
+        self.resume_feedback = saved.get("resume_feedback")
         self.attempts = len(saved.get("results", []))
         self.valid_runs = sum(item.get("valid") is True for item in saved.get("results", []))
         self.repairs = self.attempts - self.valid_runs
@@ -65,6 +66,8 @@ class AgentSession:
         task["memory_budget"] = memory_budget(self.settings.memory_bytes)
         task["agent_memory_budget"] = {"scope": "codex_project_session_tree_rss", "limit_bytes": self.memory}
         task["backtest_submission"] = "submit_then_yield_turn"
+        if self.resume_feedback:
+            task["resume_feedback"] = self.resume_feedback
         write_task_json(task_file, task, self.workspace)
         self.thread_id = saved.get("thread_id")
         self.runtime = saved.get("runtime", {})
@@ -371,6 +374,10 @@ class AgentSession:
         initial = authoring_prompt(self.service.ROOT, self.request, memory_bytes=self.settings.memory_bytes)
         initial += session_memory_guidance(self.memory)
         initial += "\n本任务交付路径与命令见 .codex-task/task.json。\n" + self.context()
+        if self.resume_feedback:
+            initial += "\n上次中断的真实反馈，继续前先处理失败原因：\n" + json.dumps(
+                self.resume_feedback, ensure_ascii=False
+            )
         prompt = initial
         try:
             for _ in range(self.request["iterations"] + self.max_repairs + 2):

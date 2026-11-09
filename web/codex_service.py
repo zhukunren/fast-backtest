@@ -519,6 +519,11 @@ def resume_run(task_id: str, *, context_provider=None) -> dict:
                 "finished_at": None,
                 "elapsed_sec": 0,
                 "agent_elapsed_sec": 0,
+                "resume_feedback": {
+                    "previous_status": saved.get("status"),
+                    "error": saved.get("error", ""),
+                    "agent_memory_usage": saved.get("agent_memory_usage", {}),
+                },
             }
         )
         threading.Thread(

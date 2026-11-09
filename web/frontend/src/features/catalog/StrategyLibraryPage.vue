@@ -13,6 +13,7 @@ import {
   Download,
   List,
   Play,
+  PanelRight,
   RefreshCw,
   Rows3,
   Search,
@@ -40,6 +41,7 @@ import StrategyCatalogOverview from './components/StrategyCatalogOverview.vue'
 import { useCatalogBacktestPolling } from './useCatalogBacktestPolling'
 import { useCatalogQueryState } from './useCatalogQueryState'
 import { useCompareSelection } from './useCompareSelection'
+import { useCatalogPreviewLayout } from './useCatalogPreviewLayout'
 
 const { favorites, feedback: preferenceFeedback } = useResearchPreferences()
 const favoritesOnly = ref(new URLSearchParams(window.location.search).get('favorites') === '1')
@@ -82,6 +84,8 @@ const initialQuery = new URLSearchParams(window.location.search)
 const pageSize = ref([8, 16, 32].includes(Number(initialQuery.get('size'))) ? Number(initialQuery.get('size')) : 8)
 const page = ref(Math.max(1, Math.floor(Number(initialQuery.get('page')) || 1)))
 const indexView = ref(initialQuery.get('view') !== 'table')
+const catalogLayout = ref<HTMLElement | null>(null)
+const previewLayout = useCatalogPreviewLayout(catalogLayout, inlinePreview, indexView)
 const exportMenu = ref<HTMLDetailsElement | null>(null)
 const runMenu = ref<HTMLDetailsElement | null>(null)
 
@@ -227,6 +231,11 @@ function clearPreview() {
   splitView.value = false
   activePreviewName.value = ''
 }
+async function togglePreviewSidebar() {
+  previewLayout.toggle()
+  await nextTick()
+  document.querySelector<HTMLButtonElement>('.catalog-preview-toggle')?.focus()
+}
 function selectPreview(name: string) {
   const index = filteredItems.value.findIndex((item) => item.name === name)
   if (index < 0) return
@@ -234,6 +243,7 @@ function selectPreview(name: string) {
   activePreviewName.value = name
   page.value = Math.floor(index / pageSize.value) + 1
   indexView.value = true
+  previewLayout.show()
 }
 function handleSelectPreview(name: string) {
   if (splitView.value && activePreviewName.value === name) clearPreview()
@@ -508,6 +518,7 @@ function navigateStrategySelection(direction: 1 | -1) {
   }
   const targetItem = currentList[targetIndex]
   if (targetItem) {
+    previewLayout.show()
     activePreviewName.value = targetItem.name
     splitView.value = true
     indexView.value = true
@@ -703,14 +714,11 @@ onBeforeUnmount(() => {
       </div>
     </section>
 
-    <div class="research-saved-toolbar">
-      <button type="button" class="secondary-btn" :aria-pressed="favoritesOnly" @click="favoritesOnly = !favoritesOnly">
-        {{ favoritesOnly ? '显示全部策略' : '我的关注' }} · {{ favorites.length }}
-      </button>
-      <SavedResearchViews kind="filters" :values="savedFilterValues" @select="restoreSavedFilters" />
-      <p v-if="preferenceFeedback" role="status">{{ preferenceFeedback }}</p>
-    </div>
-    <section class="catalog-toolbar" :class="{ 'is-expanded': filtersExpanded }" aria-label="筛选与排序">
+    <section
+      class="catalog-toolbar catalog-workspace-toolbar"
+      :class="{ 'is-expanded': filtersExpanded }"
+      aria-label="筛选与排序"
+    >
       <div id="catalog-filter-grid" class="catalog-filter-grid">
         <label class="strategy-search"
           ><span class="sr-only">搜索策略</span>
@@ -730,22 +738,61 @@ onBeforeUnmount(() => {
           <SlidersHorizontal :size="15" />{{ filtersExpanded ? '收起筛选' : '筛选'
           }}<span v-if="activeFilters.length"> · {{ activeFilters.length }}</span>
         </button>
-        <label class="repository-sort-filter"
-          ><span class="sr-only">策略排序</span
-          ><select v-model="sortMode" aria-label="策略排序">
-            <option value="risk_adjusted">风险调整优先</option>
-            <option value="return_desc">累计收益</option>
-            <option value="ann_return_desc">年化收益</option>
-            <option value="drawdown_asc">最大回撤</option>
-            <option value="sharpe_desc">Sharpe</option>
-            <option value="calmar_desc">Calmar</option>
-            <option value="win_desc">胜率</option>
-            <option value="trades_desc">交易数</option>
-            <option value="updated_desc">最近回测</option>
-            <option value="name">策略名称</option>
-          </select></label
+        <button
+          type="button"
+          class="catalog-favorites-toggle"
+          :aria-pressed="favoritesOnly"
+          @click="favoritesOnly = !favoritesOnly"
         >
+          我的关注 · {{ favorites.length }}
+        </button>
+        <SavedResearchViews compact kind="filters" :values="savedFilterValues" @select="restoreSavedFilters" />
       </div>
+      <div class="repository-index-tools">
+        <span class="catalog-result-count"><span class="catalog-section-marker"></span>{{ countText }}</span>
+        <div class="catalog-display-controls">
+          <label class="repository-sort-filter"
+            ><span class="sr-only">策略排序</span
+            ><select v-model="sortMode" aria-label="策略排序">
+              <option value="risk_adjusted">风险调整优先</option>
+              <option value="return_desc">累计收益</option>
+              <option value="ann_return_desc">年化收益</option>
+              <option value="drawdown_asc">最大回撤</option>
+              <option value="sharpe_desc">Sharpe</option>
+              <option value="calmar_desc">Calmar</option>
+              <option value="win_desc">胜率</option>
+              <option value="trades_desc">交易数</option>
+              <option value="updated_desc">最近回测</option>
+              <option value="name">策略名称</option>
+            </select></label
+          >
+          <div class="repository-view-control" role="group" aria-label="目录展示方式">
+            <button :aria-pressed="indexView" @click="indexView = true">
+              <List :size="14" aria-hidden="true" />策略索引</button
+            ><button :aria-pressed="!indexView" @click="indexView = false">
+              <Rows3 :size="14" aria-hidden="true" />指标表
+            </button>
+          </div>
+          <button
+            v-if="indexView && !inlinePreview"
+            class="catalog-preview-toggle"
+            type="button"
+            :aria-expanded="previewLayout.visible.value"
+            aria-controls="catalog-research-preview"
+            @click="togglePreviewSidebar"
+          >
+            <PanelRight :size="15" />{{ previewLayout.visible.value ? '收起侧栏' : '展开侧栏' }}
+          </button>
+          <div class="catalog-density-control" role="group" aria-label="列表密度">
+            <button title="舒适视图" aria-label="舒适视图" :aria-pressed="!compactRows" @click="compactRows = false">
+              <Rows3 :size="15" /></button
+            ><button title="紧凑视图" aria-label="紧凑视图" :aria-pressed="compactRows" @click="compactRows = true">
+              <List :size="15" />
+            </button>
+          </div>
+        </div>
+      </div>
+      <p v-if="preferenceFeedback" class="catalog-preference-feedback" role="status">{{ preferenceFeedback }}</p>
       <div v-show="filtersExpanded" id="repository-more-filters" class="repository-more-filters">
         <label v-if="showStyleFilter"
           >策略风格<select v-model="styleFilter" aria-label="策略风格">
@@ -806,26 +853,12 @@ onBeforeUnmount(() => {
         <button class="repository-reset" type="button" @click="clearAllCatalogFilters">清除筛选</button>
       </div>
     </section>
-    <div class="repository-index-tools">
-      <span class="catalog-result-count"><span class="catalog-section-marker"></span>{{ countText }}</span>
-      <div>
-        <div class="repository-view-control" role="group" aria-label="目录展示方式">
-          <button :aria-pressed="indexView" @click="indexView = true">
-            <List :size="14" aria-hidden="true" />策略索引</button
-          ><button :aria-pressed="!indexView" @click="indexView = false">
-            <Rows3 :size="14" aria-hidden="true" />指标表
-          </button>
-        </div>
-        <div class="catalog-density-control" role="group" aria-label="列表密度">
-          <button title="舒适视图" aria-label="舒适视图" :aria-pressed="!compactRows" @click="compactRows = false">
-            <Rows3 :size="15" /></button
-          ><button title="紧凑视图" aria-label="紧凑视图" :aria-pressed="compactRows" @click="compactRows = true">
-            <List :size="15" />
-          </button>
-        </div>
-      </div>
-    </div>
-    <div class="repository-catalog-layout">
+    <div
+      ref="catalogLayout"
+      class="repository-catalog-layout catalog-resizable-layout"
+      :class="{ 'has-preview': previewLayout.visible.value }"
+      :style="{ '--catalog-preview-width': `${previewLayout.effectiveWidth.value}px` }"
+    >
       <div class="repository-catalog-content">
         <div v-if="loading" class="repository-index-loading" aria-label="正在加载策略">
           <div v-for="index in 5" :key="index" class="skeleton-row"><span></span><span></span><span></span></div>
@@ -946,8 +979,27 @@ onBeforeUnmount(() => {
           >
         </div>
       </div>
+      <div
+        v-if="previewLayout.visible.value"
+        class="catalog-preview-resizer"
+        role="separator"
+        tabindex="0"
+        aria-orientation="vertical"
+        aria-label="调整预览侧栏宽度"
+        aria-controls="catalog-research-preview"
+        :aria-valuemin="previewLayout.minWidth"
+        :aria-valuemax="previewLayout.maxWidth.value"
+        :aria-valuenow="previewLayout.effectiveWidth.value"
+        :aria-valuetext="`${previewLayout.effectiveWidth.value} 像素`"
+        title="拖动调整宽度；左右方向键微调，Home / End 调整至最窄 / 最宽"
+        @pointerdown="previewLayout.startResize"
+        @keydown.stop="previewLayout.resizeKeydown"
+      >
+        <span></span>
+      </div>
       <StrategyResearchAside
-        v-if="indexView && !inlinePreview"
+        v-if="previewLayout.visible.value"
+        id="catalog-research-preview"
         :strategies="featuredStrategies"
         :active-name="splitView ? activePreviewName : ''"
         :filter-summary="focusFilterSummary"
@@ -957,6 +1009,7 @@ onBeforeUnmount(() => {
         @style="styleFilter = $event"
         @select="selectPreview"
         @clear="clearPreview"
+        @collapse="togglePreviewSidebar"
       />
     </div>
     <CompareToolbar
@@ -1068,3 +1121,5 @@ onBeforeUnmount(() => {
   min-width: min(280px, 100%);
 }
 </style>
+
+<style src="./catalog-workspace.css"></style>

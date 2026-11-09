@@ -18,7 +18,14 @@ import {
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init } from '../lib/echarts'
 import type { ECharts, EChartsOption, SeriesOption } from '../lib/echarts'
-import type { NetValuePayload } from '../types/library'
+import type { DailyHoldingsPayload, NetValuePayload } from '../types/library'
+import {
+  buildDailyReturns,
+  buildHoldingStocksByDate,
+  chartDateKey,
+  formatDailyReturn,
+  formatHoldingPnl,
+} from '../utils/chartDayDetails'
 import {
   clamp,
   computeSliceMetrics,
@@ -82,6 +89,13 @@ const props = withDefaults(
     presentation?: 'default' | 'editorial'
     variant?: ChartVariant
     baselineValue?: number | null
+    dailyReturns?: ReadonlyMap<string, number | null>
+    showHoldings?: boolean
+    holdings?: DailyHoldingsPayload | null
+    holdingsLoaded?: boolean
+    holdingsLoading?: boolean
+    holdingsError?: string
+    holdingsGeneration?: string
   }>(),
   {
     title: '净值走势图',
@@ -91,6 +105,10 @@ const props = withDefaults(
     presentation: 'default',
     variant: 'default',
     baselineValue: null,
+    showHoldings: false,
+    holdingsLoaded: false,
+    holdingsLoading: false,
+    holdingsError: '',
   },
 )
 
@@ -98,6 +116,7 @@ const emit = defineEmits<{
   focusDate: [date: string]
   analysisRange: [range: { start: string; end: string } | null]
   fullRange: []
+  requestHoldings: [retry: boolean]
 }>()
 
 const showScenarios = ref(false)
@@ -244,6 +263,19 @@ const chartBaselineValue = computed(() => {
   return Number.isFinite(value) && value > 0 ? value : null
 })
 const drawdownValues = computed(() => buildDrawdownValues(chartData.value.values, chartBaselineValue.value))
+const dailyReturnByDate = computed(() => props.dailyReturns ?? buildDailyReturns(props.data, chartBaselineValue.value))
+const holdingStocksByDate = computed(() => buildHoldingStocksByDate(props.holdings))
+function dayHoldings(date: string) {
+  if (props.holdingsLoading) return { stocks: [], message: '持仓加载中…' }
+  if (props.holdingsError) return { stocks: [], message: '持仓加载失败，可重试' }
+  if (!props.holdingsLoaded) return { stocks: [], message: '移动光标查看持仓' }
+  if (props.holdingsGeneration && props.holdings?.generation_id !== props.holdingsGeneration) {
+    return { stocks: [], message: '持仓版本与当前结果不一致，请刷新页面' }
+  }
+  const stocks = holdingStocksByDate.value.get(chartDateKey(date))
+  if (!stocks) return { stocks: [], message: '当日持仓数据未提供' }
+  return { stocks, message: stocks.length ? `${stocks.length} 只` : '空仓' }
+}
 const inspectedPoint = computed(() => {
   const index = hoveredIndex.value ?? focusedPoint.value?.index
   if (index == null || !chartData.value.dates[index]) return null
@@ -254,8 +286,24 @@ const inspectedPoint = computed(() => {
     benchmark: finite(chartData.value.benchmarkValues[index]),
     excess: finite(chartData.value.excessValues[index]),
     drawdown: drawdownValues.value[index],
+    dailyReturn: dailyReturnByDate.value.get(chartDateKey(chartData.value.dates[index]!)),
+    holdings: dayHoldings(chartData.value.dates[index]!),
   }
 })
+watch([hoveredIndex, isFocusPinned], () => {
+  if (props.showHoldings && (hoveredIndex.value !== null || isFocusPinned.value)) emit('requestHoldings', false)
+})
+watch(
+  [() => props.holdings, () => props.holdingsLoaded, () => props.holdingsLoading, () => props.holdingsError],
+  async () => {
+    await nextTick()
+    const index = hoveredIndex.value ?? (isFocusPinned.value ? lastFocusedIndex.value : null)
+    if (index === null || !chart || props.variant !== 'workbench') return
+    // ECharts caches axis content at the same index: clear it before showing refreshed holdings.
+    chart.dispatchAction({ type: 'hideTip' })
+    chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: index })
+  },
+)
 const chartPalette = computed(() =>
   props.variant === 'workbench'
     ? {
@@ -593,7 +641,9 @@ function buildOption(): EChartsOption {
       borderColor: chartTooltipPalette.value.borderColor,
       borderWidth: 1,
       textStyle: { color: chartTooltipPalette.value.textColor },
-      extraCssText: `border-radius: 4px; box-shadow: ${chartTooltipPalette.value.shadow};`,
+      extraCssText: `border-radius: 4px; box-shadow: ${chartTooltipPalette.value.shadow}; max-width:min(320px,calc(100vw - 32px)); max-height:min(360px,70vh); overflow-y:auto; white-space:normal;`,
+      enterable: true,
+      className: 'net-value-point-tooltip',
       axisPointer: { type: 'none' },
       formatter: isWorkbench ? formatWorkbenchTooltip : undefined,
       valueFormatter: (value: unknown) => {
@@ -601,13 +651,23 @@ function buildOption(): EChartsOption {
         if (!Number.isFinite(num)) return '-'
         return num.toFixed(4)
       },
-      position: (point, _params, _dom, _rect, size) => {
+      position: (point, _params, dom, _rect, size) => {
         const [x, y] = point as number[]
         const [boxWidth, boxHeight] = size.contentSize as number[]
         const [viewWidth, viewHeight] = size.viewSize as number[]
+        const chartTop = chartRef.value?.getBoundingClientRect().top || 0
+        const bottomReserve = props.showHoldings && window.innerWidth <= 740 ? 72 : 0
+        const visibleBottom = Math.min(viewHeight - 12, window.innerHeight - chartTop - bottomReserve - 12)
+        const maxHeight = Math.max(80, Math.min(360, visibleBottom - 12))
+        if (dom instanceof HTMLElement) {
+          dom.style.maxHeight = `${maxHeight}px`
+          dom.style.boxSizing = 'border-box'
+          dom.style.overscrollBehavior = 'contain'
+        }
+        const height = Math.min(boxHeight, maxHeight)
         return [
           clamp(x + 18, 12, Math.max(12, viewWidth - boxWidth - 12)),
-          clamp(y - boxHeight - 18, 12, Math.max(12, viewHeight - boxHeight - 12)),
+          clamp(y - height - 18, 12, Math.max(12, visibleBottom - height)),
         ]
       },
     },
@@ -945,11 +1005,39 @@ function formatWorkbenchTooltip(rawParams: unknown): string {
         `<strong>${escapeTooltipText(row.formatter(Number(row.value)))}</strong>` +
         '</div>',
     ),
+    `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:4px"><span>当日涨跌</span><strong>${formatDailyReturn(dailyReturnByDate.value.get(chartDateKey(chartData.value.dates[index]!)))}</strong></div>`,
+    ...(props.showHoldings ? [formatHoldingsTooltip(chartData.value.dates[index]!)] : []),
   ].join('')
+}
+
+function formatHoldingsTooltip(date: string): string {
+  const holdings = dayHoldings(date)
+  return (
+    `<div style="margin-top:8px;padding-top:6px;border-top:1px solid ${chartTooltipPalette.value.borderColor}">` +
+    `<div style="margin-bottom:4px">当日持仓 · ${escapeTooltipText(holdings.message)}</div>` +
+    (holdings.stocks.length
+      ? '<div style="font-size:12px;opacity:.85;margin-bottom:6px">浮动盈亏（元 / 比例）</div>'
+      : '') +
+    holdings.stocks
+      .map(
+        (stock) =>
+          `<div data-holding-code="${escapeTooltipText(stock.code)}" style="margin-top:6px;overflow-wrap:anywhere">` +
+          `<div>${escapeTooltipText(stock.name || stock.code)}${stock.name && stock.code ? ` <span style="opacity:.8">${escapeTooltipText(stock.code)}</span>` : ''}</div>` +
+          `<div style="font-variant-numeric:tabular-nums;color:${holdingPnlColor(stock.unrealizedPnl ?? stock.unrealizedPnlPct)}">${formatHoldingPnl(stock.unrealizedPnl)} 元 <span style="margin-left:8px">${formatDailyReturn(stock.unrealizedPnlPct)}</span></div>` +
+          '</div>',
+      )
+      .join('') +
+    '</div>'
+  )
 }
 
 function asEventRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : null
+}
+
+function holdingPnlColor(value: number | null): string {
+  if (value === null || value === 0) return chartTooltipPalette.value.textColor
+  return value > 0 ? (isDarkMode.value ? '#ff858c' : '#be414a') : isDarkMode.value ? '#52c9a9' : '#208575'
 }
 
 function resolveZoomIndex(rawValue: unknown, rawPercent: unknown, fallback: number): number {
@@ -2182,6 +2270,9 @@ function attachSelectionHandlers() {
       <div>
         <span>策略净值</span><strong>{{ inspectedPoint.value }}</strong>
       </div>
+      <div class="chart-inspector-daily-return">
+        <span>当日涨跌</span><strong>{{ formatDailyReturn(inspectedPoint.dailyReturn) }}</strong>
+      </div>
       <div v-if="benchmarkVisible && chartData.benchmarkValues.length">
         <span>基准净值</span><strong>{{ inspectedPoint.benchmark }}</strong>
       </div>
@@ -2193,6 +2284,12 @@ function attachSelectionHandlers() {
         ><strong class="metric-negative">{{
           inspectedPoint.drawdown == null ? '—' : formatSummaryDrawdown(inspectedPoint.drawdown)
         }}</strong>
+      </div>
+      <div v-if="showHoldings" class="chart-inspector-holdings">
+        <span>当日持仓</span><strong>{{ inspectedPoint.holdings.message }}</strong>
+        <button v-if="holdingsError" class="chart-icon-btn" type="button" @click="emit('requestHoldings', true)">
+          重试持仓
+        </button>
       </div>
       <div class="chart-inspector-navigation" role="group" aria-label="净值点导航">
         <button

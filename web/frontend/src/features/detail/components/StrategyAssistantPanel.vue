@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AssistantDiagnosticSummary from './AssistantDiagnosticSummary.vue'
 import ResearchMarkdown from '../../../components/ResearchMarkdown.vue'
 import { readLocalState, writeLocalState } from '../../../utils/localState'
+import { createClientId } from '../../../utils/clientId'
 import { trackAssistant } from '../../../stores/workspaceTasks'
 import { Download, MessageCircle, Plus, Send, Square, X } from '@lucide/vue'
 import { storeAccessToken } from '../../../api/access-auth'
@@ -259,9 +260,9 @@ async function send() {
   pending.value = true
   error.value = ''
   const currentEpoch = epoch
-  if (!submission || submission.text !== text) submission = { text, id: crypto.randomUUID() }
-  const requestId = submission.id
   try {
+    if (!submission || submission.text !== text) submission = { text, id: createClientId() }
+    const requestId = submission.id
     if (!selected.value) {
       const created = await createAssistantConversation(props.name, props.generation)
       if (disposed || currentEpoch !== epoch) return

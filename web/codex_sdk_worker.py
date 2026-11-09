@@ -11,6 +11,28 @@ from pathlib import Path
 from web.codex_worker_input import read_commands
 
 
+def turn_failure_message(completed, stream_error) -> str:
+    status = getattr(completed, "status", None)
+    status = getattr(status, "value", status) or "stream ended"
+    error = getattr(completed, "error", None) or stream_error
+    message = getattr(error, "message", "")
+    # Some providers put their public error object inside TurnError.message.
+    try:
+        payload = json.loads(message)
+    except (TypeError, ValueError):
+        payload = None
+    if isinstance(payload, dict) and isinstance(payload.get("error"), dict):
+        detail = payload["error"]
+        message = detail.get("message") or message
+        if detail.get("code"):
+            message = f"{detail['code']}: {message}"
+    details = getattr(error, "additional_details", None)
+    if details:
+        message = f"{message}; {details}" if message else details
+    prefix = f"Codex turn did not complete ({status})"
+    return (f"{prefix}: {message}" if message else prefix)[:1900]
+
+
 def stream_generation(thread, request: dict, emit) -> dict:
     """Forward public summaries and output counts, then collect the final JSON."""
     chat = request.get("op") == "chat"
@@ -24,6 +46,7 @@ def stream_generation(thread, request: dict, emit) -> dict:
     final_response = None
     final_phase = False
     completed = None
+    stream_error = None
 
     def flush():
         nonlocal last_flush
@@ -78,13 +101,15 @@ def stream_generation(thread, request: dict, emit) -> dict:
                         final_phase = phase == "final_answer"
             elif event.method == "turn/completed":
                 completed = payload.turn
+            elif event.method == "error" and not getattr(payload, "will_retry", False):
+                stream_error = payload.error
             if pending and time.monotonic() - last_flush >= 0.5:
                 flush()
     finally:
         stream.close()
     flush()
     if completed is None or str(completed.status.value) != "completed":
-        raise RuntimeError("Codex turn did not complete")
+        raise RuntimeError(turn_failure_message(completed, stream_error))
     return {
         "thread_id": thread.id,
         "turn_id": handle.id,

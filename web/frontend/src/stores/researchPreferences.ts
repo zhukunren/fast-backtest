@@ -1,5 +1,6 @@
 import { computed, ref } from 'vue'
 import { readLocalState, writeLocalState } from '../utils/localState'
+import { createClientId } from '../utils/clientId'
 
 export interface SavedResearchView {
   id: string
@@ -11,12 +12,17 @@ const KEY = 'jshs.research-preferences.v1'
 const favorites = ref<string[]>([])
 const views = ref<SavedResearchView[]>([])
 const feedback = ref('')
+let initialized = false
 function persist() {
   feedback.value = writeLocalState(KEY, { favorites: favorites.value, views: views.value })
     ? ''
-    : '浏览器无法保存偏好，本次操作仅在当前页面有效'
+    : '浏览器无法保存偏好，本次打开期间仍可使用，刷新或关闭后可能丢失'
 }
-export function useResearchPreferences() {
+function restorePreferences() {
+  // All consumers share this store. Mounting another favorite button must not
+  // replace current state with an older snapshot after a storage write failed.
+  if (initialized) return
+  initialized = true
   const saved = readLocalState<{ favorites?: unknown; views?: unknown } | null>(KEY, null)
   favorites.value = Array.isArray(saved?.favorites)
     ? saved.favorites.filter((item): item is string => typeof item === 'string').slice(0, 500)
@@ -36,6 +42,9 @@ export function useResearchPreferences() {
         )
         .slice(0, 50)
     : []
+}
+export function useResearchPreferences() {
+  restorePreferences()
   function toggleFavorite(name: string) {
     favorites.value = favorites.value.includes(name)
       ? favorites.value.filter((item) => item !== name)
@@ -47,7 +56,7 @@ export function useResearchPreferences() {
     if (!cleanTitle) return
     const old = views.value.find((item) => item.kind === kind && item.title === cleanTitle)
     views.value = [
-      { id: old?.id || crypto.randomUUID(), kind, title: cleanTitle, values: { ...values } },
+      { id: old?.id || createClientId(), kind, title: cleanTitle, values: { ...values } },
       ...views.value.filter((item) => item.id !== old?.id),
     ].slice(0, 50)
     persist()

@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useResearchPreferences, type SavedResearchView } from '../stores/researchPreferences'
-const props = defineProps<{ kind: SavedResearchView['kind']; values: Record<string, string>; disabled?: boolean }>()
+const props = defineProps<{
+  kind: SavedResearchView['kind']
+  values: Record<string, string>
+  disabled?: boolean
+  compact?: boolean
+}>()
 const emit = defineEmits<{ select: [values: Record<string, string>] }>()
 const { views, feedback, saveView, removeView } = useResearchPreferences()
 const title = ref(''),
@@ -9,6 +14,22 @@ const title = ref(''),
   message = ref('')
 const label = computed(() => (props.kind === 'filters' ? '筛选' : '对比组合'))
 const records = computed(() => views.value.filter((item) => item.kind === props.kind))
+const root = ref<HTMLElement | null>(null)
+const toggle = ref<HTMLButtonElement | null>(null)
+const contentId = useId()
+function close() {
+  expanded.value = false
+  toggle.value?.focus()
+}
+function select(values: Record<string, string>) {
+  emit('select', values)
+  if (props.compact) close()
+}
+function outside(event: PointerEvent) {
+  if (props.compact && event.target instanceof Node && !root.value?.contains(event.target)) expanded.value = false
+}
+onMounted(() => document.addEventListener('pointerdown', outside))
+onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
 function save() {
   if (!title.value.trim() || props.disabled) return
   saveView(props.kind, title.value, props.values)
@@ -17,11 +38,24 @@ function save() {
 }
 </script>
 <template>
-  <section class="saved-research" :aria-label="`保存的${label}`">
-    <button class="saved-research-toggle" type="button" :aria-expanded="expanded" @click="expanded = !expanded">
-      保存与恢复{{ label }}<span v-if="records.length"> · {{ records.length }}</span>
+  <section
+    ref="root"
+    class="saved-research"
+    :class="{ 'is-compact': compact }"
+    :aria-label="`保存的${label}`"
+    @keydown.esc.stop.prevent="close"
+  >
+    <button
+      ref="toggle"
+      class="saved-research-toggle"
+      type="button"
+      :aria-expanded="expanded"
+      :aria-controls="contentId"
+      @click="expanded = !expanded"
+    >
+      {{ compact ? `保存${label}` : `保存与恢复${label}` }}<span v-if="records.length"> · {{ records.length }}</span>
     </button>
-    <div v-if="expanded" class="saved-research-content">
+    <div v-if="expanded" :id="contentId" class="saved-research-content">
       <form @submit.prevent="save">
         <label
           >{{ label }}名称<input
@@ -33,7 +67,7 @@ function save() {
       <p class="saved-research-hint">保存在本浏览器；相同名称会更新原记录。</p>
       <ul v-if="records.length">
         <li v-for="record in records" :key="record.id">
-          <button type="button" @click="emit('select', record.values)">{{ record.title }}</button
+          <button type="button" @click="select(record.values)">{{ record.title }}</button
           ><button type="button" :aria-label="`删除保存的${label}：${record.title}`" @click="removeView(record.id)">
             删除
           </button>
@@ -106,7 +140,33 @@ function save() {
   color: var(--ui-text-muted);
   font-size: 12px;
 }
+.saved-research.is-compact {
+  position: relative;
+  margin: 0;
+}
+.is-compact .saved-research-toggle {
+  min-height: 36px;
+  white-space: nowrap;
+}
+.is-compact .saved-research-content {
+  position: absolute;
+  right: 0;
+  top: 100%;
+  z-index: 30;
+  width: min(380px, calc(100vw - 48px));
+  max-height: min(480px, 65vh);
+  overflow-y: auto;
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-raised);
+}
 @media (max-width: 760px) {
+  .saved-research.is-compact {
+    position: static;
+  }
+  .is-compact .saved-research-content {
+    width: 100%;
+    max-width: 100%;
+  }
   .saved-research button,
   .saved-research input {
     min-height: 44px;

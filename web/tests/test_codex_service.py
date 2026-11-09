@@ -1387,6 +1387,62 @@ def test_resume_preserves_workspace_thread_fixed_conditions_and_counters(task, r
     started[0]["args"][0].cancel()
 
 
+def test_resume_after_session_memory_limit_supplies_feedback_to_same_thread(
+    task, candidate, request_data, summary, monkeypatch
+):
+    lease, root = task
+    workspace = root / "run/workspace/.codex-task"
+    workspace.mkdir(parents=True)
+    (workspace / "task.json").write_text("{}")
+    usage = {"scope": "codex_project_session_tree_rss", "peak_rss_bytes": 2211348480, "limit_bytes": 2048 * 1024**2}
+    error = "Codex 项目会话超出内存限制：采样峰值 2108.9 MiB，上限 2048 MiB（包含诊断子进程）"
+    lease.update_metadata(
+        execution_mode="project_agent",
+        thread_id="saved-thread",
+        valid_iterations=1,
+        repair_count=0,
+        max_repairs=3,
+        results=[{"iteration": 1, "valid": True}],
+        agent_memory_usage=usage,
+    )
+    service._finish(lease, "failed", error=error)
+    started = []
+    monkeypatch.setenv("WEB_CODEX_WORKER_RESERVE_MB", "2048")
+    monkeypatch.setattr(
+        service.threading, "Thread", lambda **kwargs: SimpleNamespace(start=lambda: started.append(kwargs))
+    )
+    resumed = service.resume_run(TASK)
+    assert resumed["error"] == ""
+    assert resumed["resume_feedback"] == {"previous_status": "failed", "error": error, "agent_memory_usage": usage}
+    closed = []
+
+    class Bridge:
+        def call(self, op, **options):
+            assert options["thread_id"] == "saved-thread"
+            assert options["memory_bytes"] == usage["limit_bytes"]
+            assert error in options["prompt"]
+            assert "不要原样重跑超限命令" in options["prompt"]
+            assert "完整当日母体" in options["prompt"]
+            task_file = json.loads((Path(options["workspace"]) / ".codex-task/task.json").read_text())
+            assert task_file["resume_feedback"] == resumed["resume_feedback"]
+            assert task_file["agent_memory_budget"]["limit_bytes"] == usage["limit_bytes"]
+            return deliver_files(options, candidate)
+
+        def close(self):
+            closed.append(True)
+
+    def backtest(path, output, conditions, owner, settings):
+        assert conditions == request_data
+        return summary
+
+    invocation = started[0]
+    invocation["target"](*invocation["args"], **invocation["kwargs"], bridge_factory=Bridge, backtest=backtest)
+    run = service.get_run(TASK)
+    assert run["status"] == "qualified"
+    assert len(run["results"]) == run["valid_iterations"] == 2
+    assert run["repair_count"] == 0 and closed == [True]
+
+
 @pytest.mark.parametrize("outcome", ["limit", "cancel", "host_memory", "timeout"])
 def test_backtest_resource_failures_clean_up_owned_worker(task, request_data, monkeypatch, outcome):
     from io import BytesIO
