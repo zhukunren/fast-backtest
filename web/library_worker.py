@@ -176,10 +176,9 @@ def _serve(setup: WorkerSetup, commands: queue.Queue[WorkerCommand]) -> None:
                         "duration_sec": 0.0,
                         "publication_required": True,
                     }
-                # Session callbacks can form cycles around large panel arrays.
-                # Reclaim unreachable sessions before accepting another job;
-                # host-owned plans and caches remain live and reusable.
-                gc.collect()
+                    # Failed sessions need the same one-time reclamation as
+                    # successful jobs before this resident worker is reused.
+                    gc.collect()
                 message = WorkerResult.from_run_result(job, result)
                 path = job.result_path
                 temporary = path.with_suffix(".tmp")
