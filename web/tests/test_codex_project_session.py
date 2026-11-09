@@ -223,7 +223,9 @@ def test_waiting_memory_preserves_request_without_spending_repair_budget(
 
     lease, _ = task
     executions = []
-    session = AgentSession(lease, request_data, backtest=lambda *args: executions.append(args) or summary)
+    session = AgentSession(
+        lease, request_data, runtime=service.runtime_port(), backtest=lambda *args: executions.append(args) or summary
+    )
     session.settings = replace(session.settings, resource_wait_sec=0.001)
     identity = uuid4().hex
     session.queue_candidate(identity, candidate)
@@ -247,7 +249,12 @@ def test_waiting_memory_preserves_request_without_spending_repair_budget(
     assert not service.get_run(TASK).get("results")
     if interruption == "timeout":
         monkeypatch.setattr(service, "available_memory_bytes", lambda: 10 * 1024**3)
-        resumed = AgentSession(lease, request_data, backtest=lambda *args: executions.append(args) or summary)
+        resumed = AgentSession(
+            lease,
+            request_data,
+            runtime=service.runtime_port(),
+            backtest=lambda *args: executions.append(args) or summary,
+        )
         assert resumed.pending_request_id == identity
         feedback = resumed.process_pending()
         assert feedback["qualified"] and feedback["repair_count"] == 0 and len(executions) == 1
@@ -257,14 +264,14 @@ def test_resume_finishes_legacy_pending_submission_before_starting_sdk(task, can
     from web.codex_agent_session import AgentSession
 
     lease, _ = task
-    session = AgentSession(lease, request_data, backtest=lambda *args: summary)
+    session = AgentSession(lease, request_data, runtime=service.runtime_port(), backtest=lambda *args: summary)
     identity = uuid4().hex
     (session.control / "requests" / (identity + ".json")).write_text(json.dumps(candidate))
 
     def forbidden():
         raise AssertionError("恢复已提交回测时不应先启动 SDK")
 
-    resumed = AgentSession(lease, request_data, backtest=lambda *args: summary)
+    resumed = AgentSession(lease, request_data, runtime=service.runtime_port(), backtest=lambda *args: summary)
     assert resumed.run(forbidden) == ("qualified", "")
     assert service.get_run(TASK)["results"][0]["request_id"] == identity
 
@@ -276,7 +283,9 @@ def test_resume_does_not_repeat_backtest_after_result_was_committed(
 
     lease, _ = task
     executions = []
-    session = agent.AgentSession(lease, request_data, backtest=lambda *args: executions.append(args) or summary)
+    session = agent.AgentSession(
+        lease, request_data, runtime=service.runtime_port(), backtest=lambda *args: executions.append(args) or summary
+    )
     identity = uuid4().hex
     session.queue_candidate(identity, candidate)
     real_write = agent.write_task_json
@@ -291,7 +300,9 @@ def test_resume_does_not_repeat_backtest_after_result_was_committed(
         session.process_pending()
     assert len(executions) == len(service.get_run(TASK)["results"]) == 1
     monkeypatch.setattr(agent, "write_task_json", real_write)
-    resumed = agent.AgentSession(lease, request_data, backtest=lambda *args: executions.append(args) or summary)
+    resumed = agent.AgentSession(
+        lease, request_data, runtime=service.runtime_port(), backtest=lambda *args: executions.append(args) or summary
+    )
     feedback = resumed.process_pending()
     assert feedback["qualified"] and feedback["stop"]
     assert len(executions) == len(service.get_run(TASK)["results"]) == 1
@@ -471,7 +482,7 @@ def test_agent_memory_feedback_skips_identical_retry_and_allows_repair(
             }
         return summary
 
-    session = AgentSession(lease, request_data, backtest=backtest)
+    session = AgentSession(lease, request_data, runtime=service.runtime_port(), backtest=backtest)
     budget = json.loads((session.control / "task.json").read_text())["memory_budget"]
     assert budget["limit_bytes"] == session.settings.memory_bytes
     assert budget["target_peak_bytes"] < budget["limit_bytes"]
@@ -486,7 +497,7 @@ def test_agent_memory_feedback_skips_identical_retry_and_allows_repair(
     assert "数值精度" in "".join(repair_feedback["steps"])
     assert json.loads((session.workspace / first["summary_path"]).read_text())["memory_repair"] == repair_feedback
     # Recreate the host session to exercise retry protection after resume, too.
-    session = AgentSession(lease, request_data, backtest=backtest)
+    session = AgentSession(lease, request_data, runtime=service.runtime_port(), backtest=backtest)
     duplicate = session.evaluate(candidate)
     assert duplicate["retry_skipped"] and duplicate["valid_runs"] == 0
     assert duplicate["previous_failure_iteration"] == first["iteration"]

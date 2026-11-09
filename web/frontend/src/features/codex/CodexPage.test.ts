@@ -1552,11 +1552,13 @@ describe('Native research features in the server workbench', () => {
   })
 
   it('restores an automatic save and replays only its opaque personal reference', async () => {
-    history = [researchRun({ saved_strategy: 'strategy-owned', save_status: 'saved' })]
+    history = [researchRun({ saved_strategy: 'strategy-owned', save_status: 'saved', valid_backtests_only: false })]
     wrapper = mount(CodexPage)
     await flushPromises()
     await wrapper.get('.history-run-select').trigger('click')
     expect(wrapper.findAll('button').some((button) => button.text().trim() === '保存策略')).toBe(false)
+    expect(wrapper.findAll('.run-stages .done')).toHaveLength(4)
+    expect(wrapper.get('.run-stages').text()).toContain('保存个人策略')
     const next = researchRun({ task_id: 'replay', running: true, status: 'backtesting' })
     history = [next, ...history]
     vi.mocked(fetch).mockResolvedValueOnce({ ok: true, status: 202, json: async () => ({ run: next }) } as Response)

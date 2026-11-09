@@ -8,6 +8,7 @@ import re
 import time
 from uuid import uuid4
 
+from web.backtest_queue import WebWorkerSettings
 from web.codex_activity import RunActivity
 from web.codex_agent_workspace import prepare_workspace, read_task_file, write_task_json
 from web.codex_contract import authoring_prompt, installation_config, qualified, valid_backtest, validate_candidate
@@ -23,16 +24,14 @@ def bounded_setting(name: str, default: int, maximum: int) -> int:
 
 
 class AgentSession:
-    def __init__(self, lease, request, *, backtest, context_provider=None):
-        from web import codex_service as service
-
-        self.service = service
+    def __init__(self, lease, request, *, runtime, backtest, context_provider=None):
+        self.runtime_port = runtime
         self.lease, self.request = lease, request
         self.backtest, self.context_provider = backtest, context_provider
-        self.settings = service.WebWorkerSettings.from_environment()
-        self.source_path, self.run_root = service._paths(lease.task_id)
+        self.settings = WebWorkerSettings.from_environment()
+        self.source_path, self.run_root = runtime.paths(lease.task_id)
         self.run_root.mkdir(parents=True, exist_ok=True)
-        saved = service.get_run(lease.task_id)
+        saved = runtime.get_run(lease.task_id)
         self.resume_feedback = saved.get("resume_feedback")
         self.attempts = len(saved.get("results", []))
         self.valid_runs = sum(item.get("valid") is True for item in saved.get("results", []))
@@ -59,7 +58,7 @@ class AgentSession:
                 if self.pending_request_id is not None:
                     raise RuntimeError("任务存在多个待执行回测请求")
                 self.pending_request_id = journal.stem
-        self.workspace = prepare_workspace(service.ROOT, self.run_root, self.source_path.name, request, self.timeout)
+        self.workspace = prepare_workspace(runtime.root, self.run_root, self.source_path.name, request, self.timeout)
         self.control = self.workspace / ".codex-task"
         task_file = self.control / "task.json"
         task = json.loads(read_task_file(task_file, self.workspace))
@@ -83,11 +82,11 @@ class AgentSession:
     def context(self) -> str:
         if not self.context_provider:
             return ""
-        conversation_id = self.service.get_run(self.lease.task_id).get("conversation_id")
+        conversation_id = self.runtime_port.get_run(self.lease.task_id).get("conversation_id")
         return self.context_provider(conversation_id, self.lease.task_id)
 
     def guard(self) -> None:
-        self.service._checkpoint(self.lease)
+        self.runtime_port.checkpoint(self.lease)
         if time.monotonic() >= self.deadline:
             raise TimeoutError("策略研究达到任务总时长上限，可保留当前工作区检查结果")
         if self.bridge is not None and getattr(self.bridge, "process", None) is not None:
@@ -180,7 +179,7 @@ class AgentSession:
         previous = next(
             (
                 item
-                for item in self.service.get_run(self.lease.task_id).get("results", [])
+                for item in self.runtime_port.get_run(self.lease.task_id).get("results", [])
                 if item.get("request_id") == identity
             ),
             None,
@@ -206,7 +205,7 @@ class AgentSession:
 
     def previous_memory_failure(self, source_hash: str) -> dict | None:
         # Only host-owned results count. A changed source or budget can run again.
-        for result in reversed(self.service.get_run(self.lease.task_id).get("results", [])):
+        for result in reversed(self.runtime_port.get_run(self.lease.task_id).get("results", [])):
             if (
                 result.get("failure_code") == "backtest_memory_limit"
                 and not result.get("retry_skipped")
@@ -256,7 +255,7 @@ class AgentSession:
                     json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
             else:
-                self.service._wait_for_memory(
+                self.runtime_port.wait_for_memory(
                     self.lease,
                     self.settings.memory_bytes + self.settings.parent_reserve_bytes,
                     self.settings,
@@ -371,7 +370,7 @@ class AgentSession:
         }
 
     def run(self, bridge_factory) -> tuple[str, str]:
-        initial = authoring_prompt(self.service.ROOT, self.request, memory_bytes=self.settings.memory_bytes)
+        initial = authoring_prompt(self.runtime_port.root, self.request, memory_bytes=self.settings.memory_bytes)
         initial += session_memory_guidance(self.memory)
         initial += "\n本任务交付路径与命令见 .codex-task/task.json。\n" + self.context()
         if self.resume_feedback:
@@ -387,7 +386,7 @@ class AgentSession:
                     prompt = initial + "\n已保存请求的真实回测反馈：\n" + json.dumps(feedback, ensure_ascii=False)
                 if self.terminal:
                     break
-                self.service._wait_for_memory(
+                self.runtime_port.wait_for_memory(
                     self.lease,
                     self.memory + self.settings.parent_reserve_bytes,
                     self.settings,

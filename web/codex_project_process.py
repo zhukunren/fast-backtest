@@ -13,7 +13,7 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
-from web.codex_sdk_process import ROOT, codex_worker_memory_bytes, worker_tree_rss
+from web.codex_process_resources import ROOT, codex_worker_memory_bytes, worker_tree_rss
 from web.library_worker_process import terminate_worker_tree
 
 MAX_RESPONSE_BYTES = 4 * 1024**2

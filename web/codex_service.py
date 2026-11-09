@@ -44,6 +44,8 @@ ID_PATTERN = re.compile(r"^codex-[0-9a-f]{32}$")
 
 def runtime_port() -> CodexRuntimePort:
     return CodexRuntimePort(
+        root=ROOT,
+        wait_for_memory=_wait_for_memory,
         state=_state,
         get_run=get_run,
         paths=_paths,
@@ -413,6 +415,7 @@ def execute_run(
         return execute_project(
             lease,
             request,
+            runtime=runtime_port(),
             bridge_factory=bridge_factory,
             backtest=backtest or _backtest,
             context_provider=context_provider,
@@ -506,7 +509,7 @@ def install_run(task_id: str, *, principal: CodexPrincipal = OPERATOR) -> dict:
     if backend == "trusted_project" or (backend is None and os.environ.get("WEB_CODEX_EXECUTION_MODE") == "project"):
         from web.codex_project_runtime import install_project
 
-        return install_project(task_id, principal=principal)
+        return install_project(task_id, principal=principal, runtime=runtime_port())
     from web.codex_saved_strategies import save_run_artifact
 
     return save_run_artifact(task_id, principal=principal, runtime=runtime_port())
@@ -575,8 +578,6 @@ def _unlink_deleted_run_from_conversations(connection, task_id: str) -> None:
         is None
     ):
         return
-    from web.codex_conversations import _write
-
     for row in connection.execute("SELECT payload FROM codex_conversations ORDER BY id").fetchall():
         conversation = json.loads(row["payload"])
         if task_id not in conversation.get("run_ids", []):
@@ -590,7 +591,11 @@ def _unlink_deleted_run_from_conversations(connection, task_id: str) -> None:
         for item in conversation["messages"]:
             if item.get("task_id") == task_id:
                 item.pop("task_id")
-        _write(connection, conversation)
+        conversation["updated_at"] = time.time()
+        connection.execute(
+            "UPDATE codex_conversations SET payload = ?, updated_at = ? WHERE id = ?",
+            (json.dumps(conversation, ensure_ascii=True), conversation["updated_at"], conversation["id"]),
+        )
 
 
 def _wait_for_memory(

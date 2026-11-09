@@ -61,8 +61,10 @@ const resultColumnCount = computed(() => 2 + (mode.value === 'curve' ? 2 : 0) + 
 const successful = computed(
   () => ['qualified', 'validated'].includes(props.run.status) && finalResult.value?.valid !== false,
 )
+const savedComplete = computed(() => !!props.savedStrategy && !props.run.running && successful.value)
 const statusLabel = computed(() => {
   if (props.installedStrategy) return '已加入策略库'
+  if (savedComplete.value) return '已保存到个人策略库'
   if (['qualified', 'validated'].includes(props.run.status) && finalResult.value?.valid === false) return '回测无效'
   return labels[props.run.status] || props.run.status
 })
@@ -86,7 +88,7 @@ const canInstall = computed(
 )
 const viewingQualifiedResult = computed(() => displayedResult.value?.iteration === finalResult.value?.iteration)
 const currentStage = computed(() =>
-  props.installedStrategy
+  props.installedStrategy || savedComplete.value
     ? 4
     : successful.value
       ? 3
@@ -100,7 +102,7 @@ const stages = computed(() => [
   props.run.request.portfolio_engine === 'fixed_rebalance' ? '读取配置' : '策略生成',
   '真实回测',
   mode.value === 'single' ? '信号验证' : '目标验证',
-  ...(mode.value === 'curve' ? ['加入策略库'] : []),
+  ...(mode.value === 'curve' ? [props.run.valid_backtests_only === false ? '保存个人策略' : '加入策略库'] : []),
 ])
 const metrics = computed(() => {
   const result = displayedResult.value
