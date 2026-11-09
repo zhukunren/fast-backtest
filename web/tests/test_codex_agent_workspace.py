@@ -175,8 +175,11 @@ def test_external_runtime_has_its_own_credentials_state_and_readonly_host_skills
     (host / "skills").mkdir()
     home = task_codex_home(host, workspace)
     assert home != host and home.parent == workspace.parent
-    assert home.stat().st_mode & 0o777 == 0o700
-    assert (home / "auth.json").stat().st_mode & 0o777 == 0o600
+    # Windows reports DOS read/write attributes rather than POSIX mode bits.
+    # Credential isolation and independent writes below remain cross-platform.
+    if __import__("os").name == "posix":
+        assert home.stat().st_mode & 0o777 == 0o700
+        assert (home / "auth.json").stat().st_mode & 0o777 == 0o600
     assert (home / "skills").resolve() == host / "skills"
     assert (home / "config.toml").read_text() == (host / "config.toml").read_text()
     (home / "auth.json").write_text("updated-in-task")

@@ -124,10 +124,14 @@ def test_inventory_still_requires_every_frozen_owner_after_additions(project_roo
 
 
 def test_inventory_rejects_case_colliding_owner_names(project_root: Path) -> None:
-    _write_owner(project_root, "Legacy_Signal")
+    from dataclasses import replace
 
+    cases = discover_web_strategy_cases(project_root)
+    # Exercise the inventory invariant even on filesystems that cannot create
+    # two directories whose names differ only by case.
+    alias = replace(cases[0], name="Legacy_Signal", module="web.strategy_library.Legacy_Signal.strategy")
     with pytest.raises(AssertionError, match="duplicate Web strategy owners"):
-        assert_web_strategy_inventory(discover_web_strategy_cases(project_root), root=project_root)
+        assert_web_strategy_inventory((*cases, alias), root=project_root)
 
 
 def test_inventory_rejects_an_empty_library(project_root: Path) -> None:

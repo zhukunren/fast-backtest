@@ -810,7 +810,7 @@ def test_codex_binary_resolves_configured_command_from_path(monkeypatch, tmp_pat
     binary.chmod(0o755)
     monkeypatch.setenv("PATH", str(tmp_path))
     monkeypatch.setenv("WEB_CODEX_BIN", configured)
-    assert sdk_process.codex_binary() == str(binary)
+    assert Path(sdk_process.codex_binary()).samefile(binary)
 
 
 @pytest.mark.parametrize("configured", ["absolute", "quoted", "home", "variable", "relative"])
@@ -832,7 +832,7 @@ def test_codex_binary_expands_configured_paths_before_worker_changes_directory(m
         "relative": "./with spaces/codex.exe",
     }
     monkeypatch.setenv("WEB_CODEX_BIN", values[configured])
-    assert sdk_process.codex_binary() == str(binary)
+    assert Path(sdk_process.codex_binary()).samefile(binary)
 
 
 @pytest.mark.parametrize("configured", [None, "", "   "])
@@ -844,7 +844,7 @@ def test_codex_binary_autodiscovers_when_override_is_empty(monkeypatch, tmp_path
     monkeypatch.delenv("WEB_CODEX_BIN", raising=False)
     if configured is not None:
         monkeypatch.setenv("WEB_CODEX_BIN", configured)
-    assert sdk_process.codex_binary() == str(binary)
+    assert Path(sdk_process.codex_binary()).samefile(binary)
 
 
 @pytest.mark.parametrize("kind", ["missing", "directory", "not_executable"])
@@ -860,7 +860,7 @@ def test_codex_binary_rejects_invalid_override_with_recovery_guidance(monkeypatc
     monkeypatch.setenv("WEB_CODEX_BIN", str(binary))
     with pytest.raises(RuntimeError, match="WEB_CODEX_BIN") as error:
         sdk_process.codex_binary()
-    assert str(binary) in str(error.value)
+    assert repr(str(binary)) in str(error.value)
     assert "取消" in str(error.value) and "重启" in str(error.value)
 
 
@@ -874,7 +874,11 @@ def test_codex_binary_preserves_local_install_and_sdk_default_discovery(monkeypa
     monkeypatch.delenv("WEB_CODEX_BIN", raising=False)
     monkeypatch.setenv("PATH", "")
     monkeypatch.setattr(sdk_process.Path, "home", lambda: tmp_path)
-    assert sdk_process.codex_binary() == (str(binary) if available else None)
+    resolved = sdk_process.codex_binary()
+    if available:
+        assert Path(resolved).samefile(binary)
+    else:
+        assert resolved is None
 
 
 def test_sdk_start_rejects_invalid_binary_before_launching_worker(monkeypatch, tmp_path):
