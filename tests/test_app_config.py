@@ -73,7 +73,6 @@ def test_load_sections_passes_backtest_to_tushare(monkeypatch, tmp_path: Path) -
     monkeypatch.setattr(app_config, "build_performance", lambda parser: "performance")
     monkeypatch.setattr(app_config, "build_panel", lambda parser: "panel")
     monkeypatch.setattr(app_config, "build_strategy", lambda parser: "strategy")
-    monkeypatch.setattr(app_config, "build_mysql", lambda parser: "mysql")
     monkeypatch.setattr(app_config, "build_tushare", _build_tushare)
     monkeypatch.setattr(app_config, "build_diagnostics", lambda parser: "diagnostics")
     monkeypatch.setattr(app_config, "build_transaction_cost", lambda parser: "transaction_cost")
@@ -135,7 +134,9 @@ def test_get_config_tracks_price_l2_env_keys(monkeypatch) -> None:
     assert second == {"price_l2_cache": "1"}
 
 
-@pytest.mark.parametrize("env_key", ["OFFSET_DAYS", "BENCHMARK_SOURCE_CODES", "MYSQL_DAILY_FIELDS"])
+@pytest.mark.parametrize(
+    "env_key", ["OFFSET_DAYS", "BENCHMARK_SOURCE_CODES", "PRICE_PANEL_DAILY_FIELDS", "PRICE_PANEL_ADJUSTMENT"]
+)
 def test_get_config_reloads_for_all_config_env_keys(monkeypatch, env_key: str) -> None:
     cache = app_config.create_config_cache()
     monkeypatch.setattr(app_config, "load_config", lambda: {env_key: os.environ.get(env_key, "")})
@@ -167,23 +168,23 @@ def test_get_config_ignores_untracked_env_keys(monkeypatch) -> None:
     assert second == "cfg-a"
 
 
-def test_get_config_tracks_dynamic_password_env_only_when_present(monkeypatch, tmp_path: Path) -> None:
+def test_get_config_tracks_dynamic_token_env_only_when_present(monkeypatch, tmp_path: Path) -> None:
     config_dir = tmp_path / "config"
     repo_root = tmp_path / "repo"
     config_dir.mkdir(parents=True)
     repo_root.mkdir(parents=True)
-    (config_dir / "config.ini").write_text("[mysql]\npassword_env = CUSTOM_DB_PASSWORD\n", encoding="utf-8")
+    (config_dir / "config.ini").write_text("[tushare]\ntoken_env = CUSTOM_DATA_TOKEN\n", encoding="utf-8")
     values = iter(["cfg-a", "cfg-b", "cfg-c"])
     cache = app_config.create_config_cache()
 
     monkeypatch.setattr(app_config, "_resolve_config_roots", lambda: (config_dir, repo_root))
     monkeypatch.setattr(app_config, "load_config", lambda: next(values))
-    monkeypatch.delenv("CUSTOM_DB_PASSWORD", raising=False)
+    monkeypatch.delenv("CUSTOM_DATA_TOKEN", raising=False)
 
     first = app_config.get_config(cache=cache)
     second = app_config.get_config(cache=cache)
 
-    monkeypatch.setenv("CUSTOM_DB_PASSWORD", "secret")
+    monkeypatch.setenv("CUSTOM_DATA_TOKEN", "secret")
     third = app_config.get_config(cache=cache)
 
     assert first == "cfg-a"
@@ -334,13 +335,13 @@ def test_load_config_prefers_env_over_config_local_ini(monkeypatch, tmp_path: Pa
     assert cfg.run.profile_timing is False
 
 
-def test_mysql_daily_fields_are_loaded_from_config(monkeypatch, tmp_path: Path) -> None:
+def test_panel_daily_fields_are_loaded_from_config(monkeypatch, tmp_path: Path) -> None:
     config_dir = tmp_path / "config"
     repo_root = tmp_path / "repo"
     config_dir.mkdir(parents=True)
     repo_root.mkdir(parents=True)
     (config_dir / "config.ini").write_text(
-        "[mysql]\ndaily_fields = amount, net_amount, net_amount_rate\n", encoding="utf-8"
+        "[panel]\ndaily_fields = amount, net_amount, net_amount_rate\n", encoding="utf-8"
     )
 
     app_config.clear_config_cache()
@@ -348,7 +349,7 @@ def test_mysql_daily_fields_are_loaded_from_config(monkeypatch, tmp_path: Path) 
 
     cfg = app_config.get_config(reload=True)
 
-    assert cfg.mysql.daily_fields == ("amount", "net_amount", "net_amount_rate")
+    assert cfg.panel.daily_fields == ("amount", "net_amount", "net_amount_rate")
 
 
 def test_panel_config_is_loaded_from_config_and_env(monkeypatch, tmp_path: Path) -> None:

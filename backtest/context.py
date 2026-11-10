@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from core.execution_policy import ExecutionPolicy
     from core.market_timing import BoardMemberCache, IndexTimingCache
     from core.universe import UniverseResolution
+    from data.batch_panel_inputs import BatchPanelInputs
     from data.pit_contract import PitSnapshot
     from data.trade_calendar import TradeCalendarCache
     from strategies.authoring.requirements import StrategyRequirements
@@ -55,9 +56,13 @@ class PreparedBacktest:
 
     def __post_init__(self) -> None:
         from backtest.trade_calendar import normalize_trade_date_bound
+        from core.config_validator import panel_price_adjustment_errors
 
         if self.execution_policy is None:
             raise DataValidationError("prepared backtest requires an execution policy")
+        adjustment_errors = panel_price_adjustment_errors(self.cfg)
+        if adjustment_errors:
+            raise DataValidationError("; ".join(adjustment_errors))
         start = normalize_trade_date_bound(self.start_time, name="prepared.start_time")
         end = normalize_trade_date_bound(self.end_time, name="prepared.end_time")
         if start is not None and end is not None and start > end:
@@ -108,6 +113,7 @@ class BacktestContext:
     net_value_runtime: NetValueRuntime
     execution_cache: ExecutionCache | None = None
     runtime_resources: object | None = None
+    market_inputs: BatchPanelInputs | None = None
     control: RunControl = field(default_factory=RunControl)
     logger: logging.Logger | None = None
     run_id: str | None = None
@@ -270,6 +276,7 @@ def create_prepared_context(
     net_value_runtime: NetValueRuntime | None = None,
     execution_cache: ExecutionCache | None = None,
     runtime_resources: object | None = None,
+    market_inputs: BatchPanelInputs | None = None,
     control: RunControl | None = None,
     logger: logging.Logger | None = None,
     run_id: str | None = None,
@@ -294,6 +301,7 @@ def create_prepared_context(
         net_value_runtime=net_value_runtime if net_value_runtime is not None else create_net_value_runtime(),
         execution_cache=execution_cache,
         runtime_resources=runtime_resources,
+        market_inputs=market_inputs,
         control=control if control is not None else RunControl.from_runtime_resources(runtime_resources),
         logger=logger,
         run_id=str(run_id or "").strip() or create_run_id(),

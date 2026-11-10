@@ -128,7 +128,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="Run a structured long-window backtest profile and optional performance budget check."
     )
-    parser.add_argument("--case", default="mysql_real", choices=["offline_smoke", "mysql_real"])
+    parser.add_argument("--case", default="panel_real", choices=["offline_smoke", "panel_real"])
     parser.add_argument("--start-date", default="20240101")
     parser.add_argument("--end-date", default="20251231")
     parser.add_argument("--stock-limit", default="500")

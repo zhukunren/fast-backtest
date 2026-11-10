@@ -22,7 +22,6 @@ TEST_ISOLATED_ENV_PREFIXES: tuple[str, ...] = (
     "HOTPATH_",
     "JSHS_",
     "MULTI_STRATEGY_",
-    "MYSQL_",
     "OFFLINE_SMOKE_",
     "PANEL_",
     "PERF_",
@@ -30,7 +29,7 @@ TEST_ISOLATED_ENV_PREFIXES: tuple[str, ...] = (
     "PIT_SNAPSHOT_",
     "PORTFOLIO_",
     "PRICE_",
-    "PROFILE_MYSQL_",
+    "PROFILE_PANEL_",
     "PROFILE_OFFLINE_",
     "RUN_",
     "TC_",
@@ -98,7 +97,6 @@ def _dynamic_config_env_keys(repository_root: Path) -> tuple[str, ...]:
     keys = {
         str(parser.get(section, option, fallback=fallback) or "").strip()
         for section, option, fallback in (
-            ("mysql", "password_env", "MYSQL_PASSWORD"),
             ("tushare", "token_env", "TUSHARE_TOKEN"),
             ("tushare", "token_env_alt", "TS_TOKEN"),
         )

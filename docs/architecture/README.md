@@ -1,46 +1,33 @@
 # Architecture Docs
 
 Status: active
-Last verified: 2026-10-13
+Last verified: 2026-11-10
 
-本目录只保留当前事实、长期约束、待实施的能力计划、仍待正式验收的性能计划和恢复证据。V1 批量逐股信号路径已破坏性
-退役：curve/assess 只走完整 panel，single 只走 `build_single_signals`，fixed-rebalance 只走目标权重。
-外部 engine 插件仍不属于当前产品边界。
+本目录维护当前架构、长期约束、仍在实施或待正式验收的计划，以及持久证据合同。
+实现事实以源码和 `docs/architecture/CURRENT_ARCHITECTURE.md` 为准；使用和验证命令见 `docs/handbook.md`。
 
-## 当前文档
+## 当前事实与长期合同
 
-- `docs/architecture/V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md` - 正在实施的主执行链重构：唯一会话请求、准备与执行边界、交易阶段、输出事务及行空间所有权；按 E00–E08 推进。
-- `docs/architecture/CURRENT_ARCHITECTURE.md` - 当前运行结构和调用链的唯一事实源。
-- `docs/architecture/DIAGRAMS.md` - 项目分层架构图、核心函数调用关系图和维护范围说明。
-- [Codex Web 策略生产隔离与源码保密执行计划](CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md) - `IMPLEMENTING / M1_BASIC_CLOSED_LOOP_PASS`：保留 Python SDK；P6 历史原生闭环已验证，当前源码八项模型套件待内存通知。P7 第七轮本地 full/all 33 步骤通过，前端依赖零漏洞；资源/平台 skip、团队认证、P4/P5 全链及正式 Web27/隔离性能仍待逐项验收。
-- [动态目标仓位能力与执行引擎重构计划](DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md) - 状态 `IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`；已落地绝对权重、无槽位 provider 编译、逐日 runner、broker 结算/预算和实际账本 `assess`；标准 CLI 支持 `curve/assess`，Web reference 仍仅 `curve`，风险覆盖和完整资源验收仍分别记录为未实施或待验。
-- `docs/architecture/V1_MARK_TO_MARKET_EXECUTION_REFACTOR_PLAN_2026-09-01.md` - 当前活动总计划：
-  P0-P5 依次覆盖 `mark_to_market`、成本与账本、风险执行、PIT 数据、性能和结构；每阶段先快速重构再精简验收，文档包含持续进度记录区。
-- `docs/architecture/V1_UNIFIED_LLM_NATIVE_BACKTEST_REWRITE_PLAN_2026-09-05.md` - 破坏性重构与收口记录：
-  以 capability-complete StrategyPlan、immutable PanelSnapshot、compiled kernels、canonical execution state machine
-  和主进程 Supervisor 替换当前 DataFrame/loky 热路径；明确不保留运行时兼容路径，并以结果 exact digest、性能不回退、LLM
-  能力闭包和最终 full gate 作为退出条件。状态为 `DONE`；当前实现事实仍以 `CURRENT_ARCHITECTURE.md` 为准。
-- `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 已完成的单次回测多核加速记录（`DONE`）：
-  节点级 Feature DAG、stock/date/row wave、交易资金状态串行及既有验收证据，不是本轮新方案的待执行阶段。
-- `docs/architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md` - 常驻增量运行时的 GPT 5.6 Luna 可执行方案（L21 本地 `full/all` 门禁已完成；Web27 `_004` 仅部分完成，正式 exact/performance 为 `DEFERRED_RESOURCE`/`NOT_MEASURED`）：
-  L00–L21 逐项指定文件、接口、步骤、精简命令与完成证据；保留共享热数据、统一 IR、依赖缓存、融合和预算调度目标。
-  用户允许改写策略、合同、工具和接口；先代码落地，27 个 Web owner 分四组迁移，结果 exact、逐项真实性能不下降即可接受，最后完整验收。
-  旧 R0/R3 倍数收益闸门已被本轮授权取代；用户的 Luna Reserve 备份只保留作历史参考，不是第二份活动计划。
-  方案交付不代表运行时已完成。
-- `docs/architecture/MAINTAINABILITY_DEBT_REGISTER.md` - 当前硬红线、精确棘轮、优先级和重开规则。
-- `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md` - V1 清债结论分类、持久证据 tag 和恢复协议。
+- [当前架构](CURRENT_ARCHITECTURE.md)：会话、准备、执行、发布、账户政策与数据所有权。
+- [架构图与调用图](DIAGRAMS.md)：分层、核心调用关系和维护范围。
+- [模块所有权](MODULE_OWNERSHIP.md)：主体、日线、Web、因子和工具的维护边界。
+- [行情维护所有权](MODULE_OWNERSHIP.md#行情维护)：按日采集、接口断点、有界合并与现有读取协议的边界。
+- [维护性债务登记](MAINTAINABILITY_DEBT_REGISTER.md)：现行红线、告警和重开规则。
+- [清债证据合同](V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md)
+  （`docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md`）：持久证据标签、结论分类与恢复协议。
+- [主线与服务器集成](SERVER_MAIN_INTEGRATION_2026-11-09.md)：部署模式、保留能力和集成验证。
 
-产品保留面和仓库防回潮规则见 `docs/PRODUCT_BOUNDARY.md`。使用和验证命令见
-`docs/handbook.md`，不在架构索引中重复。
+## 实施中与待验收计划
+
+- [V1 主执行链重构](V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md) - `IMPLEMENTING / E08`：E00–E07 已完成，剩余全仓、外部及集成验收以计划执行记录为准。
+- [Codex Web 策略生产隔离与源码保密](CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md) - `IMPLEMENTING / M1_BASIC_CLOSED_LOOP_PASS`：保留 Python SDK；资源、平台、团队认证、全链和正式性能证据仍需逐项验收。
+- [动态目标仓位与执行引擎](DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md) - `IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`：风险覆盖、高级能力、Web assess 和完整资源验收仍分别记录为未实施或待验。
+- [常驻增量运行时执行与验收](V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md) - `CODE_COMPLETE / LOCAL_FULL_GATE_PASS`：L00–L21 本地完整门禁已收口，正式 Web27 exact/performance 为 `DEFERRED_RESOURCE` / `NOT_MEASURED`。
 
 ## 维护规则
 
-- 当前代码事实变化时更新 `CURRENT_ARCHITECTURE.md`。
-- panel 性能改造的当前事实和边界见 `CURRENT_ARCHITECTURE.md`；当前 mark-to-market 重构按活动计划执行；已关闭的实施记录归档于
-  `docs/archive/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md`，完整正式配对 A/B
-  仍作为独立发布协议维护。
-- 日常债务治理按 `MAINTAINABILITY_DEBT_REGISTER.md` 执行；不得从已关闭计划自动追加治理工作。
-- 实施代码和证据仍由 Git 历史及正式报告保存；活动计划可以维护阶段状态、验证命令和证据路径，
-  但进度表不替代可验证报告，也不单独构成 release evidence。
-- 已关闭计划不保留在活动树中；需要时按 `docs/archive/README.md` 从 Git 历史恢复。
-- 历史材料取回方法见 `docs/archive/README.md`。
+- 当前行为变化时更新 `CURRENT_ARCHITECTURE.md` 和对应合同，避免在多个计划中重复维护实现事实。
+- 代码完成、本地门禁、正式金融结果和真实性能分别记录；未完成的验收不能因清理文档而记为通过。
+- 已关闭计划和被替代的设计备份从工作树移除；按 [Git 历史取回说明](../archive/README.md)恢复。
+- 历史计划的删除不移除正式报告、冻结输入、证据标签或验证要求。进度说明不能替代 release evidence。
+- 产品边界见 `docs/PRODUCT_BOUNDARY.md`；日常债务治理按 `MAINTAINABILITY_DEBT_REGISTER.md` 执行。

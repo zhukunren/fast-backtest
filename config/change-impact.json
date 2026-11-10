@@ -105,13 +105,13 @@
         "factor_runtime/authoring_tools.py",
         "web/domains/factors/templates.py",
         "web/domains/factors/routes.py",
-        "tools/strategy_authoring/**",
         "tests/test_codex_strategy*.py",
         "tests/test_strategy_authoring*.py",
         "tests/test_authoring_capability_guidance.py",
         "tests/test_strategy_static_check*.py",
         "tests/test_strategy_template*.py",
-        "tests/test_strategy_validation_service.py"
+        "tests/test_strategy_validation_service.py",
+        "tools/strategy_authoring/**"
       ],
       "local_gates": [
         "ruff",
@@ -146,7 +146,8 @@
         "data/panel_contract.py",
         "runtime_lifecycle/**",
         "trading/**",
-        "tools/_support/panel_daily_cache.py",
+        "tools/_support/panel_daily_*.py",
+        "tools/_support/panel_name_history.py",
         "tools/_support/panel_online_stream.py",
         "web/cache_*.py",
         "web/*cache*.py",
@@ -182,10 +183,15 @@
         "tools/_support/panel_build_*.py",
         "tools/summary_table_*.py",
         "tools/_support/summary_table_*.py",
+        "tools/build_summary_table.py",
+        "tools/update_data.py",
+        "tools/_support/update_data_storage.py",
         "runtime_lifecycle/**",
         "trading/**",
-        "tools/_support/panel_daily_cache.py",
-        "tools/_support/panel_online_stream.py"
+        "tools/_support/panel_daily_*.py",
+        "tools/_support/panel_name_history.py",
+        "tools/_support/panel_online_stream.py",
+        "tools/_support/update_data_*.py"
       ],
       "local_gates": [
         "ruff",
@@ -374,7 +380,7 @@
         "data/pit_contract.py",
         "tools/output_gc*.py",
         "tools/_support/output_gc*.py",
-        "tools/cleanup_immediate.ps1",
+        "tools/*.ps1",
         "temp_docx_extract/**",
         "tools/benchmark_panel_fastpath.py",
         "tools/audit_*.py",

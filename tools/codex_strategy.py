@@ -662,12 +662,12 @@ def _configured_field_environment(api: Any) -> dict[str, object]:
 
     cfg = get_config()
     base_fields = tuple(api.field_catalog_payload().get("base_input_fields", ()))
-    daily_fields = tuple(str(item).strip() for item in cfg.mysql.daily_fields if str(item).strip())
+    daily_fields = tuple(str(item).strip() for item in cfg.panel.daily_fields if str(item).strip())
     configured_fields = tuple(dict.fromkeys((*base_fields, *daily_fields)))
     return {
         "claim": "configured_not_guaranteed_present",
         "panel_source": str(cfg.panel.source or "").strip().casefold(),
-        "mysql_daily_fields": list(daily_fields),
+        "panel_daily_fields": list(daily_fields),
         "configured_input_fields": list(configured_fields),
         "runtime": api.standard_runtime_payload(),
     }
@@ -736,7 +736,7 @@ def _fields_command(args: list[str]) -> int:
     if isinstance(configured, dict):
         print(f"configured_claim={_human_value(configured.get('claim'))}")
         print(f"configured_panel_source={_human_value(configured.get('panel_source'))}")
-        print(f"configured_mysql_daily_fields={_human_value(configured.get('mysql_daily_fields'))}")
+        print(f"configured_panel_daily_fields={_human_value(configured.get('panel_daily_fields'))}")
         print(f"configured_input_fields={_human_value(configured.get('configured_input_fields'))}")
         print(f"configured_runtime={_human_value(configured.get('runtime'))}")
         print("data_inventory=" + _json_text(payload.get("data_inventory", {})))

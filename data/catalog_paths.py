@@ -188,7 +188,7 @@ def resolve_trade_calendar_path(*, cfg=None, config_loader: ConfigLoader | None 
 def prepared_bundle_guidance() -> str:
     return (
         "请获取包含 panel、stock_basic.csv 和 trade_calendar.csv 的完整数据包，"
-        "或在已配置 TuShare token 的维护环境运行 python tools/build_panel_parquet.py。"
+        "或在已配置 TuShare token 的维护环境运行 python tools/update_panel_online.py --mode full。"
     )
 
 

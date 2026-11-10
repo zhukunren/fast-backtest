@@ -23,7 +23,6 @@ from .sections import (
     build_backtest,
     build_diagnostics,
     build_fixed_rebalance,
-    build_mysql,
     build_panel,
     build_paths,
     build_performance,
@@ -67,7 +66,6 @@ def _build_parser(config_dir: Path, repo_root: Path) -> configparser.ConfigParse
 def _iter_dynamic_config_env_keys(parser: configparser.ConfigParser) -> tuple[str, ...]:
     keys: set[str] = set()
     for section, option, fallback in (
-        ("mysql", "password_env", "MYSQL_PASSWORD"),
         ("tushare", "token_env", "TUSHARE_TOKEN"),
         ("tushare", "token_env_alt", "TS_TOKEN"),
     ):
@@ -99,7 +97,6 @@ def _iter_section_specs(
         ("performance", build_performance, {}),
         ("panel", build_panel, {}),
         ("strategy", build_strategy, {}),
-        ("mysql", build_mysql, {}),
         ("tushare", build_tushare, {"backtest": backtest}),
         ("diagnostics", build_diagnostics, {}),
         ("transaction_cost", build_transaction_cost, {}),

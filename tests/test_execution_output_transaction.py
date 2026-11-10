@@ -188,7 +188,7 @@ def test_single_result_frames_match_the_existing_single_stock_exports(tmp_path):
     sample = tmp_path / "single-inputs"
     _prepare_sample_data(sample)
     with _with_env(sample):
-        cfg = apply_config_overrides(get_config(reload=True), {"mysql.daily_fields": ()})
+        cfg = apply_config_overrides(get_config(reload=True), {"panel.daily_fields": ()})
         descriptor = load_strategy_descriptor(cfg.strategy.module)
 
         def signals(frame):

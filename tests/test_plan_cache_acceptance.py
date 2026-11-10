@@ -78,7 +78,7 @@ def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -
     )
 
     cfg = apply_config_overrides(
-        get_config(reload=True), {"mysql.daily_fields": (), "backtest.offset_days": 0, "run.quiet": True}
+        get_config(reload=True), {"panel.daily_fields": (), "backtest.offset_days": 0, "run.quiet": True}
     )
     descriptor = load_strategy_descriptor("strategy_library.builtin.offline_smoke")
     cache = ExecutionCache()

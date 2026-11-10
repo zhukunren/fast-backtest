@@ -525,7 +525,7 @@ def test_strategy_validation_service_v1_runtime_smoke_uses_offline_fixture(
                 start_time="20250102",
                 end_time="20250331",
                 gate_required=True,
-                overrides={"mysql.daily_fields": ()},
+                overrides={"panel.daily_fields": ()},
                 stock_code_list=(OFFLINE_SMOKE_STOCK_CODE,),
             ),
         ),

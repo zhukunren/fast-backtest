@@ -67,7 +67,7 @@ def merge_frames(existing: pd.DataFrame, incoming: pd.DataFrame) -> pd.DataFrame
 def load_existing(output: Path, *, policy: str) -> tuple[pd.DataFrame, dict[str, object]]:
     manifest_path = _manifest_path(output)
     if not output.is_file() or not manifest_path.is_file():
-        raise DataSourceError("增量更新需要现有 Panel 和 manifest；请先运行 build_panel_parquet.py")
+        raise DataSourceError("增量更新需要现有 Panel 和 manifest；请先运行 update_panel_online.py --mode full")
     try:
         manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
         existing = pd.read_parquet(output)
@@ -119,6 +119,8 @@ def write_manifest(
     mode: str,
     start_date: str,
     end_date: str,
+    field_sources: dict[str, dict[str, object]] | None = None,
+    published_output: Path | None = None,
 ) -> dict[str, object]:
     if stats.duplicate_keys:
         raise DataValidationError(f"不能发布存在重复 stock_code+trade_date 的 Panel manifest: {stats.duplicate_keys}")
@@ -151,7 +153,7 @@ def write_manifest(
         "source_provider": "tushare",
         "source_config": source_config,
         "source_config_hash": source_config_hash({"source_config": source_config}),
-        "output": str(output),
+        "output": str(published_output or output),
         "file_sha256": sha256_file(output) if output.exists() else "",
         "price_adjustment": "source_native",
         "mode": mode,
@@ -185,6 +187,11 @@ def write_manifest(
             "source_table": "daily_basic",
             "unit": "ten_thousand_shares",
         }
+        payload["source_config_hash"] = source_config_hash({"source_config": source_config})
+    if field_sources is not None:
+        source_config["field_sources"] = field_sources
+        source_config["price_adjustment"] = payload["price_adjustment"] = "unadjusted"
+        payload["field_units"] = {name: info["unit"] for name, info in field_sources.items()}
         payload["source_config_hash"] = source_config_hash({"source_config": source_config})
     payload["semantic_fingerprint"] = semantic_fingerprint(payload)
     payload["dataset_id"] = dataset_id_for_manifest(payload)

@@ -79,12 +79,7 @@ PROGRESSIVE_GROUPS = {
         "web/codex_saved_strategies.py",
         "web/codex_result_projection.py",
     ),
-    "data_readers": (
-        "data/market_data_frames.py",
-        "data/market_data_mysql.py",
-        "data/panel_contract.py",
-        "data/timing_readers.py",
-    ),
+    "data_readers": ("data/market_data_frames.py", "data/panel_contract.py", "data/timing_readers.py"),
     "web_backend": (
         "web/export_holdings.py",
         "web/holdings/common.py",

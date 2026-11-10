@@ -82,7 +82,7 @@ Long-window validation remains separate evidence and does not replace the
 required fixed TopN step in the full-gate report:
 
 ```powershell
-python tools\run_long_window_validation.py --case mysql_real --start-date 20240101 --end-date 20251231 --stock-limit 500 --json-out output\tools\long_window_validation\full-$fullGateSha.json
+python tools\run_long_window_validation.py --case panel_real --start-date 20240101 --end-date 20251231 --stock-limit 500 --json-out output\tools\long_window_validation\full-$fullGateSha.json
 ```
 
 ## Do Not Include

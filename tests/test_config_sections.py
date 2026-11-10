@@ -14,7 +14,6 @@ from config.config_cache import TRACKED_CONFIG_ENV_KEYS
 from config.sections import (
     build_backtest,
     build_diagnostics,
-    build_mysql,
     build_panel,
     build_paths,
     build_performance,
@@ -217,32 +216,6 @@ def test_build_backtest_trims_universe_prefixes(monkeypatch) -> None:
     assert cfg.universe_prefixes == ("300", "688", "301")
 
 
-def test_build_mysql_uses_custom_password_env(monkeypatch) -> None:
-    monkeypatch.setenv("CUSTOM_DB_PASSWORD", "secret-from-env")
-    cfg = build_mysql(_parser({"mysql": {"password_env": "CUSTOM_DB_PASSWORD", "password": "fallback-password"}}))
-
-    assert cfg.password == "secret-from-env"
-
-
-def test_build_mysql_uses_only_canonical_daily_fields_env(monkeypatch) -> None:
-    parser = _parser({"mysql": {"daily_fields": "amount,pre_close"}})
-    monkeypatch.setenv("DAILY_FIELDS", "retired_field")
-
-    assert build_mysql(parser).daily_fields == ("amount", "pre_close")
-
-    monkeypatch.setenv("MYSQL_DAILY_FIELDS", "amount,net_mf_amount")
-    assert build_mysql(parser).daily_fields == ("amount", "net_mf_amount")
-
-
-def test_build_mysql_local_auth_fallback_is_explicit_and_env_overridable(monkeypatch) -> None:
-    parser = _parser({"mysql": {"allow_local_auth_fallback": "0"}})
-
-    assert build_mysql(parser).allow_local_auth_fallback is False
-
-    monkeypatch.setenv("MYSQL_ALLOW_LOCAL_AUTH_FALLBACK", "1")
-    assert build_mysql(parser).allow_local_auth_fallback is True
-
-
 def test_build_tushare_prefers_environment_token_and_backtest_window(monkeypatch) -> None:
     monkeypatch.delenv("TUSHARE_TOKEN", raising=False)
     monkeypatch.setenv("TS_TOKEN", "token-from-alt-env")
@@ -317,11 +290,32 @@ def test_build_panel_rejects_unknown_incomplete_ohlcv_policy() -> None:
         build_panel(_parser({"panel": {"incomplete_ohlcv_policy": "silent_drop"}}))
 
 
+def test_panel_price_adjustment_config_env_and_cache_identity(monkeypatch) -> None:
+    assert build_panel(_parser({})).price_adjustment == "none"
+    parser = _parser({"panel": {"price_adjustment": "HFQ"}})
+    assert build_panel(parser).price_adjustment == "hfq"
+    monkeypatch.setenv("PRICE_PANEL_ADJUSTMENT", "none")
+    assert build_panel(parser).price_adjustment == "none"
+    assert "PRICE_PANEL_ADJUSTMENT" in TRACKED_CONFIG_ENV_KEYS
+    monkeypatch.setenv("PRICE_PANEL_ADJUSTMENT", "qfq")
+    with pytest.raises(ValueError, match="price_adjustment"):
+        build_panel(parser)
+
+
 def test_build_panel_accepts_parquet_source() -> None:
     cfg = build_panel(_parser({"panel": {"source": "parquet", "path": "data/panel_cache/stock_daily"}}))
 
     assert cfg.source == "parquet"
     assert cfg.path == "data/panel_cache/stock_daily"
+
+
+def test_build_panel_daily_fields_prefers_its_environment_override(monkeypatch) -> None:
+    parser = _parser({"panel": {"daily_fields": "amount, net_mf_amount"}})
+    assert build_panel(parser).daily_fields == ("amount", "net_mf_amount")
+    monkeypatch.setenv("PRICE_PANEL_DAILY_FIELDS", "amount,float_share")
+    assert build_panel(parser).daily_fields == ("amount", "float_share")
+    assert "PRICE_PANEL_DAILY_FIELDS" in TRACKED_CONFIG_ENV_KEYS
+    assert "MYSQL_DAILY_FIELDS" not in TRACKED_CONFIG_ENV_KEYS
 
 
 def test_build_diagnostics_honors_env_override_and_minimums(monkeypatch) -> None:

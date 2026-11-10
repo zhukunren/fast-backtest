@@ -1,251 +1,84 @@
 # 故障排查指南
 
-## 常见错误
+Status: active
+Last verified: 2026-11-10
 
-### 导入错误
+从首个失败步骤和原始输出定位；使用当前命令的 `--help` 核对参数。
+项目入口见 [快速开始](QUICKSTART.md)，验证范围见 [验证指南](guides/VERIFICATION_GUIDE.md)。
 
-**错误：** `ModuleNotFoundError: No module named 'backtest'`
+## 导入与安装
 
-**原因：** Python 路径未设置或从错误目录运行
-
-**解决方案：**
-```powershell
-# 从项目根目录执行
-python -m backtest.cli ...
-```
-
----
-
-### 配置错误
-
-**错误：** `ConfigError: Missing required section [runtime]`
-
-**原因：** `config/config.ini` 不存在或不完整
-
-**解决方案：** 检查 `config/config.ini` 存在且包含所有必需部分（见 `config/models.py`）
-
----
-
-### 数据错误
-
-**错误：** `PanelNotFoundError: No panel data for period YYYY-MM-DD`
-
-**原因：** 请求时段的数据未生成
-
-**解决方案：**
-```powershell
-python tools/build_panel_parquet.py --start YYYY-MM-DD --end YYYY-MM-DD
-```
-
-**错误：** `FileNotFoundError: stock_basic.csv not found`
-
-**原因：** 缺少股票池基础数据
-
-**解决方案：**
-```powershell
-# 从 TuShare 下载（需要 token）
-python tools/download_stock_basic.py
-
-# 或使用示例数据
-cp examples/sample_data/stock_basic.csv data/
-```
-
----
-
-### 性能问题
-
-**症状：** 回测耗时过长
-
-**诊断：**
-```powershell
-python tools/profile_backtest.py --strategy <策略名>
-```
-
-**常见原因：**
-- Panel 未缓存：运行 `python web/cache_generation.py`
-- 标的过多：使用 `--universe-filter` 限制范围
-- 调试模式开启：检查 `config.ini` 中 `debug=false`
-- 未启用 Panel 纯计算 wave：检查 `config.ini` 中 `kernel_threads > 1`、Panel 行数达到 `parallel_partition_threshold`，并确认策略节点声明了适用的安全 backend/scope；普通 Python/Pandas hook 会保持顺序执行
-
----
-
-### 验证失败
-
-**错误：** `AssertionError` 在 `test_e2e_smoke_single_mode.py`
-
-**诊断：** 运行特定测试并查看详细输出
-```powershell
-pytest tests/test_e2e_smoke_single_mode.py -v -s
-```
-
-**常见原因：**
-- 数据过期：重新生成测试 fixtures
-- 配置漂移：检查 `config/config.ini` 是否符合测试预期
-- 导入边界违规：运行 `python tools/test_import_boundaries.py`
-
----
-
-**错误：** `LLMAuthoringGateError: Strategy template validation failed`
-
-**原因：** 策略代码违反 API 合同
-
-**解决方案：** 查看 `strategies/API.md` 和 `strategies/templates/README.md` 了解要求
-
-**常见违规：**
-- 未返回正确的 `SignalBatch` 结构
-- 直接修改框架列（如 `direction`, `buy_signal`）
-- 时序操作前未排序（`sort_values(['stock_code', 'trade_date'])`）
-- 引用未来数据（look-ahead bias）
-
----
-
-### 回测结果异常
-
-**症状：** 收益率异常高或异常低
-
-**检查清单：**
-1. 检查信号逻辑是否存在前视偏差
-```powershell
-python tools/check_lookahead_bias.py --strategy <策略名>
-```
-
-2. 检查交易成本设置
-```python
-# config.ini
-[backtest]
-transaction_cost = 0.0003  # 默认万三
-```
-
-3. 检查停牌/涨跌停处理
-```powershell
-# 查看诊断报告
-cat output/backtests/<策略名>/diagnostic_projection.json
-```
-
----
-
-**症状：** 持仓为空或交易数为 0
-
-**常见原因：**
-- 信号条件过于严格，无标的满足
-- `sort_spec` 列缺失，TopN 选择失败
-- 可交易性过滤过严（停牌、涨跌停、成交量）
-
-**诊断：**
-```powershell
-# 查看信号生成详情
-python tools/inspect_signals.py --strategy <策略名> --date 2024-01-15
-```
-
----
-
-### Web 界面问题
-
-**错误：** `Connection refused` 或无法访问
-
-**检查：**
-```powershell
-# 确认服务是否运行
-netstat -ano | findstr :8080
-
-# 检查防火墙
-# 检查 config.ini 中的 host/port 设置
-```
-
-**错误：** 策略列表为空
-
-**原因：** Web catalog 未生成或路径配置错误
-
-**解决方案：**
-```powershell
-python web/cache_generation.py --rebuild
-```
-
----
-
-### Git 相关
-
-**错误：** `git status` 显示大量未跟踪文件
-
-**原因：** 输出目录或缓存文件未在 `.gitignore` 中
-
-**清理：**
-```powershell
-# 清理输出目录
-python tools/output_gc.py --dry-run  # 先查看
-python tools/output_gc.py            # 确认后执行
-
-# 清理缓存
-python tools/clear_cache.py
-```
-
----
-
-## 日志诊断
-
-### 启用详细日志
+`ModuleNotFoundError` 出现时，先确认使用项目 Python 环境、依赖已安装且工作目录是项目根目录。
+常规回测入口为 `python main.py`，Web 为 `python -m web`。
 
 ```powershell
-# 环境变量
-$env:LOG_LEVEL="DEBUG"
-python -m backtest.cli ...
-
-# 或修改 config.ini
-[runtime]
-log_level = DEBUG
+python -m pip install -r requirements.txt
+python tests/test_offline_smoke.py
 ```
 
-### 日志位置
+离线 smoke 通过说明合成执行链可运行；真实数据准备仍需单独检查。
 
-- 回测日志：`output/backtests/<策略名>/backtest.log`
-- Web 日志：`web/logs/web.log`
-- 系统日志：`.tmp/jshs/logs/system.log`
+## 配置
 
----
+配置解析失败时检查错误中的 section/字段和 `config/config.local.ini` 等本机覆盖。
+实际 section 与环境变量映射见 [配置参考](configuration/README.md)和 `config/sections_*.py`。
+只使用当前 CLI 明确支持的参数；未知字段或已删除的选项应按错误修正，不依赖旧文档示例。
 
-## 性能分析工具
+## 行情和 sidecar
 
-### CPU 性能分析
+运行数据入口检查：
 
 ```powershell
-python -m cProfile -o profile.stats tools/codex_strategy.py backtest ...
-python tools/analyze_profile.py profile.stats
+python tools/data_quality_audit.py --target local-source
 ```
 
-### 内存分析
+确认 `[panel] path` 指向所需 Parquet，并同时提供股票主表和官方交易日历。
+`LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 会覆盖整个本地数据目录；`STOCK_BASIC_PATH`、`TRADE_CALENDAR_PATH`
+分别覆盖单个 sidecar。运行时不从价格行推导官方日历，也不自动下载缺失的 sidecar。
+需要重建时按 [数据接入说明](full/data_onboarding.md)准备，而非手工拼凑不同身份的数据包。
+
+更新脚本的检查计划：
 
 ```powershell
-python -m memory_profiler tools/codex_strategy.py backtest ...
+python tools/update_panel_online.py --mode full --start-date 20240101 --end-date 20251231 --output data/panel_cache/stock_daily.parquet --dry-run
 ```
 
----
+- token/权限错误：维护环境显式提供 `TUSHARE_TOKEN` 或 `TS_TOKEN`，按实际接口权限处理，不把错误当空表。
+- 分页、重复键、日期或 OHLCV 错误：保留失败输出，按错误对应接口核对输入，不用丢行或填零掩盖。
+- 旧成交量单位错误：该增量输入与当前采集单位不兼容，按重建约定处理，不能只修改 manifest 声明。
+- 名称缺失或冲突：历史名称不以最新主表名称代填；缺失统计不代表历史资格已经完备。
+- 发布中断：核对 CSV、Parquet 与 manifest 的一致性；单文件替换不代表整包事务已经回滚。
 
-## 获取帮助
+断点、重取、日期和低内存参数见 [工具说明](../tools/README.md#panel-重建与更新)。
 
-1. 查看本故障排查指南
-2. 阅读 `docs/handbook.md` 了解系统行为
-3. 检查 `docs/architecture/CURRENT_ARCHITECTURE.md` 了解模块职责
-4. 搜索 `docs/guides/ERROR_REFERENCE.md`（即将创建）查找特定错误码
-5. 在 issues 中搜索类似问题
-6. 提交新 issue，附上完整错误跟踪和环境详情
+## 性能与资源
 
----
-
-## 快速诊断命令
+先检查真实运行配置、阶段计时、实际 worker 及内存准入日志，不关闭资源保护来获得成功状态。
+离线测量链可使用：
 
 ```powershell
-# 全面健康检查
-python tools/health_check.py
-
-# 验证数据完整性
-python tools/validate_panel_data.py --date 2024-01-01
-
-# 检查配置
-python tools/validate_config.py
-
-# 测试导入边界
-python tools/test_import_boundaries.py
-
-# 检查依赖版本
-pip list | findstr -i "pandas numpy"
+python tools/profile_backtest.py --case offline_smoke
 ```
+
+需要 quick 诊断时按规划器选择 perf/hotpath；其通过只表示测量链完成。
+正式性能结论仍依赖共同输入身份、结果一致性及 canonical 配对报告。
+
+## Windows 测试环境
+
+子进程读取 UTF-8 文本却报 GBK 解码失败时，在当前 PowerShell 会话设置：
+
+```powershell
+$env:PYTHONUTF8 = "1"
+python -m pytest tests/test_documentation_contracts.py -q
+```
+
+然后复跑实际失败的测试文件或 node id。环境变量覆盖后续子进程；外层 `-X utf8` 参数不会自行传给子解释器。
+
+若 `Path.symlink_to()` 报 `WinError 1314`，当前账户缺少创建符号链接的系统权限。
+在具备所需权限的环境复跑对应测试，记录本地失败；不要删除、跳过或改写断言来声称门禁通过。
+
+## 验证失败与报告
+
+规划器默认仅生成计划。执行时从首个失败 gate 定位，再用 `python -m pytest <当前测试文件> -q` 复现。
+完整门禁、作者门禁、目标回测和正式证据各有范围，不能互相替代。
+测试文件与结果记录见 [测试指南](TESTING.md)，交易和数据约束见 [验证合同](validation/pydantic.md)。

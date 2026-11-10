@@ -328,14 +328,14 @@ def test_build_library_run_overrides_preserves_library_data_source_keys(tmp_path
         {
             "strategy.module": "strategy.py",
             "panel.source": "parquet",
-            "mysql.daily_fields": "amount,net_mf_amount,pre_close,pct_chg",
+            "panel.daily_fields": "amount,net_mf_amount,pre_close,pct_chg",
             "mysql.password": "do-not-forward",
         },
         output_root=tmp_path,
     )
 
     assert overrides["panel.source"] == "parquet"
-    assert overrides["mysql.daily_fields"] == "amount,net_mf_amount,pre_close,pct_chg"
+    assert overrides["panel.daily_fields"] == "amount,net_mf_amount,pre_close,pct_chg"
     assert "mysql.password" not in overrides
 
 
@@ -350,12 +350,14 @@ def test_cache_static_signature_tracks_library_data_source_keys():
             "portfolio.engine": "legacy",
             "transaction_cost.enable": "1",
             "panel.source": "parquet",
-            "mysql.daily_fields": "amount,net_mf_amount,pre_close,pct_chg",
+            "panel.daily_fields": "amount,net_mf_amount,pre_close,pct_chg",
         }
     )
 
-    assert signature["panel"] == {"source": "parquet"}
-    assert signature["mysql"] == {"daily_fields": ["amount", "net_mf_amount", "pre_close", "pct_chg"]}
+    assert signature["panel"] == {
+        "source": "parquet",
+        "daily_fields": ["amount", "net_mf_amount", "pre_close", "pct_chg"],
+    }
 
 
 def test_cache_static_signature_does_not_store_sensitive_strategy_overrides():

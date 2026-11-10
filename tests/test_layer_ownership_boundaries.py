@@ -242,16 +242,13 @@ def test_run_protocol_public_entrypoints_stay_stable() -> None:
 
 
 def test_market_data_modules_keep_one_way_dependencies() -> None:
-    mysql_imports = _imported_modules(ROOT / "data" / "market_data_mysql.py")
     frame_imports = _imported_modules(ROOT / "data" / "market_data_frames.py")
     foundation_imports = set()
-    for filename in ("local_source.py", "market_data_l2.py", "mysql_support.py"):
+    for filename in ("local_source.py", "market_data_l2.py"):
         foundation_imports.update(_imported_modules(ROOT / "data" / filename))
 
-    assert "market_data" not in mysql_imports
     assert "market_data_mysql" not in frame_imports
     assert "market_data_mysql" not in foundation_imports
-    assert {"market_data_frames", "mysql_support"}.issubset(mysql_imports)
 
 
 def test_market_data_implementation_files_stay_below_500_lines() -> None:
@@ -260,8 +257,6 @@ def test_market_data_implementation_files_stay_below_500_lines() -> None:
         Path("data/market_data.py"),
         Path("data/market_data_frames.py"),
         Path("data/market_data_l2.py"),
-        Path("data/market_data_mysql.py"),
-        Path("data/mysql_support.py"),
     )
     line_counts = {
         path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines()) for path in relative_paths
@@ -275,25 +270,9 @@ def test_market_data_public_reader_signatures_stay_stable() -> None:
     from data import market_data
 
     expected_parameters = {
-        "read_daily_from_mysql": (
-            "symbol_code",
-            "symbol_type",
-            "start_date",
-            "end_date",
-            "columns",
-            "cfg",
-            "config_loader",
-        ),
-        "read_thsindex_daily_from_mysql": (
-            "ths_index_code",
-            "start_date",
-            "end_date",
-            "columns",
-            "cfg",
-            "config_loader",
-        ),
-        "read_thsindex_member_from_mysql": ("ths_index_code", "cfg", "config_loader"),
-        "read_ohlcv_from_mysql": ("symbol_code", "symbol_type", "start_date", "end_date", "cfg", "config_loader"),
+        "read_daily": ("symbol_code", "symbol_type", "start_date", "end_date", "columns", "cfg", "config_loader"),
+        "read_thsindex_daily": ("ths_index_code", "start_date", "end_date", "columns", "cfg", "config_loader"),
+        "read_ohlcv": ("symbol_code", "symbol_type", "start_date", "end_date", "cfg", "config_loader"),
         "probe_ohlcv_availability": ("symbol_codes", "symbol_type", "start_date", "end_date", "cfg", "config_loader"),
         "preload_ohlcv_frames": (
             "symbol_codes",

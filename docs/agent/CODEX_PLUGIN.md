@@ -61,7 +61,7 @@ The plugin assumes:
 - a writable checkout for generated strategies and run outputs;
 - a local `stock_basic.csv` and `trade_calendar.csv` sidecar for curve/assess and
   local-price smoke; no TuShare token or database is required for that fixture.
-- a TuShare token and MySQL are required only when a maintainer builds a new
+- a TuShare token is required only when a maintainer builds a new
   distributable panel with `tools/build_panel_parquet.py`.
 
 It does not claim to sandbox uploaded Python. Treat strategies as trusted local

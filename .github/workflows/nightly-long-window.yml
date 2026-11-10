@@ -43,7 +43,7 @@ jobs:
       - name: Validate fixed Parquet data window
         run: >
           python tools/run_long_window_validation.py
-          --case mysql_real
+          --case panel_real
           --start-date 20240101
           --end-date 20251231
           --stock-limit 500

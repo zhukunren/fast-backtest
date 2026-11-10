@@ -21,10 +21,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   AdminApiError,
   fetchAdminStatus,
+  fetchDataAnomalies,
   fetchMaintenanceStatus,
   startDataUpdate,
   startVersionUpdate,
   type MaintenanceProgress,
+  type DataAnomaly,
   type MaintenanceTaskResult,
   type RepositoryStatus,
 } from '../../api/admin'
@@ -43,6 +45,24 @@ const tokenInput = ref('')
 const repository = ref<RepositoryStatus | null>(null)
 const maintenance = ref<MaintenanceProgress>({ running: false, results: [] })
 const latestTradeDate = ref('')
+const anomalyRows = ref<DataAnomaly[]>([])
+const anomalyOffset = ref(0)
+const anomalyLoading = ref(false)
+const anomalyError = ref('')
+const anomalyPageSize = 20
+let anomalyRequestId = 0
+let anomalyLoadedCount = -1
+const anomalySummary = computed(() => maintenance.value.data_anomalies)
+const anomalyCount = computed(() => anomalySummary.value?.count || 0)
+const anomalyReportLabel = computed(() => {
+  const labels: Record<string, string> = {
+    running: '采集中',
+    completed: '采集已完成',
+    failed: '采集中断',
+    cancelled: '采集已取消',
+  }
+  return labels[anomalySummary.value?.status || ''] || '最近一次采集'
+})
 const versionDialogOpen = ref(false)
 const versionDialog = ref<HTMLElement | null>(null)
 let versionDialogTrigger: HTMLElement | null = null
@@ -88,13 +108,14 @@ const taskStateLabel = computed(() => {
   if (maintenance.value.running) return '运行中'
   if (maintenance.value.cancelled) return '已取消'
   if (taskFailed.value) return '存在失败项'
-  if (taskResults.value.length) return '已完成'
+  if (taskResults.value.length) return isDataTask.value && anomalyCount.value ? '已完成 · 有异常' : '已完成'
   return '空闲'
 })
 const taskStateClass = computed(() => {
   if (!statusLoaded.value) return 'is-muted'
   if (maintenance.value.running) return 'is-update'
   if (maintenance.value.cancelled) return 'is-warning'
+  if (isDataTask.value && anomalyCount.value && !taskFailed.value) return 'is-warning'
   return taskFailed.value ? 'is-danger' : 'is-ready'
 })
 const taskStatusText = computed(() => {
@@ -287,7 +308,7 @@ async function loadStatus() {
     applyMaintenanceProgress(status.maintenance)
     statusLoaded.value = true
     authRequired.value = false
-    if (status.maintenance.running) ensurePolling()
+    if (status.maintenance.running || anomalySummary.value?.status === 'running') ensurePolling()
   } catch (reason) {
     statusLoaded.value = false
     handleApiError(reason)
@@ -297,8 +318,58 @@ async function loadStatus() {
 }
 
 function applyMaintenanceProgress(progress: MaintenanceProgress) {
+  const previousReport = anomalySummary.value?.report_id
   maintenance.value = progress
   if ('latest_trade_date' in progress) latestTradeDate.value = progress.latest_trade_date || ''
+  if (progress.data_anomalies?.report_id !== previousReport) {
+    anomalyRequestId += 1
+    anomalyLoading.value = false
+    anomalyOffset.value = 0
+    anomalyRows.value = []
+    anomalyLoadedCount = -1
+    anomalyError.value = ''
+  }
+  if (!anomalyCount.value) {
+    anomalyRows.value = []
+    anomalyOffset.value = 0
+    anomalyError.value = ''
+  } else if (!anomalyLoading.value && (anomalyLoadedCount !== anomalyCount.value || anomalyError.value)) {
+    void loadDataAnomalies()
+  }
+}
+
+async function loadDataAnomalies(offset = anomalyOffset.value) {
+  const reportId = anomalySummary.value?.report_id
+  if (!reportId) return
+  const requestId = ++anomalyRequestId
+  anomalyLoading.value = true
+  anomalyError.value = ''
+  try {
+    const page = await fetchDataAnomalies(adminToken.value, offset, anomalyPageSize)
+    if (requestId !== anomalyRequestId || reportId !== anomalySummary.value?.report_id) return
+    if (page.report_id !== reportId) {
+      await loadStatus()
+      return
+    }
+    anomalyRows.value = page.items
+    anomalyOffset.value = page.offset
+    anomalyLoadedCount = page.count
+  } catch (reason) {
+    if (requestId !== anomalyRequestId) return
+    anomalyError.value = friendlyError(reason)
+    if (reason instanceof AdminApiError && [401, 403].includes(reason.status)) handleApiError(reason)
+  } finally {
+    if (requestId === anomalyRequestId) {
+      anomalyLoading.value = false
+      if (!anomalyError.value && anomalyLoadedCount >= 0 && anomalyLoadedCount < anomalyCount.value) {
+        void loadDataAnomalies()
+      }
+    }
+  }
+}
+
+function formatAnomalyPrice(value: number) {
+  return value.toLocaleString('zh-CN', { minimumFractionDigits: 2, maximumFractionDigits: 4 })
 }
 
 async function connectWithToken() {
@@ -312,9 +383,10 @@ async function syncTaskStatus() {
   if (statusRequestPending || authRequired.value) return
   statusRequestPending = true
   const wasRunning = maintenance.value.running
+  const wasCollecting = anomalySummary.value?.status === 'running'
   try {
     applyMaintenanceProgress(await fetchMaintenanceStatus(adminToken.value))
-    if (maintenance.value.running) {
+    if (maintenance.value.running || anomalySummary.value?.status === 'running') {
       ensurePolling()
     } else if (wasRunning) {
       stopPolling()
@@ -324,6 +396,9 @@ async function syncTaskStatus() {
         : taskFailed.value
           ? `${taskTitle.value}完成，但存在失败项。`
           : `${taskTitle.value}已完成。`
+      await loadStatus()
+    } else if (wasCollecting) {
+      stopPolling()
       await loadStatus()
     }
   } catch (reason) {
@@ -441,6 +516,7 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  anomalyRequestId += 1
   stopPolling()
   window.removeEventListener('keydown', handleKeydown)
 })
@@ -601,6 +677,99 @@ onBeforeUnmount(() => {
               </details>
             </template>
             <p v-else class="data-update-intro">获取股票行情与交易日历，更新后即可用于策略回测。</p>
+            <section
+              v-if="anomalySummary?.report_id || anomalySummary?.error"
+              class="data-anomalies"
+              aria-labelledby="data-anomalies-title"
+            >
+              <header>
+                <h3 id="data-anomalies-title"><AlertTriangle :size="15" aria-hidden="true" />行情异常</h3>
+                <span
+                  class="maintenance-badge"
+                  :class="anomalyCount || anomalySummary.error ? 'is-warning' : 'is-muted'"
+                >
+                  {{ anomalySummary.error ? '读取失败' : `${anomalyCount.toLocaleString()} 条` }}
+                </span>
+              </header>
+              <p v-if="anomalyCount" role="status">价格关系异常，供应商原始价格和记录已保留。</p>
+              <p v-else-if="!anomalySummary.error">本次采集暂未发现价格关系异常。</p>
+              <small v-if="anomalySummary.updated_at">
+                {{ anomalyReportLabel }} · {{ new Date(anomalySummary.updated_at).toLocaleString('zh-CN') }}
+              </small>
+              <p v-if="anomalyError || anomalySummary.error" class="data-anomalies-error" role="alert">
+                {{ anomalyError || anomalySummary.error }}
+              </p>
+              <div
+                v-if="anomalyRows.length"
+                class="data-anomalies-scroll"
+                role="region"
+                aria-label="异常行情明细"
+                tabindex="0"
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">日期</th>
+                      <th scope="col">股票代码</th>
+                      <th scope="col">开盘</th>
+                      <th scope="col">最高</th>
+                      <th scope="col">最低</th>
+                      <th scope="col">收盘</th>
+                      <th scope="col">异常原因</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr v-for="row in anomalyRows" :key="`${row.stock_code}:${row.trade_date}`">
+                      <td>{{ row.trade_date }}</td>
+                      <td>{{ row.stock_code }}</td>
+                      <td>{{ formatAnomalyPrice(row.open) }}</td>
+                      <td>{{ formatAnomalyPrice(row.high) }}</td>
+                      <td>{{ formatAnomalyPrice(row.low) }}</td>
+                      <td>{{ formatAnomalyPrice(row.close) }}</td>
+                      <td>{{ row.issue }}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <p v-else-if="anomalyLoading" role="status">正在读取异常明细…</p>
+              <footer>
+                <small v-if="anomalyRows.length"
+                  >第 {{ anomalyOffset + 1 }}–{{ anomalyOffset + anomalyRows.length }} 条，共
+                  {{ anomalyCount }} 条</small
+                >
+                <div>
+                  <button
+                    type="button"
+                    class="maintenance-button"
+                    aria-label="刷新异常行情"
+                    :disabled="anomalyLoading"
+                    @click="loadStatus"
+                  >
+                    <RefreshCw :size="13" aria-hidden="true" />刷新
+                  </button>
+                  <button
+                    v-if="anomalyCount > anomalyPageSize"
+                    type="button"
+                    class="maintenance-button"
+                    aria-label="上一页异常行情"
+                    :disabled="anomalyLoading || anomalyOffset === 0"
+                    @click="loadDataAnomalies(Math.max(0, anomalyOffset - anomalyPageSize))"
+                  >
+                    上一页
+                  </button>
+                  <button
+                    v-if="anomalyCount > anomalyPageSize"
+                    type="button"
+                    class="maintenance-button"
+                    aria-label="下一页异常行情"
+                    :disabled="anomalyLoading || anomalyOffset + anomalyPageSize >= anomalyCount"
+                    @click="loadDataAnomalies(anomalyOffset + anomalyPageSize)"
+                  >
+                    下一页
+                  </button>
+                </div>
+              </footer>
+            </section>
           </div>
           <form class="maintenance-form" @submit.prevent="submitDataUpdate">
             <div class="maintenance-field-grid">

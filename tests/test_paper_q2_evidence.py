@@ -5,12 +5,10 @@ from __future__ import annotations
 import hashlib
 import json
 import zipfile
-from datetime import datetime, timezone
 
 import pytest
 
 from tools.paper_q2_study.common import content_hash, sha256_file, write_json_new
-from tools.paper_q2_study.evaluate_candidate import verify_lock
 from tools.paper_q2_study.run_formal_outcomes import audit_inputs
 
 
@@ -144,70 +142,6 @@ def test_formal_cohort_rejects_changed_frozen_files(formal_cohort, relative, mes
     (formal_cohort / relative).write_bytes(b"changed")
     with pytest.raises(ValueError, match=message):
         audit_inputs(formal_cohort)
-
-
-def make_locked_case(tmp_path):
-    pilot = tmp_path / "pilot"
-    pilot.mkdir()
-    source = pilot / "candidate.py"
-    source.write_text("answer = 1\n", encoding="utf-8")
-    candidates = [
-        {"id": f"p{i:03}", "source_path": str(source), "source_sha256": sha256_file(source)} for i in range(1, 5)
-    ]
-    manifest = {"candidates": candidates, "execution": {"engine": "broker"}}
-    write_json_new(pilot / "candidate_manifest.json", manifest)
-    prompt = "Fixed blinded input"
-    write_json_new(
-        pilot / "judgment_packet.json", {"candidate_manifest_hash": content_hash(manifest), "prompt": prompt}
-    )
-    judge = {
-        "status": "completed",
-        "tool_events": [],
-        "ended_at_utc": "2026-10-28T10:00:00+00:00",
-        "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest(),
-        "answer": {
-            "scores": [
-                {
-                    "id": item["id"],
-                    "financial_plausibility": 50,
-                    "probability_positive_net_return": 0.5,
-                    "probability_joint_target": 0.2,
-                }
-                for item in candidates
-            ]
-        },
-    }
-    judge_path = pilot / "judge.json"
-    write_json_new(judge_path, judge)
-    return source, judge_path, judge
-
-
-def test_post_judgment_source_edit_cannot_enter_outcome_evaluation(tmp_path):
-    source, judge_path, _ = make_locked_case(tmp_path)
-    now = datetime(2026, 10, 28, 11, tzinfo=timezone.utc)
-    verify_lock(tmp_path, "p001", [judge_path], now)
-    source.write_text("answer = 2\n", encoding="utf-8")
-    with pytest.raises(ValueError, match="source changed"):
-        verify_lock(tmp_path, "p001", [judge_path], now)
-
-
-@pytest.mark.parametrize("mutation", ("wrong_prompt", "tools", "future", "duplicate", "nan_probability"))
-def test_invalid_blinding_evidence_cannot_enter_outcome_evaluation(tmp_path, mutation):
-    _, _, judge = make_locked_case(tmp_path)
-    if mutation == "wrong_prompt":
-        judge["prompt_sha256"] = "0" * 64
-    elif mutation == "tools":
-        judge["tool_events"] = [{"type": "command_execution"}]
-    elif mutation == "future":
-        judge["ended_at_utc"] = "2026-10-28T12:00:00+00:00"
-    elif mutation == "duplicate":
-        judge["answer"]["scores"][3]["id"] = "p001"
-    else:
-        judge["answer"]["scores"][0]["probability_joint_target"] = 2.0
-    modified = tmp_path / "pilot/modified_judge.json"
-    write_json_new(modified, judge)
-    with pytest.raises(ValueError):
-        verify_lock(tmp_path, "p001", [modified], datetime(2026, 10, 28, 11, tzinfo=timezone.utc))
 
 
 def test_record_cannot_be_replaced_with_different_measurement(tmp_path):

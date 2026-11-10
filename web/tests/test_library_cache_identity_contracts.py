@@ -26,8 +26,7 @@ def _cfg(**updates: str) -> dict[str, str]:
         "portfolio.engine": "slot_broker",
         "portfolio.initial_capital": "1000000",
         "transaction_cost.enable": "true",
-        "mysql.daily_fields": "close, volume",
-        "mysql.etf_db": "market",
+        "panel.daily_fields": "close, volume",
         "panel.source": "parquet",
         "fixed_rebalance.target_weights": "AAA.SZ:0.5",
         "fixed_rebalance.rebalance_dates": "20240102,20240202",
@@ -53,7 +52,14 @@ def test_cache_override_and_static_signature_preserve_semantic_identity() -> Non
     assert static["strategy_overrides"]["strategy.api_key"].startswith("<sha256:")
     assert "paths.output" not in static["strategy_overrides"]
     assert static["panel"]["source"] == "parquet"
-    assert static["mysql"]["daily_fields"] == ["close", "volume"]
+    assert static["panel"]["daily_fields"] == ["close", "volume"]
+
+
+def test_price_adjustment_changes_library_cache_signature() -> None:
+    raw = cache_identity._cache_static_signature(_cfg(**{"panel.price_adjustment": "none"}))
+    adjusted = cache_identity._cache_static_signature(_cfg(**{"panel.price_adjustment": "hfq"}))
+    assert raw != adjusted
+    assert adjusted["panel"]["price_adjustment"] == "hfq"
 
 
 def test_strategy_version_summary_distinguishes_current_verified_and_changed(tmp_path: Path) -> None:

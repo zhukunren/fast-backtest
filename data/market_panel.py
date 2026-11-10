@@ -21,6 +21,7 @@ from .parquet_panel_reader import (
     _read_parquet_with_pyarrow_dataset,
     panel_incomplete_ohlcv_policy_from_env,
 )
+from .price_adjustment import adjustment_read_columns, apply_price_adjustment
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 ConfigLoader = Callable[[], object]
@@ -120,7 +121,7 @@ def read_price_panel_from_parquet(
         raise DataSourceError(f"Parquet panel 路径不存在: {panel_path}")
 
     validate_sidecar_bundle(cfg=cfg)
-    requested = PANEL_CONTRACT.normalize_requested_columns(columns)
+    requested = adjustment_read_columns(PANEL_CONTRACT.normalize_requested_columns(columns), cfg=cfg)
     PANEL_CONTRACT.validate_manifest(panel_path, start_date=start_date, end_date=end_date, required_columns=requested)
     try:
         raw = _read_parquet_with_pyarrow_dataset(
@@ -152,7 +153,7 @@ def read_price_panel_from_parquet(
     )
     if filtered is not panel or not isinstance(filtered.index, pd.RangeIndex):
         filtered = filtered.reset_index(drop=True)
-    return filtered
+    return apply_price_adjustment(filtered, cfg=cfg, copy_frame=False)
 
 
 def read_price_panel_from_hot(

@@ -1,15 +1,13 @@
-"""Stable facade for market-data readers."""
+"""Market-data readers backed by local files, Parquet panels and index feeds."""
 
 from __future__ import annotations
 
-from dataclasses import replace
 from typing import Callable, Iterable, Optional, TypeVar
 
 import pandas as pd
 
-from core.exceptions import ConfigurationError, DataSourceError, PriceDataError
+from core.exceptions import ConfigurationError, DataValidationError, PriceDataError
 
-from . import market_data_mysql as _market_data_mysql
 from .incomplete_ohlcv import configured_incomplete_ohlcv_policy
 from .local_source import (
     _get_local_data_dir,
@@ -17,33 +15,12 @@ from .local_source import (
     _read_local_daily,
     _resolve_local_price_path,
 )
-from .market_data_frames import (
-    _build_daily_mysql_query_context,
-    _build_mysql_coverage_query_context,
-    _build_ths_index_mysql_column_candidates,
-    _build_trade_date_query_window,
-    _finalize_daily_frame,
-    _finalize_ohlcv_frame,
-    _finalize_ths_index_daily_frame,
-    _mysql_daily_db_name,
-    _resolve_ohlcv_base_columns,
-    _ths_index_daily_table_candidates,
-    _thsindex_member_table_name,
-)
-from .market_data_l2 import (
-    _build_local_l2_cache_bundle,
-    _build_mysql_l2_cache_bundle,
-    _try_read_local_ohlcv_from_l2,
-    _try_read_mysql_ohlcv_from_l2,
-    _write_local_ohlcv_to_l2,
-    _write_mysql_ohlcv_to_l2,
-)
-from .mysql_support import TableNotFoundError, _get_mysql_engine, _quote_sql_identifier
+from .market_data_frames import _finalize_ohlcv_frame, _finalize_ths_index_daily_frame, _resolve_ohlcv_base_columns
+from .market_data_l2 import _build_local_l2_cache_bundle, _try_read_local_ohlcv_from_l2, _write_local_ohlcv_to_l2
+from .price_adjustment import adjustment_read_columns, apply_price_adjustment, price_adjustment_mode
 
 ConfigLoader = Callable[[], object]
 _ItemT = TypeVar("_ItemT")
-_MysqlReadContext = _market_data_mysql._MysqlReadContext
-_read_mysql_query_frame = _market_data_mysql._read_mysql_query_frame
 
 
 def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
@@ -108,27 +85,6 @@ def _try_read_local_ohlcv_frame(
     return _finalize_ohlcv_frame(local_df, base_cols, incomplete_ohlcv_policy=incomplete_ohlcv_policy)
 
 
-def _require_mysql_engine(context: _MysqlReadContext, *, cfg, config_loader: ConfigLoader | None = None):
-    engine = (
-        _get_mysql_engine(context.db_name, cfg=cfg)
-        if config_loader is None
-        else _get_mysql_engine(context.db_name, cfg=cfg, config_loader=config_loader)
-    )
-    if engine is None:
-        raise DataSourceError(_market_data_mysql._missing_mysql_engine_message(context))
-    return engine
-
-
-def _build_mysql_read_runtime(context: _MysqlReadContext, *, cfg, config_loader: ConfigLoader | None = None):
-    engine = (
-        _require_mysql_engine(context, cfg=cfg)
-        if config_loader is None
-        else _require_mysql_engine(context, cfg=cfg, config_loader=config_loader)
-    )
-    where, params = _build_trade_date_query_window(context.start_date, context.end_date)
-    return engine, where, params
-
-
 def _iter_unique_nonempty_symbol_codes(symbol_codes: Iterable[object]) -> Iterable[str]:
     seen: set[str] = set()
     for raw_code in symbol_codes:
@@ -150,7 +106,14 @@ def _build_preload_ohlcv_iterator(
     return tqdm(symbol_codes, desc=progress_desc or "Preload", unit="stock", dynamic_ncols=True)
 
 
-def read_daily_from_mysql(
+def _normalize_symbol_type(symbol_type: str) -> str:
+    value = str(symbol_type or "stock").strip().lower()
+    if value not in {"stock", "index", "etf"}:
+        raise DataValidationError(f"symbol_type must be stock/index/etf, got {symbol_type!r}")
+    return value
+
+
+def read_daily(
     symbol_code: str,
     symbol_type: str = "stock",
     start_date: Optional[str] = None,
@@ -160,29 +123,44 @@ def read_daily_from_mysql(
     cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
-    """Read daily bars from MySQL/local source for a stock, index, or ETF."""
-    local_df = _try_read_local_market_daily(symbol_code, start_date=start_date, end_date=end_date, columns=columns)
+    """Read explicit local fixtures first, then the stock panel or index feed."""
+    symbol_type = _normalize_symbol_type(symbol_type)
+    if cfg is None and config_loader is not None:
+        cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
+    use_adjustment = symbol_type in {"stock", "etf"} and price_adjustment_mode(cfg) != "none"
+    local_columns = adjustment_read_columns(columns, cfg=cfg) if use_adjustment and columns is not None else columns
+    local_df = _try_read_local_market_daily(
+        symbol_code, start_date=start_date, end_date=end_date, columns=local_columns
+    )
     if local_df is not None:
-        return local_df
-
+        return apply_price_adjustment(local_df, cfg=cfg) if use_adjustment else local_df
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    context = _MysqlReadContext(
-        db_name=_mysql_daily_db_name(cfg, symbol_type),
-        code_label="symbol_code",
-        code_value=symbol_code,
-        start_date=start_date,
-        end_date=end_date,
-    )
-    engine, where, params = _build_mysql_read_runtime(context, cfg=cfg, config_loader=config_loader)
-    table_name, wanted_cols, query = _build_daily_mysql_query_context(symbol_code, columns=columns, where=where)
-    df = _read_mysql_query_frame(
-        context=context, query=query, engine=engine, params=params, table_name=table_name, wanted_cols=wanted_cols
-    )
-    df = _market_data_mysql._finalize_nonempty_mysql_trade_date_frame(df, context, table_name=table_name)
-    return _finalize_daily_frame(df)
+    if symbol_type in {"stock", "etf"}:
+        from .market_panel import _resolve_panel_path, read_price_panel
+        from .panel_contract import PANEL_CONTRACT
+
+        requested = list(columns or ())
+        manifest = PANEL_CONTRACT.load_manifest(_resolve_panel_path(None, cfg=cfg))
+        available = manifest.get("columns", ()) if manifest is not None else ()
+        if isinstance(available, (list, tuple)) and "stock_name" in available and "stock_name" not in requested:
+            requested.append("stock_name")
+        frame = read_price_panel([symbol_code], start_date=start_date, end_date=end_date, columns=requested, cfg=cfg)
+        if frame.empty:
+            raise PriceDataError(f"Parquet panel 没有请求区间的行情: {symbol_code}")
+        return frame
+    if symbol_type == "index":
+        from .akshare_source import read_index_daily_from_akshare
+
+        return read_index_daily_from_akshare(
+            symbol_code,
+            start_date=start_date or cfg.backtest.start_time,
+            end_date=end_date or cfg.backtest.end_time,
+            columns=columns,
+        )
+    raise DataValidationError(f"Unsupported symbol type: {symbol_type!r}")
 
 
-def read_thsindex_daily_from_mysql(
+def read_thsindex_daily(
     ths_index_code: str,
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
@@ -191,52 +169,22 @@ def read_thsindex_daily_from_mysql(
     cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
-    """Read THS index daily bars from MySQL/local source."""
+    """Read a board index from local fixtures or the existing AkShare feed."""
     local_df = _try_read_local_thsindex_daily(ths_index_code, start_date=start_date, end_date=end_date, columns=columns)
     if local_df is not None:
         return local_df
-
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    context = _MysqlReadContext(
-        db_name=cfg.mysql.ths_index_db,
-        code_label="ths_index_code",
-        code_value=ths_index_code,
-        start_date=start_date,
-        end_date=end_date,
+    from .akshare_source import read_board_index_daily_from_akshare
+
+    return read_board_index_daily_from_akshare(
+        ths_index_code,
+        start_date=start_date or cfg.backtest.start_time,
+        end_date=end_date or cfg.backtest.end_time,
+        columns=columns,
     )
-    engine, where, params = _build_mysql_read_runtime(context, cfg=cfg, config_loader=config_loader)
-    df, used_table_name, used_columns = _market_data_mysql._probe_ths_index_mysql_candidates(
-        context,
-        engine=engine,
-        table_candidates=_ths_index_daily_table_candidates(ths_index_code),
-        col_candidates=_build_ths_index_mysql_column_candidates(columns),
-        where=where,
-        params=params,
-        query_reader=_read_mysql_query_frame,
-    )
-    df = _market_data_mysql._finalize_nonempty_mysql_trade_date_frame(df, context, table_name=used_table_name)
-    return _finalize_ths_index_daily_frame(df, used_columns)
 
 
-def read_thsindex_member_from_mysql(
-    ths_index_code: str, *, cfg, config_loader: ConfigLoader | None = None
-) -> pd.DataFrame:
-    cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    context = _MysqlReadContext(
-        db_name=cfg.mysql.ths_index_member_db,
-        code_label="ths_index_code",
-        code_value=ths_index_code,
-        start_date=None,
-        end_date=None,
-    )
-    table_name = _thsindex_member_table_name(ths_index_code)
-    table_ident = _quote_sql_identifier(table_name, kind="table")
-    engine = _require_mysql_engine(context, cfg=cfg, config_loader=config_loader)
-    _market_data_mysql._ensure_thsindex_member_mysql_table_exists(context, engine=engine, table_name=table_name)
-    return pd.read_sql(f"SELECT * FROM {table_ident}", con=engine)
-
-
-def read_ohlcv_from_mysql(
+def read_ohlcv(
     symbol_code: str,
     symbol_type: str = "stock",
     start_date: Optional[str] = None,
@@ -245,40 +193,21 @@ def read_ohlcv_from_mysql(
     cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
-    """Read the minimum OHLCV columns required by strategies."""
+    """Read canonical OHLCV and configured panel.daily_fields."""
+    symbol_type = _normalize_symbol_type(symbol_type)
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     base_cols = _resolve_ohlcv_base_columns(cfg)
-    incomplete_ohlcv_policy = configured_incomplete_ohlcv_policy(cfg)
-
+    if symbol_type != "index":
+        base_cols = adjustment_read_columns(base_cols, cfg=cfg)
     local_df = _try_read_local_ohlcv_frame(
         symbol_code, start_date=start_date, end_date=end_date, base_cols=base_cols, cfg=cfg, config_loader=config_loader
     )
     if local_df is not None:
-        return local_df
-
-    db_name = _mysql_daily_db_name(cfg, symbol_type)
-    l2_cache, l2_mode, write_l2 = _build_mysql_l2_cache_bundle(cfg, db_name=db_name)
-    l2_df = _try_read_mysql_ohlcv_from_l2(
-        symbol_code,
-        l2_cache=l2_cache,
-        mode=l2_mode,
-        start_date=start_date,
-        end_date=end_date,
-        base_cols=base_cols,
-        incomplete_ohlcv_policy=incomplete_ohlcv_policy,
+        return apply_price_adjustment(local_df, cfg=cfg) if symbol_type != "index" else local_df
+    frame = read_daily(
+        symbol_code, symbol_type=symbol_type, start_date=start_date, end_date=end_date, columns=base_cols, cfg=cfg
     )
-    if l2_df is not None:
-        return l2_df
-
-    context = _MysqlReadContext(
-        db_name=db_name, code_label="symbol_code", code_value=symbol_code, start_date=start_date, end_date=end_date
-    )
-    df = _market_data_mysql._probe_ohlcv_mysql_candidates(
-        context, symbol_type=symbol_type, base_cols=base_cols, cfg=cfg, daily_reader=read_daily_from_mysql
-    )
-    out = _finalize_ohlcv_frame(df, base_cols, incomplete_ohlcv_policy=incomplete_ohlcv_policy)
-    _write_mysql_ohlcv_to_l2(symbol_code, out, l2_cache=l2_cache, write_l2=write_l2)
-    return out
+    return _finalize_ohlcv_frame(frame, base_cols, incomplete_ohlcv_policy=configured_incomplete_ohlcv_policy(cfg))
 
 
 def probe_ohlcv_availability(
@@ -290,43 +219,28 @@ def probe_ohlcv_availability(
     cfg,
     config_loader: ConfigLoader | None = None,
 ) -> dict[str, bool]:
-    """Return whether each symbol has a price row in the requested window."""
+    """Probe a stock panel in one read, or explicit local price files."""
+    symbol_type = _normalize_symbol_type(symbol_type)
     symbols = tuple(_iter_unique_nonempty_symbol_codes(symbol_codes))
     if not symbols:
         return {}
     if _get_local_data_dir() is not None:
         return _probe_local_ohlcv_availability(symbols, start_date=start_date, end_date=end_date)
-
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    context = _MysqlReadContext(
-        db_name=_mysql_daily_db_name(cfg, symbol_type),
-        code_label="symbol_code",
-        code_value=",".join(symbols[:5]),
-        start_date=start_date,
-        end_date=end_date,
-    )
-    engine, where, params = _build_mysql_read_runtime(context, cfg=cfg, config_loader=config_loader)
-    out: dict[str, bool] = {}
-    for symbol in symbols:
-        symbol_context = replace(context, code_value=symbol)
-        table_name, query = _build_mysql_coverage_query_context(symbol, where=where)
+    if symbol_type == "stock":
+        from .market_panel import read_price_panel
+
+        frame = read_price_panel(symbols, start_date=start_date, end_date=end_date, cfg=cfg)
+        present = set(frame["stock_code"].astype(str))
+        return {code: code.strip().upper() in present for code in symbols}
+    result = {}
+    for code in symbols:
         try:
-            df = _read_mysql_query_frame(
-                context=symbol_context,
-                query=query,
-                engine=engine,
-                params=params,
-                table_name=table_name,
-                wanted_cols=("trade_date",),
-            )
-        except FileNotFoundError:
-            out[symbol] = False
-            continue
-        if df.empty or "row_count" not in df.columns:
-            out[symbol] = False
-            continue
-        out[symbol] = int(df["row_count"].iloc[0] or 0) > 0
-    return out
+            frame = read_daily(code, symbol_type, start_date, end_date, cfg=cfg)
+            result[code] = not frame.empty
+        except (FileNotFoundError, PriceDataError):
+            result[code] = False
+    return result
 
 
 def preload_ohlcv_frames(
@@ -379,7 +293,7 @@ def _read_preload_ohlcv_frame(
     allow_missing: bool,
 ) -> pd.DataFrame | None:
     try:
-        return read_ohlcv_from_mysql(
+        return read_ohlcv(
             symbol_code,
             symbol_type=symbol_type,
             start_date=start_date,
@@ -393,13 +307,4 @@ def _read_preload_ohlcv_frame(
         return None
 
 
-__all__ = [
-    "TableNotFoundError",
-    "_thsindex_member_table_name",
-    "preload_ohlcv_frames",
-    "probe_ohlcv_availability",
-    "read_daily_from_mysql",
-    "read_ohlcv_from_mysql",
-    "read_thsindex_daily_from_mysql",
-    "read_thsindex_member_from_mysql",
-]
+__all__ = ["preload_ohlcv_frames", "probe_ohlcv_availability", "read_daily", "read_ohlcv", "read_thsindex_daily"]

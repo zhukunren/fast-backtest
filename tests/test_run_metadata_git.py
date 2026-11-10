@@ -237,9 +237,7 @@ def test_build_run_metadata_includes_price_l2_cache_manifest_when_enabled(tmp_pa
 
 def test_build_run_metadata_masks_sensitive_nested_config_values():
     cfg = get_config(reload=True)
-    cfg = replace(
-        cfg, mysql=replace(cfg.mysql, password="SECRET_DB_PW"), tushare=replace(cfg.tushare, token="SECRET_TS_TOKEN")
-    )
+    cfg = replace(cfg, tushare=replace(cfg.tushare, token="SECRET_TS_TOKEN"))
 
     meta = build_run_metadata(
         cfg,
@@ -250,5 +248,4 @@ def test_build_run_metadata_masks_sensitive_nested_config_values():
         strategy_meta=None,
     )
 
-    assert meta["config"]["mysql"]["password"] == "<set>"
     assert meta["config"]["tushare"]["token"] == "<set>"

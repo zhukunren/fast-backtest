@@ -41,7 +41,7 @@ SENSITIVE_KEY_PARTS = ("password", "passwd", "pwd", "secret", "token", "api_key"
 PROTECTED_OVERRIDE_KEYS = frozenset(
     {"strategy.module", "backtest.start_time", "backtest.end_time", "panel.path", "panel.source"}
 )
-PROTECTED_OVERRIDE_PREFIXES = ("paths.", "mysql.", "tushare.")
+PROTECTED_OVERRIDE_PREFIXES = ("paths.", "tushare.")
 DRAFT_STATIC_CHECK_PROFILE = "draft"
 PROMOTION_STATIC_CHECK_PROFILE = "promotion"
 SKIPPED_STATIC_CHECK_PROFILE = "skipped"

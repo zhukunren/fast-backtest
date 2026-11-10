@@ -338,13 +338,12 @@ def _build_env(
         "PRICE_PANEL_PATH": str((sample_dir / "panel.parquet").resolve()),
         "PRICE_L2_CACHE": "0",
         "PRICE_L2_WRITE": "0",
-        "PRICE_L2_MYSQL_MODE": "off",
         "OFFSET_DAYS": "0",
         "CHECK_TRADE_CALENDAR": "0",
         "PORTFOLIO_ENGINE": "legacy",
         "PYDANTIC_VALIDATE": "1",
         "PYDANTIC_VALIDATE_SAMPLE": "50",
-        "MYSQL_DAILY_FIELDS": ",".join(DAILY_FIELDS),
+        "PRICE_PANEL_DAILY_FIELDS": ",".join(DAILY_FIELDS),
     }
 
 
@@ -431,7 +430,7 @@ def _prepared_target_backtest(
             "backtest.start_time": start,
             "backtest.end_time": end,
             "backtest.offset_days": 0,
-            "mysql.daily_fields": DAILY_FIELDS,
+            "panel.daily_fields": DAILY_FIELDS,
             "panel.source": "parquet",
             "panel.path": str((fixture.sample_dir / "panel.parquet").resolve()),
             "run.compute_metrics": True,

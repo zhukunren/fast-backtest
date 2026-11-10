@@ -74,7 +74,6 @@ def build_compiled_plan(ctx: RuntimeContext, meta: dict[str, Any]) -> dict[str, 
         },
         "data": {
             "panel": (_json_safe(config.get("panel", {})) if isinstance(config, dict) else {}),
-            "mysql": (_json_safe(config.get("mysql", {})) if isinstance(config, dict) else {}),
             "data_manifest": (meta.get("data_manifest") if isinstance(meta, dict) else None),
             "price_l2_cache": (meta.get("price_l2_cache") if isinstance(meta, dict) else None),
             "panel_identity": panel_data_identity(ctx.cfg, verify_content=False),

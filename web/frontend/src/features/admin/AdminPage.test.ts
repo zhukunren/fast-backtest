@@ -18,6 +18,7 @@ const adminApi = vi.hoisted(() => {
   return {
     AdminApiError,
     fetchAdminStatus: vi.fn(),
+    fetchDataAnomalies: vi.fn(),
     fetchMaintenanceStatus: vi.fn(),
     startDataUpdate: vi.fn(),
     startVersionUpdate: vi.fn(),
@@ -50,6 +51,23 @@ const readyStatus = {
     dirty_count: 0,
   },
   maintenance: { running: false, results: [], latest_trade_date: '2026-10-12' },
+}
+
+const anomalySummary = {
+  report_id: 'prices-run-1',
+  count: 1,
+  status: 'completed' as const,
+  updated_at: '2026-11-10T02:00:00Z',
+}
+const anomalyRow = {
+  stock_code: '000003.SZ',
+  trade_date: '1991-11-07',
+  open: 15.5,
+  high: 18.3,
+  low: 17.5,
+  close: 17.7,
+  volume_lots: 1044,
+  issue: '开盘或收盘价超出高低价范围',
 }
 
 const StrategyPanelStub = {
@@ -97,6 +115,7 @@ beforeEach(() => {
   authApi.readStoredAdminToken.mockReturnValue('stored-token')
   adminApi.fetchAdminStatus.mockResolvedValue(readyStatus)
   adminApi.fetchMaintenanceStatus.mockResolvedValue({ running: false, results: [] })
+  adminApi.fetchDataAnomalies.mockResolvedValue({ ...anomalySummary, offset: 0, limit: 20, items: [anomalyRow] })
   adminApi.startDataUpdate.mockResolvedValue({
     status: 'accepted',
     progress: { running: true, task_kind: 'data_update', total: 3, completed: 0 },
@@ -113,6 +132,131 @@ afterEach(() => {
 })
 
 describe('AdminPage', () => {
+  it('shows persistent anomaly prices even without an active Web update task', async () => {
+    adminApi.fetchAdminStatus.mockResolvedValue({
+      ...readyStatus,
+      maintenance: { ...readyStatus.maintenance, data_anomalies: anomalySummary },
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    const panel = wrapper.get('[aria-labelledby="data-anomalies-title"]')
+    expect(panel.text()).toContain('1 条')
+    expect(panel.text()).toContain('供应商原始价格和记录已保留')
+    const table = panel.get('table')
+    expect(table.text()).toContain('000003.SZ')
+    expect(table.text()).toContain('1991-11-07')
+    expect(table.text()).toContain('15.50')
+    expect(table.text()).toContain('17.50')
+    wrapper.unmount()
+    const reloaded = mountPage()
+    await flushPromises()
+    expect(reloaded.get('[aria-label="异常行情明细"]').text()).toContain('000003.SZ')
+    expect(adminApi.fetchDataAnomalies).toHaveBeenCalledWith('stored-token', 0, 20)
+    reloaded.unmount()
+  })
+
+  it('pages through every anomaly record and escapes supplier text', async () => {
+    const summary = { ...anomalySummary, count: 21 }
+    adminApi.fetchAdminStatus.mockResolvedValue({
+      ...readyStatus,
+      maintenance: { ...readyStatus.maintenance, data_anomalies: summary },
+    })
+    adminApi.fetchDataAnomalies.mockImplementation(async (_token, offset) => ({
+      ...summary,
+      offset,
+      limit: 20,
+      items:
+        offset === 20
+          ? [{ ...anomalyRow, stock_code: '000024.SZ', issue: '<script>alert(1)</script>' }]
+          : Array.from({ length: 20 }, (_, index) => ({
+              ...anomalyRow,
+              stock_code: String(index + 3).padStart(6, '0') + '.SZ',
+            })),
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('[aria-label="下一页异常行情"]').trigger('click')
+    await flushPromises()
+    const panel = wrapper.get('[aria-labelledby="data-anomalies-title"]')
+    expect(panel.text()).toContain('第 21–21 条，共 21 条')
+    expect(panel.text()).toContain('000024.SZ')
+    expect(panel.text()).toContain('<script>alert(1)</script>')
+    expect(panel.find('script').exists()).toBe(false)
+    await wrapper.get('[aria-label="上一页异常行情"]').trigger('click')
+    await flushPromises()
+    expect(panel.text()).toContain('第 1–20 条，共 21 条')
+    wrapper.unmount()
+  })
+
+  it('polls CLI collection reports and loads newly observed anomalies', async () => {
+    vi.useFakeTimers()
+    const collecting = { ...anomalySummary, count: 0, status: 'running' }
+    adminApi.fetchAdminStatus.mockResolvedValue({
+      ...readyStatus,
+      maintenance: { ...readyStatus.maintenance, data_anomalies: collecting },
+    })
+    adminApi.fetchMaintenanceStatus.mockResolvedValue({
+      ...readyStatus.maintenance,
+      data_anomalies: { ...collecting, count: 1 },
+    })
+    adminApi.fetchDataAnomalies.mockResolvedValue({
+      ...collecting,
+      count: 1,
+      offset: 0,
+      limit: 20,
+      items: [anomalyRow],
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('.data-anomalies').text()).toContain('暂未发现')
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    expect(wrapper.get('[aria-label="异常行情明细"]').text()).toContain('000003.SZ')
+    wrapper.unmount()
+  })
+
+  it('ignores an old page response after a new collection report starts', async () => {
+    vi.useFakeTimers()
+    const pending = deferred<unknown>()
+    const oldSummary = { ...anomalySummary, status: 'running' }
+    const newSummary = { ...oldSummary, report_id: 'prices-run-2' }
+    adminApi.fetchAdminStatus.mockResolvedValue({
+      ...readyStatus,
+      maintenance: { ...readyStatus.maintenance, data_anomalies: oldSummary },
+    })
+    adminApi.fetchDataAnomalies
+      .mockReturnValueOnce(pending.promise)
+      .mockResolvedValue({ ...newSummary, offset: 0, limit: 20, items: [{ ...anomalyRow, stock_code: '000005.SZ' }] })
+    adminApi.fetchMaintenanceStatus.mockResolvedValue({ ...readyStatus.maintenance, data_anomalies: newSummary })
+    const wrapper = mountPage()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(2000)
+    await flushPromises()
+    pending.resolve({ ...oldSummary, offset: 0, limit: 20, items: [anomalyRow] })
+    await flushPromises()
+    const table = wrapper.get('[aria-label="异常行情明细"]')
+    expect(table.text()).toContain('000005.SZ')
+    expect(table.text()).not.toContain('000003.SZ')
+    wrapper.unmount()
+  })
+
+  it('keeps anomaly read errors visible and retries when refreshed', async () => {
+    adminApi.fetchAdminStatus.mockResolvedValue({
+      ...readyStatus,
+      maintenance: { ...readyStatus.maintenance, data_anomalies: anomalySummary },
+    })
+    adminApi.fetchDataAnomalies
+      .mockRejectedValueOnce(new Error('异常行情明细无法读取'))
+      .mockResolvedValue({ ...anomalySummary, offset: 0, limit: 20, items: [anomalyRow] })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('.data-anomalies [role="alert"]').text()).toContain('异常行情明细无法读取')
+    await wrapper.get('[aria-label="刷新异常行情"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[aria-label="异常行情明细"]').text()).toContain('000003.SZ')
+    wrapper.unmount()
+  })
+
   it('keeps empty maintenance history compact and expands when task results exist', async () => {
     const wrapper = mountPage()
     await flushPromises()

@@ -32,7 +32,7 @@ protocol/config/data identity；当前 campaign 不会自动跨 discovery attemp
 长窗口验证入口：
 
 ```powershell
-python tools/run_long_window_validation.py --case mysql_real --start-date 20240101 --end-date 20251231 --stock-limit 500
+python tools/run_long_window_validation.py --case panel_real --start-date 20240101 --end-date 20251231 --stock-limit 500
 ```
 
 夜间固定窗口任务由 `.github/workflows/nightly-long-window.yml` 在具备本地

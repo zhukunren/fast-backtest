@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import csv
 import json
 import sys
 from pathlib import Path
@@ -62,6 +63,92 @@ def test_market_date_reads_configured_panel_and_refreshes_after_publication(tmp_
     assert maintenance_common.get_maintenance_progress()["latest_trade_date"] is None
     panel.unlink()
     assert maintenance_common.get_maintenance_progress()["latest_trade_date"] is None
+
+
+def _write_anomalies(tmp_path, monkeypatch, *, count=25, status="completed", bind_paths=True):
+    summary, data = tmp_path / "panel.anomalies.json", tmp_path / "panel.anomalies.csv"
+    if bind_paths:
+        monkeypatch.setattr(maintenance_common, "_data_anomaly_paths", lambda: (summary, data))
+    summary.write_text(
+        json.dumps({"report_id": "run-1", "count": count, "status": status, "updated_at": "2026-11-10T02:00:00Z"})
+    )
+    with data.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(
+            stream, fieldnames=["stock_code", "trade_date", "open", "high", "low", "close", "volume_lots", "issue"]
+        )
+        writer.writeheader()
+        for code in range(count):
+            writer.writerow(
+                {
+                    "stock_code": f"{code:06d}.SZ",
+                    "trade_date": "1991-11-07",
+                    "open": 15.5,
+                    "high": 18.3,
+                    "low": 17.5,
+                    "close": 17.7,
+                    "volume_lots": 1044,
+                    "issue": "开盘或收盘价超出高低价范围",
+                }
+            )
+    return summary, data
+
+
+def test_anomalies_are_persistent_and_page_without_loading_the_price_panel(tmp_path, monkeypatch):
+    summary, data = _write_anomalies(tmp_path, monkeypatch)
+    assert maintenance_common.MAINTENANCE_PROGRESS.is_running() is False
+    progress = maintenance_common.get_maintenance_progress()
+    assert progress["data_anomalies"]["count"] == 25
+    first = maintenance_common.get_data_anomalies(limit=20)
+    second = maintenance_common.get_data_anomalies(offset=20, limit=20)
+    assert len(first["items"]) == 20 and len(second["items"]) == 5
+    assert second["items"][0]["stock_code"] == "000020.SZ"
+    assert second["items"][0]["open"] == 15.5 and second["items"][0]["low"] == 17.5
+    maintenance_common.MAINTENANCE_PROGRESS.reset(deep=True)
+    assert maintenance_common.get_maintenance_progress()["data_anomalies"]["count"] == 25
+
+
+def test_anomaly_report_is_visible_before_a_full_panel_has_been_published(tmp_path, monkeypatch):
+    import config
+
+    _write_anomalies(tmp_path, monkeypatch, count=1, status="running", bind_paths=False)
+    monkeypatch.setattr(
+        config, "get_config", lambda: SimpleNamespace(panel=SimpleNamespace(path=str(tmp_path / "panel.parquet")))
+    )
+    monkeypatch.delenv("PRICE_PANEL_PATH", raising=False)
+    assert not (tmp_path / "panel.parquet").exists()
+    assert maintenance_common.get_maintenance_progress()["data_anomalies"]["count"] == 1
+
+
+@pytest.mark.parametrize("offset,limit", [(-1, 20), (0, 0), (0, 101), ("bad", 20)])
+def test_anomaly_pagination_rejects_invalid_ranges(offset, limit):
+    with pytest.raises(MaintenanceRequestError):
+        maintenance_common.get_data_anomalies(offset=offset, limit=limit)
+
+
+def test_bad_anomaly_metadata_does_not_break_other_maintenance_controls(tmp_path, monkeypatch):
+    summary, data = _write_anomalies(tmp_path, monkeypatch)
+    summary.write_text("invalid-json")
+    progress = maintenance_common.get_maintenance_progress()
+    assert progress["data_anomalies"]["error"] == "异常行情报告无法读取"
+    with pytest.raises(MaintenanceRequestError, match="异常行情报告无法读取"):
+        maintenance_common.get_data_anomalies()
+
+
+def test_anomaly_detail_endpoint_requires_admin_authorization(tmp_path, monkeypatch):
+    from flask import Flask
+
+    from web.admin_routes import admin_api
+
+    _write_anomalies(tmp_path, monkeypatch, count=1)
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "test-anomaly-token")
+    app = Flask(__name__)
+    app.register_blueprint(admin_api)
+    client = app.test_client()
+    assert client.get("/api/admin/data-anomalies").status_code == 401
+    response = client.get(
+        "/api/admin/data-anomalies?offset=0&limit=20", headers={"X-Web-Admin-Token": "test-anomaly-token"}
+    )
+    assert response.status_code == 200 and response.json["items"][0]["trade_date"] == "1991-11-07"
 
 
 def test_data_update_targets_configured_panel(tmp_path, monkeypatch):

@@ -35,7 +35,7 @@ def cancellation_runtime(tmp_path):
         cfg = apply_config_overrides(
             get_config(reload=True),
             {
-                "mysql.daily_fields": (),
+                "panel.daily_fields": (),
                 "run.run_mode": "curve",
                 "run.signal_available_at": "after_close",
                 "run.exec_buy_timing": "next_open",

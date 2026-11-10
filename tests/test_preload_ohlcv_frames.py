@@ -39,7 +39,7 @@ def test_non_stock_preload_skips_blank_and_duplicate_codes() -> None:
         calls.append(code)
         return _make_df(code)
 
-    with patch("data.market_data.read_ohlcv_from_mysql", side_effect=_fake_read):
+    with patch("data.market_data.read_ohlcv", side_effect=_fake_read):
         cache = preload_ohlcv_frames(
             [" AAA.SZ ", "", None, "AAA.SZ", "BBB.SZ", "BBB.SZ"], symbol_type="index", cfg=None
         )
@@ -65,7 +65,7 @@ def test_non_stock_preload_raises_missing_symbol_when_allow_missing_disabled() -
             raise PriceDataError("missing")
         return _make_df(code)
 
-    with patch("data.market_data.read_ohlcv_from_mysql", side_effect=_fake_read):
+    with patch("data.market_data.read_ohlcv", side_effect=_fake_read):
         with pytest.raises(PriceDataError):
             preload_ohlcv_frames(["AAA.SZ", "BBB.SZ", "CCC.SZ"], symbol_type="index", allow_missing=False, cfg=None)
 
@@ -73,7 +73,7 @@ def test_non_stock_preload_raises_missing_symbol_when_allow_missing_disabled() -
 
 
 def test_read_preload_ohlcv_frame_skips_or_reraises_missing_reads_by_flag() -> None:
-    with patch("data.market_data.read_ohlcv_from_mysql", side_effect=PriceDataError("missing")):
+    with patch("data.market_data.read_ohlcv", side_effect=PriceDataError("missing")):
         assert (
             _read_preload_ohlcv_frame(
                 "AAA.SZ", symbol_type="stock", start_date="20240101", end_date="20240131", cfg=None, allow_missing=True
@@ -81,7 +81,7 @@ def test_read_preload_ohlcv_frame_skips_or_reraises_missing_reads_by_flag() -> N
             is None
         )
 
-    with patch("data.market_data.read_ohlcv_from_mysql", side_effect=FileNotFoundError("missing")):
+    with patch("data.market_data.read_ohlcv", side_effect=FileNotFoundError("missing")):
         with pytest.raises(FileNotFoundError):
             _read_preload_ohlcv_frame(
                 "AAA.SZ", symbol_type="stock", start_date="20240101", end_date="20240131", cfg=None, allow_missing=False

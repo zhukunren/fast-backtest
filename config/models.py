@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from urllib.parse import quote_plus
 
 from core.enums import EngineId, RunMode
 
@@ -83,8 +82,12 @@ class PanelConfig:
     pit_snapshot_root: str = ""
     pit_snapshot_id: str = ""
     pit_snapshot_version: str = ""
+    daily_fields: tuple[str, ...] = ()
+    price_adjustment: str = "none"
 
     def __post_init__(self) -> None:
+        if self.price_adjustment not in {"none", "hfq"}:
+            raise ValueError("panel.price_adjustment must be one of: none, hfq")
         if self.source != "parquet":
             raise ValueError(
                 "panel.source only supports parquet in standard sessions; hot storage is a programmatic experiment"
@@ -94,31 +97,6 @@ class PanelConfig:
 @dataclass(frozen=True)
 class StrategyConfig:
     module: str
-
-
-@dataclass(frozen=True)
-class MysqlConfig:
-    host: str
-    port: int
-    user: str
-    password: str
-    charset: str
-    stock_db: str
-    index_db: str
-    etf_db: str
-    ths_index_db: str
-    ths_index_member_db: str
-    driver: str
-    daily_fields: tuple[str, ...] = ()
-    allow_local_auth_fallback: bool = False
-
-    def sqlalchemy_url(self, db_name: str) -> str:
-        driver = (self.driver or "").strip() or "pymysql"
-        user_q = quote_plus(self.user or "")
-        pwd = self.password or ""
-        pwd_q = quote_plus(pwd) if pwd else ""
-        auth = f"{user_q}:{pwd_q}" if pwd else f"{user_q}"
-        return f"mysql+{driver}://{auth}@{self.host}:{self.port}/{db_name}?charset={self.charset}"
 
 
 @dataclass(frozen=True)
@@ -205,7 +183,6 @@ class AppConfig:
     performance: PerformanceConfig
     panel: PanelConfig
     strategy: StrategyConfig
-    mysql: MysqlConfig
     tushare: TushareConfig
     diagnostics: DiagnosticsConfig
     transaction_cost: TransactionCostConfig
@@ -219,7 +196,6 @@ __all__ = [
     "BacktestConfig",
     "DiagnosticsConfig",
     "FixedRebalanceConfig",
-    "MysqlConfig",
     "PanelConfig",
     "PathConfig",
     "PerformanceConfig",

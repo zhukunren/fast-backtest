@@ -54,7 +54,7 @@ def test_coerce_runtime_trade_dates_preserves_datetime_series_and_normalizes_str
         (PriceDataError("empty"), True),
         (RuntimeError("查询结果为空"), True),
         (RuntimeError("no such table"), True),
-        (RuntimeError("MySQL 查询列不存在: db='stock_data' table='301599_SZ' wanted_cols=['open']"), True),
+        (RuntimeError("行情缺少配置列: db='stock_data' table='301599_SZ' wanted_cols=['open']"), True),
         (RuntimeError("行情缺少配置列: ['open', 'high']"), True),
         (RuntimeError("Unknown column 'open' in 'field list'"), True),
         (RuntimeError("permission denied"), False),

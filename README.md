@@ -28,6 +28,11 @@ Web 模型策略默认使用原生工具研究，固定配置和已保存候选�
 
 标准模板和 scaffold 的 panel hooks 可直接进入正式回测，加载器负责生成策略自有计划。
 各策略独立包含指标、公式和辅助函数；特征结果禁止跨策略复用，详见 [策略 API](strategies/templates/CONTRACT.md)。
+大批量独立策略使用 `tools/multi_strategy_backtest.py`：常驻 worker 复用只读行情，策略计算与账户状态逐项独立；
+结果增量保存到 SQLite 和摘要 CSV，`--resume` 支持中断恢复。命令和资源预算见
+[多策略并行](docs/parallelization.md#多策略并行)。
+直接运行时会在 `output/tools/multi_strategy/batch_<run_id>/` 新建批次，启动时打印实际目录；
+续跑请用 `--output-dir <该批次目录> --resume` 指定账本。
 策略生产仅限确定性规则，不训练或运行机器学习预测器、分类器或拟合评分器；预训练、在线拟合、
 嵌入学习得到的树/权重均不能替代规则策略。Codex/LLM 用于编写和解释规则。
 
@@ -41,6 +46,10 @@ TopN 仅使用信号时点数据，成交约束由执行层统一处理。旧的
 `precheck_tradable_topn` / `PRECHECK_TRADABLE_TOPN` 配置已删除，使用前须移除。
 启用 PIT 股票池时，历史 ST 状态一次性对齐为按日资格列；排除新买入不删除持仓所需行情。
 具体边界见 [交易与数据合同](docs/handbook.md)。
+
+可用 `[panel] price_adjustment = none/hfq` 选择不复权或后复权行情，默认 `none`。
+`hfq` 在读取时使用 panel 中的当日 `adj_factor`，支持默认 `legacy` 和单股回测；
+配置方法及现金股数账本限制见 [复权行情](docs/configuration/README.md#复权行情)。
 
 持仓证券行情结束不会自动卖出或释放资金；缺行情估值保持证券身份。
 legacy 的普通卖出与开盘重试同样遵守启用的跌停和无量约束；直接调用净值函数时须显式传入 `cfg`。
@@ -82,6 +91,10 @@ legacy 的普通卖出与开盘重试同样遵守启用的跌停和无量约束�
 - 维护后台：策略上传、数据刷新、版本更新（仅限可信管理员）
 
 **数据与验证**
+
+项目安装、CLI、Web 和数据维护均不再依赖 MySQL。行情使用 Parquet panel 与本地 CSV；
+附加读取列配置为 `[panel] daily_fields`，环境变量为 `PRICE_PANEL_DAILY_FIELDS`。
+原 `[mysql]` 配置与旧写库工具已移除；在线重建使用 `tools/update_panel_online.py --mode full`。
 - 本地股票列表和交易日历 + Parquet panel；运行时指数行情由 AkShare 提供
 - 不可变 panel 快照，带 SHA-256 完整性校验
 - 完整质量门禁：75%+ 覆盖率、类型检查、前端单测、零漏洞审计
@@ -153,6 +166,12 @@ python -m web
 [`docs/full/data_onboarding.md`](docs/full/data_onboarding.md)。
 
 ## 策略开发工作流
+
+本地主机开发、服务器运行时，可用 `python tools/publish_strategy.py` 一键校验和上传策略包，
+可选提交回测、等待任务并输出策略页面与任务编号。离线预检使用 `--strategy-dir <目录> --dry-run`；
+远程地址由 `BACKTEST_SERVER_URL` 提供，管理令牌通过 `WEB_ADMIN_TOKEN` 提供。
+完整发布与继续查询示例见 [本地策略发布到服务器](tools/README.md#本地策略发布到服务器)。
+服务器仍负责行情、依赖和执行准入，上传不会自动修改可信源码清单。
 
 从 [策略作者入口](strategies/templates/README.md) 开始；接口规则、能力目录及按需参考均在同一目录。
 该入口统一覆盖本地与 Web 的策略编写、固定条件回测和反馈迭代。
@@ -413,39 +432,39 @@ CI 中的 lint、格式和发布审计统一由完整门禁执行一次。维护
 
 ## Panel 数据管理
 
-**构建可分发数据包（维护者）**
+**清空旧数据后重建（维护者）**
 
-本地开发环境可使用 `build_panel_parquet.py` 从 MySQL 单股表快速构建 Panel；它会使用 TuShare
-获取股票目录和交易日历，并在 panel 旁边写出 `stock_basic.csv` 与 `trade_calendar.csv`：
+用户自行清空旧数据后，运行按交易日采集的更新脚本；输出沿用现有 Parquet 文件及
+`stock_basic.csv`、`trade_calendar.csv` 和 manifest，无需更改运行端的 `panel.path`。
 
 ```powershell
 $env:TUSHARE_TOKEN = "..."
-$env:MYSQL_PASSWORD = "..."
-python tools\build_panel_parquet.py --db stock_data --verify
+python tools\update_panel_online.py --mode full `
+  --start-date 20240101 --end-date 20251231 `
+  --output data/panel_cache/stock_daily.parquet
 ```
 
-Web 管理后台不调用该脚本，而是调用 `tools/update_panel_online.py --mode auto`。在线更新统一按交易日
-使用 TuShare `daily(trade_date=...)` 拉取全市场行情：已有 Panel 时从 manifest 的 `max_trade_date`
-次日开始增量合并，无 Panel 时从配置的交易日起点逐日全量生成。在线请求频率和重试可通过 `PANEL_TUSHARE_MIN_INTERVAL_SEC`、
-`PANEL_TUSHARE_RETRY_ATTEMPTS`、`PANEL_TUSHARE_RETRY_DELAY_SEC` 等环境变量调整。
-增量准备阶段只读取 manifest 和 Parquet 元数据。每个交易日下载完成后立即保存到行情文件旁的
-`.stock_daily.parquet.daily-staging` 目录，失败重试时复用通过校验的历史日期；当日和空响应重新请求。
-历史行情按小批合并到临时文件，`--verify` 分批校验通过后才替换正式行情，控制台打印合并和校验的行数进度。
-成功发布后清理本轮日期的暂存文件；试运行保留下载暂存但不改写正式行情。首次全量构建仍需在最终整理时持有全部新行情。
-“更新数据”面板提供控制台日志，每 2 秒刷新更新程序输出：打印阶段、交易日、本日与累计行情条数、
-完成数量、百分比、耗时、重试及失败原因。新日志自动滚动，向上查看历史时暂停跟随；保留最近输出。
-完成后自动刷新本地最新行情日期；试运行不改写行情日期。直接运行在线更新脚本也会逐行打印，`--quiet` 隐藏普通进度。
+所有股票价格均使用全市场 `daily` 接口，新增 `pre_close/adj_factor/stock_name/up_limit/down_limit`，
+并获取原始资金流和流通/总股本；名称按有效期对齐，不使用最新主表名称填充历史。
+成交量在导入边界由手转换为股；成交额保持千元，资金流保持万元，股本保持万股。
 
-策略生产与 Web 共用配置中的唯一 `panel.path`。补充原始资金流时使用
-`update_panel_online.py --mode enrich-moneyflow --start-date 20230101 --end-date <已发布行情截止日>`：
-它在同一文件追加 `net_mf_amount`，逐批精确校验原列、类型、键及行序，保留原 sidecar，并支持断点续跑。
-用法与原始字段缺失规则见 [`tools/README.md`](tools/README.md#统一行情原始资金流补列)。
+全量、增量和修复共用逐日请求与接口断点。全量使用有界 Arrow 缓冲追加较大的分桶段，减少小文件；
+增量和修复只整理本次数据，旧 Panel 单遍顺序读取并有序归并，不再拆桶或重排旧历史。
+`--workers` 控制并发，`--max-bucket-rows` 控制排序桶物化行数，`--merge-buffer-mb` 控制共享写缓冲，默认 64 MiB。
+写缓冲预算不等于整个进程的内存上限，读取批次、排序桶及 Python/Arrow 自身仍占用内存。断点位于行情文件旁的隐藏
+`.stock_daily.parquet.daily-staging` 目录；全量重跑复用有效历史响应，增量与修复重新请求所选日期。
+增量默认复核最近 5 个交易日，供应商暂缺扩展值不会清空旧值。历史修复可使用
+`--mode repair --fields adj_factor`；原资金流和股本的 `enrich-*` 别名继续支持。
 
-`--mode enrich-float-share` 通过同一链路加入原始流通股本（万股），并精确保留已有资金流与价格列。
-市值、报告滞后和交易公式由各策略模块独立计算；配置的策略股票池保持原样。
-研究公司总规模时可用 `--mode enrich-total-share` 补原始总股本，避免混用流通规模与公司总规模。
+Web 维护台继续调用此脚本更新原配置路径，进度与错误通过控制台及 `--progress-json` 返回。
+`--dry-run` 只输出计划，不访问供应商；`--verify` 可选地复读写出结果。
+供应商历史 OHLC 高低价关系异常告警并保留原值和行数，继续采集；字段、主键及必需数值检查保留。
+维护台的“行情异常”显示异常总数、股票、日期、原始价格和原因，每页 20 条；最近一次采集记录在任务结束后保留。
+CLI 采集也会生成同一份异常报告，可在 Web 面板查看。
+交付阶段只执行合成数据定向检查，不在线验证真实行情或迁移旧数据。具体参数见
+[`tools/README.md`](tools/README.md#panel-重建与更新)。
 
-运行时路径覆盖顺序和指数 AkShare 网络前置条件见 [`docs/full/data_onboarding.md`](docs/full/data_onboarding.md)。
+运行时路径覆盖顺序和指数 AkShare 网络前置条件见 [数据接入说明](docs/full/data_onboarding.md)。
 
 **冻结快照**
 
@@ -601,7 +620,11 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 
 ## 文档
 
+完整导航统一见 [项目文档索引](docs/README.md)。已完成或被替代的计划与重复说明已清理，
+历史内容按 [Git 取回说明](docs/archive/README.md)查询；当前实施与待验收事项见 [架构索引](docs/architecture/README.md)。
+
 日常维护从 [工具索引](tools/INDEX.md) 开始；职责见 [模块所有权](docs/architecture/MODULE_OWNERSHIP.md#维护范围与功能保留)。
+工具树保留公共命令、CI/worker、实际共享实现和当前研究复算入口；已完成的一次性工具与退役实现按 Git 历史取回。
 常用任务入口见 [工具说明](tools/README.md)；内部实现位于 `tools/_support/`，实验记录统一用 `experiments.py list/compare`。
 默认源码扫描共用 Git 已跟踪和未忽略的文件集合；语法检查仍支持显式指定文件或目录。
 临时策略包和一次性工具副本由归档保存；公开交易段提取与日期筛选接口继续有效。
@@ -616,7 +639,7 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - **产品边界**：`docs/PRODUCT_BOUNDARY.md`
 - **工具索引**：`tools/INDEX.md`（按职责分类，清单由登记表派生）
 - **论文材料**：`docs/paper_submission/README.md`
-- **中科院二区研究设计 V3**：[研究计划](docs/paper_submission/CAS_Q2_RESEARCH_PLAN_V3.md)与[执行交接](docs/paper_submission/CAS_Q2_EXECUTION_BRIEF_V3.md)；当前为待实施的反例缩减与修复效用研究，不是已完成实验。
+- **当前版本论文**：[研究与复算入口](docs/paper_submission/current_q2/README.md)；旧 CPPR 设计已由当前工作线替代，冻结实验设计与结果分别保留。
 - **ESWA V4 实验协议**：`docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`
 
 ## 配置
@@ -659,7 +682,7 @@ stamp_duty_rate = 0.0005
 slippage_bps = 5
 ```
 
-环境变量优先级更高：运行时常用 `LOCAL_DATA_DIR`、`TRADE_CALENDAR_PATH`、`MYSQL_DAILY_FIELDS`、
+环境变量优先级更高：运行时常用 `LOCAL_DATA_DIR`、`TRADE_CALENDAR_PATH`、`PRICE_PANEL_DAILY_FIELDS`、
 `WEB_ADMIN_TOKEN`、`WEB_SERVE_MODE`；`TUSHARE_TOKEN` 仅供数据维护工具使用。
 
 ## 本地存储
@@ -720,7 +743,7 @@ Linux 每天北京时间 04:30 的定时任务安装与查看命令见 [存储�
 
 **核心**
 - Python 3.11+
-- Pandas、NumPy、SQLAlchemy
+- Pandas、NumPy、PyArrow
 - Flask、Waitress
 - AkShare（运行时指数行情，无需 token）
 - 本地 `stock_basic.csv` 和 `trade_calendar.csv`（默认与 panel 同目录）
@@ -731,7 +754,7 @@ Linux 每天北京时间 04:30 的定时任务安装与查看命令见 [存储�
 - npm（Vue 3、TypeScript、Vite）
 
 **可选**
-- TuShare token（维护者运行 `tools/build_panel_parquet.py` 构建可分发数据包；运行时和 Web 更新不依赖 MySQL）
+- TuShare token（维护者运行 `tools/update_panel_online.py --mode full --verify` 构建本地数据包）
 - Git（版本控制、工作树隔离）
 
 完整依赖见 `requirements.txt` 和 `constraints-ci.txt`
@@ -742,7 +765,7 @@ Linux 每天北京时间 04:30 的定时任务安装与查看命令见 [存储�
 
 详见：
 - `docs/agent/CODEX_PLUGIN.md`
-- `OPEN_SOURCE_RELEASE.md`
+- `docs/OPEN_SOURCE_RELEASE.md`
 
 ## 许可
 
@@ -783,7 +806,7 @@ MIT。详见 `LICENSE`
 - [策略 API 文档](strategies/templates/CONTRACT.md)
 - [工具索引](tools/INDEX.md)
 - [架构文档](docs/architecture/CURRENT_ARCHITECTURE.md)
-- [开源发布边界](OPEN_SOURCE_RELEASE.md)
+- [开源发布边界](docs/OPEN_SOURCE_RELEASE.md)
 
 ## 业务与共享服务
 

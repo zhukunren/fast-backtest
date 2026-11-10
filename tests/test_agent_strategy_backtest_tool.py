@@ -845,7 +845,7 @@ def test_agent_strategy_backtest_cli_rejects_sensitive_overrides(tmp_path, capsy
             "--end-time",
             "20240131",
             "--override",
-            "mysql.password=secret",
+            "tushare.token=secret",
             "--json-out",
             str(json_out),
         ]

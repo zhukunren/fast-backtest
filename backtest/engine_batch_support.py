@@ -107,13 +107,46 @@ def load_and_seal_panel(
     source: str,
     profile_timing: bool,
     timings: dict[str, float],
+    market_inputs=None,
 ) -> tuple[PricePanel, int, dict[str, object] | None]:
     from data.market_panel import read_price_panel
 
     preload_started = time.perf_counter()
-    panel_frame = read_price_panel(
-        requested_codes, start_date=start_read, end_date=end_read, columns=getattr(spec, "price_columns", None), cfg=cfg
-    )
+    advanced = descriptor.advanced
+    if market_inputs is not None:
+        shared = market_inputs.load(
+            cfg=cfg,
+            stock_codes=requested_codes,
+            start_date=start_read,
+            end_date=end_read,
+            columns=getattr(spec, "price_columns", None),
+        )
+        if pit_snapshot is None and not (advanced.auxiliary_data or advanced.reference_series):
+            _record_stage(timings, enabled=profile_timing, name="panel_load", started=preload_started)
+            annotation_started = time.perf_counter()
+            panel = market_inputs.annotate(shared, cfg=cfg, industry_map=stock_industry_map)
+            _record_stage(timings, enabled=profile_timing, name="panel_seal", started=annotation_started)
+            memory_bytes = sum(array.nbytes for array in panel.columns.values()) + sum(
+                getattr(panel.index, name).nbytes
+                for name in (
+                    "stock_id_by_row",
+                    "stock_offsets",
+                    "date_id_by_row",
+                    "rows_by_date",
+                    "date_offsets",
+                    "next_row_by_row",
+                )
+            )
+            return _finish_panel_load(panel, memory_bytes, stock_industry_map, requested_codes, source)
+        panel_frame = market_inputs.frame(shared)
+    else:
+        panel_frame = read_price_panel(
+            requested_codes,
+            start_date=start_read,
+            end_date=end_read,
+            columns=getattr(spec, "price_columns", None),
+            cfg=cfg,
+        )
     _record_stage(timings, enabled=profile_timing, name="panel_load", started=preload_started)
     if panel_frame is None or panel_frame.empty:
         raise DataValidationError(f"panel.source={source} 未读取到任何行情")
@@ -130,7 +163,6 @@ def load_and_seal_panel(
                 .set_index("stock_code")["stock_name"]
             )
             panel_frame["stock_name"] = panel_frame["stock_code"].map(names)
-    advanced = descriptor.advanced
     if advanced.auxiliary_data or advanced.reference_series:
         from strategies.point_in_time import apply_declared_data_inputs
 
@@ -157,6 +189,10 @@ def load_and_seal_panel(
         )
     )
     _record_stage(timings, enabled=profile_timing, name="panel_seal", started=seal_started)
+    return _finish_panel_load(panel, panel_memory_bytes, stock_industry_map, requested_codes, source)
+
+
+def _finish_panel_load(panel, panel_memory_bytes, stock_industry_map, requested_codes, source):
     panel_codes = list(panel.index.stock_codes)
     if not panel_codes:
         raise DataValidationError(f"panel.source={source} 未读取到任何股票")

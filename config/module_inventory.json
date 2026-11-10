@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "inventory_date": "2026-10-30",
+  "inventory_date": "2026-11-10",
   "status_values": [
     "core",
     "optional",
@@ -301,7 +301,7 @@
         "tests/test_module_inventory.py",
         "tests/test_paper_q2_evidence.py"
       ],
-      "notes": "Current-version paper evidence, native accounting comparisons, analysis and manuscript artifacts. evaluate_candidate, evaluate_formal and benchmark_worker are owned by run_pilot_outcomes, run_formal_outcomes and run_benchmarks respectively; no production imports."
+      "notes": "Current-version paper evidence, retained formal and replication audits, analysis and manuscript/statistical packaging. Completed pilot preparation and one-off timing probes are retired. Frozen numerical analysis sources and result records are preserved; no production imports."
     },
     {
       "id": "governance.research_archive",
@@ -382,8 +382,19 @@
       ],
       "status": "core",
       "owner": "web backend",
-      "consumers": ["browser", "web task workers", "systemd daily refresh"],
-      "tests": ["web/tests/test_server_runtime.py", "web/tests/test_library_runtime_contracts.py", "web/tests/test_product_boundary.py", "web/tests/test_library_queue_runtime.py", "web/tests/test_library_worker_process.py", "web/tests/test_daily_refresh.py"],
+      "consumers": [
+        "browser",
+        "web task workers",
+        "systemd daily refresh"
+      ],
+      "tests": [
+        "web/tests/test_server_runtime.py",
+        "web/tests/test_library_runtime_contracts.py",
+        "web/tests/test_product_boundary.py",
+        "web/tests/test_library_queue_runtime.py",
+        "web/tests/test_library_worker_process.py",
+        "web/tests/test_daily_refresh.py"
+      ],
       "notes": "Flask composition, API, catalog, bounded resident worker queue, task coordination, artifact projection, maintenance, and the Linux daily_refresh supervisor/private worker boundary. Strategy production exposes configuration only at /api/codex/runs/<task_id>/config; the former source endpoint is removed. Valid backtest budgets default to 20 and are capped at 40."
     },
     {
@@ -558,10 +569,6 @@
         "category": "public",
         "change_rule": "framework_runtime"
       },
-      "tools/build_summary_table.py": {
-        "category": "public",
-        "change_rule": "framework_runtime"
-      },
       "tools/build_validation_protocol.py": {
         "category": "public",
         "change_rule": "governance"
@@ -722,20 +729,8 @@
       "tools/paper_q2_study/build_statistical_bundle.py": {
         "category": "automation"
       },
-      "tools/paper_q2_study/clarify_judgments.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/evaluate_candidate.py": {
-        "category": "worker"
-      },
       "tools/paper_q2_study/evaluate_formal.py": {
         "category": "worker"
-      },
-      "tools/paper_q2_study/extend_formal_warmup.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/finalize_formal_data.py": {
-        "category": "automation"
       },
       "tools/paper_q2_study/formal_models.py": {
         "category": "automation"
@@ -747,9 +742,6 @@
         "category": "automation"
       },
       "tools/paper_q2_study/persistent_model.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/prepare_formal_data.py": {
         "category": "automation"
       },
       "tools/paper_q2_study/prepare_pilot.py": {
@@ -785,15 +777,6 @@
       "tools/paper_q2_study/revision_account_checks.py": {
         "category": "automation"
       },
-      "tools/paper_q2_study/revision_backtrader_probe.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/revision_benchmark_worker.py": {
-        "category": "worker"
-      },
-      "tools/paper_q2_study/revision_benchmarks.py": {
-        "category": "automation"
-      },
       "tools/paper_q2_study/run_benchmarks.py": {
         "category": "automation"
       },
@@ -801,12 +784,6 @@
         "category": "automation"
       },
       "tools/paper_q2_study/run_model.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/run_pilot_judges.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/run_pilot_outcomes.py": {
         "category": "automation"
       },
       "tools/paper_q2_study/semantic_audit.py": {
@@ -873,22 +850,6 @@
         "category": "automation",
         "change_rule": "governance"
       },
-      "tools/update_data.py": {
-        "category": "public",
-        "change_rule": "framework_runtime"
-      },
-      "tools/_support/update_data_client.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/_support/update_data_gaps.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/_support/update_data_storage.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
       "tools/update_panel_online.py": {
         "category": "public",
         "change_rule": "framework_runtime"
@@ -922,6 +883,50 @@
       "tools/_support/__init__.py": {
         "category": "internal",
         "change_rule": "governance"
+      },
+      "tools/_support/panel_daily_catalog.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/panel_daily_checkpoint.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/panel_daily_sink.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/panel_daily_sources.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/panel_name_history.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/strategy_publish_client.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface"
+      },
+      "tools/_support/strategy_batch_worker.py": {
+        "category": "worker",
+        "change_rule": "authoring_surface"
+      },
+      "tools/_support/strategy_publish_package.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface"
+      },
+      "tools/publish_strategy.py": {
+        "category": "public",
+        "change_rule": "authoring_surface"
+      },
+      "tools/_support/strategy_batch_ledger.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface"
+      },
+      "tools/_support/strategy_batch_runner.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface"
       }
     }
   },

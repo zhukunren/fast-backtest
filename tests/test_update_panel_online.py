@@ -1,307 +1,519 @@
 from __future__ import annotations
 
-import argparse
+import csv
 import json
-import weakref
+import threading
+from concurrent.futures import CancelledError
 from dataclasses import replace
+from pathlib import Path
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
-import tushare
 
-import tools.update_panel_online as online
-from core.exceptions import DataValidationError
-from tools._support import panel_online_stream as streaming
-from tools._support.panel_online_io import merge_frames
+from core.exceptions import DataSourceError, DataValidationError
+from tools._support.panel_daily_checkpoint import QueryCheckpoint
+from tools._support.panel_daily_sink import merge_daily_frames
+from tools._support.panel_daily_sources import ENDPOINTS, fetch_endpoint
+from tools._support.panel_name_history import HistoricalNames, normalize_name_history
+from tools.update_panel_online import build_parser, update_panel
 
 pytestmark = pytest.mark.unit
 
 
-def _cfg(tmp_path):
+class Vendor:
+    def __init__(self):
+        self.calls = []
+        self.missing = set()
+        self.failed = set()
+        self.revisions = {}
+
+    def __call__(self, endpoint, **query):
+        self.calls.append((endpoint, query))
+        if endpoint in self.failed:
+            raise DataSourceError(f"unavailable {endpoint}")
+        if endpoint == "trade_cal":
+            return pd.DataFrame({"cal_date": ["20240102", "20240103", "20240104"], "is_open": "1"})
+        if endpoint == "stock_basic":
+            status = query["list_status"]
+            codes = ["000001.SZ"] if status == "L" else ["600001.SH"] if status == "D" else []
+            rows = [{field: None for field in ENDPOINTS[endpoint].fields} for _ in codes]
+            for row, code in zip(rows, codes, strict=True):
+                row.update(
+                    ts_code=code,
+                    name="普通股票",
+                    list_status=status,
+                    list_date="20000101",
+                    delist_date="20240104" if status == "D" else None,
+                )
+            return pd.DataFrame(rows, columns=ENDPOINTS[endpoint].fields)
+        if endpoint == "namechange":
+            codes = [query["ts_code"]] if query.get("ts_code") else ["000001.SZ", "600001.SH"]
+            return pd.DataFrame(
+                [
+                    {
+                        "ts_code": code,
+                        "name": "普通股票",
+                        "start_date": "20000101",
+                        "end_date": None,
+                        "ann_date": "19991201",
+                        "change_reason": "上市",
+                    }
+                    for code in codes
+                ]
+            )
+        date = query["trade_date"]
+        codes = ["000001.SZ", "600001.SH"] if date < "20240104" else ["000001.SZ"]
+        fields = ENDPOINTS[endpoint].fields
+        if endpoint in self.missing:
+            return pd.DataFrame(columns=fields)
+        rows = []
+        for code in codes:
+            row = {field: 100.0 for field in fields}
+            row.update(ts_code=code, trade_date=date)
+            if endpoint == "daily":
+                row.update(open=10.0, high=11.0, low=9.0, close=10.5, pre_close=10.0, vol=100.0, amount=105.0)
+            elif endpoint == "stk_limit":
+                row.update(up_limit=11.0, down_limit=9.0)
+            elif endpoint == "adj_factor":
+                row["adj_factor"] = 2.0
+            row.update(self.revisions.get((endpoint, code, date), {}))
+            rows.append(row)
+        return pd.DataFrame(rows, columns=fields)
+
+
+def cfg(tmp_path):
     return SimpleNamespace(
-        tushare=SimpleNamespace(exchange="SSE", trade_cal_start="20240101", trade_cal_end="20240131"),
         paths=SimpleNamespace(repo_root=tmp_path),
-        panel=SimpleNamespace(incomplete_ohlcv_policy="drop_warn"),
+        panel=SimpleNamespace(incomplete_ohlcv_policy="error"),
+        tushare=SimpleNamespace(exchange="SSE", trade_cal_start="20240101", trade_cal_end="20240131"),
     )
 
 
-def _args(output, *, mode="auto"):
-    return argparse.Namespace(
-        output=str(output),
-        mode=mode,
-        columns=",".join(online.DEFAULT_COLUMNS),
-        include="",
-        stock_limit=0,
-        workers="1",
-        progress_every=100,
-        tushare_timeout=None,
-        calendar_start="",
-        calendar_end="",
-        start_date="",
-        end_date="",
-        quiet=True,
-        verify=False,
-        dry_run=False,
-        json_out="",
+def args(tmp_path, *, start="20240102", end="20240104", mode="full", fields=""):
+    result = build_parser().parse_args(
+        [
+            "--output",
+            str(tmp_path / "stock_daily.parquet"),
+            "--mode",
+            mode,
+            "--start-date",
+            start,
+            "--end-date",
+            end,
+            "--workers",
+            "2",
+            "--quiet",
+        ]
     )
+    result.fields = fields
+    return result
 
 
-def test_fetch_many_reports_progress_and_preserves_input_order(monkeypatch) -> None:
-    class _Progress:
-        def __init__(self, **kwargs) -> None:
-            self.total = kwargs["total"]
-            self.updates = 0
-            self.labels: list[str] = []
+def test_full_daily_includes_delisted_stock_and_preserves_units_and_sidecars(tmp_path):
+    vendor = Vendor()
+    result = update_panel(args(tmp_path), cfg=cfg(tmp_path), request=vendor)
+    output = Path(result["output"])
+    manifest = json.loads(output.with_suffix(".manifest.json").read_text(encoding="utf-8"))
+    frame = pd.read_parquet(output)
+    assert result["rows"] == 5 and result["stocks"] == 2
+    assert frame["volume"].eq(10_000.0).all()
+    assert frame["amount"].eq(105.0).all()
+    assert frame["adj_factor"].eq(2.0).all()
+    assert set(frame["stock_name"]) == {"普通股票"}
+    assert manifest["price_adjustment"] == "unadjusted"
+    assert manifest["field_units"]["volume"] == "share"
+    assert set(manifest["sidecars"]) == {"stock_basic", "trade_calendar"}
+    assert manifest["output"] == str(output)
+    catalog = pd.read_csv(output.parent / "stock_basic.csv")
+    assert catalog.set_index("stock_code").loc["600001.SH", "list_status"] == "D"
+    assert all(endpoint != "pro_bar" for endpoint, _ in vendor.calls)
 
-        def __enter__(self):
-            return self
 
-        def __exit__(self, exc_type, exc, traceback):
-            return False
-
-        def update(self, count=1):
-            self.updates += count
-
-        def set_postfix_str(self, label, *, refresh):
-            self.labels.append(label)
-
-    progress = _Progress(total=3)
-    monkeypatch.setattr(online, "tqdm", lambda **kwargs: progress)
-
-    result = online._fetch_many(
-        ["20240103", "20240104", "20240105"],
-        lambda date: f"frame:{date}",
-        workers=2,
-        description="TuShare daily",
-        unit="date",
-        quiet=False,
-        progress_every=1,
-        item_label=str,
+def test_full_segmented_incremental_and_repair_have_identical_values(tmp_path):
+    vendor = Vendor()
+    whole = update_panel(args(tmp_path / "whole"), cfg=cfg(tmp_path), request=vendor)
+    update_panel(args(tmp_path / "split", end="20240102"), cfg=cfg(tmp_path), request=vendor)
+    split = update_panel(
+        args(tmp_path / "split", start="20240103", mode="incremental"), cfg=cfg(tmp_path), request=vendor
     )
+    repaired = update_panel(args(tmp_path / "split", mode="repair"), cfg=cfg(tmp_path), request=vendor)
+    for result in (split, repaired):
+        pd.testing.assert_frame_equal(pd.read_parquet(whole["output"]), pd.read_parquet(result["output"]))
 
-    assert result == ["frame:20240103", "frame:20240104", "frame:20240105"]
-    assert progress.total == progress.updates == 3
-    assert sorted(progress.labels) == ["20240103", "20240104", "20240105"]
+
+def test_field_repair_preserves_all_original_values_and_keys(tmp_path):
+    vendor = Vendor()
+    original = update_panel(args(tmp_path, end="20240102"), cfg=cfg(tmp_path), request=vendor)
+    old = pd.read_parquet(original["output"])
+    vendor.revisions[("moneyflow", "000001.SZ", "20240102")] = {"net_mf_amount": 77.0}
+    changed = update_panel(args(tmp_path, mode="repair", fields="net_mf_amount"), cfg=cfg(tmp_path), request=vendor)
+    new = pd.read_parquet(changed["output"])
+    pd.testing.assert_frame_equal(old.drop(columns="net_mf_amount"), new.drop(columns="net_mf_amount"))
+    assert new.set_index("stock_code").loc["000001.SZ", "net_mf_amount"] == 77.0
+
+
+def test_missing_extensions_do_not_clear_prior_values(tmp_path):
+    vendor = Vendor()
+    first = update_panel(args(tmp_path), cfg=cfg(tmp_path), request=vendor)
+    before = pd.read_parquet(first["output"])
+    vendor.missing.update({"moneyflow", "stk_limit"})
+    second = update_panel(args(tmp_path, mode="repair"), cfg=cfg(tmp_path), request=vendor)
+    pd.testing.assert_frame_equal(before, pd.read_parquet(second["output"]))
+
+
+def test_empty_price_or_failure_does_not_replace_active_bundle(tmp_path):
+    vendor = Vendor()
+    first = update_panel(args(tmp_path), cfg=cfg(tmp_path), request=vendor)
+    before = Path(first["output"]).read_bytes()
+    vendor.missing.add("daily")
+    with pytest.raises(DataSourceError, match="not ready"):
+        update_panel(args(tmp_path, mode="repair"), cfg=cfg(tmp_path), request=vendor)
+    assert Path(first["output"]).read_bytes() == before
+    records = [
+        json.loads(path.read_text(encoding="utf-8"))
+        for path in (tmp_path / ".stock_daily.parquet.daily-staging").glob("*/daily/*.json")
+    ]
+    assert any(row["request_status"] != "complete" for row in records)
+
+
+def test_interface_specific_pagination_requires_terminal_page(monkeypatch):
+    spec = ENDPOINTS["adj_factor"]
+    monkeypatch.setitem(ENDPOINTS, "adj_factor", replace(spec, page_size=2))
+    offsets = []
+
+    def request(endpoint, **query):
+        offsets.append(query["offset"])
+        rows = [{"ts_code": f"00000{i}.SZ", "trade_date": "20240102", "adj_factor": 1.0} for i in range(1, 5)]
+        return pd.DataFrame(rows[query["offset"] : query["offset"] + 2], columns=spec.fields)
+
+    frame, record = fetch_endpoint(request, "adj_factor", trade_date="20240102")
+    assert len(frame) == 4 and offsets == [0, 2, 4] and record["pagination_terminal"]
+    assert ENDPOINTS["stk_limit"].page_size == 5800
+
+
+def test_ignored_offset_cannot_mark_query_complete(monkeypatch):
+    monkeypatch.setitem(ENDPOINTS, "adj_factor", replace(ENDPOINTS["adj_factor"], page_size=1))
+    with pytest.raises(DataValidationError, match="pagination repeats"):
+        fetch_endpoint(
+            lambda *a, **k: pd.DataFrame({"ts_code": ["000001.SZ"], "trade_date": ["20240102"], "adj_factor": [1.0]}),
+            "adj_factor",
+            trade_date="20240102",
+        )
+
+
+@pytest.mark.parametrize("value", [0.0, -1.0, np.inf])
+def test_invalid_factor_is_rejected(value):
+    with pytest.raises(DataValidationError):
+        fetch_endpoint(
+            lambda *a, **k: pd.DataFrame({"ts_code": ["000001.SZ"], "trade_date": ["20240102"], "adj_factor": [value]}),
+            "adj_factor",
+            trade_date="20240102",
+        )
+
+
+def test_historical_name_before_query_window_and_future_availability():
+    raw = pd.DataFrame(
+        {
+            "ts_code": ["000001.SZ", "000001.SZ"],
+            "name": ["ST旧名", "新名"],
+            "start_date": ["20200101", "20240103"],
+            "end_date": ["20240102", None],
+            "ann_date": ["20191231", "20240103"],
+        }
+    )
+    names = HistoricalNames(normalize_name_history(raw))
+    aligned = names.align(pd.DataFrame({"stock_code": ["000001.SZ"] * 2, "trade_date": ["20240102", "20240103"]}))
+    assert aligned["stock_name"].tolist() == ["ST旧名", "新名"]
+    assert aligned["stock_name_available_at"].iloc[1] == pd.Timestamp("20240104")
+
+
+def test_overlapping_names_are_rejected():
+    raw = pd.DataFrame(
+        {
+            "ts_code": ["000001.SZ"] * 2,
+            "name": ["A", "B"],
+            "start_date": ["20200101", "20210101"],
+            "end_date": [None, None],
+            "ann_date": ["20191231", "20201231"],
+        }
+    )
+    with pytest.raises(DataValidationError, match="overlapping"):
+        normalize_name_history(raw)
+
+
+def test_conflicting_names_preserve_prices_and_report_only_the_ambiguous_dates():
+    raw = pd.DataFrame(
+        {
+            "ts_code": ["000001.SZ"] * 2,
+            "name": ["A", "B"],
+            "start_date": ["20200101", "20240102"],
+            "end_date": ["20240102", None],
+            "ann_date": ["20191231", "20231231"],
+        }
+    )
+    names = HistoricalNames(normalize_name_history(raw, allow_conflicts=True))
+    prices = pd.DataFrame(
+        {
+            "stock_code": ["000001.SZ"] * 3,
+            "trade_date": ["20240101", "20240102", "20240103"],
+            "close": [10.0, 11.0, 12.0],
+        }
+    )
+    result = names.align(prices)
+    pd.testing.assert_frame_equal(result[prices.columns], prices)
+    assert result.stock_name.iloc[0] == "A" and pd.isna(result.stock_name.iloc[1]) and result.stock_name.iloc[2] == "B"
+    assert names.conflicts[0]["end_date"] == "2024-01-02"
+    assert result.stock_name_source.iloc[1] == "tushare.namechange.conflict"
+
+
+def test_equivalent_overlapping_names_do_not_delay_earlier_known_metadata():
+    raw = pd.DataFrame(
+        {
+            "ts_code": ["000001.SZ"] * 2,
+            "name": ["A", "A"],
+            "start_date": ["20200101", "20240102"],
+            "end_date": [None, None],
+            "ann_date": ["20191231", "20240102"],
+        }
+    )
+    names = HistoricalNames(normalize_name_history(raw))
+    prices = pd.DataFrame({"stock_code": ["000001.SZ"] * 2, "trade_date": ["20240102", "20240103"]})
+    result = names.align(prices)
+    assert not names.conflicts and result.stock_name_available_at.eq(pd.Timestamp("20200101")).all()
+
+
+def test_checkpoint_hash_and_parent_protocol_are_enforced(tmp_path):
+    checkpoint = QueryCheckpoint(tmp_path, protocol={"parent": "a", "fields": ["x"]})
+    query = {"trade_date": "20240102"}
+    checkpoint.save("daily", query, pd.DataFrame({"x": [1]}), {"request_status": "complete"})
+    assert checkpoint.load("daily", query)[0]["x"].tolist() == [1]
+    checkpoint.paths("daily", query)[0].write_bytes(b"broken")
+    with pytest.raises(DataValidationError, match="hash mismatch"):
+        checkpoint.load("daily", query)
+    other = QueryCheckpoint(tmp_path, protocol={"parent": "b", "fields": ["x"]})
+    assert other.load("daily", query) is None
+
+
+def test_merge_preserves_extension_on_missing_new_value():
+    old = pd.DataFrame({"stock_code": ["000001.SZ"], "trade_date": ["20240102"], "close": [10.0], "adj_factor": [2.0]})
+    new = old.assign(close=11.0, adj_factor=np.nan)
+    merged = merge_daily_frames(old, new)
+    assert merged["close"].iloc[0] == 11 and merged["adj_factor"].iloc[0] == 2
+
+
+def test_full_uses_configured_start_and_never_truncates_market(tmp_path):
+    options = args(tmp_path, start="")
+    options.dry_run = True
+    assert update_panel(options, cfg=cfg(tmp_path), request=Vendor())["start_date"] == "20240101"
+    limited = args(tmp_path)
+    limited.stock_limit = 1
+    with pytest.raises(DataValidationError, match="truncate"):
+        update_panel(limited, cfg=cfg(tmp_path), request=Vendor())
+
+
+def test_a_transient_empty_price_response_is_retried_before_completing_date(tmp_path, monkeypatch):
+    monkeypatch.setenv("PANEL_TUSHARE_RETRY_DELAY_SEC", "0")
+    vendor = Vendor()
+    attempts = {}
+
+    def request(endpoint, **query):
+        key = query.get("trade_date", "")
+        if endpoint == "daily":
+            attempts[key] = attempts.get(key, 0) + 1
+            if attempts[key] == 1:
+                return pd.DataFrame(columns=ENDPOINTS["daily"].fields)
+        return vendor(endpoint, **query)
+
+    result = update_panel(args(tmp_path, end="20240102"), cfg=cfg(tmp_path), request=request)
+    assert result["rows"] == 2 and attempts["20240102"] == 2
+
+
+def test_catalog_failure_reuses_the_exact_previous_sidecar_identity(tmp_path):
+    vendor = Vendor()
+    first = update_panel(args(tmp_path), cfg=cfg(tmp_path), request=vendor)
+    before = (Path(first["output"]).parent / "stock_basic.csv").read_bytes()
+    vendor.failed.add("stock_basic")
+    second = update_panel(args(tmp_path, mode="repair", fields="net_mf_amount"), cfg=cfg(tmp_path), request=vendor)
+    assert (Path(second["output"]).parent / "stock_basic.csv").read_bytes() == before
+
+
+def test_progress_channel_failure_does_not_cancel_data_publication(tmp_path, monkeypatch):
+    from tools import update_panel_online as module
+
+    real_write = module.write_json
+
+    def denied(path, value):
+        if Path(path) == tmp_path / "progress.json":
+            raise PermissionError("progress reader holds file")
+        return real_write(path, value)
+
+    monkeypatch.setattr(module, "write_json", denied)
+    options = args(tmp_path, end="20240102")
+    options.progress_json = str(tmp_path / "progress.json")
+    result = update_panel(options, cfg=cfg(tmp_path), request=Vendor())
+    assert result["rows"] == 2 and options.progress_json == ""
 
 
 @pytest.mark.parametrize("verify", [False, True])
-@pytest.mark.parametrize("new_rows", [True, False])
-def test_online_update_uses_daily_after_existing_manifest(monkeypatch, tmp_path, verify, new_rows) -> None:
-    output = tmp_path / "stock_daily.parquet"
-    existing = pd.DataFrame(
-        {
-            "trade_date": ["20240102"],
-            "stock_code": ["000001.SZ"],
-            "open": [10.0],
-            "high": [10.5],
-            "low": [9.8],
-            "close": [10.2],
-            "volume": [100.0],
-            "amount": [1000.0],
-        }
-    )
-    existing.to_parquet(output, index=False)
-    policy = "drop_warn"
-    stats = online._stats(existing, incomplete_ohlcv_policy=policy)
-    sidecars = {
-        "stock_basic": {"file": "stock_basic.csv", "file_sha256": "", "rows": 1},
-        "trade_calendar": {"file": "trade_calendar.csv", "file_sha256": "", "rows": 2},
+def test_supplier_price_inconsistency_warns_and_preserves_original_rows_and_prices(tmp_path, capsys, verify):
+    vendor = Vendor()
+    original = {"open": 15.5, "high": 18.3, "low": 17.5, "close": 17.7, "vol": 1044.0}
+    vendor.revisions[("daily", "000001.SZ", "20240102")] = original
+    options = args(tmp_path)
+    options.verify = verify
+    result = update_panel(options, cfg=cfg(tmp_path), request=vendor)
+    frame = pd.read_parquet(result["output"])
+    assert result["rows"] == len(frame) == 5
+    row = frame.loc[frame.stock_code.eq("000001.SZ") & frame.trade_date.eq(pd.Timestamp("20240102"))].iloc[0]
+    assert {name: row[name] for name in ("open", "high", "low", "close")} == {
+        name: original[name] for name in ("open", "high", "low", "close")
     }
-    online._write_manifest(
-        output=output,
-        stats=stats,
-        sidecars=sidecars,
-        source="tushare_pro_bar",
-        mode="full",
-        start_date="20240101",
-        end_date="20240102",
-    )
-    if not new_rows:
-        # Legacy panels can contain duplicate keys even when no new daily data arrives.
-        pd.concat([existing, existing], ignore_index=True).to_parquet(output, index=False)
+    assert row.volume == 104400.0
+    warning = capsys.readouterr().err
+    assert "[PANEL_DATA_WARN]" in warning and "retained original rows and prices" in warning
+    assert "000001.SZ" in warning and "20240102" in warning and "'low': 17.5" in warning
+    summary = json.loads((tmp_path / "stock_daily.anomalies.json").read_text())
+    assert summary["count"] == 1 and summary["status"] == "completed"
+    with (tmp_path / "stock_daily.anomalies.csv").open(encoding="utf-8-sig", newline="") as stream:
+        recorded = list(csv.DictReader(stream))
+    assert len(recorded) == 1 and recorded[0]["stock_code"] == "000001.SZ"
+    assert float(recorded[0]["open"]) == 15.5 and float(recorded[0]["volume_lots"]) == 1044.0
 
-    monkeypatch.setattr(online, "get_config", lambda reload=True: _cfg(tmp_path))
-    monkeypatch.setattr(online, "resolve_required_tushare_token", lambda cfg=None: "token")
-    monkeypatch.setattr(online, "resolve_tushare_timeout", lambda value: 30.0)
-    monkeypatch.setattr(online, "_client", lambda *args, **kwargs: object())
-    monkeypatch.setattr(online, "_stock_basic", lambda *args, **kwargs: pd.DataFrame({"ts_code": ["000001.SZ"]}))
-    monkeypatch.setattr(
-        online, "_trade_calendar", lambda *args, **kwargs: pd.DataFrame({"cal_date": ["20240102", "20240103"]})
-    )
-    dates: list[str] = []
 
-    def _daily(*args, trade_date, columns, token):
-        del args, columns, token
-        dates.append(trade_date)
-        if not new_rows:
-            return pd.DataFrame()
-        return pd.DataFrame(
+def test_anomaly_report_records_every_row_once_and_keeps_bounded_metadata(tmp_path):
+    from tools.update_panel_online import PanelDataWarnings
+
+    frame = pd.DataFrame(
+        [
             {
-                "trade_date": [trade_date],
-                "stock_code": ["000001.SZ"],
-                "open": [10.3],
-                "high": [10.8],
-                "low": [10.1],
-                "close": [10.7],
-                "volume": [120.0],
-                "amount": [1300.0],
+                "ts_code": f"{code:06d}.SZ",
+                "trade_date": "19911107",
+                "open": 15.5,
+                "high": 18.3,
+                "low": 17.5,
+                "close": 17.7,
+                "vol": 1044.0,
             }
-        )
-
-    monkeypatch.setattr(online, "_daily", _daily)
-
-    frame_refs = []
-    original_normalize = streaming._normalize_batch
-
-    def track_frame(*args, **kwargs):
-        result = original_normalize(*args, **kwargs)
-        frame_refs.append(weakref.ref(result))
-        return result
-
-    monkeypatch.setattr(streaming, "_normalize_batch", track_frame)
-    original_verify = streaming.verify_streamed_panel
-
-    def verify_after_release(*args, **kwargs):
-        assert frame_refs
-        assert all(reference() is None for reference in frame_refs)
-        return original_verify(*args, **kwargs)
-
-    monkeypatch.setattr(streaming, "verify_streamed_panel", verify_after_release)
-    args = _args(output)
-    args.verify = verify
-    result = online.update_panel(args)
-
-    stored = pd.read_parquet(output)
-    manifest = json.loads(output.with_suffix(".manifest.json").read_text(encoding="utf-8"))
-    assert dates == ["20240103"]
-    assert result["mode"] == "incremental"
-    expected_dates = ["20240102", "20240103"] if new_rows else ["20240102"]
-    assert stored["trade_date"].dt.strftime("%Y%m%d").tolist() == expected_dates
-    assert result["duplicate_keys"] == manifest["duplicate_keys"] == 0
-    assert manifest["source"] == "tushare_daily"
-    assert manifest["mode"] == "incremental"
-    if verify:
-        assert result["verify"]["rows"] == len(expected_dates)
-    else:
-        assert result["verify"] is None
-
-
-def test_online_retry_retries_transient_tushare_failure(monkeypatch) -> None:
-    attempts = 0
-
-    def _operation():
-        nonlocal attempts
-        attempts += 1
-        if attempts < 3:
-            raise RuntimeError("rate limited")
-        return "ok"
-
-    monkeypatch.setattr(online, "TUSHARE_RETRY_ATTEMPTS", 3)
-    monkeypatch.setattr(online, "TUSHARE_RETRY_DELAY_SEC", 0.0)
-    monkeypatch.setattr(online._CALL_LIMITER, "interval", 0.0)
-
-    assert online._call_with_retry(_operation, label="daily", token="token") == "ok"
-    assert attempts == 3
-
-
-def test_online_full_fetch_uses_pro_bar(monkeypatch) -> None:
-    calls: list[dict[str, object]] = []
-
-    def _pro_bar(**kwargs):
-        calls.append(kwargs)
-        return pd.DataFrame(
-            {
-                "ts_code": ["000001.SZ"],
-                "trade_date": ["20240102"],
-                "open": [10.0],
-                "high": [10.5],
-                "low": [9.8],
-                "close": [10.2],
-                "vol": [100.0],
-                "amount": [1000.0],
-            }
-        )
-
-    monkeypatch.setattr(tushare, "pro_bar", _pro_bar)
-    monkeypatch.setattr(online, "TUSHARE_RETRY_DELAY_SEC", 0.0)
-    monkeypatch.setattr(online._CALL_LIMITER, "interval", 0.0)
-
-    pro = object()
-    frame = online._pro_bar(
-        pro,
-        stock_code="000001.SZ",
-        start_date="20240101",
-        end_date="20240131",
-        columns=list(online.DEFAULT_COLUMNS),
-        token="token",
+            for code in range(30)
+        ]
     )
-
-    assert calls == [
-        {
-            "api": pro,
-            "ts_code": "000001.SZ",
-            "start_date": "20240101",
-            "end_date": "20240131",
-            "freq": "D",
-            "asset": "E",
-        }
-    ]
-    assert frame["volume"].tolist() == [100.0]
-
-
-@pytest.mark.parametrize("incoming_date", ["20240102", "2024-01-02", pd.Timestamp("2024-01-02")])
-def test_online_merge_deduplicates_canonical_keys_and_keeps_incoming_values(incoming_date) -> None:
-    existing = pd.DataFrame(
-        {"stock_code": ["000001.SZ", "600000.SH"], "trade_date": pd.to_datetime(["20240102"] * 2), "close": [10.0, 8.0]}
-    )
-    incoming = pd.DataFrame({"stock_code": [" 000001.sz "], "trade_date": [incoming_date], "close": [10.5]})
-    before = existing.copy()
-    merged = merge_frames(existing, incoming)
-
-    assert len(merged) == 2
-    assert merged["stock_code"].tolist() == ["000001.SZ", "600000.SH"]
-    assert merged["trade_date"].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240102"]
-    assert merged["close"].tolist() == [10.5, 8.0]
-    pd.testing.assert_frame_equal(existing, before)
-    assert incoming["stock_code"].tolist() == [" 000001.sz "]
+    report = PanelDataWarnings(tmp_path / "panel.parquet")
+    report.record("19911107", frame)
+    report.record("19911107", frame)
+    report.finish("completed")
+    summary = json.loads(report.summary_path.read_text())
+    assert summary["count"] == 30 and summary["status"] == "completed"
+    assert report.summary_path.stat().st_size < 1024
+    with report.csv_path.open(encoding="utf-8-sig", newline="") as stream:
+        rows = list(csv.DictReader(stream))
+    assert len(rows) == 30 and rows[-1]["stock_code"] == "000029.SZ"
+    replacement = PanelDataWarnings(tmp_path / "panel.parquet")
+    assert replacement.summary["report_id"] != summary["report_id"]
+    assert json.loads(report.summary_path.read_text())["count"] == 0
 
 
-def test_online_manifest_rejects_duplicates_before_replacing_existing_manifest(tmp_path) -> None:
-    output = tmp_path / "stock_daily.parquet"
-    manifest_path = output.with_suffix(".manifest.json")
-    manifest_path.write_text("original", encoding="utf-8")
-    stats = replace(online._stats(pd.DataFrame(columns=online.DEFAULT_COLUMNS)), duplicate_keys=1)
-
-    with pytest.raises(DataValidationError, match="重复"):
-        online._write_manifest(
-            output=output,
-            stats=stats,
-            sidecars={},
-            source="tushare_daily",
-            mode="incremental",
-            start_date="20240101",
-            end_date="20240102",
-        )
-    assert manifest_path.read_text(encoding="utf-8") == "original"
+def test_resuming_cached_daily_data_rebuilds_the_current_anomaly_report(tmp_path):
+    vendor = Vendor()
+    vendor.revisions[("daily", "000001.SZ", "20240102")] = {"open": 8.0, "low": 9.0}
+    update_panel(args(tmp_path, end="20240102"), cfg=cfg(tmp_path), request=vendor)
+    first = json.loads((tmp_path / "stock_daily.anomalies.json").read_text())
+    vendor.calls.clear()
+    update_panel(args(tmp_path, end="20240102"), cfg=cfg(tmp_path), request=vendor)
+    second = json.loads((tmp_path / "stock_daily.anomalies.json").read_text())
+    assert second["report_id"] != first["report_id"] and second["count"] == first["count"] == 1
+    assert not any(endpoint == "daily" for endpoint, query in vendor.calls)
 
 
-def test_online_full_build_rejects_duplicate_keys_before_replacing_panel(monkeypatch, tmp_path) -> None:
-    output = tmp_path / "stock_daily.parquet"
-    output.write_bytes(b"original")
-    frame = pd.DataFrame({"stock_code": ["000001.SZ"] * 2, "trade_date": ["20240102"] * 2, "close": [10.0] * 2})
-    monkeypatch.setattr(online, "_pro_bar_range", lambda *args, **kwargs: frame)
+def test_anomalies_remain_available_when_a_later_date_fails(tmp_path):
+    vendor = Vendor()
+    vendor.revisions[("daily", "000001.SZ", "20240102")] = {"open": 8.0, "low": 9.0}
 
-    with pytest.raises(DataValidationError, match="重复"):
-        online._full_build(
-            args=_args(output),
-            cfg=_cfg(tmp_path),
-            pro=object(),
-            token="token",
-            stock_rows=[{"ts_code": "000001.SZ"}],
-            columns=list(frame.columns),
-            output=output,
-            start_date="20240101",
-            end_date="20240102",
-        )
-    assert output.read_bytes() == b"original"
+    def request(endpoint, **query):
+        if endpoint == "daily" and query["trade_date"] == "20240103":
+            raise DataSourceError("later date unavailable")
+        return vendor(endpoint, **query)
+
+    options = args(tmp_path)
+    options.workers = "1"
+    with pytest.raises(DataSourceError, match="later date unavailable"):
+        update_panel(options, cfg=cfg(tmp_path), request=request)
+    summary = json.loads((tmp_path / "stock_daily.anomalies.json").read_text())
+    assert summary["status"] == "failed" and summary["count"] == 1
+    with (tmp_path / "stock_daily.anomalies.csv").open(encoding="utf-8-sig", newline="") as stream:
+        assert len(list(csv.DictReader(stream))) == 1
+
+
+@pytest.mark.parametrize("value", [0.0, -1.0, np.inf, np.nan])
+def test_unusable_numeric_prices_still_fail_without_publishing(tmp_path, value):
+    vendor = Vendor()
+    vendor.revisions[("daily", "000001.SZ", "20240102")] = {"open": value}
+    with pytest.raises(DataValidationError):
+        update_panel(args(tmp_path, end="20240102"), cfg=cfg(tmp_path), request=vendor)
+    assert not (tmp_path / "stock_daily.parquet").exists()
+
+
+def test_price_failure_is_reported_before_waiting_for_names_and_cancels_names(tmp_path, monkeypatch, capsys):
+    from tools import update_panel_online as online
+
+    names_started, failure_reported, names_cancelled = threading.Event(), threading.Event(), threading.Event()
+    errors = []
+    vendor = Vendor()
+
+    def names(fetch, *a, **k):
+        names_started.set()
+        assert failure_reported.wait(3), "price failure must be reported before waiting for names"
+        try:
+            fetch("namechange", {"ts_code": "000001.SZ"})
+        except CancelledError:
+            names_cancelled.set()
+            raise
+
+    def request(endpoint, **query):
+        if endpoint == "daily":
+            assert names_started.wait(3)
+            raise DataSourceError("daily failed for 20240102")
+        return vendor(endpoint, **query)
+
+    def progress(options, stage, **details):
+        if stage == "failed":
+            errors.append(details["error"])
+            failure_reported.set()
+
+    monkeypatch.setattr(online, "collect_name_history", names)
+    monkeypatch.setattr(online, "report_progress", progress)
+    options = args(tmp_path, end="20240102")
+    options.workers = "1"
+    with pytest.raises(DataSourceError, match="daily failed for 20240102"):
+        update_panel(options, cfg=cfg(tmp_path), request=request)
+    assert failure_reported.is_set() and names_cancelled.is_set()
+    assert errors == ["daily failed for 20240102"]
+    assert "daily failed for 20240102" in capsys.readouterr().err
+    assert not (tmp_path / "stock_daily.parquet").exists()
+
+
+def test_name_failure_stops_price_download_before_all_dates(tmp_path, monkeypatch):
+    from tools import update_panel_online as online
+
+    names_failed = threading.Event()
+    vendor = Vendor()
+    dates = []
+
+    def names(*a, **k):
+        names_failed.set()
+        raise DataSourceError("name history failed")
+
+    def request(endpoint, **query):
+        if endpoint == "daily":
+            assert names_failed.wait(3)
+            dates.append(query["trade_date"])
+        return vendor(endpoint, **query)
+
+    monkeypatch.setattr(online, "collect_name_history", names)
+    options = args(tmp_path)
+    options.workers = "1"
+    with pytest.raises(DataSourceError, match="name history failed"):
+        update_panel(options, cfg=cfg(tmp_path), request=request)
+    assert dates == ["20240102"]
+    assert not (tmp_path / "stock_daily.parquet").exists()

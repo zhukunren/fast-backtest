@@ -57,11 +57,11 @@ def build_audit_command(*, target: str) -> list[str]:
             "-q",
         ],
         "stock-basic": [sys.executable, "-m", "pytest", "tests/test_stock_basic_local.py", "-q"],
-        "mysql-boundary-dry-run": [
+        "market-data-boundary": [
             sys.executable,
             "-m",
             "pytest",
-            "tests/test_mysql_support.py",
+            "tests/test_market_data_no_database.py",
             "tests/test_read_daily_aliases.py",
             "tests/test_read_ohlcv_fallback.py",
             "-q",
@@ -377,7 +377,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "local-source",
             "trade-calendar",
             "stock-basic",
-            "mysql-boundary-dry-run",
+            "market-data-boundary",
             "panel-native-storage",
             "price-frame-quality",
             "panel-manifest",

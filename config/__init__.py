@@ -20,7 +20,6 @@ from .models import (
     BacktestConfig,
     DiagnosticsConfig,
     FixedRebalanceConfig,
-    MysqlConfig,
     PanelConfig,
     PathConfig,
     PerformanceConfig,

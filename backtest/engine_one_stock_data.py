@@ -14,7 +14,8 @@ from core.caching.price_frame import slice_price_frame_by_date
 from core.constants import COL_TRADE_DATE, DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO
 from core.exceptions import DataValidationError, PriceDataError
 from core.logging import log_info
-from data import compute_trade_date_offset, get_trade_days_cached, read_ohlcv_from_mysql
+from data import compute_trade_date_offset, get_trade_days_cached, read_ohlcv
+from data.price_adjustment import apply_price_adjustment
 
 _EXPECTED_MISSING_DATA_HINTS = (
     "查询结果为空",
@@ -22,7 +23,6 @@ _EXPECTED_MISSING_DATA_HINTS = (
     "本地行情文件不存在",
     "表不存在",
     "no such table",
-    "mysql 查询列不存在",
     "行情缺少配置列",
     "unknown column",
 )
@@ -233,13 +233,13 @@ def _read_price_df(
                 f"price_cache 查询结果为空: symbol_code={stock_code!r} "
                 f"start_date={start_time_read!r} end_date={end_time_read!r}"
             )
+        if not _is_probable_index_code(stock_code):
+            df = apply_price_adjustment(df, cfg=cfg)
     else:
         last_error: Exception | None = None
         for symbol_type in _candidate_symbol_types(stock_code):
             try:
-                df = read_ohlcv_from_mysql(
-                    stock_code, symbol_type, start_date=start_time_read, end_date=end_time_read, cfg=cfg
-                )
+                df = read_ohlcv(stock_code, symbol_type, start_date=start_time_read, end_date=end_time_read, cfg=cfg)
                 break
             except Exception as exc:
                 last_error = exc

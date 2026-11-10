@@ -5,7 +5,7 @@ from __future__ import annotations
 from flask import Blueprint, jsonify, request
 
 from web.log_service import log_event
-from web.maintenance_common import MaintenanceRequestError, get_maintenance_progress
+from web.maintenance_common import MaintenanceRequestError, get_data_anomalies, get_maintenance_progress
 from web.maintenance_data import start_data_update
 from web.repository_update import get_repository_status, start_version_update
 from web.request_security import authorize_sensitive_request
@@ -32,6 +32,16 @@ def status():
 @admin_api.get("/task/status")
 def task_status():
     return jsonify(get_maintenance_progress())
+
+
+@admin_api.get("/data-anomalies")
+def data_anomalies():
+    try:
+        return jsonify(
+            get_data_anomalies(offset=request.args.get("offset", "0"), limit=request.args.get("limit", "20"))
+        )
+    except MaintenanceRequestError as exc:
+        return _maintenance_error_response(exc)
 
 
 @admin_api.post("/strategies/upload")

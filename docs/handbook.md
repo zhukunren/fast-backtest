@@ -25,7 +25,7 @@ strategy_library/        # builtin / generated / custom / validated 具体策略
 quant_runtime/            # 候选共享量化运行时合同与 Feature/Label 研究组件
 factor_runtime/           # 因子定义、评价、配置 loader 和结构化结果
 factor_library/           # CLI/研究侧因子模块
-data/                    # 本地 CSV/MySQL 行情、本地交易日历/股票池、AkShare 指数、panel 读取与合同校验
+data/                    # 本地 CSV/Parquet 行情、本地交易日历/股票池、AkShare 指数、panel 读取与合同校验
 backtest/                # V1 回测域：panel、显式 single、批量、TopN、组合、broker、净值、评估
 backtest/orchestration/  # run mode 路由、信号 pipeline、engine composition root
 backtest/panel_native/   # sealed panel、位置索引、只读列、选择与行情查询
@@ -37,7 +37,6 @@ backtest/metrics/        # 交易、权益曲线和指标计算
 backtest/reporting/      # 诊断、benchmark、market state、artifact 写盘
 web/                     # 策略首页、回测详情、缓存与 API
 tools/                   # smoke、性能、数据、策略校验和运维脚本
-tools/strategy_authoring/ # 本地策略 authoring 工具
 strategies/code_security.py # 策略源码安全校验
 tests/                   # 回归与 smoke
 ../engine_v2/           # 上级目录的独立 V2 项目，不侵入主项目
@@ -66,6 +65,12 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
 活动源码 owner/能力数量以 `python tools/audit_module_inventory.py` 的实际输出为准。
 
 ## 5. 行情所有权和生命周期
+
+- `[panel] price_adjustment=none/hfq`（环境变量 `PRICE_PANEL_ADJUSTMENT`）统一控制单股与 panel 读取。
+  默认不复权；`hfq` 只乘该行当日 `adj_factor`，同步转换 `pre_close` 和已请求的价格限制列。
+  因子或参考价缺失/无效立即失败，量、金额、资金流和原始文件保持原值；缓存按复权模式区分。
+  适用于 `legacy` 及 `single`，现金股数账本和成交量参与率约束明确拒绝。详见
+  [复权行情配置](configuration/README.md#复权行情)。
 
 - `data.panel_contract.PanelContract` 统一拥有 panel 请求列/股票代码规范化、stock/date 主键排序唯一性、
   OHLCV 数值与不完整行策略、manifest fail-closed 校验；`data.market_panel` 保留稳定 Parquet reader
@@ -97,19 +102,19 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
 - `ArtifactPolicy` 控制报告明细，准备后的计算入口始终不发布文件；写出由会话或调用工具显式负责。
   NONE/FULL 的财务结果必须一致，详细边界见[会话执行合同](architecture/CURRENT_ARCHITECTURE.md#session-execution-contract)。
 - Pydantic 行级校验默认关闭，仅在审计和排查中开启。
-- 本地 Parquet panel 用于减少 MySQL 维护和读取成本。
-- `panel.source` 只支持 `parquet`；批量执行始终从完整 Parquet panel 读取。
-  生产策略与 Web 共用配置中的唯一 `panel.path`，策略生产不通过独立路径覆盖行情。
-  原始资金流补列使用 `tools/update_panel_online.py --mode enrich-moneyflow` 原位扩展同一文件；
-  该工具只对齐供应商原始值，策略指标与公式仍各自在模块内计算。步骤见 `tools/README.md`。
-  `summary_table` 和 `auto` 已从运行时合同删除，不存在 panel source 兼容回退；需要从数据库构建
-  panel 时先运行 builder，不能把数据库 reader 当作回测数据源。
-- curve/assess 的股票池和执行日历分别读取本地 `stock_basic.csv`、`trade_calendar.csv`，默认与
+- 生产策略与 Web 共用配置中的唯一 `panel.path`，批量执行读取完整 Parquet panel。
+  日常维护使用 `tools/update_panel_online.py` 按交易日采集全市场原始字段；输出为可变 Parquet 文件及
+  同目录 manifest、`stock_basic.csv` 和 `trade_calendar.csv`。CLI 的 `--output` 应与 `panel.path` 一致，
+  Web 显式传入配置路径。全量、增量和字段修复共用小分片与有界分桶合并，增量默认复核最近 5 个交易日。
+  指标与公式仍由各策略独立计算。模式、单位、断点和发布边界见
+  [Panel 重建与更新](../tools/README.md#panel-重建与更新)。
+- curve/assess 从本地 `stock_basic.csv`、`trade_calendar.csv` 读取股票池和官方交易日历，默认与
   `panel.path` 位于同一目录。`LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 优先覆盖整个数据目录；未设置时可用
   `STOCK_BASIC_PATH` / `TRADE_CALENDAR_PATH` 分别覆盖。运行时不从价格 panel 推导日历，也不调用
   TuShare。指数择时、板块指数和基准行情在没有本地 fixture 时由 AkShare 在线读取，所以 token-free 运行仍可能
-  需要网络。`tools/build_panel_parquet.py` 在维护环境使用 TuShare 获取完整股票列表和开放交易日，
-  从 MySQL 构建 panel，并把两个 sidecar 原子写到 panel 同目录。
+  需要网络。行情维护统一使用 `tools/update_panel_online.py` 按日在线采集并写入 panel 与 sidecar；
+  单股读取在显式本地文件之外使用同一 Parquet panel。附加列配置为 `panel.daily_fields` /
+  `PRICE_PANEL_DAILY_FIELDS`；项目不再包含 MySQL 驱动、连接配置或写库路径。
 - 默认空的 `panel.pit_snapshot_root` / `panel.pit_snapshot_id` / `panel.pit_snapshot_version` 保持上述
   冻结 sidecar 路径不变。显式设置 PIT root 后，`data.pit_primitives` 校验
   `effective_from/effective_to/available_at`，`data.pit_providers` 按交易日解析股票池、行业和公司行为，
@@ -142,10 +147,10 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
 - 单次读取的诊断同时保存在返回 DataFrame 的 `incomplete_ohlcv_diagnostic` attrs；
   `tools/build_panel_parquet.py` 会聚合批次统计并写入相邻 `.manifest.json` 的
   `incomplete_ohlcv_policy` 与 `incomplete_ohlcv`，作为可审计的丢弃证据。
-- `tools/multi_strategy_backtest.py` 为每个策略创建独立子进程，默认单策略 wall-clock timeout 为
-  1800 秒；timeout 记为结构化状态并继续下一个策略。每个结果立即 flush 到 `summary.csv` 并原子
-  更新 `checkpoint.json`。Windows timeout 或 Ctrl+C 使用 `taskkill /PID <pid> /T /F` 清理整棵进程树；
-  POSIX 使用独立进程组。默认 `ArtifactPolicy.NONE`，一致性核验不物化全量报告。
+- `tools/multi_strategy_backtest.py` 使用有界常驻 worker，独立策略/账户只共享只读原始行情；默认单策略
+  wall-clock timeout 为 1800 秒。结果逐项提交 `batch.sqlite` 并追加 `summary.csv`，schema-v2 checkpoint
+  仅保存计数；`--resume` 恢复中断任务。超时/Ctrl+C 清理所属进程树，默认 `ArtifactPolicy.NONE`。
+  配置冻结、源码身份、内存预算和回收参数见[多策略并行](parallelization.md#多策略并行)。
 - `tools/rewrite_acceptance.py --capture-offline` 生成固定 offline workload 的 financial digest、首差异
   payload 和配对 wall/backtest-wall/process-tree RSS 报告；比较模式对 workload/identity/owner 集合
   fail closed，并要求 digest exact、digest 稳定和性能中位数不超过 baseline。

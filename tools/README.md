@@ -4,6 +4,18 @@
 
 日常先按任务选入口；完整清单见 [工具索引](INDEX.md)，参数与协议见下文。
 
+大批量独立策略使用 `python tools/multi_strategy_backtest.py --dir strategy_library/generated
+--output-dir output/tools/multi_strategy/batch_001 --workers 1`。默认输出 `batch.sqlite`、追加式 `summary.csv`
+和固定大小的 schema-v2 `checkpoint.json`，只共享原始行情与索引，不共享策略算子、特征或账户状态。
+不传 `--output-dir` 且未设置 `MULTI_STRATEGY_OUTPUT_DIR` 时，每次自动创建
+`output/tools/multi_strategy/batch_<run_id>/`，启动时打印实际目录；默认根目录中的旧结果不阻塞新任务。
+对显式指定批次目录的命令追加 `--resume` 可继续中断任务；追加 `--resume --retry-failed` 可重试失败任务。
+续跑须用 `--output-dir <启动日志中的批次目录>` 或环境变量明确选择账本；只有旧版 CSV/checkpoint 的目录不能直接续跑。
+`--worker-max-jobs` 默认 256，`--worker-memory-mb` 默认 6144；内存不足时保留待执行任务，返回 2。
+`--keep-artifacts` 保留逐策略明细；`--worker-max-jobs 1 --no-panel-reuse` 用于无复用对照。
+已有账本或摘要不会被新任务覆盖。恢复要求配置、数据、运行时和策略清单一致；协议见
+[多策略并行](../docs/parallelization.md#多策略并行)。
+
 | 任务 | 入口 |
 | --- | --- |
 | 生产、检查、回测或验证策略 | `python tools/codex_strategy.py --help` |
@@ -14,7 +26,7 @@
 | 查看与清理输出空间 | `python tools/output_gc.py --help` |
 
 `tools/` 根层保留命令入口；`_support/` 集中内部实现，不直接执行。
-`strategy_authoring/` 是作者工具实现；`paper_q2_study/` 与 `eswa_experiments/` 为独立研究工作线。
+`paper_q2_study/` 与 `eswa_experiments/` 为独立研究工作线；已完成的一次性准备与特定诊断脚本按 Git 历史取回。
 它们仍由原入口调用，源码、协议和验证边界保持原有要求。
 
 工具入口类别、作者验证归属和维护性豁免只登记在 `config/module_inventory.json`。
@@ -46,44 +58,159 @@ python tools/benchmark_parallel.py --strategy-module <策略模块> --threads 1 
 通用基准保持每配置三次采样、实际 worker 观测和资源保护；不是 canonical 性能验收。
 
 
-## 统一行情原始资金流补列
+## 本地策略发布到服务器
 
-生产策略和 Web 统一读取配置中的 `panel.path`，指标、公式与信号仍由各策略模块独立计算。
-已发布行情可原位补入 TuShare `moneyflow` 的原始 `net_mf_amount`（万元），无需 MySQL：
+`tools/publish_strategy.py` 复用现有管理员上传和回测任务 API，将本地策略包发布到服务器。
+服务器地址可通过 `--server` 或 `BACKTEST_SERVER_URL` 提供；管理令牌从 `WEB_ADMIN_TOKEN` 读取，
+也可用 `--token-env` 指定其他环境变量名。令牌不会进入 ZIP、标准输出或 JSON 报告。
 
-```powershell
-python tools/update_panel_online.py --mode enrich-moneyflow --start-date 20230101 --end-date 20261028 --dry-run
-python tools/update_panel_online.py --mode enrich-moneyflow --start-date 20230101 --end-date 20261028 --progress-every 25 --verify --json-out output/tools/moneyflow_enrichment.json
+准备一个完整的本地策略目录：
+
+```text
+my_alpha/
+  strategy.py
+  config.ini
+  strategy_description.json
 ```
 
-起止日必须明确，截止日不得晚于当前已发布价格数据；此模式仅接受全局行情路径。
-请求按交易日顺序执行，内部 SQLite 保存已完成日期，中断后用同一命令续跑。
-下载完成前不改变已发布文件；写出使用有界批次，对所有原列逐值验证类型、键、行序和数值，
-再发布新文件与 schema-v3 manifest。manifest 发布失败时恢复原文件；恢复失败则保留原文件备份并报错。
-股票列表和交易日历 sidecar 保持原身份。内部 checkpoint 与暂存文件不作为回测输入。
+`config.ini` 的 `[strategy] module = strategy.py` 必须指向包内自包含 Python 模块；子目录使用 `/`，
+例如 `src/strategy.py`，扩展名使用小写 `.py`。描述沿用服务器的 schema 和源码 SHA-256 绑定规则，改源后应先更新描述。
+工具使用与服务器相同的静态安装和描述校验，不执行策略源码、不修改本地文件，也不生成或改写描述。
+ZIP 只包含以上配置、描述及配置指向的一个源码文件；本地行情、`.env`、其他 Python 文件和回测结果不打包。
+文件顺序、ZIP 时间戳和权限固定，同一输入生成相同的包摘要；校验和上传使用同一份文件快照。
 
-未覆盖日期或供应商缺失记录保留空值，不能当作零流入；策略需要自行声明该原始字段并在模块内处理有效样本。
-schema-v3 source config 记录字段的 `tushare.moneyflow` 来源。已有资金流列时，日常 `--mode auto`
-增量更新继续调用同一原始接口；在线全量构建可在 `--columns` 中显式包含 `net_mf_amount`。
-该补列流程不生成任何跨策略特征或计算结果，也不提供 PIT/sealed validation 结论。
+```powershell
+# 离线检查：无需服务器和令牌
+python tools/publish_strategy.py --strategy-dir ./my_alpha --dry-run
+
+$env:BACKTEST_SERVER_URL = "https://backtest.example.com"
+$env:WEB_ADMIN_TOKEN = "<管理令牌>"
+
+# 上传并提交回测，等待终态，保存发布报告
+python tools/publish_strategy.py --strategy-dir ./my_alpha --backtest --wait --json-out output/publish/my_alpha.json
+
+# 只上传；--name 可指定服务器上的策略标识
+python tools/publish_strategy.py --strategy-dir ./my_alpha --name my_alpha_v2
+
+# 明确覆盖同名策略；旧目录由服务器归档
+python tools/publish_strategy.py --strategy-dir ./my_alpha --overwrite
+
+# 根据报告中的 task_id 查询，或加 --wait 继续等待
+$taskId = (Get-Content output/publish/my_alpha.json -Raw | ConvertFrom-Json).task_id
+python tools/publish_strategy.py --task-id $taskId --wait
+```
+
+报告包含策略页面地址、包与源码摘要、上传结果，以及已知的任务编号、状态查询地址和任务进度。
+收到任务编号后立即在 stderr 提示；使用 `--wait --json-out` 时先保存受理回执，结束或超时后再更新报告，
+便于在本地进程意外退出后找回任务编号。stdout 始终只输出一份最终 JSON。
+仅提交时的 `queued` / `running` 表示任务已受理；`completed` 才表示任务结束。回测失败或取消返回退出码 1，
+等待超时返回 2 并保留任务编号；超时或 Ctrl+C 不取消服务器任务。单次请求超时、等待时长和轮询间隔
+分别由 `--request-timeout`、`--wait-timeout`、`--poll-interval` 设置。上传和回测提交不会自动重试。
+
+远程地址默认要求 HTTPS；本机 HTTP 可直接使用，受信任内网/VPN 可显式使用 `--allow-http`。
+TLS 证书校验保持开启，携带管理令牌的请求不跟随重定向。服务器反代使用前缀路径时，`--server` 应包含该前缀。
+上传和回测提交是两个独立步骤：提交失败时报告仍保留已成功的上传结果，后续可在服务器页面运行。
+
+本工具保留现有执行准入。服务器维护自己的 Parquet 行情、兼容的 V1 运行环境和任务资源预算；
+新上传源码须由服务器按现有规则使用隔离执行，或由部署方在可信清单登记。工具不会修改服务器清单或放宽权限。
+协议和验证见 [验证合同](../docs/validation/pydantic.md#远程策略发布工具)。
+
+## Panel 重建与更新
+
+`tools/update_panel_online.py` 按交易日采集全市场股票日线，输出一个可变 Parquet 文件、
+同目录的 `stock_basic.csv`、`trade_calendar.csv` 及 `.manifest.json`。
+`--output` 默认是 `data/panel_cache/stock_daily.parquet`；实际维护路径应与运行配置的 `panel.path` 一致。
+Web 维护台显式传入配置路径。冻结版本目录内带有 `READY.json` 的文件不可作为更新目标。
+
+用户自行清空旧数据后全量重建；维护环境仅需显式提供 TuShare token：
+
+```powershell
+$env:TUSHARE_TOKEN = "..."
+python tools/update_panel_online.py --mode full --start-date 20240101 --end-date 20251231 --output data/panel_cache/stock_daily.parquet --dry-run
+python tools/update_panel_online.py --mode full --start-date 20240101 --end-date 20251231 --output data/panel_cache/stock_daily.parquet --workers auto --max-bucket-rows 200000 --verify --json-out output/tools/panel_full.json
+```
+
+`--dry-run` 在创建客户端和暂存目录之前返回计划，不需要 token、不请求供应商，也不发布行情。
+完整构建的默认起点来自交易日历配置；示例日期应换成所需历史区间。结束日期不能在未来。
+生产采集覆盖全市场，不能用 `--include` 或 `--stock-limit` 缩小下载集合。
+
+### 模式与字段
+
+- `--mode auto`：有输出文件时选择 incremental，无文件时选择 full。
+- `--mode full`：重建所选日期范围，不将旧文件作为合并底稿。
+- `--mode incremental`：读取已有文件与 manifest；未指定起点时默认复核最近 5 个开放交易日，
+  可用 `--recheck-days` 调整。带入旧历史并合并新请求，不只追加最后日期之后的行。
+- `--mode repair --fields adj_factor`：在已有键上修复指定原始字段。`--fields` 支持逗号分隔，
+  可选项为 `pre_close,adj_factor,stock_name,up_limit,down_limit,net_mf_amount,float_share,total_share`；
+  涨跌停价格必须成对指定。repair 不指定字段时重新采集所选范围的完整行情。
+
+默认构建同时获取价格、前收盘价、复权因子、历史名称、官方涨跌停价、原始资金流与流通/总股本。
+所有价格使用 `daily(trade_date=...)`；`--full-source daily` 仅保留为现有调用参数。
+成交量在导入时由手乘 100 转成股，成交额为千元，资金流为万元，股本为万股。
+这些是原始数据，指标、市值、排名与交易信号仍由策略独立计算。
+
+### 断点、低内存与发布
+
+接口响应及其哈希、字段、行数记录位于行情文件旁 `.<panel filename>.daily-staging/<protocol-id>/`。
+full 重跑复用通过校验的历史响应；incremental 和 repair 会重新请求选中日期。
+当日、未完成、损坏或日期不匹配的响应不能作为有效缓存复用。
+历史日线空响应重试后失败，当日尚未就绪的行情保持待获取；接口权限错误直接报错。
+
+接口断点仍按请求保留。合并暂存使用共享、有界 Arrow 缓冲追加分桶段，避免按每个日期反复新建小文件。
+每段最多 1,048,576 行，row group 最多 65,536 行；超大桶分批拆到子桶的段文件，叶桶批量读取后只排序一次。
+`--workers` 控制交易日任务并发，`--max-bucket-rows` 控制排序桶的物化行数；
+`--merge-buffer-mb` 默认 64，控制全部桶共用的写缓冲预算（MiB），并非整个进程的 RSS 上限。
+单个股票的新增历史仍超排序预算时拒绝构建。合并不在最终阶段一次性拼接全部日期数据。
+
+增量和修复只对本次下载数据分桶排序。旧 Panel 按有序批次单遍读取，通过主键定位更新行，
+并将新增有序键插入输出序列，旧行不重新排序或写回中间桶。指定字段修复仍保留旧键集合和未指定列。
+最终输出仍为同一个 Parquet 文件，因此增量仍需顺序重写完整输出，但去掉了旧历史的重复分片、解码和排序。
+
+证券主表刷新 L/D/P 状态，历史名称按证券身份和有效期对齐；不以最新主表名称代填历史。
+重叠冲突区间保留价格并报告缺失，扩展接口缺值不清空已有有效值。
+最新证券主表不等于历史 PIT 股票池，字段可下载也不等于已证明日内可见时点。
+
+写出前执行字段、键、排序、必需数值与预算检查；`--verify` 额外复读候选文件。
+供应商原始行情的 OHLC 高低价关系异常输出 `PANEL_DATA_WARN`，保留原值和行数，继续采集；
+同时按发现记录追加 `<panel stem>.anomalies.csv`，并更新轻量的 `.anomalies.json` 摘要。
+Web 维护台分页读取完整明细；报告在成功、失败或取消后保留，下一次实际采集开始时生成新报告。
+重跑时从已复用的接口响应恢复本次异常记录，不仅保留控制台的少量样例；不额外扫描行情文件。
+有成交记录的非正价格、非有限数值、无效日期及重复键仍会报错。采集完成不等于历史行情质量已验收。
+候选完成后依次替换两个 CSV、行情文件和 manifest，每次替换只作用于单个文件。
+发布中途失败应核对这些文件与 manifest 的一致性后恢复，不承诺整包事务回滚。
+接口断点保留供后续复用，不作为回测输入。`--progress-json` 提供阶段、完成量和日期进度，
+`--quiet` 只隐藏普通控制台进度。
+
+旧面板若未声明 `volume=share`，增量或修复会拒绝；按本次交付约定清空旧数据后重新 full 构建。
+定向检查使用合成数据；真实全历史验证和旧数据迁移比对单独记录。
+项目已移除数据库后端；`build_panel_parquet.py` 兼容入口调用同一在线日行情采集器。
+
+## 统一行情原始资金流补列
+
+`enrich-moneyflow` 是 `repair --fields net_mf_amount` 的别名：
+
+```powershell
+python tools/update_panel_online.py --mode enrich-moneyflow --start-date 20230101 --end-date 20251231 --output data/panel_cache/stock_daily.parquet --verify --json-out output/tools/moneyflow_enrichment.json
+```
+
+该模式在已有键上更新原始 `moneyflow.net_mf_amount`（万元）；未知值保持缺失，不作为零流入。
+日期、断点、临时分片与发布行为见上文。股票主表和交易日历由当前维护流程刷新，
+不再沿用旧 SQLite 补列器的 sidecar 身份保持或整包回滚说明。
 
 ## 原始流通股本
 
-同一补列入口支持 TuShare `daily_basic` 的 `float_share`，单位为万股：
+`enrich-float-share` 与 `enrich-total-share` 分别对应
+`repair --fields float_share` 和 `repair --fields total_share`，来源为 `daily_basic`，单位均为万股。
+指定字段修复应保留其他原始列；股本不允许负值，缺失不得填零，也不在供应层计算共享市值。
 
 ```powershell
-python tools/update_panel_online.py --mode enrich-float-share --start-date 20230101 --end-date 20261028 --progress-every 25 --verify --json-out output/tools/float_share_enrichment.json
+python tools/update_panel_online.py --mode enrich-float-share --start-date 20230101 --end-date 20251231 --output data/panel_cache/stock_daily.parquet --verify
 ```
 
-它向同一个全局文件加入原始股数，逐值验证所有已有列（包括资金流），保留原股票池 sidecar。
-接口不计算市值或交易指标。策略自行按可用时点选择已知股本，并在模块内计算所需规模、排名和信号。
-没有日内发布时间证据的原始报告不得未经滞后便用于当日收盘卖出；详细规则见
-`strategies/authoring/recipes/data_fields.md`。补列不扩大策略的配置股票池。
-checkpoint 按原始字段和协议版本隔离，不复用不同字段的数据。
+总规模与流通规模的定义、日内可用性和滞后要求见
+[策略数据参考](../strategies/templates/reference/data.md)。完整字段与模式以命令的 `--help` 为准。
 
-若假设需要公司总规模，使用 `--mode enrich-total-share` 补入原始总股本 `total_share`（万股），
-而不是把流通股本当作总股本。相同的日期、唯一路径、断点与全部已有列逐值验证规则继续生效；
-后续日常增量和显式全量构建也支持该原始字段。它不在供应层计算共享市值或策略结果。
+## 依赖图与通用入口
 
 自动生成模块依赖图：
 
@@ -149,13 +276,9 @@ python tools/verify_changed.py --execute
 ## 存储维护
 
 ```powershell
-# 立即释放空间（删除历史工作树和 prunable worktrees）
-.\tools\cleanup_immediate.ps1         # 预览
-.\tools\cleanup_immediate.ps1 -Execute # 实际执行，释放约 5.4 GB
-
-# 定期清理（7天+ 临时文件和 30天+ 日志）
-.\cleanup_cache.ps1                    # 预览
-.\cleanup_cache.ps1 -DryRun:$false     # 实际执行
+# 定期清理（7天+ 临时文件和 30天+ 日志，保留年龄/PIN/ACTIVE/链接保护）
+.\tools\cleanup_cache.ps1                    # 预览
+.\tools\cleanup_cache.ps1 -DryRun:$false     # 执行带保护的清理
 
 # 归档研究证据
 python tools/archive_research_evidence.py --keep-recent 5
@@ -318,7 +441,7 @@ python tools/hotpath_smoke.py
 python tools/hotpath_smoke.py --update-baseline  # 仅在明确重冻结完整 canonical baseline 时执行
 python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json
 python tools/performance_budget.py --report output/tools/profile/offline_smoke.json --budget docs/validation/performance_budget.example.json
-python tools/run_long_window_validation.py --case mysql_real --start-date 20240101 --end-date 20251231 --stock-limit 500
+python tools/run_long_window_validation.py --case panel_real --start-date 20240101 --end-date 20251231 --stock-limit 500
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
 ```
@@ -332,43 +455,24 @@ CI 与发布 workflow 通过 `constraints-ci.txt` 固定依赖证据环境。普
 
 ## 数据
 
-- `tools/build_panel_parquet.py`：维护端用 TuShare 拉正常上市股票列表和开放交易日，再从 MySQL 单股表全量流式写入 Parquet panel；同时在 panel 目录原子写入 `stock_basic.csv` 和 `trade_calendar.csv`。
-- `tools/data_quality_audit.py`：数据质量审计。
-- `tools/build_summary_table.py`：构建 `stock_daily_all` 总表。
-
-```powershell
-python tools/build_panel_parquet.py
-python tools/build_panel_parquet.py --db stock_data --verify
-python tools/build_panel_parquet.py --workers 4 --verify
-python tools/build_panel_parquet.py --include 000001.SZ,600000.SH --dry-run
-python tools/data_quality_audit.py --target local-source
-python tools/data_quality_audit.py --target panel-native-storage
-python tools/data_quality_audit.py --target panel-manifest --input data/panel_cache/stock_daily.parquet
-python tools/data_quality_audit.py --target point-in-time --input data/factors.csv --available-at-col available_at
-python -m pytest tests/test_retired_compatibility_paths.py tests/test_panel_native_selection.py tests/test_offline_accounting_invariants.py tests/test_config_validation.py tests/test_dynamic_target_preflight.py -q
-```
-
-数据更新脚本不内置 TuShare token 或 MySQL 密码。运行需要通过环境变量提供凭据：
+行情维护使用 `tools/update_panel_online.py`，通过显式配置的 TuShare token 按交易日采集全市场原始字段，
+写出 Parquet、manifest、`stock_basic.csv` 和 `trade_calendar.csv`。项目不再安装 SQL 驱动或连接数据库。
+`tools/build_panel_parquet.py` 是同一采集器的全量构建兼容入口，参数以在线采集器为准。
 
 ```powershell
 $env:TUSHARE_TOKEN="token"        # 或 $env:TS_TOKEN="token"
-$env:MYSQL_PASSWORD="..."
+python tools/update_panel_online.py --mode full --verify
+python tools/update_panel_online.py --mode incremental --verify
+python tools/data_quality_audit.py --target market-data-boundary
+python tools/data_quality_audit.py --target panel-native-storage
+python tools/data_quality_audit.py --target panel-manifest --input data/panel_cache/stock_daily.parquet
 ```
 
-所有在线 TuShare 入口都要求上述显式配置或工具自身的显式 token 参数；不会调用无参 `pro_api()`，
-也不会调用 `set_token()` 读写用户目录 `tk.csv`。多 token 更新使用重复的
-`tools/update_data.py --tushare-token ...` 参数，不使用隐式用户目录状态。入口的 MySQL schema、upsert、
-连接池和 preflight 由 `tools/_support/update_data_storage.py` 拥有；缺口扫描、增量起点和回补确认由
-`tools/_support/update_data_gaps.py` 拥有；TuShare token pool、重试和区间拆分由
-`tools/_support/update_data_client.py` 拥有，同时维护扩展数据接口声明。`tools/update_data.py` 直接拥有 CLI
-配置与逐标的编排，SQL 日期读取归属 storage；不再通过 runner/runtime 的字段映射与回写同步配置。
-上述 owner 均可在无真实 MySQL/TuShare 的情况下做合同测试。
-
-`build_panel_parquet.py` 只保留默认用途：TuShare 用于完整 `stock_basic` 股票列表和 `trade_cal` 开放日历，行情从 `config.mysql.stock_db` 对应库里的单股表读取。默认输出 `data/panel_cache/stock_daily.parquet`，并把两个 sidecar 写到同一目录；`--include` 和 `--stock-limit` 只限制 panel 行情，不截断分发用股票列表。panel 与 sidecar 均先写临时文件再替换。正式研究或 benchmark 输入应另行用 `manage_panel_snapshots.py freeze` 固化，避免把日常更新路径当作冻结 evidence。
-
-默认 MySQL 库来自 `config.mysql.stock_db`，也可以显式传 `--db stock_data`。`--tushare-timeout` 控制 TuShare catalog 请求超时；`--calendar-start/--calendar-end` 控制本地日历覆盖范围。
-
-`--workers auto` 为默认值，只使用多线程读取 MySQL，不启动多进程；自动线程上限默认 8，可用 `PANEL_MYSQL_AUTO_WORKERS_MAX` 调整。Parquet 写入仍在主线程完成。
+模式、字段来源、断点和发布边界见[Panel 重建与更新](#panel-重建与更新)。
+单股附加字段配置为 `[panel] daily_fields` 或 `PRICE_PANEL_DAILY_FIELDS`。
+`tools/update_data.py`、`tools/build_summary_table.py` 及数据库配置已退役；现有机器上的数据库服务和数据由用户自行管理。
+正式研究或 benchmark 输入须另行使用 `manage_panel_snapshots.py freeze` 固化。
+在线入口要求显式 token，不读写用户目录 `tk.csv`，凭据不应提交到 Git。
 
 ## 策略
 
@@ -396,10 +500,9 @@ $env:MYSQL_PASSWORD="..."
 - `tools/validate_strategy.py`：`codex_strategy.py validate` 调用的底层确定性验真工具；默认 diagnostic，
   `--promotion` 或 sealed holdout 使用严格 authoring 与研究合同检查。
 - `tools/build_validation_protocol.py`：生成 rolling / walk-forward 诊断窗口；不会自动赋予 OOS 身份。
-- `tools/multi_strategy_backtest.py`：每策略独立子进程的顺序回测；`--timeout-sec` 提供 wall-clock
-  timeout（默认 1800 秒，0 为显式关闭），Windows 使用 `taskkill /T /F` 清理整个进程树。每个结果
-  立即 flush 到 `summary.csv` 和原子 `checkpoint.json`；timeout 结构化记录后继续。默认
-  `ArtifactPolicy.NONE`，只有 `--keep-artifacts` 才保留完整策略产物。
+- `tools/multi_strategy_backtest.py`：有界常驻 worker 执行独立策略，复用只读行情；`--timeout-sec` 默认
+  1800 秒，0 为显式关闭。增量 SQLite 账本、摘要 CSV 和固定大小 checkpoint 支持 `--resume`；
+  `--keep-artifacts` 显式保留明细，`--worker-max-jobs` 与 `--worker-memory-mb` 控制 worker 生命周期和预算。
 - `tools/eswa_protocol_audit.py`：检查 ESWA pilot/formal protocol 的字段、输入 hash、PIT snapshot、
   objectives、replicates 和 primary budget；formal protocol 的关键输入缺失时 fail closed。
 - `tools/eswa_experiment_runner.py`：按固定 candidate-evaluation budget 执行 one-shot、iterative、
@@ -433,6 +536,6 @@ $env:MYSQL_PASSWORD="..."
 将其转成表格和按数值坐标绘制的成本/预算图，不新增候选或模型/金融评价。
 主稿整合图表由 `python tools/paper_q2_study/build_replication_assets.py` 从冻结数据生成，之后运行
 `render_manuscript.py`。渲染目录按 PDF 身份分开，避免旧版本页面混入新版本的逐页检查。
-`revision_account_checks.py` 对冻结核心执行六个合成账户样例；`revision_benchmarks.py` 是新增随机顺序
-计时的父入口，`revision_benchmark_worker.py` 仅作其内部 worker；`revision_backtrader_probe.py`
-保留后续次序/垃圾回收诊断。所有输出与原正式系列分开，不能把成本倍率情景写成实测性能。
+`revision_account_checks.py` 保留冻结核心的六个合成账户样例。已完成的 pilot 准备、预热补正和特定
+次序/垃圾回收诊断从工具树移除，原始结果与冻结数值分析源码继续保留；历史脚本从 Git 取回。
+当前正式重放、审计、统计复算、稿件和审稿包入口仍按研究目录维护。
