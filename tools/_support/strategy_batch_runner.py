@@ -13,6 +13,7 @@ import sys
 import time
 from dataclasses import asdict, replace
 from pathlib import Path
+from typing import Any
 from uuid import uuid4
 
 from core.output_lock import output_run_lock
@@ -90,9 +91,8 @@ def private_tree_bytes(pid: int) -> int:
 
 
 class BatchWorker:
-    def __init__(self, *, slot: int, setup: dict, directory: Path, memory_bytes: int):
-        from tools import multi_strategy_backtest as batch
-
+    def __init__(self, *, slot: int, setup: dict, directory: Path, memory_bytes: int, batch_api: Any):
+        self.batch_api = batch_api
         self.slot = slot
         directory.mkdir(parents=True, exist_ok=True)
         self.worker_id = uuid4().hex
@@ -117,14 +117,14 @@ class BatchWorker:
         try:
             self.process = subprocess.Popen(
                 [sys.executable, "-m", "tools._support.strategy_batch_worker"],
-                cwd=batch.ROOT,
+                cwd=batch_api.ROOT,
                 stdin=subprocess.PIPE,
                 stdout=self.log,
                 stderr=self.log,
                 env=env,
-                **batch._child_creation_kwargs(),
+                **batch_api._child_creation_kwargs(),
             )
-            batch._ACTIVE_CHILD_PROCESSES.add(self.process)
+            batch_api._ACTIVE_CHILD_PROCESSES.add(self.process)
             self.send({**setup, "result_path": str(self.result_path), "worker_id": self.worker_id})
         except BaseException:
             if getattr(self, "process", None) is not None:
@@ -145,11 +145,9 @@ class BatchWorker:
         self.send(job)
 
     def failure(self, message: str, *, timeout: bool = False) -> dict:
-        from tools import multi_strategy_backtest as batch
-
         assert self.job is not None
-        return batch._result_to_payload(
-            batch.StrategyResult(
+        return self.batch_api._result_to_payload(
+            self.batch_api.StrategyResult(
                 module=self.job["module"],
                 status="timeout" if timeout else "failed",
                 duration=time.monotonic() - self.started,
@@ -191,8 +189,6 @@ class BatchWorker:
         return None
 
     def close(self) -> None:
-        from tools import multi_strategy_backtest as batch
-
         if not self.log.closed:
             if self.process.poll() is None and self.job is None:
                 try:
@@ -200,17 +196,16 @@ class BatchWorker:
                     self.process.wait(timeout=3)
                 except (OSError, subprocess.TimeoutExpired):
                     pass
-            batch._terminate_process_tree(self.process, force_tree=True)
-            batch._ACTIVE_CHILD_PROCESSES.discard(self.process)
+            self.batch_api._terminate_process_tree(self.process, force_tree=True)
+            self.batch_api._ACTIVE_CHILD_PROCESSES.discard(self.process)
             if self.process.stdin is not None:
                 self.process.stdin.close()
             self.log.close()
             self.result_path.unlink(missing_ok=True)
 
 
-def _supervise(*, ledger, writer, setup, cli, output_dir, worker_factory=BatchWorker) -> int:
+def _supervise(*, batch_api: Any, ledger, writer, setup, cli, output_dir, worker_factory=BatchWorker) -> int:
     from core import resolve_worker_count
-    from tools import multi_strategy_backtest as batch
 
     limit = min(resolve_worker_count(cli.outer_workers, default=1), max(1, ledger.total))
     memory_bytes = cli.worker_memory_mb * 1024**2
@@ -231,7 +226,7 @@ def _supervise(*, ledger, writer, setup, cli, output_dir, worker_factory=BatchWo
                 payload["checkpoint_path"] = str(ledger.path)
                 ledger.complete(worker.job["id"], payload)
                 writer.write(
-                    batch._result_from_payload(payload, module=worker.job["module"], fallback_output=output_dir)
+                    batch_api._result_from_payload(payload, module=worker.job["module"], fallback_output=output_dir)
                 )
                 worker.job = None
                 if payload.get("fatal_batch"):
@@ -261,7 +256,9 @@ def _supervise(*, ledger, writer, setup, cli, output_dir, worker_factory=BatchWo
                             payload = worker.failure(f"worker submission failed: {exc}")
                             ledger.complete(job["id"], payload)
                             writer.write(
-                                batch._result_from_payload(payload, module=job["module"], fallback_output=output_dir)
+                                batch_api._result_from_payload(
+                                    payload, module=job["module"], fallback_output=output_dir
+                                )
                             )
                             worker.close()
                             workers.remove(worker)
@@ -284,14 +281,15 @@ def _supervise(*, ledger, writer, setup, cli, output_dir, worker_factory=BatchWo
                                 setup=setup,
                                 directory=output_dir / "_workers" / str(slot),
                                 memory_bytes=memory_bytes,
+                                batch_api=batch_api,
                             )
                             worker.submit(job)
                             workers.append(worker)
                         except Exception as exc:
                             if worker is not None:
                                 worker.close()
-                            payload = batch._result_to_payload(
-                                batch.StrategyResult(
+                            payload = batch_api._result_to_payload(
+                                batch_api.StrategyResult(
                                     module=job["module"],
                                     status="failed",
                                     duration=0,
@@ -301,7 +299,9 @@ def _supervise(*, ledger, writer, setup, cli, output_dir, worker_factory=BatchWo
                             )
                             ledger.complete(job["id"], payload)
                             writer.write(
-                                batch._result_from_payload(payload, module=job["module"], fallback_output=output_dir)
+                                batch_api._result_from_payload(
+                                    payload, module=job["module"], fallback_output=output_dir
+                                )
                             )
                 elif not workers:
                     ledger.checkpoint(status="blocked_memory", available_bytes=available, required_bytes=required)
@@ -330,16 +330,15 @@ def _supervise(*, ledger, writer, setup, cli, output_dir, worker_factory=BatchWo
             worker.close()
 
 
-def run_resident_batch(cli, targets: list[str], output_dir: Path) -> int:
+def run_resident_batch(cli, targets: list[str], output_dir: Path, *, batch_api: Any) -> int:
     import psutil
 
     from backtest.engines import ENGINE_REGISTRY
     from config import get_config
     from core.config_validator import validate_config
     from data.batch_panel_inputs import market_input_files, market_input_stamp
-    from tools import multi_strategy_backtest as batch
 
-    output_dir = _validate_output_directory(output_dir, root=batch.ROOT, resume=cli.resume)
+    output_dir = _validate_output_directory(output_dir, root=batch_api.ROOT, resume=cli.resume)
     # Match the established CLI data-source boundary before capturing bundle
     # identity; run_one also removes these test-fixture overrides.
     os.environ.pop("LOCAL_DATA_DIR", None)
@@ -355,14 +354,14 @@ def run_resident_batch(cli, targets: list[str], output_dir: Path) -> int:
         raise ValueError("; ".join(errors))
     files = market_input_files(cfg)
     stamp = market_input_stamp(files)
-    options = batch._build_batch_runtime_options(cfg, keep_artifacts=cli.keep_artifacts)
+    options = batch_api._build_batch_runtime_options(cfg, keep_artifacts=cli.keep_artifacts)
     packages = {name: importlib.metadata.version(name) for name in ("numpy", "pandas", "pyarrow", "numba")}
     identity = stable_hash(
         {
             "schema": 2,
             "config": asdict(cfg),
             "data": stamp,
-            "runtime": runtime_identity(batch.ROOT),
+            "runtime": runtime_identity(batch_api.ROOT),
             "python": sys.version,
             "packages": packages,
             "artifact_policy": options.artifact_policy,
@@ -373,7 +372,7 @@ def run_resident_batch(cli, targets: list[str], output_dir: Path) -> int:
             raise ValueError("summary.csv already exists; use --resume or a new output directory")
         ledger = BatchLedger(output_dir / "batch.sqlite", identity=identity, resume=cli.resume)
         try:
-            ledger.seed(targets, root=batch.ROOT, resume=cli.resume)
+            ledger.seed(targets, root=batch_api.ROOT, resume=cli.resume)
             if cli.retry_failed:
                 ledger.retry_failed()
             setup = {
@@ -384,17 +383,19 @@ def run_resident_batch(cli, targets: list[str], output_dir: Path) -> int:
                 "keep_artifacts": cli.keep_artifacts,
                 "artifact_policy": options.artifact_policy,
                 "git_snapshot": options.git_snapshot,
-                "output_root": str(batch._default_work_output(output_dir, keep_artifacts=cli.keep_artifacts)),
+                "output_root": str(batch_api._default_work_output(output_dir, keep_artifacts=cli.keep_artifacts)),
                 "market_root": str(output_dir / "_market_inputs"),
                 "reuse_panel": not cli.no_panel_reuse,
                 "market_bytes": min(512, cli.worker_memory_mb // 4) * 1024**2,
             }
-            with batch.SummaryCsvWriter(output_dir) as writer:
+            with batch_api.SummaryCsvWriter(output_dir) as writer:
                 for payload in ledger.results():
                     writer.write(
-                        batch._result_from_payload(payload, module=payload["module"], fallback_output=output_dir)
+                        batch_api._result_from_payload(payload, module=payload["module"], fallback_output=output_dir)
                     )
-                code = _supervise(ledger=ledger, writer=writer, setup=setup, cli=cli, output_dir=output_dir)
+                code = _supervise(
+                    batch_api=batch_api, ledger=ledger, writer=writer, setup=setup, cli=cli, output_dir=output_dir
+                )
             print(output_dir / "summary.csv")
             return code
         finally:

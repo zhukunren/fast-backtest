@@ -73,7 +73,9 @@ def test_worker_reuses_only_market_inputs_and_reloads_strategy_state(resident_se
     second = tmp_path / "beta.py"
     first.write_text(original, encoding="utf-8")
     second.write_text(original.replace('"fixture_holding_period": 5', '"fixture_holding_period": 7'), encoding="utf-8")
-    worker = BatchWorker(slot=0, setup=resident_setup, directory=tmp_path / "worker", memory_bytes=1024**3)
+    worker = BatchWorker(
+        slot=0, setup=resident_setup, directory=tmp_path / "worker", memory_bytes=1024**3, batch_api=batch
+    )
     try:
         results = []
         for i, path in enumerate((first, first, second), 1):
@@ -97,7 +99,9 @@ def test_worker_reuses_only_market_inputs_and_reloads_strategy_state(resident_se
 def test_timeout_reaps_owned_worker(resident_setup, tmp_path):
     path = tmp_path / "forever.py"
     path.write_text("while True:\n    pass\n", encoding="utf-8")
-    worker = BatchWorker(slot=0, setup=resident_setup, directory=tmp_path / "worker", memory_bytes=1024**3)
+    worker = BatchWorker(
+        slot=0, setup=resident_setup, directory=tmp_path / "worker", memory_bytes=1024**3, batch_api=batch
+    )
     try:
         worker.submit(_job(path, 1))
         result = _finish(worker, timeout=0.1)
@@ -113,7 +117,9 @@ def test_worker_rejects_source_changed_since_submission(resident_setup, tmp_path
     path.write_text("value = 1\n", encoding="utf-8")
     job = _job(path, 1)
     path.write_text("raise RuntimeError('changed code executed')\n", encoding="utf-8")
-    worker = BatchWorker(slot=0, setup=resident_setup, directory=tmp_path / "worker", memory_bytes=1024**3)
+    worker = BatchWorker(
+        slot=0, setup=resident_setup, directory=tmp_path / "worker", memory_bytes=1024**3, batch_api=batch
+    )
     try:
         worker.submit(job)
         result = _finish(worker)

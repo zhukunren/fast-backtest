@@ -26,7 +26,8 @@ def test_no_argument_runs_choose_new_batches_and_preserve_legacy_outputs(tmp_pat
     monkeypatch.setattr(batch, "discover_builtin_modules", lambda: ["strategy_library.generated.alpha"])
     outputs = []
 
-    def run(cli, targets, output_dir):
+    def run(cli, targets, output_dir, *, batch_api):
+        assert batch_api is batch
         runner._validate_output_directory(output_dir, root=tmp_path / "repository", resume=cli.resume)
         outputs.append(output_dir)
         return 0
@@ -71,6 +72,7 @@ def test_admission_refusal_keeps_pending_tasks(tmp_path, monkeypatch):
     try:
         with batch.SummaryCsvWriter(tmp_path) as writer:
             code = runner._supervise(
+                batch_api=batch,
                 ledger=ledger,
                 writer=writer,
                 setup={},

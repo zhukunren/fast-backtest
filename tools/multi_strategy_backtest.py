@@ -1350,7 +1350,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     from tools._support.strategy_batch_runner import run_resident_batch
 
     try:
-        return run_resident_batch(cli, targets, output_dir)
+        return run_resident_batch(cli, targets, output_dir, batch_api=sys.modules[__name__])
     except KeyboardInterrupt:
         return 130
     except Exception as exc:
