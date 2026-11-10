@@ -138,7 +138,7 @@ def test_diagnostic_worker_uses_a_new_library_root_and_preserves_source_and_para
     (directory / "strategy.py").write_bytes(source_bytes)
     (directory / "config.ini").write_text(
         "[strategy]\nmodule=strategy.py\n[backtest]\nstart_time=20240101\nend_time=20240131\nuniverse_prefixes=300,301\n"
-        "[mysql]\ndaily_fields=turnover_rate\npassword=not-captured\n"
+        "[panel]\ndaily_fields=turnover_rate\npassword=not-captured\n"
     )
     root = tmp_path / "assistant"
     deployment = tmp_path / "deployment.json"
@@ -194,7 +194,7 @@ def test_real_diagnostic_backtest_keeps_original_strategy_and_cache_untouched(tm
     source_path = Path(__file__).resolve().parents[2] / "strategy_library/builtin/offline_smoke.py"
     shutil.copyfile(source_path, directory / "strategy.py")
     (directory / "config.ini").write_text(
-        "[strategy]\nmodule=strategy.py\n[backtest]\nstart_time=20250102\nend_time=20250331\noffset_days=0\n[mysql]\ndaily_fields=\n"
+        "[strategy]\nmodule=strategy.py\n[backtest]\nstart_time=20250102\nend_time=20250331\noffset_days=0\n[panel]\ndaily_fields=\n"
     )
     before = hashlib.sha256((directory / "strategy.py").read_bytes()).hexdigest()
     deployment = tmp_path / "deployment.json"

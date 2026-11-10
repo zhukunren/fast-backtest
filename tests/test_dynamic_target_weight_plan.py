@@ -243,7 +243,7 @@ def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(
     cfg = apply_config_overrides(
         get_config(reload=True),
         {
-            "mysql.daily_fields": (),
+            "panel.daily_fields": (),
             "backtest.offset_days": 0,
             "performance.kernel_threads": 1,
             "panel.source": "parquet",

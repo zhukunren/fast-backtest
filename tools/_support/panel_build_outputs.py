@@ -131,7 +131,7 @@ def verify_panel_parquet(
 def write_panel_manifest(
     *,
     manifest_path: Path,
-    source_db: str,
+    source_name: str,
     output: Path,
     columns: list[str],
     stats: VerifyStats,
@@ -140,9 +140,8 @@ def write_panel_manifest(
 ) -> dict[str, object]:
     dataset = dataset_path(output)
     source_config = {
-        "source": "mysql_tables",
-        "source_table": "mysql_stock_tables",
-        "source_db": source_db,
+        "source": "local_files",
+        "source_name": source_name,
         "columns": list(columns),
         "price_adjustment": "source_native",
         "partition_by_year": False,
@@ -164,9 +163,8 @@ def write_panel_manifest(
         "schema_version": PANEL_MANIFEST_SCHEMA_VERSION,
         "created_at_utc": datetime.now(timezone.utc).replace(microsecond=0).isoformat(),
         "dataset_type": "daily_a_share_price_panel",
-        "source": "mysql_tables",
-        "source_table": "mysql_stock_tables",
-        "source_db": source_db,
+        "source": "local_files",
+        "source_name": source_name,
         "source_config": source_config,
         "source_config_hash": source_config_hash({"source_config": source_config}),
         "output": str(dataset),

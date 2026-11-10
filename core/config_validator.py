@@ -230,13 +230,6 @@ def _append_runtime_warnings(cfg, errors: List[str], warnings: List[str]) -> Non
         except Exception:
             warnings.append("plot_net_value=1 but plotly is not installed; plotting will fail.")
 
-    driver = str(cfg.mysql.driver or "").strip()
-    if any(ch in driver for ch in ("#", ";")) or (" " in driver):
-        warnings.append(
-            f"mysql.driver contains whitespace or comment markers: {driver!r}; "
-            "ensure it is a clean value like 'pymysql' or 'mysqldb'."
-        )
-
     if cfg.run.build_topn_trade_segments_report:
         warnings.append(
             "build_topn_trade_segments_report=1 adds per-signal TopN segment extraction and slows down runs."
@@ -315,6 +308,25 @@ def _validate_execution_policy(cfg, errors: List[str]) -> None:
         errors.append(f"invalid execution policy: {e}")
 
 
+def panel_price_adjustment_errors(cfg) -> list[str]:
+    """Reject synthetic prices in share ledgers at every preparation boundary."""
+    errors: list[str] = []
+    adjustment = getattr(getattr(cfg, "panel", None), "price_adjustment", "none")
+    if adjustment not in {"none", "hfq"}:
+        errors.append("panel.price_adjustment must be one of: none, hfq.")
+    elif adjustment == "hfq":
+        run_mode = str(getattr(cfg.run, "run_mode", "curve")).strip().casefold()
+        engine = normalize_portfolio_engine(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"))
+        if run_mode != "single" and engine != "legacy":
+            errors.append(
+                "panel.price_adjustment=hfq requires portfolio.engine=legacy or run.run_mode=single; "
+                "cash/share ledgers require raw execution prices and explicit corporate actions."
+            )
+        if _parse_bool(getattr(getattr(cfg, "trade_constraints", None), "enable_volume_limit", False)):
+            errors.append("panel.price_adjustment=hfq requires trade_constraints.enable_volume_limit=0.")
+    return errors
+
+
 def validate_config(cfg, *, engine_catalog: Mapping[str, object]) -> Tuple[List[str], List[str]]:
     errors: List[str] = []
     warnings: List[str] = []
@@ -325,4 +337,5 @@ def validate_config(cfg, *, engine_catalog: Mapping[str, object]) -> Tuple[List[
     _validate_portfolio_config(cfg, errors, warnings, engine_catalog=engine_catalog)
     _validate_trade_constraints(cfg, warnings, errors)
     _validate_execution_policy(cfg, errors)
+    errors.extend(panel_price_adjustment_errors(cfg))
     return errors, warnings

@@ -947,7 +947,6 @@ def test_schema1_cache_without_source_fingerprint_remains_readable(tmp_path, mon
         ("fixed_rebalance.sell_price_col", "close"),
         ("fixed_rebalance.mark_price_col", "close"),
         ("fixed_rebalance.normalize_weights", "1"),
-        ("mysql.etf_db", "etf_market"),
     ],
 )
 def test_cache_signature_tracks_every_fixed_rebalance_and_etf_source_key(key, value):

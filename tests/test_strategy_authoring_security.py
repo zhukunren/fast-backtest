@@ -2,28 +2,9 @@ from __future__ import annotations
 
 import pytest
 
-from data.mysql_support import _quote_sql_identifier
 from strategies.code_security import validate_strategy_code_security
 
 pytestmark = pytest.mark.unit
-
-
-@pytest.mark.parametrize(
-    ("identifier", "allow_dot", "expected"),
-    [
-        ("000001_SZ", False, "`000001_SZ`"),
-        ("ths_7000001_ti", False, "`ths_7000001_ti`"),
-        ("7000001.ti", True, "`7000001.ti`"),
-    ],
-)
-def test_quote_sql_identifier_accepts_whitelist(identifier, allow_dot, expected):
-    assert _quote_sql_identifier(identifier, kind="table", allow_dot=allow_dot) == expected
-
-
-@pytest.mark.parametrize("identifier", ["", "a b", "a;b", "a`b", "a/b", "a\\b", "../table", "name--comment"])
-def test_quote_sql_identifier_rejects_unsafe(identifier):
-    with pytest.raises(ValueError):
-        _quote_sql_identifier(identifier, kind="table", allow_dot=True)
 
 
 def test_strategy_security_accepts_safe_code():

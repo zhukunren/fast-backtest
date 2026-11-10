@@ -50,7 +50,7 @@ def _offline_library(tmp_path, monkeypatch, names=("alpha", "beta")):
         directory.mkdir(parents=True)
         shutil.copyfile(source, directory / "strategy.py")
         (directory / "config.ini").write_text(
-            "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20250102\nend_time = 20250331\noffset_days = 0\n[mysql]\ndaily_fields =\n",
+            "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20250102\nend_time = 20250331\noffset_days = 0\n[panel]\ndaily_fields =\n",
             encoding="utf-8",
         )
     monkeypatch.setattr(library, "LIBRARY_ROOT", root)

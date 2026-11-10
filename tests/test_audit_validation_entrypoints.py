@@ -167,7 +167,7 @@ def test_long_window_validation_dry_run_writes_report(tmp_path, capsys) -> None:
     rc = run_long_window_validation.main(
         [
             "--case",
-            "mysql_real",
+            "panel_real",
             "--stock-limit",
             "10",
             "--profile-out",
@@ -192,7 +192,7 @@ def test_long_window_validation_dry_run_writes_report(tmp_path, capsys) -> None:
     [
         ("trade-calendar", ("tests/test_trade_calendar_tushare.py", "tests/test_trade_calendar_offsets.py")),
         ("stock-basic", ("tests/test_stock_basic_local.py",)),
-        ("mysql-boundary-dry-run", ("tests/test_mysql_support.py", "tests/test_read_daily_aliases.py")),
+        ("market-data-boundary", ("tests/test_market_data_no_database.py", "tests/test_read_daily_aliases.py")),
         (
             "panel-native-storage",
             (

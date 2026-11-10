@@ -67,7 +67,7 @@ def read_board_index_for_timing(
     columns: list[str] | None = None,
     cfg,
 ) -> pd.DataFrame:
-    """Read THS board index data without a MySQL or TuShare dependency."""
+    """Read THS board index data from local fixtures or AkShare."""
     from .akshare_source import read_board_index_daily_from_akshare
 
     return _read_timing_frame(

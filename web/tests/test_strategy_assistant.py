@@ -49,7 +49,8 @@ def setup(monkeypatch, tmp_path):
             "resolved_config": {
                 "backtest": {"start_time": "20240101", "end_time": "20240131", "universe_prefixes": ["300", "301"]},
                 "portfolio": {"engine": "slot_broker", "max_positions": 3},
-                "mysql": {"password": "must-not-leak", "daily_fields": ["turnover_rate"]},
+                "panel": {"daily_fields": ["turnover_rate"]},
+                "tushare": {"token": "must-not-leak"},
                 "paths": {"signal_data": "/private/path"},
             },
         },
@@ -92,9 +93,9 @@ def test_context_pins_result_redacts_config_and_never_changes_current(setup):
     text = (root / "context/scope.json").read_text()
     assert "must-not-leak" not in text and "/private/path" not in text
     execution = json.loads((root / "context/run_config.json").read_text())
-    assert execution["mysql.daily_fields"] == ["turnover_rate"]
+    assert execution["panel.daily_fields"] == ["turnover_rate"]
     assert "must-not-leak" not in json.dumps(execution)
-    assert "mysql.daily_fields" not in chat["scope"]["config"]
+    assert "panel.daily_fields" not in chat["scope"]["config"]
     assert chat["scope"]["source_matches_run"] and chat["scope"]["config_origin"] == "recorded"
     assert chat["scope"]["config"]["portfolio.max_positions"] == 3
     (setup.directory / "strategy.py").write_text("VALUE = 2\n", encoding="utf-8")

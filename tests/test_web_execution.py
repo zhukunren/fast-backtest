@@ -155,7 +155,7 @@ def test_execute_web_backtest_v1_runtime_smoke_uses_offline_fixture(monkeypatch,
                 "strategy.module": "strategy_library.builtin.offline_smoke",
                 "backtest.start_time": "20250102",
                 "backtest.end_time": "20250331",
-                "mysql.daily_fields": (),
+                "panel.daily_fields": (),
             },
             stock_code_list=(OFFLINE_SMOKE_STOCK_CODE,),
         )
@@ -188,7 +188,7 @@ def test_execute_web_backtest_v1_runtime_exports_readable_web_artifacts(monkeypa
                 "strategy.module": "strategy_library.builtin.offline_smoke",
                 "backtest.start_time": "20250102",
                 "backtest.end_time": "20250331",
-                "mysql.daily_fields": (),
+                "panel.daily_fields": (),
             },
             stock_code_list=(OFFLINE_SMOKE_STOCK_CODE,),
         )

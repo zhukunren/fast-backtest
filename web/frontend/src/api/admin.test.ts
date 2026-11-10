@@ -4,6 +4,7 @@ import {
   AdminApiError,
   deleteStrategy,
   fetchAdminStatus,
+  fetchDataAnomalies,
   fetchMaintenanceStatus,
   renameStrategy,
   startDataUpdate,
@@ -43,6 +44,15 @@ describe('admin API', () => {
         Accept: 'application/json',
         'X-Web-Admin-Token': 'secret',
       },
+    })
+  })
+
+  it('requests a bounded anomaly page with administrator credentials', async () => {
+    const payload = { report_id: 'run-1', count: 21, offset: 20, limit: 20, status: 'completed', items: [] }
+    fetchMock.mockResolvedValueOnce(jsonResponse(payload))
+    await expect(fetchDataAnomalies('secret', 20, 20)).resolves.toEqual(payload)
+    expect(fetchMock).toHaveBeenCalledWith('/api/admin/data-anomalies?offset=20&limit=20', {
+      headers: { Accept: 'application/json', 'X-Web-Admin-Token': 'secret' },
     })
   })
 

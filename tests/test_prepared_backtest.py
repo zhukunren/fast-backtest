@@ -278,7 +278,7 @@ def offline_inputs(tmp_path):
         yield apply_config_overrides(
             get_config(reload=True),
             {
-                "mysql.daily_fields": (),
+                "panel.daily_fields": (),
                 "run.signal_available_at": "after_close",
                 "run.exec_buy_timing": "next_open",
                 "run.exec_sell_timing": "next_open",

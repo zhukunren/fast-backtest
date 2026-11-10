@@ -1,89 +1,67 @@
 # 快速开始指南
 
-## 5 分钟安装与运行
+Status: active
+Last verified: 2026-11-10
 
-### 1. 安装依赖
+在项目根目录执行以下命令。完整运行规则见 [项目手册](handbook.md)，当前目录入口见 [文档索引](README.md)。
+
+## 1. 安装与离线检查
+
+使用项目 Python 环境安装依赖：
 
 ```powershell
-pip install -r requirements.txt
+python -m pip install -r requirements.txt
+python tests/test_offline_smoke.py
 ```
 
-### 2. 验证安装
+离线 smoke 自带合成价格、股票资料与交易日历，不要求 TuShare token、MySQL 或真实行情。
+它验证安装和执行链，不能证明真实数据或策略绩效合格。
+
+## 2. 准备配置与本地行情
+
+先阅读 [配置参考](configuration/README.md)，在 `config/config.local.ini` 保存本机覆盖。
+日常回测从 `[panel] path` 指向的本地 Parquet 读取；同目录应有 `stock_basic.csv`、`trade_calendar.csv`。
+维护者可从 [数据接入说明](full/data_onboarding.md)使用按日在线采集全量重建本地 Parquet panel。
+按日在线重建的计划示例：
 
 ```powershell
-python tools/verify_changed.py
+python tools/update_panel_online.py --mode full --start-date 20240101 --end-date 20251231 --output data/panel_cache/stock_daily.parquet --dry-run
 ```
 
-### 3. 运行首次回测
+真实下载使用维护环境的 TuShare token；`--dry-run` 只输出计划。
+完整模式、字段、日期与低内存参数见 [工具说明](../tools/README.md#panel-重建与更新)。
+
+## 3. 运行已配置的回测
+
+确认策略、区间与行情配置后运行：
 
 ```powershell
-python -m backtest.cli --strategy codex_2024_now_ret400_win55_2x2 --period 2024-01-01:2024-12-31
+python main.py
 ```
 
-## 常用命令
+运行模式、组合引擎和支持限制见 [项目手册](handbook.md) 与 [执行政策](architecture/CURRENT_ARCHITECTURE.md#execution-policies)。
+指数与基准在没有本地 fixture 时可能通过 AkShare 联网；本地价格不代表全部请求都已离线。
 
-### 变更后验证
-
-```powershell
-# 影响感知验证（默认）
-python tools/verify_changed.py
-
-# 执行可自动化门禁
-python tools/verify_changed.py --execute
-```
-
-### 策略开发
+## 4. 使用 Web
 
 ```powershell
-# 策略模板验证（修改策略代码前必须运行）
-python tools/llm_authoring_gate.py
-
-# 回测指定策略
-python tools/codex_strategy.py backtest --name <策略名> --start 2020-01-01 --end 2024-12-31
-```
-
-### 性能检查
-
-```powershell
-# 快速性能诊断
-python tools/perf_smoke.py --quick
-
-# 热路径专项检查
-python tools/hotpath_smoke.py --quick
-```
-
-### Web 界面
-
-```powershell
-# 启动 Web 服务
 python -m web
-
-# 访问 http://localhost:8080
 ```
 
-## 下一步
+按启动日志显示的地址访问。部署、令牌、运行模式与维护台见 [Web 说明](../web/README.md)。
 
-- **架构概览：** `docs/architecture/CURRENT_ARCHITECTURE.md`
-- **变更工作流：** `docs/CHANGE_RECIPES.md`
-- **策略开发：** `docs/strategy_development/README.md`
-- **故障排查：** `docs/TROUBLESHOOTING.md`
-- **完整手册：** `docs/handbook.md`
+## 开发与验证
 
-## 常见问题
-
-### Q: 找不到数据文件？
-A: 首次使用需要生成 panel 数据：
 ```powershell
-python tools/build_panel_parquet.py --start 2020-01-01 --end 2024-12-31
+python tools/verify_changed.py
 ```
 
-### Q: 导入错误 ModuleNotFoundError？
-A: 确保在项目根目录运行，使用 `python -m` 形式：
-```powershell
-python -m backtest.cli ...
-```
+该命令默认只规划。需要执行已选本地验证时加 `--execute`；人工目标回测与 required CI 仍按输出完成。
+普通 generated 策略迭代使用本轮真实目标回测；模板、公共作者能力和作者资料修改须运行完整作者门禁。
+详细条件见 [验证指南](guides/VERIFICATION_GUIDE.md)，具体作者命令统一见 [策略作者入口](../strategies/templates/README.md)。
 
-### Q: 配置文件在哪里？
-A: `config/config.ini` - 完整配置参考见 `docs/configuration/README.md`
+## 常见入口
 
-更多问题见 `docs/TROUBLESHOOTING.md`
+- [故障排查](TROUBLESHOOTING.md)：导入、配置、数据、编码与符号链接权限。
+- [工具说明](../tools/README.md)：行情维护和诊断命令。
+- [测试指南](TESTING.md)：真实测试文件、pytest 标记与证据边界。

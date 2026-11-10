@@ -9,6 +9,7 @@ row policy, and fail-closed manifest checks.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
@@ -26,7 +27,6 @@ from .incomplete_ohlcv import (
     attach_incomplete_ohlcv_diagnostic,
 )
 from .local_source import _coerce_trade_date_series
-from .mysql_support import _quote_sql_identifier
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 BASE_PANEL_COLUMNS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume")
@@ -81,7 +81,8 @@ class PanelContract:
             key = name.casefold()
             if not name or key in seen:
                 continue
-            _quote_sql_identifier(name, kind="column")
+            if re.fullmatch(r"[A-Za-z0-9_]+", name) is None:
+                raise DataValidationError(f"非法 panel column: {name!r}")
             seen.add(key)
             out.append(name)
         return out

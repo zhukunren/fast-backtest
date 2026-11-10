@@ -146,11 +146,11 @@ main.py
 - `backtest/artifacts/`：frozen `ArtifactSpec` catalog、显式 `ArtifactSource`、release 隔离的
   generation staging/publish、完整性 reader 和 current 指针回切。
   行情快照与回测产物共用 `core.output_utils` 的原子 JSON 写入及原有规范字节编码。
-- `data/`：行情、交易日历、股票池和 panel 数据读取；`market_data.py` 保留稳定 reader facade，直接拥有配置、连接准备和读取编排，
+- `data/`：行情、交易日历、股票池和 panel 数据读取；`market_data.py` 保留 reader facade，直接拥有配置和读取编排，
   `panel_contract.py` 的 `PanelContract` 单一拥有 panel 请求规范化、stock/date/OHLCV 不变量和
   manifest fail-closed 校验，`market_panel.py` 只负责 Parquet IO、过滤和 preload 编排；
-  `market_data_mysql.py` 通过 frozen `_MysqlReadContext` 提供共享查询执行、异常转换和候选探测；
-  `market_data_frames.py` 拥有列与 query/frame 纯构造，`market_data_l2.py` 独立拥有 Parquet L2
+  `market_data.py` 从本地 CSV 或 Parquet panel 读取单股行情，列与 OHLCV 校验由共享 frame helper 维护；
+  `market_data_frames.py` 拥有列与 frame 纯构造，`market_data_l2.py` 独立拥有本地文件的 Parquet L2
   policy、窗口校验与缓存 IO。`core.panel_identity` 定义稳定 panel 数据身份，
   离线 fixture 和研究输入构造复用同一身份函数；
   `core.panel_snapshot` 负责 immutable version、`READY.json` 和 `current.json` 原子切换；
@@ -173,11 +173,11 @@ main.py
   复用 typed stores，但不拥有策略交易执行链。
 - `factor_runtime/`、`factor_library/`：因子定义、评价、配置合同和结构化结果；当前 Web 只读入口不开放
   evaluate 或交易组合实验。
-- `tools/`：验证、性能、数据维护和 CLI；应用层不依赖工具入口。数据更新的 MySQL schema、upsert、
-  连接池和 preflight 由 `tools/_support/update_data_storage.py` 拥有，缺口扫描与增量回补由
-  `tools/_support/update_data_gaps.py` 拥有，TuShare token pool、重试和区间拆分由
-  `tools/_support/update_data_client.py` 拥有，并维护扩展数据接口声明。`tools/update_data.py` 直接拥有
-  CLI 配置和逐标的编排；SQL 日期读取归属 storage，已移除 runner/runtime 的字段映射及全局状态回写桥。
+- `tools/`：验证、性能、数据维护和 CLI；应用层不依赖工具入口。
+  在线行情入口 `tools/update_panel_online.py` 直接编排全量、增量、字段修复和进度；
+  `panel_daily_sources`、`panel_daily_checkpoint`、`panel_daily_catalog`、`panel_daily_sink` 和
+  `panel_name_history` 分别拥有分页响应、查询断点、最新证券主表/日历、有界分桶合并及历史名称。
+  输出沿用单个可变 Parquet、manifest 与两个 CSV sidecar；现有快照和回测读取合同保持。
   论文 workflow 的历史结果随发布归档保存，当前研究工作线入口见 `tools/README.md`。
 
 <a id="session-execution-contract"></a>
@@ -550,16 +550,13 @@ SignalDecisionPipeline
   统一进入 `SignalBatch`、`SelectionBatch`、TopN 和 `DecisionBatch`。旧 worker、backend plan、
   `MarketDataView`、逐股收集器、通用 runtime/price cache adapter 和旧 panel runtime 已删除，并由
   `test_retired_panel_paths.py` 与 `test_web_strategy_panel_migration.py` 防止恢复。
-- 多策略外层调度与单次回测进程隔离：`tools/multi_strategy_backtest.py` 每个 target 启动一个子进程，
-  以 wall-clock timeout 管理其完整生命周期；timeout/Ctrl+C 在 Windows 通过 `taskkill /T /F`、在
-  POSIX 通过独立进程组终止整棵进程树。每项结束后增量 flush `summary.csv` 并原子替换
-  `checkpoint.json`，timeout 不阻断后续 target；默认传入 `ArtifactPolicy.NONE`。
+- 多策略批量入口 `tools/multi_strategy_backtest.py` 调度有界常驻 worker，每个 target 仍使用独立策略和账户。
+  timeout/Ctrl+C 清理所属进程树；结果逐项进入 SQLite 账本并追加摘要 CSV，schema-v2 checkpoint 只保存计数。
+  默认 `ArtifactPolicy.NONE`；共享范围仅限原始行情和索引，具体生命周期与恢复见[并行化指南](../parallelization.md)。
 - rolling allocator 由 `AllocationInputs`、`AllocationState`、`AllocationDiagnostics` 明确区分
   只读输入、slot/candidate 状态与计数；`AllocationTransitionOwner` 按原始候选顺序执行递延、约束、
   segment 写入和单 slot/单交易日迁移，`AllocationResultProjector` 统一投影 frame、诊断和约束摘要；
   facade 只准备输入/行情并编排进度。
-- MySQL SQLAlchemy engine pool 是显式进程级 cache：并发 miss 由组件锁保护，primary/fallback URL
-  alias 复用同一 pool，probe 失败立即 dispose，进程退出统一 shutdown；普通 session reset 不清 pool。
 
 ### 6.1 Panel 数据身份与冻结快照
 
@@ -611,6 +608,15 @@ slot/legacy processed-frame、ledger snapshot/fill，以及动态目标/实际�
 `portfolio_mode=target_weight` 和版本化 `dynamic_portfolio` 将目标、实际仓位、现金、偏离与拒单原因分开，
 不把目标表伪装成持仓表。实现模块保持单向依赖，
 不通过包级 compatibility re-export 暴露内部 helper。
+
+命令行大批量执行由 `tools/_support/strategy_batch_runner.py` 持有有限 worker 进程；
+`strategy_batch_ledger.py` 以任务行为单位持久化源码身份、状态和结果，schema-v2 checkpoint 只投影计数。
+`strategy_batch_worker.py` 从父进程管道接收冻结配置，每项通过既有 `prepare_backtest` / `run_prepared_backtest`
+执行独立策略与账户；不注入跨策略特征缓存。`data/batch_panel_inputs.py` 显式拥有只读行情映射及租约，
+经 `BacktestContext.market_inputs` 进入原 panel 准备边界，复用既有 `PanelHotStore`，标准配置仍为 parquet。
+无 PIT/声明式附加数据的输入可直接复用封存行情与目录注解；需要逐项对齐时复制原始输入，再走既有对齐与封存流程。
+映射留存受字节/数量预算约束，磁盘默认最多 16 种输入视图，额外形状仍通过 canonical Parquet reader 执行。
+这些资源只覆盖受信本地批量任务，不能替代 Web 任意代码隔离或改变作者公式所有权。
 
 策略库元数据与运行时边界分别由以下 owner 管理：`web/library_metadata_contract.py` 负责本地源码
 identity、目录边界和描述 manifest 的 schema/hash 校验；`web/library_metadata.py` 保留目录级 facade，
@@ -822,8 +828,9 @@ FeatureGraph 编译器和日期分块执行器，资格掩码随分块传递。�
 `backtest.artifacts` 按公开名称加载实际实现。读取产物政策不会连带加载发布、保留清理和输出锁模块；
 公开导出仍由原模块拥有，运行时导入预算保持原有上限。
 
-标准 `PanelConfig` 只接受 `parquet`。hot store 保留为程序化实验，调用方必须显式提供 `source="hot"`
-和 `hot_root`，不通过标准 CLI/Web 配置启用。PIT 快照的数据身份与可用时间校验仍是正式数据合同；
+标准 `PanelConfig` 只接受 `parquet`。底层 hot reader 仍须显式提供 `source="hot"` 和 `hot_root`；
+本地批量 CLI 通过显式 `BatchPanelInputs` 使用同一映射存储，不增加 hot 配置值。Web 保留原数据路径。
+PIT 快照的数据身份与可用时间校验仍是正式数据合同；
 策略级 auxiliary/reference 注入及 position policy 的声明合同不代表标准 session 已接通，能力目录和
 preflight 继续明确其运行时可用性，不能静默忽略声明。
 

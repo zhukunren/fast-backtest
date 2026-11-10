@@ -93,7 +93,7 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
             from strategies.api import load_strategy_descriptor
             from tests_support.backtest_execution import compute_test_backtest
 
-            cfg = apply_config_overrides(get_config(reload=True), {"mysql.daily_fields": ()})
+            cfg = apply_config_overrides(get_config(reload=True), {"panel.daily_fields": ()})
             descriptor = load_strategy_descriptor(cfg.strategy.module)
 
             def _build_single_signals(frame: pd.DataFrame) -> pd.DataFrame:

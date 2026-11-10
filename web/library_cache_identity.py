@@ -100,10 +100,10 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
     static["environment_fingerprint"] = compute_env_fingerprint()
     if "panel.source" in strat_cfg:
         static["panel"] = {"source": str(strat_cfg.get("panel.source") or "").strip()}
-    if "mysql.daily_fields" in strat_cfg:
-        static.setdefault("mysql", {})["daily_fields"] = _split_csv_text(strat_cfg.get("mysql.daily_fields"))
-    if "mysql.etf_db" in strat_cfg:
-        static.setdefault("mysql", {})["etf_db"] = str(strat_cfg.get("mysql.etf_db") or "").strip()
+    if "panel.daily_fields" in strat_cfg:
+        static.setdefault("panel", {})["daily_fields"] = _split_csv_text(strat_cfg.get("panel.daily_fields"))
+    if "panel.price_adjustment" in strat_cfg:
+        static.setdefault("panel", {})["price_adjustment"] = str(strat_cfg["panel.price_adjustment"]).strip()
 
     fixed_rebalance_keys = (
         "target_weights",

@@ -25,7 +25,7 @@ _CHILD = textwrap.dedent("""
     from tests_support.backtest_execution import compute_test_backtest
     from tools._support.rewrite_acceptance_projection import financial_digest_from_result
 
-    cfg = apply_config_overrides(get_config(reload=True), {"mysql.daily_fields": (), "run.run_mode": "curve"})
+    cfg = apply_config_overrides(get_config(reload=True), {"panel.daily_fields": (), "run.run_mode": "curve"})
     descriptor = load_strategy_descriptor(cfg.strategy.module)
     # The fixture has 252 rows. Its memory use is bounded independently of
     # host memory pressure, so exercise the requested worker count in CI.

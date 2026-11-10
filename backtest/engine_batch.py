@@ -115,6 +115,7 @@ def _prepare_panel_batch(start_time: str, end_time: str, *, requires_signals: bo
         source=source,
         profile_timing=profile_timing,
         timings=timings,
+        market_inputs=getattr(ctx, "market_inputs", None),
     )
     ctx.check_cancelled()
     execution_cache = getattr(ctx, "execution_cache", None)

@@ -323,7 +323,7 @@ factor_library/
 - [因子库 README](../factor_library/README.md)
 - [因子运行时文档](../factor_runtime/README.md)
 - [模板使用指南](../factor_library/templates/README.md)
-- [增强总结](./factor_research_enhancement_summary.md)
+- [项目文档索引](README.md)
 - [完整架构文档](./architecture/CURRENT_ARCHITECTURE.md)
 
 ## 常见问题

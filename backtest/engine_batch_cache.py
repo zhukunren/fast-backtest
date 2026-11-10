@@ -109,6 +109,7 @@ def build_node_cache_identity(
                 else None
             ),
             "universe_resolution": _cache_payload(getattr(ctx, "universe_resolution", None)),
+            "price_adjustment": getattr(getattr(ctx.cfg, "panel", None), "price_adjustment", "none"),
         }
     )
     return _node_cache_identity_from_snapshot(

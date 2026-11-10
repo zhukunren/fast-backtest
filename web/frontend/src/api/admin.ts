@@ -25,6 +25,7 @@ export interface MaintenanceProgress {
   failed?: boolean
   cancelled?: boolean
   latest_trade_date?: string | null
+  data_anomalies?: DataAnomalySummary
   data_log?: { stdout: string; stderr: string }
   data_progress?: {
     stage: string
@@ -36,6 +37,32 @@ export interface MaintenanceProgress {
     downloaded_rows?: number
   }
   results?: MaintenanceTaskResult[]
+}
+
+export interface DataAnomalySummary {
+  report_id: string
+  count: number
+  status: 'none' | 'running' | 'completed' | 'failed' | 'cancelled'
+  updated_at?: string | null
+  started_at?: string | null
+  error?: string
+}
+
+export interface DataAnomaly {
+  stock_code: string
+  trade_date: string
+  open: number
+  high: number
+  low: number
+  close: number
+  volume_lots: number
+  issue: string
+}
+
+export interface DataAnomalyPage extends DataAnomalySummary {
+  offset: number
+  limit: number
+  items: DataAnomaly[]
 }
 
 export interface RepositoryStatus {
@@ -206,6 +233,10 @@ export function fetchAdminStatus(token: string): Promise<AdminStatusResponse> {
 
 export function fetchMaintenanceStatus(token: string): Promise<MaintenanceProgress> {
   return getAdminJson<MaintenanceProgress>('/api/admin/task/status', token)
+}
+
+export function fetchDataAnomalies(token: string, offset = 0, limit = 20): Promise<DataAnomalyPage> {
+  return getAdminJson<DataAnomalyPage>(`/api/admin/data-anomalies?offset=${offset}&limit=${limit}`, token)
 }
 
 export function startDataUpdate(payload: DataUpdatePayload, token: string): Promise<MaintenanceStartResponse> {

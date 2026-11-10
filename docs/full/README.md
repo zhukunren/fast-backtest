@@ -15,7 +15,7 @@ The workspace provides:
 - `app`, `backtest`, `core`, `data`, `trading`, and `runtime_lifecycle`
 - `strategy_library/builtin`, `strategy_library/custom`,
   `strategy_library/validated`, and explicit generated-strategy experiments
-- local catalog/calendar, AkShare index, MySQL builder, and Parquet panel adapters
+- local catalog/calendar, AkShare index, online daily collection, and Parquet panels
 - multi-strategy backtests and performance tools under `tools/`
 
 ## Setup
@@ -51,7 +51,6 @@ Maintainers who rebuild market data provide credentials through environment
 variables, not committed files; normal runtime users do not need them:
 
 ```powershell
-$env:MYSQL_PASSWORD = "..."
 $env:TUSHARE_TOKEN = "..."
 ```
 

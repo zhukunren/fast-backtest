@@ -1,0 +1,265 @@
+"""Explicit, bounded raw-market inputs for serial resident batch workers.
+
+Only Parquet columns and their positional indexes are shared. Author functions,
+features, signals and account state never enter this store. The batch owns the
+store and must discard each run's result before starting the next run.
+"""
+
+from __future__ import annotations
+
+from collections import OrderedDict
+from contextlib import contextmanager
+from pathlib import Path
+from types import MappingProxyType
+from typing import Any
+
+import pandas as pd
+
+from core.caching.price_frame import normalize_price_cache_code
+from core.exceptions import DataValidationError
+from core.output_lock import output_run_lock
+from core.panel_native import PricePanel
+from core.research_identity import stable_hash
+from data.catalog_paths import resolve_stock_basic_path, resolve_trade_calendar_path
+from data.market_panel import _resolve_panel_path
+from data.panel_contract import PANEL_CONTRACT
+from data.panel_hot_store import PanelHotStore, PanelHotStoreError
+from data.panel_hot_store_support import _panel_to_frame
+from data.price_adjustment import adjustment_read_columns, price_adjustment_mode
+
+
+def market_input_files(cfg) -> tuple[Path, ...]:
+    """Enumerate the actual data bundle once, including partitioned inputs."""
+    panel = _resolve_panel_path(cfg.panel.path, cfg=cfg)
+    paths = [
+        PANEL_CONTRACT.manifest_path(panel),
+        resolve_stock_basic_path(cfg=cfg),
+        resolve_trade_calendar_path(cfg=cfg),
+    ]
+    if panel.is_dir():
+        paths.append(panel)
+        paths.extend(sorted(panel.rglob("*"), key=lambda p: str(p).casefold()))
+    else:
+        paths.append(panel)
+    configured = Path(cfg.panel.path)
+    if not configured.is_absolute():
+        configured = Path(cfg.paths.repo_root) / configured
+    if configured.is_dir() and (configured / "current.json").is_file():
+        paths.append(configured / "current.json")
+    return tuple(sorted({p.resolve() for p in paths}, key=lambda p: str(p).casefold()))
+
+
+def market_input_stamp(paths: tuple[Path, ...]) -> tuple[tuple[str, int, int, int], ...]:
+    try:
+        return tuple((str(p), s.st_size, s.st_mtime_ns, s.st_ctime_ns) for p in paths for s in (p.stat(),))
+    except OSError as exc:
+        raise DataValidationError(f"batch market input is unavailable: {exc}") from exc
+
+
+class BatchPanelInputs:
+    """Run-scoped borrowed market arrays with a bounded set of retained leases."""
+
+    def __init__(
+        self, root: Path, *, cfg, max_bytes: int = 512 * 1024**2, max_views: int = 4, max_disk_views: int = 16
+    ):
+        if max_bytes < 1 or max_views < 1 or max_disk_views < 1:
+            raise ValueError("batch panel limits must be positive")
+        self.store = PanelHotStore(root)
+        self.panel_path = _resolve_panel_path(cfg.panel.path, cfg=cfg)
+        self.files = market_input_files(cfg)
+        self.stamp = market_input_stamp(self.files)
+        self.max_bytes = int(max_bytes)
+        self.max_views = int(max_views)
+        self.max_disk_views = int(max_disk_views)
+        self._leases: OrderedDict[str, tuple[Any, int]] = OrderedDict()
+        self._temporary: list[Any] = []
+        self._active = False
+        self._closed = False
+        self._stock_basic = None
+        self._mappable_columns: set[str] | None = None
+        self._annotations: dict[int, tuple[str, PricePanel]] = {}
+        self.hits = 0
+        self.misses = 0
+        self.uncached_views = 0
+
+    def check_inputs(self) -> None:
+        if self._closed:
+            raise RuntimeError("batch panel inputs are closed")
+        if market_input_stamp(self.files) != self.stamp:
+            raise DataValidationError("batch market inputs changed; start a new batch for the new data version")
+
+    @contextmanager
+    def run_scope(self):
+        if self._active:
+            raise RuntimeError("batch panel inputs require serial run scopes")
+        self.check_inputs()
+        self._active = True
+        try:
+            yield self
+            self.check_inputs()
+        finally:
+            self._active = False
+            for lease in self._temporary:
+                lease.close()
+            self._temporary.clear()
+
+    def load(self, *, cfg, stock_codes, start_date, end_date, columns):
+        if not self._active:
+            raise RuntimeError("borrowed batch panel inputs require an active run scope")
+        self.check_inputs()
+        if _resolve_panel_path(cfg.panel.path, cfg=cfg) != self.panel_path:
+            raise DataValidationError("batch panel source differs from the pinned input bundle")
+        requested = adjustment_read_columns(PANEL_CONTRACT.normalize_requested_columns(columns), cfg=cfg)
+        if self._mappable_columns is None:
+            import pyarrow as pa
+            import pyarrow.dataset as ds
+
+            schema = ds.dataset(str(self.panel_path), format="parquet", partitioning="hive").schema
+            self._mappable_columns = {"stock_code", "trade_date", "volume"}
+            self._mappable_columns.update(
+                field.name
+                for field in schema
+                if pa.types.is_integer(field.type)
+                or pa.types.is_floating(field.type)
+                or pa.types.is_boolean(field.type)
+                or pa.types.is_timestamp(field.type)
+                or pa.types.is_date(field.type)
+            )
+        if set(requested).difference(self._mappable_columns):
+            # The existing hot codec encodes nullable object strings as text.
+            # Preserve arbitrary author-visible values/dtypes by using the
+            # authoritative reader for those schemas instead of changing nulls.
+            return self._read_uncached(cfg, stock_codes, start_date, end_date, requested)
+        key = stable_hash(
+            {
+                "path": str(_resolve_panel_path(cfg.panel.path, cfg=cfg)),
+                "codes": PANEL_CONTRACT.clean_stock_codes(stock_codes),
+                "start": start_date,
+                "end": end_date,
+                "columns": requested,
+                "incomplete_ohlcv_policy": cfg.panel.incomplete_ohlcv_policy,
+                "price_adjustment": price_adjustment_mode(cfg),
+            }
+        )
+        if key in self._leases:
+            self.hits += 1
+            self._leases.move_to_end(key)
+            return self._leases[key][0].panel
+        self.misses += 1
+        # A shared output-root lock also protects the first conversion from
+        # simultaneous publishers in different worker processes.
+        lease = None
+        with output_run_lock(self.store.root, purpose="batch_market_inputs"):
+            full = (
+                len(sorted(self.store.views_root.glob("*/current.json"), key=lambda p: str(p).casefold()))
+                >= self.max_disk_views
+            )
+            try:
+                lease = self.store.open(
+                    _resolve_panel_path(cfg.panel.path, cfg=cfg),
+                    cfg=cfg,
+                    stock_codes=stock_codes,
+                    start_date=start_date,
+                    end_date=end_date,
+                    columns=requested,
+                    build=not full,
+                    window_key={"incomplete_ohlcv_policy": cfg.panel.incomplete_ohlcv_policy},
+                )
+            except PanelHotStoreError as exc:
+                if not full or "panel hot view is not available:" not in str(exc):
+                    raise
+        if lease is None:
+            return self._read_uncached(cfg, stock_codes, start_date, end_date, requested)
+        try:
+            self.check_inputs()
+        except BaseException:
+            lease.close()
+            raise
+        size = sum(int(item["file_size_bytes"]) for item in lease.snapshot.manifest["arrays"].values())
+        if size > self.max_bytes:
+            self._temporary.append(lease)
+            return lease.panel
+        while self._leases and (
+            len(self._leases) >= self.max_views
+            or sum(size_ for _, size_ in self._leases.values()) + size > self.max_bytes
+        ):
+            _, (old, _) = self._leases.popitem(last=False)
+            self._annotations.pop(id(old.panel), None)
+            old.close()
+        self._leases[key] = (lease, size)
+        return lease.panel
+
+    def _read_uncached(self, cfg, stock_codes, start_date, end_date, columns):
+        from data.market_panel import read_price_panel
+
+        self.uncached_views += 1
+        return PricePanel.from_frame(
+            read_price_panel(stock_codes, cfg=cfg, start_date=start_date, end_date=end_date, columns=columns)
+        )
+
+    def stock_basic(self, *, cfg):
+        self.check_inputs()
+        if self._stock_basic is None:
+            from data import get_all_stocks
+
+            self._stock_basic = get_all_stocks(cfg=cfg)
+        return self._stock_basic
+
+    def annotate(self, panel, *, cfg, industry_map):
+        """Reuse source-catalog annotations; never retain strategy-derived columns."""
+        identity = stable_hash(industry_map)
+        cached = self._annotations.get(id(panel))
+        if cached is not None and cached[0] == identity:
+            return cached[1]
+        columns = dict(panel.columns)
+        codes = pd.Series(panel.stock_code_by_row)
+        if "stock_name" not in columns:
+            catalog = self.stock_basic(cfg=cfg)
+            if "stock_name" in catalog.columns:
+                names = catalog.assign(stock_code=catalog["stock_code"].map(normalize_price_cache_code))
+                lookup = names.drop_duplicates("stock_code").set_index("stock_code")["stock_name"]
+                columns["stock_name"] = codes.map(lookup).to_numpy()
+        if industry_map is not None and "industry" not in columns:
+            columns["industry"] = codes.map(industry_map).to_numpy()
+        annotation_bytes = sum(
+            int(pd.Series(columns[name]).memory_usage(deep=True)) for name in set(columns).difference(panel.columns)
+        )
+        for name in set(columns).difference(panel.columns):
+            columns[name].setflags(write=False)
+        result = PricePanel(
+            index=panel.index, stock_code_by_row=panel.stock_code_by_row, columns=MappingProxyType(columns)
+        )
+        # Retain at most one annotation variant per retained raw view. Include
+        # object payloads in admission rather than counting only pointer arrays.
+        for key, (lease, size) in self._leases.items():
+            if lease.panel is panel:
+                if sum(amount for _, amount in self._leases.values()) + annotation_bytes <= self.max_bytes:
+                    self._leases[key] = (lease, size + annotation_bytes)
+                    self._annotations[id(panel)] = (identity, result)
+                break
+        return result
+
+    @staticmethod
+    def frame(panel):
+        """Detach only when this strategy needs data alignment or annotations."""
+        return _panel_to_frame(panel, list(panel.columns)).copy(deep=True)
+
+    def stats(self) -> dict[str, int]:
+        return {
+            "hits": self.hits,
+            "misses": self.misses,
+            "views": len(self._leases),
+            "mapped_bytes": sum(size for _, size in self._leases.values()),
+            "uncached_views": self.uncached_views,
+        }
+
+    def close(self) -> None:
+        if self._active:
+            raise RuntimeError("cannot close batch panel inputs during a run")
+        for lease, _ in self._leases.values():
+            lease.close()
+        self._leases.clear()
+        self._annotations.clear()
+        self._stock_basic = None
+        self.store.close()
+        self._closed = True

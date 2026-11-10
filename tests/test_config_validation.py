@@ -41,7 +41,6 @@ def _make_cfg():
             exec_shift_t1=False,
             exec_allow_intraday=False,
         ),
-        mysql=SimpleNamespace(driver="py mysql"),
         transaction_cost=SimpleNamespace(
             commission_rate=-0.1, stamp_duty_rate=0.0, slippage_bps=0.0, min_commission=-1.0, enable=False
         ),
@@ -86,7 +85,6 @@ def main():
     _assert_contains(errors, "trade_constraints limit pct must be non-negative")
     _assert_contains(errors, "run.topn_candidate_factor must be >= 1.0.")
 
-    _assert_contains(warnings, "mysql.driver contains whitespace")
     _assert_contains(warnings, "trade_constraints max_participation_rate")
 
     print("[OK] config_validation basic")
@@ -96,6 +94,27 @@ def test_validate_config_rejects_candidate_factor_below_one():
     cfg = _make_cfg()
     errors, _warnings = validate_config(cfg)
     _assert_contains(errors, "run.topn_candidate_factor must be >= 1.0.")
+
+
+@pytest.mark.parametrize("engine", ["legacy", "slot", "slot_broker", "broker", "fixed_rebalance", "target_weight"])
+@pytest.mark.parametrize("run_mode", ["curve", "single"])
+def test_adjusted_price_config_does_not_feed_synthetic_prices_into_cash_ledgers(engine, run_mode):
+    cfg = _make_cfg()
+    cfg.panel = SimpleNamespace(price_adjustment="hfq")
+    cfg.portfolio.engine = engine
+    cfg.run.run_mode = run_mode
+    errors, _ = validate_config(cfg)
+    errors = [value for value in errors if "price_adjustment" in value]
+    assert bool(errors) is (engine != "legacy" and run_mode != "single")
+
+
+def test_adjusted_price_config_rejects_raw_share_volume_capacity():
+    cfg = _make_cfg()
+    cfg.panel = SimpleNamespace(price_adjustment="hfq")
+    cfg.portfolio.engine = "legacy"
+    cfg.trade_constraints.enable_volume_limit = True
+    errors, _ = validate_config(cfg)
+    _assert_contains(errors, "price_adjustment=hfq requires trade_constraints.enable_volume_limit=0")
 
 
 @pytest.mark.parametrize("field_name", ["outer_workers", "kernel_threads"])
@@ -211,7 +230,6 @@ def test_validate_config_accepts_fixed_rebalance_engine():
     cfg.backtest.start_time = "2024-01-01"
     cfg.backtest.end_time = "2024-01-31"
     cfg.run.topn_candidate_factor = 1.0
-    cfg.mysql.driver = "pymysql"
     cfg.transaction_cost.commission_rate = 0.0003
     cfg.transaction_cost.min_commission = 0.0
     cfg.portfolio.engine = "fixed_rebalance"

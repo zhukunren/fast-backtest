@@ -37,21 +37,26 @@ python tools/verify_changed.py --execute
 
 ### 4. 额外门禁（如适用）
 
-**策略变更：**
+**模板、scaffold、公共作者 API、Codex 工具或作者资料变更：**
 ```powershell
 python tools/llm_authoring_gate.py
 ```
 
-**性能敏感：**
+普通 generated 策略迭代以本轮真实目标回测验证；无效回测不能保存为合格结果。
+作者门禁的完整覆盖不能用单个 compile 或单次回测替代。
+
+**框架或架构变更，以及触及热路径时：**
 ```powershell
 python tools/perf_smoke.py --quick
 python tools/hotpath_smoke.py --quick
 ```
 
+按规划器选择适用诊断；quick 仅检查命令与测量链，真实性能非回退仍由 canonical 协议证明。
+
 **前端变更：**
 ```powershell
 cd web/frontend
-npm test
+npm run test:unit
 npm run build
 ```
 
@@ -291,6 +296,8 @@ python tools/hotpath_smoke.py --quick
 ---
 
 ## 相关资源
+
+完整导航见 [项目索引](README.md)，真实测试入口及 Windows 环境见 [测试指南](TESTING.md)。
 
 - **快速开始：** `docs/QUICKSTART.md`
 - **故障排查：** `docs/TROUBLESHOOTING.md`

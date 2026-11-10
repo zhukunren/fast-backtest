@@ -214,10 +214,9 @@ def test_config_dependent_data_entrypoints_require_explicit_cfg():
     from data.market_data import (
         preload_ohlcv_frames,
         probe_ohlcv_availability,
-        read_daily_from_mysql,
-        read_ohlcv_from_mysql,
-        read_thsindex_daily_from_mysql,
-        read_thsindex_member_from_mysql,
+        read_daily,
+        read_ohlcv,
+        read_thsindex_daily,
     )
     from data.market_panel import (
         preload_panel_ohlcv_frames,
@@ -225,7 +224,6 @@ def test_config_dependent_data_entrypoints_require_explicit_cfg():
         read_price_panel,
         read_price_panel_from_parquet,
     )
-    from data.mysql_support import _get_mysql_engine, mysql_config_diagnostics
     from data.trade_calendar import compute_trade_date_offset, get_trade_calendar, get_trade_days_cached
     from data.universe_utils import get_all_stocks
 
@@ -233,16 +231,13 @@ def test_config_dependent_data_entrypoints_require_explicit_cfg():
         "backtest.reporting.benchmark.build_benchmark_curves_from_net_value_payload": build_benchmark_curves_from_net_value_payload,
         "data.market_data.preload_ohlcv_frames": preload_ohlcv_frames,
         "data.market_data.probe_ohlcv_availability": probe_ohlcv_availability,
-        "data.market_data.read_daily_from_mysql": read_daily_from_mysql,
-        "data.market_data.read_ohlcv_from_mysql": read_ohlcv_from_mysql,
-        "data.market_data.read_thsindex_daily_from_mysql": read_thsindex_daily_from_mysql,
-        "data.market_data.read_thsindex_member_from_mysql": read_thsindex_member_from_mysql,
+        "data.market_data.read_daily": read_daily,
+        "data.market_data.read_ohlcv": read_ohlcv,
+        "data.market_data.read_thsindex_daily": read_thsindex_daily,
         "data.market_panel.preload_panel_ohlcv_frames": preload_panel_ohlcv_frames,
         "data.market_panel.preload_panel_ohlcv_result": preload_panel_ohlcv_result,
         "data.market_panel.read_price_panel": read_price_panel,
         "data.market_panel.read_price_panel_from_parquet": read_price_panel_from_parquet,
-        "data.mysql_support._get_mysql_engine": _get_mysql_engine,
-        "data.mysql_support.mysql_config_diagnostics": mysql_config_diagnostics,
         "data.trade_calendar.compute_trade_date_offset": compute_trade_date_offset,
         "data.trade_calendar.get_trade_calendar": get_trade_calendar,
         "data.trade_calendar.get_trade_days_cached": get_trade_days_cached,

@@ -21,7 +21,6 @@ def test_config_package_reexports_model_symbols() -> None:
         "BacktestConfig",
         "DiagnosticsConfig",
         "FixedRebalanceConfig",
-        "MysqlConfig",
         "PanelConfig",
         "PathConfig",
         "PerformanceConfig",

@@ -46,7 +46,7 @@ python tools/codex_strategy.py fields --configured
 python tools/codex_strategy.py capabilities --runtime v1 --id <capability> --json
 ```
 
-`required_fields` 是研究审计元数据，不控制行情加载。策略需要基础 OHLCV 之外的字段时，应在 `STRATEGY_META["price_columns"]` 中声明运行时加载列，并在 `required_fields` 同步记录真实依赖；也可通过 `MYSQL_DAILY_FIELDS` 环境变量扩展全局读取字段。不要在策略模块里直接调用 `get_config()`。
+`required_fields` 是研究审计元数据，不控制行情加载。策略需要基础 OHLCV 之外的字段时，应在 `STRATEGY_META["price_columns"]` 中声明运行时加载列，并在 `required_fields` 同步记录真实依赖；也可通过 `PRICE_PANEL_DAILY_FIELDS` 环境变量扩展全局读取字段。不要在策略模块里直接调用 `get_config()`。
 
 ## AI 策略作者规则
 

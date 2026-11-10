@@ -48,6 +48,7 @@ from .panel_hot_store_support import (
     _view_identity,
     _write_json_atomic,
 )
+from .price_adjustment import adjustment_read_columns, apply_price_adjustment, price_adjustment_mode
 
 
 class PanelHotStoreBuildMixin:
@@ -77,7 +78,10 @@ class PanelHotStoreBuildMixin:
         build: bool = True,
     ) -> PanelHotLease:
         source_panel, _manifest_path, source_manifest, source = _source_identity(panel_path)
-        requested = _requested_columns(columns)
+        requested = adjustment_read_columns(_requested_columns(columns), cfg=cfg)
+        adjustment = price_adjustment_mode(cfg)
+        if adjustment != "none":
+            window_key = {"request": window_key, "price_adjustment": adjustment}
         codes = _normalise_stock_codes(stock_codes)
         pit = _normalise_pit_identity(pit_identity, cfg)
         sidecars = _normalise_sidecar_identity(sidecar_identity, source_manifest)
@@ -205,6 +209,7 @@ class PanelHotStoreBuildMixin:
                 frame, stock_codes=stock_codes, start_date=start_date, end_date=end_date
             )
             frame = frame.reset_index(drop=True)
+            frame = apply_price_adjustment(frame, cfg=cfg, copy_frame=False)
         if not isinstance(frame, pd.DataFrame):
             raise PanelHotStoreError("cold panel reader did not return a DataFrame")
         missing = sorted(set(columns) - set(frame.columns), key=str.casefold)

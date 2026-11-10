@@ -39,7 +39,6 @@ for key, value in {
     "CLEAR_ALL_TABLES": "0",
     "PRICE_L2_CACHE": "0",
     "PRICE_L2_WRITE": "0",
-    "PRICE_L2_MYSQL_MODE": "off",
     "PYTHONDONTWRITEBYTECODE": "1",
     # The acceptance worker executes a staged copy outside the selected
     # source root.  It is still isolated to this disposable subprocess; the

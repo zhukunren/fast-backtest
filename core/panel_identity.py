@@ -42,12 +42,12 @@ def _validate_manifest_schema(payload: Mapping[str, Any]) -> None:
         raise DataIdentityError(
             "panel manifest schema is unsupported for stable identity: "
             f"expected={PANEL_MANIFEST_SCHEMA_VERSION} actual={payload.get('schema_version')!r}; "
-            "rebuild the manifest with tools/build_panel_parquet.py"
+            "rebuild the manifest with tools/update_panel_online.py --mode full"
         )
     if not isinstance(payload.get("source_config"), Mapping):
         raise DataIdentityError(
             "panel manifest source_config is required for stable identity; "
-            "rebuild the manifest with tools/build_panel_parquet.py"
+            "rebuild the manifest with tools/update_panel_online.py --mode full"
         )
 
 
@@ -92,7 +92,7 @@ def validate_manifest_identity_contract(payload: Mapping[str, Any]) -> dict[str,
         if not isinstance(value, str) or not value.strip():
             raise DataIdentityError(
                 f"panel manifest {key} is required for stable identity; "
-                "rebuild the manifest with tools/build_panel_parquet.py"
+                "rebuild the manifest with tools/update_panel_online.py --mode full"
             )
     config = canonical_source_config(payload)
     if not config:

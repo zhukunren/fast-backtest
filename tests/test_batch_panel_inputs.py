@@ -1,0 +1,206 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
+from backtest.context import prepare_backtest
+from backtest.orchestration import run_prepared_backtest
+from config import apply_config_overrides, get_config
+from core.exceptions import DataValidationError
+from core.execution_policy import get_execution_policy
+from data.batch_panel_inputs import BatchPanelInputs
+from strategies.api import load_strategy_descriptor
+from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+
+
+@pytest.fixture
+def batch_inputs_config(tmp_path):
+    sample = tmp_path / "data"
+    materialize_offline_smoke_data(sample)
+    with offline_smoke_environment(sample, output_root=tmp_path / "run"):
+        yield apply_config_overrides(
+            get_config(reload=True),
+            {
+                "panel.daily_fields": (),
+                "run.exec_sell_timing": "next_open",
+                "run.exec_allow_after_hours_fixed_price_sell": False,
+            },
+        )
+
+
+@pytest.mark.parametrize("engine", ["legacy", "slot", "broker", "slot_broker", "target_weight"])
+def test_mapped_cold_and_warm_runs_preserve_financial_results(batch_inputs_config, tmp_path, engine):
+    overrides = {"portfolio.engine": engine}
+    if engine == "target_weight":
+        overrides["strategy.module"] = "strategy_library.builtin.target_weight_smoke"
+    cfg = apply_config_overrides(batch_inputs_config, overrides)
+
+    def compute(inputs=None):
+        descriptor = load_strategy_descriptor(cfg.strategy.module, reload_module=True)
+        prepared = prepare_backtest(
+            cfg=cfg,
+            spec=descriptor.spec,
+            execution_policy=get_execution_policy(cfg),
+            risk_cfg=descriptor.risk_control,
+            strategy=descriptor.strategy,
+            strategy_descriptor=descriptor,
+        )
+        return financial_digest_from_result(
+            run_prepared_backtest(prepared, run_id="batch-parity", market_inputs=inputs)
+        )
+
+    expected = compute()
+    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg)
+    try:
+        with inputs.run_scope():
+            assert compute(inputs) == expected
+        misses = inputs.misses
+        with inputs.run_scope():
+            assert compute(inputs) == expected
+        assert inputs.hits > 0 and inputs.misses == misses
+    finally:
+        inputs.close()
+
+
+def test_borrowed_inputs_are_readonly_and_mutation_invalidates_batch(batch_inputs_config, tmp_path):
+    cfg = batch_inputs_config
+    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg)
+    try:
+        with inputs.run_scope():
+            panel = inputs.load(
+                cfg=cfg,
+                stock_codes=["300001.SZ"],
+                start_date=cfg.backtest.start_time,
+                end_date=cfg.backtest.end_time,
+                columns=None,
+            )
+            assert isinstance(panel.columns["close"], np.ndarray)
+            assert not panel.columns["close"].flags.writeable
+            with pytest.raises(ValueError):
+                panel.columns["close"][0] = 999
+        calendar = next(path for path in inputs.files if path.name == "trade_calendar.csv")
+        calendar.write_bytes(calendar.read_bytes() + b"\n")
+        with pytest.raises(DataValidationError, match="inputs changed"):
+            with inputs.run_scope():
+                pytest.fail("changed input admitted")
+    finally:
+        inputs.close()
+
+
+def test_oversize_views_are_released_after_each_run(batch_inputs_config, tmp_path):
+    cfg = batch_inputs_config
+    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg, max_bytes=1)
+    try:
+        with inputs.run_scope():
+            inputs.load(
+                cfg=cfg,
+                stock_codes=["300001.SZ"],
+                start_date=cfg.backtest.start_time,
+                end_date=cfg.backtest.end_time,
+                columns=None,
+            )
+            assert inputs.stats()["views"] == 0
+            assert inputs._temporary
+        assert not inputs._temporary
+        assert not inputs.store._mapped
+    finally:
+        inputs.close()
+
+
+def test_disk_view_limit_uses_canonical_reader_for_new_shapes(batch_inputs_config, tmp_path):
+    cfg = batch_inputs_config
+    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg, max_disk_views=1)
+    try:
+        with inputs.run_scope():
+            inputs.load(
+                cfg=cfg,
+                stock_codes=["300001.SZ"],
+                start_date=cfg.backtest.start_time,
+                end_date=cfg.backtest.end_time,
+                columns=None,
+            )
+        with inputs.run_scope():
+            panel = inputs.load(
+                cfg=cfg, stock_codes=["300001.SZ"], start_date="20250201", end_date=cfg.backtest.end_time, columns=None
+            )
+            assert panel.row_count > 0
+        assert inputs.stats()["uncached_views"] == 1
+        assert len(list((tmp_path / "mapped" / "views").glob("*/current.json"))) == 1
+    finally:
+        inputs.close()
+
+
+def test_nullable_text_columns_keep_original_values(batch_inputs_config, tmp_path, monkeypatch):
+    from data.market_panel import read_price_panel
+
+    cfg = batch_inputs_config
+    frame = read_price_panel(["300001.SZ"], cfg=cfg)
+    frame["category"] = [None, "", *("A" for _ in range(len(frame) - 2))]
+    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg)
+    monkeypatch.setattr("data.market_panel.read_price_panel", lambda *args, **kwargs: frame)
+    try:
+        with inputs.run_scope():
+            panel = inputs.load(
+                cfg=cfg, stock_codes=["300001.SZ"], start_date=None, end_date=None, columns=["category"]
+            )
+            assert panel.columns["category"][0] is None
+            assert panel.columns["category"][1] == ""
+        assert inputs.stats()["uncached_views"] == 1
+        assert inputs.stats()["views"] == 0
+    finally:
+        inputs.close()
+
+
+@pytest.mark.parametrize("kind", ["auxiliary", "pit"])
+def test_per_strategy_data_alignment_detaches_mapped_inputs(batch_inputs_config, tmp_path, monkeypatch, kind):
+    from backtest.engine_batch_support import load_and_seal_panel
+
+    cfg = batch_inputs_config
+    advanced = SimpleNamespace(auxiliary_data=("fixture",) if kind == "auxiliary" else (), reference_series=())
+    monkeypatch.setattr(
+        "strategies.point_in_time.apply_declared_data_inputs",
+        lambda frame, *_: frame.assign(aux_value=np.arange(len(frame), dtype=float)),
+    )
+    pit = None
+    if kind == "pit":
+        pit = SimpleNamespace(
+            universe_provider=lambda: SimpleNamespace(
+                annotate_panel=lambda frame, **_: frame.assign(universe_eligible=np.ones(len(frame), dtype=bool))
+            )
+        )
+    kwargs = dict(
+        requested_codes=["300001.SZ"],
+        start_read=cfg.backtest.start_time,
+        end_read=cfg.backtest.end_time,
+        cfg=cfg,
+        spec=SimpleNamespace(price_columns=()),
+        descriptor=SimpleNamespace(advanced=advanced),
+        pit_snapshot=pit,
+        strategy_data_inputs=None,
+        stock_industry_map=None,
+        universe_df=None,
+        source="parquet",
+        profile_timing=False,
+    )
+    expected, _, _ = load_and_seal_panel(**kwargs, timings={})
+    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg)
+    try:
+        for _ in range(2):
+            with inputs.run_scope():
+                actual, _, _ = load_and_seal_panel(**kwargs, timings={}, market_inputs=inputs)
+                assert tuple(actual.columns) == tuple(expected.columns)
+                for name in actual.columns:
+                    np.testing.assert_array_equal(actual.columns[name], expected.columns[name])
+                raw = inputs.load(
+                    cfg=cfg,
+                    stock_codes=["300001.SZ"],
+                    start_date=cfg.backtest.start_time,
+                    end_date=cfg.backtest.end_time,
+                    columns=(),
+                )
+                assert "aux_value" not in raw.columns and "universe_eligible" not in raw.columns
+    finally:
+        inputs.close()

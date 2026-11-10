@@ -1,7 +1,7 @@
 # 模块所有权
 
 Status: active
-Last verified: 2026-11-06
+Last verified: 2026-11-10
 
 按实际入口和消费者划分产品主体与三个业务子系统。目录名不等于服务边界：
 `app/__init__.py::run_application` 是日线 CLI 入口，而 `app/backtest_session_service.py`
@@ -53,6 +53,15 @@ close/mark_price 政策独立；broker/分段评估共用加权统计。费用�
 - 稳定 Numba rolling、特征/信号缓存阶段、日期索引和按需特征计算仍保留。
 - 前端详情页面负责状态与交互，各 section 呈现已有计算结果；shell 直接使用实际页面组件，
   不再穿过三个仅转发 props 的包装页面。
+
+## 行情维护
+
+`tools.update_panel_online` 拥有逐交易日更新的 CLI、模式选择、并发与发布编排。
+`tools/_support/` 内的 `panel_daily_sources`、`panel_daily_checkpoint`、`panel_daily_catalog`、`panel_daily_sink`
+分别拥有分页、接口断点、主表/日历和有界排序合并；历史名称归属 `panel_name_history`，manifest 写出复用 `panel_online_io`。
+产物沿用可变 Parquet、manifest 和两个 CSV sidecar；最新主表不承担历史 PIT 资格证明。
+行情维护统一归 `tools.update_panel_online`；单股与批量行情均从本地 CSV/Parquet 读取。
+详细命令见 [工具说明](../../tools/README.md#panel-重建与更新)。
 
 ## 迁移与验证
 
@@ -122,7 +131,7 @@ CLI/Web 共享会话入口和三个业务之间的实现隔离；策略 lazy exp
 依赖测试按 inventory 将 quant_runtime 归为共享层，禁止反向业务依赖；仅 codex_contract 和
 codex_result_projection 消费 app.authoring_inputs。生成策略中三个未引用的旧私有共享助手已移除。
 验证 case 的执行、配置覆盖与结果序列化归入 `app.strategy_validation_service`，不再经过私有 runner 转发。
-行情列清洗、日期窗口与 L2 读取复用既有实现；local 的 CSV 新鲜度和 MySQL 的 stale/完整覆盖规则分别保留。
+行情列清洗、日期窗口与 L2 读取复用既有实现；保留 local CSV 新鲜度与来源对应的 L2 缓存校验。
 `backtest.reporting.fills_ledger` 拥有成交原始帧准备与遍历，ledger/Web 各自保留日期处理、字段精度、股数和费用政策。
 daily holdings 共用日汇总尾部与导出流水线；资产来源、初始资产、显式 None 覆盖和动态目标检查时点分别保留。
 批量策略回测共用结果持久化与完成管理；单 worker 仍同步执行，多 worker 仍受内存预算与子进程线程限制。

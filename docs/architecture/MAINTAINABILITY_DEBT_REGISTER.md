@@ -178,6 +178,9 @@ Flask 页面/策略/运维/启动编排以及 allocator 选样和 broker 买单�
 facade 保留缓存和 detail 读取。500 行存量进一步收紧为 `47 / 35,349`，复杂度保持
 `37 / excess 125 / max 26`，并由 catalog/持久化回归覆盖行为等价性。
 
+以下 WP-44 数据库维护拆分是历史证据记录。2026-11-10 后对应入口及残留 client/gap 工具已退役，
+当前行情维护归 `tools/update_panel_online.py`；下述路径、行数和阶段状态不作为当前实现清单。
+
 同日完成 WP-44 第一阶段：将 SQL/schema policy、upsert、连接池和 MySQL preflight 迁入
 `tools/_support/update_data_storage.py`，`tools/update_data.py` 降至 877 行，storage owner 为 427 行；
 500 行存量总行数收紧为 `47 / 35,105`，复杂度保持 `37 / excess 125 / max 26`。入口仍通过

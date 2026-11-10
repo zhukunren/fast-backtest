@@ -6,7 +6,7 @@ V1 只有两个并行层次，且一次运行只启用一个主并行轴：
 
 ```text
 多策略/多参数
-  主进程 Supervisor -> 独立 strategy subprocess
+  主进程 Supervisor -> 有界常驻 worker -> 独立策略/账户
 
 单策略大 Panel
   一个回测进程 -> StrategyPlan Feature DAG 的受控 kernel wave
@@ -18,25 +18,47 @@ V1 只有两个并行层次，且一次运行只启用一个主并行轴：
 
 ## 多策略并行
 
-`tools/multi_strategy_backtest.py` 由主进程直接创建和管理实际回测子进程：
-
-- 最多同时运行 `outer_workers` 个策略；
-- 每个策略拥有独立输出目录、超时和进程树；
-- 子进程完成后立即写入 `summary.csv` 和 `checkpoint.json`；
-- Windows 使用 `taskkill /PID <pid> /T /F`，POSIX 使用独立进程组；
-- 主进程持有全部活动子进程句柄，Ctrl+C 可以统一清理；
-- 子进程内强制 `KERNEL_THREADS=1`，不与 Panel 线程池嵌套；
-- 外层 worker 默认按每个子进程预留 2 GiB、主进程预留 1 GiB 的内存预算收敛；
-  可用 `OUTER_WORKER_MEMORY_RESERVE_MB` 覆盖单个子进程预留值，无法读取内存时降为顺序执行。
+`tools/multi_strategy_backtest.py` 使用固定数量的常驻 worker 执行独立策略。策略按 `casefold` 排序，
+配置只解析一次并经父进程管道传入；每项独立加载策略模块、计算特征和信号，并建立新的账户上下文。
+算子和计算函数保留在策略模块内，不建立跨策略公共算子或特征结果缓存。
 
 ```powershell
-python tools/multi_strategy_backtest.py --n-jobs 4
-python tools/multi_strategy_backtest.py --n-jobs 1
-python tools/multi_strategy_backtest.py --n-jobs -1
+# 默认在 output/tools/multi_strategy/batch_<run_id>/ 新建批次
+python tools/multi_strategy_backtest.py
+# 也可显式指定一个新的空目录
+python tools/multi_strategy_backtest.py --dir strategy_library/generated --output-dir output/tools/multi_strategy/batch_001 --workers 1
+# 中断或内存准入拒绝后恢复
+python tools/multi_strategy_backtest.py --dir strategy_library/generated --output-dir output/tools/multi_strategy/batch_001 --workers 1 --resume
+# 同批次重试失败及超时项
+python tools/multi_strategy_backtest.py --dir strategy_library/generated --output-dir output/tools/multi_strategy/batch_001 --resume --retry-failed
 ```
 
-策略列表按 `casefold` 排序。完成顺序只用于增量报告，不参与任何交易计算；checkpoint 会保留实际完成的
-结果和状态。短任务可能被 Python 启动和 Panel 读取成本主导，应优先使用 `outer_workers=1` 或较小并发数。
+- `batch.sqlite` 一次登记任务清单和源码 SHA-256，每个完成结果独立提交；不反复排序/序列化全部任务。
+- `summary.csv` 追加写摘要；恢复时从账本流式重建，修复上次中断造成的 CSV 缺项，不重复提交结果。
+- `checkpoint.json` 使用 schema 2，只含计数、身份、账本路径和状态，不再内嵌 targets/results。
+- `--resume` 拒绝不同配置、数据版本、运行时、依赖版本、策略源码或目标清单；运行中的未完成任务回到 pending。
+- 未指定输出目录时，每次自动新建 `output/tools/multi_strategy/batch_<run_id>/`，启动日志打印实际路径。
+  `--output-dir` 和 `MULTI_STRATEGY_OUTPUT_DIR` 指定的固定目录仍要求为空；已有账本或摘要不会被覆盖。
+  续跑必须指定已有批次目录（或通过上述环境变量指定）；旧版只有 CSV/checkpoint 的目录不支持 SQLite 续跑。
+  默认不保留明细，`--keep-artifacts` 显式保留。
+- 默认 `--worker-max-jobs 256`，任务数达到上限或任务失败后回收进程；策略模块引用、环境、工作目录和子进程在任务边界清理。
+- `--worker-memory-mb 6144` 是每 worker 的私有内存预算；准入保留主进程 1 GiB，以及已有 worker 尚未分配的预算。
+  无法读取内存或预算不足时不启动进程；`blocked_memory` 保留待办并返回 2，可在资源充足时恢复。
+- 内部 kernel、BLAS、NumExpr 和 Numba 线程固定为 1；外层 `--workers` 控制策略并发，不能以逻辑核心数替代内存预算。
+- 超时、私有内存超限和宿主内存压力会终止所属 worker 树；Ctrl+C 保存可恢复状态，返回 130。正常完成有失败项返回 1。
+- `--worker-max-jobs 1 --no-panel-reuse` 提供同引擎、同配置的无复用诊断路径，不改变交易规则。
+
+原始行情由 `BatchPanelInputs` 显式借用 `PanelHotStore` 的只读映射。同数据、字段、股票范围和日期窗口可
+复用基础列、位置索引和来源目录注解；不缓存作者派生列。无 PIT/附加数据时直接消费封存输入；需要注解或
+声明式数据对齐时先隔离本轮输入，再执行原对齐流程。配置继续使用 `panel.source=parquet`，无需修改 config.ini。
+额外文本、对象或其他不可直接映射的字段沿用原始读取路径，保留空值和 dtype，避免存储编码改变作者可见数据。
+
+每 worker 最多留存 4 个映射视图、512 MiB（且不超过 worker 预算的四分之一）；较大视图只在当前任务持有租约。
+磁盘默认最多保留 16 种输入视图，额外请求形状按原 Parquet 路径读取，避免策略数增加导致映射文件无限增长。
+不同进程通过同一派生目录共享只读文件，首次转换受进程锁保护。输入文件变化会拒绝继续当前批次。
+
+该 CLI 延续受信本地 Python 执行边界；Web 未受信策略仍使用其既有隔离执行。金融等价测试使用固定离线输入；
+quick 性能检查不构成百万任务吞吐或长窗口性能非回退证明。
 
 ## 单策略 Panel 并行
 
@@ -174,9 +196,9 @@ fixed-rebalance 使用 `decision -> snapshot`。两者不并行资金、持仓�
 先固定顺序结果，再测量并行配置：
 
 ```powershell
-python tools/profile_backtest.py --case mysql_real --stock-limit 200 --start-date 20240101 --end-date 20251231 --strategy-module strategy_library.validated.codex_2021_now_star_chinext_3x2
+python tools/profile_backtest.py --case panel_real --stock-limit 200 --start-date 20240101 --end-date 20251231 --strategy-module strategy_library.validated.codex_2021_now_star_chinext_3x2
 $env:KERNEL_THREADS = "2"
-python tools/profile_backtest.py --case mysql_real --stock-limit 200 --start-date 20240101 --end-date 20251231 --strategy-module strategy_library.validated.codex_2021_now_star_chinext_3x2
+python tools/profile_backtest.py --case panel_real --stock-limit 200 --start-date 20240101 --end-date 20251231 --strategy-module strategy_library.validated.codex_2021_now_star_chinext_3x2
 ```
 
 至少记录：

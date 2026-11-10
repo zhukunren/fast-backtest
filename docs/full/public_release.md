@@ -43,11 +43,10 @@ The required daily columns are `trade_date`, `stock_code`, `open`, `high`,
 `low`, `close`, and `volume`. Real or vendor data is not included in this
 repository; users are responsible for their provider agreement and schema.
 
-Maintainers may use MySQL prices and a TuShare token to build that bundle with
-`python tools/build_panel_parquet.py --verify`. Keep those credentials outside Git:
+Maintainers build that bundle with a TuShare token and
+`python tools/update_panel_online.py --mode full --verify`. Keep the token outside Git:
 
 ```powershell
-$env:MYSQL_PASSWORD = "..."
 $env:TUSHARE_TOKEN = "..."
 ```
 

@@ -7,7 +7,7 @@
 Web 策略库 **27 个策略回测结果不变、性能不下降** 即可接受；本地代码与完整门禁已收口，
 正式 Web27 资源证据仍待可用窗口后统一完成。
 本文取代旧 R0–R7 的执行顺序和收益闸门，不要求先达到 1.5x / 2.0x 加速再允许迁移。
-用户保留的 `Luna Reserve# V1 常驻增量计算运行时重构方案.md` 是历史设计备份，不修改、不作为并行活动计划。
+旧 R0–R7 设计备份已按用户 2026-11-10 的文档清理要求移出工作树，历史内容按 `docs/archive/README.md` 取回。
 当前实现事实仍以源码和 `CURRENT_ARCHITECTURE.md` 为准；本文标为“新增/目标”的接口尚不存在。
 
 ## 1. 给 Luna 的启动指令
@@ -336,7 +336,7 @@ python tools/rewrite_acceptance.py --web-protocol <web27_protocol.json> --baseli
 
 ### L14 — 完整作者 API、脚手架、工具和写作合同
 
-**文件**：`strategies/api.py`、`strategies/authoring/`、`strategies/authoring/skeletons/`、`strategies/templates/`、`strategies/static_check.py`、`tools/strategy_authoring/`、`tools/codex_strategy.py`。
+**文件**：`strategies/api.py`、`strategies/authoring/`、`strategies/authoring/skeletons/`、`strategies/templates/`、`strategies/static_check.py`、`tools/_support/`、`tools/codex_strategy.py`。
 
 1. rule/factor/panel 三种作者入口都 lower 到同一共享计划，保留作者表达能力；PARAMS/依赖、市场/择时/板块/额外字段/风控/目标权重去向明确。
 2. `scaffold/check/compile/explain/backtest/capabilities` 六个 canonical 命令同步版本化接口、明确错误和结构化输出，不能删掉命令掩盖迁移问题。
@@ -966,7 +966,7 @@ owner 真实性能：`NOT_MEASURED`。当前可用内存约 `0.27 GiB`，低于�
 满足后执行。L13 传输层未替代最终的 Windows 进程树/跨 CLI 正式验收，该项保留到 L21。
 
 下一步：L14；先读 `strategies/api.py`、`strategies/authoring/`、`strategies/templates/`、
-`strategies/static_check.py`、`tools/strategy_authoring/`、`tools/codex_strategy.py` 及作者
+`strategies/static_check.py`、`tools/_support/`、`tools/codex_strategy.py` 及作者
 专项测试，按现有合同补齐 rule/factor/panel 三 profile 和六命令闭环。
 
 ### L14 交接记录（2026-09-09）

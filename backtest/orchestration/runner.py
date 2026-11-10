@@ -282,6 +282,7 @@ def run_prepared_backtest(
     logger=None,
     run_id: str | None = None,
     board_member_cache=None,
+    market_inputs=None,
 ) -> RunResult:
     """Compute with fresh run state; output policy only selects in-memory report detail."""
     if not prepared.start_time or not prepared.end_time:
@@ -294,6 +295,7 @@ def run_prepared_backtest(
         logger=logger,
         run_id=run_id,
         board_member_cache=board_member_cache,
+        market_inputs=market_inputs,
     )
     orchestrator = BacktestOrchestrator(ctx=ctx, start_time=prepared.start_time, end_time=prepared.end_time)
     return orchestrator.run()

@@ -1,15 +1,14 @@
 """用途:
-- 以独立子进程并行回测多个策略模块，并把结果增量写入 `summary.csv` / `checkpoint.json`。
-- 默认扫描 `strategy_library/generated`；每个策略有独立 wall-clock timeout，超时后清理进程树并继续。
-- 支持多核并行执行（outer_workers > 1）或顺序执行（outer_workers = 1，用于调试）。
+- 使用常驻 worker 批量回测独立策略，复用只读行情，算子与账户状态逐策略独立。
+- 增量保存 batch.sqlite 和 summary.csv，使用固定大小的 checkpoint.json；支持 --resume。
+- 默认扫描 strategy_library/generated；执行超时、内存准入和受控 worker 回收。
 
 用法:
-- 回测默认目录：`python tools/multi_strategy_backtest.py`
-- 指定目录并保留中间产物：`python tools/multi_strategy_backtest.py --dir strategy_library/custom --keep-artifacts`
-- 指定输出目录：`python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/manual`
-- 指定单策略超时：`python tools/multi_strategy_backtest.py --timeout-sec 900`
-- 使用24个策略进程并行：`python tools/multi_strategy_backtest.py --workers 24`
-- 顺序执行（调试）：`python tools/multi_strategy_backtest.py --workers 1`"""
+- python tools/multi_strategy_backtest.py --dir strategy_library/generated --output-dir output/tools/multi_strategy/batch_001
+- python tools/multi_strategy_backtest.py --output-dir output/tools/multi_strategy/batch_001 --resume
+- python tools/multi_strategy_backtest.py --workers 2 --worker-memory-mb 6144 --worker-max-jobs 256
+- python tools/multi_strategy_backtest.py --worker-max-jobs 1 --no-panel-reuse
+"""
 
 from __future__ import annotations
 
@@ -130,6 +129,11 @@ class BatchCliOptions:
     targets: tuple[str, ...]
     timeout_sec: float
     outer_workers: int
+    resume: bool = False
+    retry_failed: bool = False
+    worker_max_jobs: int = 256
+    worker_memory_mb: int = 6144
+    no_panel_reuse: bool = False
 
 
 class _NullLogger:
@@ -604,6 +608,7 @@ def run_one(
     base_output: Path | None = None,
     cleanup_output: bool = True,
     runtime_options: BatchRuntimeOptions | None = None,
+    market_inputs=None,
 ) -> StrategyResult:
     _ = quiet_console
     t0 = time.time()
@@ -741,7 +746,9 @@ def run_one(
                             strategy_descriptor=descriptor,
                         )
                         control = RunControl()
-                        result = run_prepared_backtest(prepared, control=control, logger=logger, run_id=run_id)
+                        result = run_prepared_backtest(
+                            prepared, control=control, logger=logger, run_id=run_id, market_inputs=market_inputs
+                        )
                         if prepared.artifact_policy.writes_outputs:
                             result = project_run_result_artifacts(
                                 cfg=cfg,
@@ -1220,7 +1227,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--output-dir",
         default="",
-        help="汇总输出目录；默认取环境变量 `MULTI_STRATEGY_OUTPUT_DIR` 或 `output/tools/multi_strategy/`。",
+        help="批次输出目录；未指定时在 output/tools/multi_strategy 下自动新建批次子目录。环境变量 MULTI_STRATEGY_OUTPUT_DIR 可指定固定目录。",
     )
     parser.add_argument(
         "--timeout-sec",
@@ -1235,6 +1242,17 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="外层策略进程数；1=顺序执行（调试），>1=并行执行，-1=使用所有核心。默认读取 OUTER_WORKERS 环境变量或 1。",
     )
     keep_group = parser.add_mutually_exclusive_group()
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="恢复 --output-dir 指定的 batch.sqlite；要求配置、数据、源码与任务清单一致。",
+    )
+    parser.add_argument("--retry-failed", action="store_true", help="与 --resume 一起使用，重试失败及超时任务。")
+    parser.add_argument("--worker-max-jobs", type=int, default=256, help="每个常驻 worker 的最大任务数，默认 256。")
+    parser.add_argument("--worker-memory-mb", type=int, default=6144, help="每 worker 私有内存预算 MiB，默认 6144。")
+    parser.add_argument(
+        "--no-panel-reuse", action="store_true", help="诊断选项：每策略重新读取行情，保持相同金融语义。"
+    )
     keep_group.add_argument("--keep-artifacts", action="store_true", default=False, help="保留每个策略的中间产物目录。")
     keep_group.add_argument(
         "--no-keep-artifacts", action="store_true", default=False, help="强制清理每个策略的中间产物目录。"
@@ -1249,7 +1267,9 @@ def _parse_cli_options(argv: List[str]) -> BatchCliOptions:
     if output_dir is None and env_dir:
         output_dir = Path(env_dir)
     if output_dir is None:
-        output_dir = DEFAULT_BASE_OUTPUT
+        if ns.resume:
+            raise ValueError("--resume 需要 --output-dir <已有批次目录>，该目录内必须包含 batch.sqlite。")
+        output_dir = DEFAULT_BASE_OUTPUT / f"batch_{create_run_id()}"
 
     keep_artifacts = _bool_env("MULTI_STRATEGY_KEEP_ARTIFACTS", False)
     if ns.keep_artifacts:
@@ -1282,6 +1302,10 @@ def _parse_cli_options(argv: List[str]) -> BatchCliOptions:
     outer_workers = int(workers_raw)
     if outer_workers == 0 or outer_workers < -1:
         raise ValueError("--workers must be >= 1 or -1 (use all cores)")
+    if ns.worker_max_jobs < 1 or ns.worker_memory_mb < 256:
+        raise ValueError("--worker-max-jobs must be positive; --worker-memory-mb must be >= 256")
+    if ns.retry_failed and not ns.resume:
+        raise ValueError("--retry-failed requires --resume")
 
     return BatchCliOptions(
         output_dir=output_dir,
@@ -1290,6 +1314,11 @@ def _parse_cli_options(argv: List[str]) -> BatchCliOptions:
         targets=tuple(targets),
         timeout_sec=timeout_sec,
         outer_workers=outer_workers,
+        resume=ns.resume,
+        retry_failed=ns.retry_failed,
+        worker_max_jobs=ns.worker_max_jobs,
+        worker_memory_mb=ns.worker_memory_mb,
+        no_panel_reuse=ns.no_panel_reuse,
     )
 
 
@@ -1305,8 +1334,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             return 2
         return int(exc.code or 0)
     output_dir = _resolve_cli_path(cli.output_dir)
-    keep_artifacts = cli.keep_artifacts
-    work_output = _default_work_output(output_dir, keep_artifacts=keep_artifacts)
+    print(f"[BATCH] output_dir={output_dir.resolve()}", flush=True)
     strategy_dir = None if cli.strategy_dir is None else _resolve_cli_path(cli.strategy_dir)
     rest_args = list(cli.targets)
     if strategy_dir is not None:
@@ -1319,84 +1347,15 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("未找到可回测的策略模块")
         return 1
 
+    from tools._support.strategy_batch_runner import run_resident_batch
+
     try:
-        _validate_batch_output_dir(output_dir)
-    except ValueError as exc:
+        return run_resident_batch(cli, targets, output_dir)
+    except KeyboardInterrupt:
+        return 130
+    except Exception as exc:
         print(f"[ERROR] {exc}", file=sys.stderr)
         return 2
-
-    _cleanup_output_root(output_dir, keep_names=_batch_keep_names(keep_artifacts=keep_artifacts))
-    os.environ.pop("LOCAL_DATA_DIR", None)
-    os.environ.pop("SAMPLE_DATA_DIR", None)
-    base_cfg = get_config(reload=True)
-    base_errors, _warnings = validate_config(base_cfg, engine_catalog=ENGINE_REGISTRY)
-    if not base_errors:
-        try:
-            get_execution_policy(base_cfg)
-        except Exception as exc:
-            base_errors = [str(exc)]
-    runtime_options = _build_batch_runtime_options(base_cfg, keep_artifacts=keep_artifacts)
-    results: List[StrategyResult] = []
-    summary_path = output_dir / "summary.csv"
-    checkpoint_path = output_dir / "checkpoint.json"
-    child_result_dir = output_dir / "_child_results"
-    _write_batch_checkpoint(
-        checkpoint_path, targets=targets, results=results, status="running", timeout_sec=cli.timeout_sec
-    )
-    try:
-        with SummaryCsvWriter(output_dir) as summary_writer:
-            summary_path = summary_writer.path
-            if base_errors:
-                results = [
-                    StrategyResult(
-                        module=module,
-                        status="config_failed",
-                        duration=0.0,
-                        output_dir=work_output / _module_slug(module),
-                        engine=str(getattr(base_cfg.portfolio, "engine", "") or ""),
-                        transaction_cost_enabled=bool(getattr(base_cfg.transaction_cost, "enable", False)),
-                        error="; ".join(base_errors),
-                    )
-                    for module in targets
-                ]
-                summary_writer.write_many(results)
-                _write_batch_checkpoint(
-                    checkpoint_path,
-                    targets=targets,
-                    results=results,
-                    status="config_failed",
-                    timeout_sec=cli.timeout_sec,
-                )
-                print(summary_path)
-                return 1
-
-            results = _run_strategy_targets(
-                targets,
-                output_root=work_output,
-                keep_artifacts=keep_artifacts,
-                artifact_policy=runtime_options.artifact_policy,
-                timeout_sec=cli.timeout_sec,
-                result_dir=child_result_dir,
-                summary_writer=summary_writer,
-                checkpoint_path=checkpoint_path,
-                outer_workers=cli.outer_workers,
-            )
-        _write_batch_checkpoint(
-            checkpoint_path, targets=targets, results=results, status="completed", timeout_sec=cli.timeout_sec
-        )
-        _cleanup_output_root(output_dir, keep_names=_batch_keep_names(keep_artifacts=keep_artifacts))
-        print(summary_path)
-        return 0 if all(r.status in {"completed", "no_signal"} for r in results) else 1
-    except KeyboardInterrupt:
-        _terminate_active_processes()
-        _write_batch_checkpoint(
-            checkpoint_path, targets=targets, results=results, status="interrupted", timeout_sec=cli.timeout_sec
-        )
-        return 130
-    finally:
-        _terminate_active_processes()
-        if not keep_artifacts:
-            _remove_path(work_output)
 
 
 if __name__ == "__main__":

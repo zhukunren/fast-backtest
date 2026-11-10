@@ -95,14 +95,19 @@ def test_panel_cli_has_no_private_helper_mirroring() -> None:
     assert "_configure_runtime" not in source
     assert "_legacy_" not in source
     assert "panel_build_sources" not in source
-    assert "from tools._support.panel_build_runtime import main" in source
+    assert "from tools.update_panel_online import main" in source
 
 
-def test_update_data_tool_has_no_lazy_pro_compatibility_proxy() -> None:
-    source = (ROOT / "tools" / "update_data.py").read_text(encoding="utf-8")
-
-    assert "class _LazyPro" not in source
-    assert "pro = _LazyPro()" not in source
+def test_database_only_tools_are_retired() -> None:
+    for relative in (
+        "tools/update_data.py",
+        "tools/build_summary_table.py",
+        "tools/_support/update_data_storage.py",
+        "tools/_support/panel_build_runtime.py",
+        "data/mysql_support.py",
+        "data/market_data_mysql.py",
+    ):
+        assert not (ROOT / relative).exists()
 
 
 def test_quality_gate_sets_cannot_restore_skip_flags() -> None:

@@ -7,8 +7,8 @@ from __future__ import annotations
 import configparser
 import os
 
-from .loader_utils import pick_bool, pick_float, pick_int, pick_text, split_csv_items
-from .models import BacktestConfig, DiagnosticsConfig, MysqlConfig, TushareConfig
+from .loader_utils import pick_bool, pick_float, pick_int, pick_text
+from .models import BacktestConfig, DiagnosticsConfig, TushareConfig
 
 
 def _pick_section_text(
@@ -57,42 +57,6 @@ def _pick_section_float(
 ) -> float:
     return pick_float(
         parser, section, option, env=env, fallback=fallback, default=default, minimum=minimum, maximum=maximum
-    )
-
-
-def build_mysql(parser: configparser.ConfigParser) -> MysqlConfig:
-    password_env = _pick_section_text(
-        parser, "mysql", "password_env", fallback="MYSQL_PASSWORD", default="MYSQL_PASSWORD"
-    )
-    mysql_password = _pick_section_text(parser, "mysql", "password", env=password_env, fallback="", default="")
-
-    return MysqlConfig(
-        host=_pick_section_text(parser, "mysql", "host", env="MYSQL_HOST", fallback="localhost"),
-        port=_pick_section_int(parser, "mysql", "port", env="MYSQL_PORT", fallback="3306", default=3306),
-        user=_pick_section_text(parser, "mysql", "user", env="MYSQL_USER", fallback="root"),
-        password=mysql_password,
-        charset=_pick_section_text(parser, "mysql", "charset", env="MYSQL_CHARSET", fallback="utf8mb4"),
-        stock_db=_pick_section_text(parser, "mysql", "stock_db", fallback="stock_data"),
-        index_db=_pick_section_text(parser, "mysql", "index_db", fallback="index_data"),
-        etf_db=_pick_section_text(parser, "mysql", "etf_db", env="MYSQL_ETF_DB", fallback="etf_data"),
-        ths_index_db=_pick_section_text(
-            parser, "mysql", "ths_index_db", env="THS_INDEX_DB", fallback="ths_index_daily"
-        ),
-        ths_index_member_db=_pick_section_text(
-            parser, "mysql", "ths_index_member_db", env="THS_INDEX_MEMBER_DB", fallback="ths_index_member"
-        ),
-        driver=_pick_section_text(parser, "mysql", "driver", env="MYSQL_DRIVER", fallback="pymysql"),
-        daily_fields=split_csv_items(
-            _pick_section_text(parser, "mysql", "daily_fields", env="MYSQL_DAILY_FIELDS", fallback="", default="")
-        ),
-        allow_local_auth_fallback=_pick_section_bool(
-            parser,
-            "mysql",
-            "allow_local_auth_fallback",
-            env="MYSQL_ALLOW_LOCAL_AUTH_FALLBACK",
-            fallback="0",
-            default=False,
-        ),
     )
 
 
@@ -195,4 +159,4 @@ def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
     )
 
 
-__all__ = ["build_diagnostics", "build_mysql", "build_tushare"]
+__all__ = ["build_diagnostics", "build_tushare"]

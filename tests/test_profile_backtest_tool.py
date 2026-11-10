@@ -82,12 +82,12 @@ def test_profile_parquet_snapshot_stock_codes_come_from_manifest(tmp_path) -> No
         backtest=SimpleNamespace(exclude_bj=True, universe_prefixes=("00", "60")),
     )
 
-    stock_codes = profile_backtest._resolve_mysql_profile_stock_codes(cfg, raw_stock_codes="", stock_limit=1)
+    stock_codes = profile_backtest._resolve_panel_profile_stock_codes(cfg, raw_stock_codes="", stock_limit=1)
 
     assert stock_codes == ("000001.SZ",)
 
 
-def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monkeypatch) -> None:
+def test_profile_panel_real_uses_panel_stock_codes_and_enables_stage_timing(monkeypatch) -> None:
     import strategies.api
 
     context_module = import_module("backtest.context")
@@ -99,7 +99,6 @@ def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monk
         performance=SimpleNamespace(state_machine_jit=True, net_value_jit=True),
         panel=SimpleNamespace(source="parquet", path="data/panel_cache/stock_daily"),
         strategy=SimpleNamespace(module="strategy_library.generated.demo"),
-        mysql=SimpleNamespace(stock_db="stock_data_qfq"),
     )
 
     def _fake_apply_config_overrides(base_cfg, overrides):
@@ -109,7 +108,7 @@ def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monk
     monkeypatch.setattr(profile_backtest, "_warm_offline_smoke_imports", lambda: None)
     monkeypatch.setattr(
         profile_backtest,
-        "_resolve_mysql_profile_stock_codes",
+        "_resolve_panel_profile_stock_codes",
         lambda cfg, raw_stock_codes, stock_limit: ("300001.SZ", "300002.SZ"),
     )
     monkeypatch.setitem(
@@ -155,7 +154,7 @@ def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monk
         sys.modules, "backtest.orchestration", SimpleNamespace(run_prepared_backtest=_fake_run_backtest)
     )
 
-    payload = profile_backtest._profile_mysql_real(
+    payload = profile_backtest._profile_panel_real(
         {
             "stock_limit": "2",
             "stock_codes": "",
@@ -176,7 +175,7 @@ def test_profile_mysql_real_uses_panel_stock_codes_and_enables_stage_timing(monk
     assert calls["prepare_kwargs"]["stock_code_list"] == ("300001.SZ", "300002.SZ")
     assert calls["prepare_kwargs"]["strategy_descriptor"] is descriptor
     assert calls["prepare_kwargs"]["strategy"] is descriptor.strategy
-    assert calls["run_kwargs"] == {"run_id": "profile_mysql_real"}
-    assert payload["case"] == "mysql_real"
+    assert calls["run_kwargs"] == {"run_id": "profile_panel_real"}
+    assert payload["case"] == "panel_real"
     assert payload["stock_count"] == 2
     assert payload["stage_timings_sec"] == {"backtest_all_stocks": 0.2}

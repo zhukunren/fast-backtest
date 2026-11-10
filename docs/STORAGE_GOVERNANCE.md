@@ -64,7 +64,7 @@ tools/             2.7 MB  (226 files) - 正常，源码目录
 **性质**: 论文投稿所需的可复现实验证据，高价值资产
 
 **当前规则**:
-- `cleanup_cache.ps1` 和 `output_gc.py` **明确不处理**此类数据
+- `tools/cleanup_cache.ps1` 和 `output_gc.py` **明确不处理**此类数据
 - 已纳入 `.gitignore`
 
 **治理方案**:
@@ -142,7 +142,7 @@ Remove-Item .tmp\jshs\mark_to_market_refactor -Recurse -Force
 - `JSHS_CACHE_ROOT` (cache 覆盖根)
 - 仓库内 `__pycache__`, `.pytest_cache`, 等
 
-**现有工具**: `cleanup_cache.ps1` → `output_gc.py`
+**现有工具**: `tools/cleanup_cache.ps1` → `output_gc.py`
 
 **默认规则**:
 - 7 天未修改的 pytest 工作区、formal worktrees
@@ -153,10 +153,10 @@ Remove-Item .tmp\jshs\mark_to_market_refactor -Recurse -Force
 
 ```powershell
 # Dry-run 查看计划
-.\cleanup_cache.ps1
+.\tools\cleanup_cache.ps1
 
 # 实际执行
-.\cleanup_cache.ps1 -DryRun:$false
+.\tools\cleanup_cache.ps1 -DryRun:$false
 ```
 
 ---
@@ -196,7 +196,7 @@ Get-ChildItem .tmp -Directory | Where-Object {
 
 ```powershell
 # 每周一运行
-.\cleanup_cache.ps1 -DryRun:$false
+.\tools\cleanup_cache.ps1 -DryRun:$false
 ```
 
 ### 季度维护（研究证据）
@@ -266,7 +266,7 @@ output/
 
 ## 工具索引
 
-- **自动 GC**: `cleanup_cache.ps1` / `tools/output_gc.py`
+- **自动 GC**: `tools/cleanup_cache.ps1` / `tools/output_gc.py`
 - **路径查询**: `python tools/output_gc.py paths`
 - **手工归档**: 见上文季度维护脚本
 - **存储监控**: `tools/system_health_check.py` (待实现)

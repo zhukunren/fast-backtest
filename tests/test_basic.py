@@ -73,7 +73,7 @@ def _with_local_test_env():
 def _get_local_test_cfg():
     from config import apply_config_overrides, get_config
 
-    return apply_config_overrides(get_config(reload=True), {"mysql.daily_fields": ()})
+    return apply_config_overrides(get_config(reload=True), {"panel.daily_fields": ()})
 
 
 def test_imports() -> None:
@@ -83,7 +83,7 @@ def test_imports() -> None:
     from backtest.orchestration import run_prepared_backtest  # noqa: F401
     from backtest.panel_native import PricePanel, SelectionBatch  # noqa: F401
     from config import get_config  # noqa: F401
-    from data import get_all_stocks, read_ohlcv_from_mysql, select_time  # noqa: F401
+    from data import get_all_stocks, read_ohlcv, select_time  # noqa: F401
     from strategies.api import BaseStrategy, load_strategy  # noqa: F401
     from strategies.spec import get_strategy_spec  # noqa: F401
 
@@ -124,11 +124,11 @@ def test_strategy_loading() -> None:
 def test_data_loading() -> None:
     """测试数据加载"""
     print("4. Testing data loading...")
-    from data import read_ohlcv_from_mysql
+    from data import read_ohlcv
 
     with _with_local_test_env():
         cfg = _get_local_test_cfg()
-        df = read_ohlcv_from_mysql("300001.SZ", "stock", start_date="20240101", end_date="20240301", cfg=cfg)
+        df = read_ohlcv("300001.SZ", "stock", start_date="20240101", end_date="20240301", cfg=cfg)
         assert not df.empty, "DataFrame should not be empty"
         assert "close" in df.columns, "Should have 'close' column"
         print(f"   Data loaded: {len(df)} rows")
@@ -138,7 +138,7 @@ def test_data_loading() -> None:
 def test_strategy_signals() -> None:
     """测试当前策略信号入口"""
     print("5. Testing strategy signals...")
-    from data import read_ohlcv_from_mysql
+    from data import read_ohlcv
     from strategies.api import load_strategy
     from strategies.spec import get_strategy_spec
     from tests_support.panel_native_fixtures import run_panel_strategy
@@ -146,7 +146,7 @@ def test_strategy_signals() -> None:
     with _with_local_test_env():
         cfg = _get_local_test_cfg()
         strategy = load_strategy(cfg.strategy.module)
-        df = read_ohlcv_from_mysql("300001.SZ", "stock", start_date="20240101", end_date="20240628", cfg=cfg)
+        df = read_ohlcv("300001.SZ", "stock", start_date="20240101", end_date="20240628", cfg=cfg)
         if "stock_code" not in df.columns:
             df = df.assign(stock_code="300001.SZ")
         run = run_panel_strategy(strategy, df, spec=get_strategy_spec(module=strategy))

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import argparse
 import json
 from datetime import datetime
 
@@ -9,112 +8,89 @@ import pytest
 
 import tools.update_panel_online as online
 from core.exceptions import DataSourceError
-from tools._support.panel_daily_cache import DailyFrameCache
+from core.research_identity import sha256_file
+from tools._support.panel_daily_checkpoint import QueryCheckpoint
 
 pytestmark = pytest.mark.unit
 
 
-def _frame(date):
-    return pd.DataFrame({"trade_date": [date], "stock_code": ["000001.SZ"], "close": [10.0]})
+def _raw(date):
+    return pd.DataFrame({"ts_code": ["000001.SZ"], "trade_date": [date], "adj_factor": [1.0]})
 
 
-def _cache(tmp_path):
-    return DailyFrameCache(tmp_path / "panel.parquet", columns=list(_frame("").columns), fields="daily-fields")
+def test_each_query_is_persisted_before_return_and_reused_after_an_interruption(tmp_path):
+    checkpoint = QueryCheckpoint(tmp_path, protocol={"fields": ["adj_factor"]})
+    calls = []
 
-
-def _args(workers="1"):
-    return argparse.Namespace(workers=workers, quiet=True, dry_run=False, progress_json="")
-
-
-def test_each_date_is_persisted_before_progress_and_next_request_and_reused_on_retry(tmp_path, monkeypatch):
-    cache = _cache(tmp_path)
-    calls, reports = [], []
-
-    def fetch(*args, trade_date, **kwargs):
-        calls.append(trade_date)
-        if trade_date == "20240103":
-            pd.testing.assert_frame_equal(cache.load("20240102"), _frame("20240102"))
+    def request(endpoint, **query):
+        date = query["trade_date"]
+        calls.append(date)
+        if date == "20240103" and len(calls) == 2:
+            assert checkpoint.load("adj_factor", {"trade_date": "20240102"}) is not None
             raise DataSourceError("interrupted")
-        return _frame(trade_date)
+        return _raw(date)
 
-    def report(args, stage, **details):
-        if details.get("last_trade_date"):
-            date = details["last_trade_date"]
-            assert cache.load(date) is not None
-            reports.append((date, details["cached"]))
-
-    monkeypatch.setattr(online, "_daily", fetch)
-    monkeypatch.setattr(online, "_report_progress", report)
+    fetch = online.make_fetch(request, checkpoint)
+    fetch("adj_factor", {"trade_date": "20240102"})
     with pytest.raises(DataSourceError, match="interrupted"):
-        online._download_daily_dates(
-            args=_args(),
-            pro=object(),
-            token="token",
-            dates=["20240102", "20240103"],
-            columns=cache.columns,
-            cache=cache,
-        )
-    assert reports == [("20240102", False)]
-
-    monkeypatch.setattr(
-        online, "_daily", lambda *args, trade_date, **kwargs: calls.append(trade_date) or _frame(trade_date)
-    )
-    frame = online._download_daily_dates(
-        args=_args(), pro=object(), token="token", dates=["20240102", "20240103"], columns=cache.columns, cache=cache
-    )
+        fetch("adj_factor", {"trade_date": "20240103"})
+    first, _ = fetch("adj_factor", {"trade_date": "20240102"})
+    second, _ = fetch("adj_factor", {"trade_date": "20240103"})
     assert calls == ["20240102", "20240103", "20240103"]
-    assert reports[-2:] == [("20240102", True), ("20240103", False)]
-    assert frame["trade_date"].tolist() == ["20240102", "20240103"]
+    assert first.trade_date.tolist() == ["20240102"] and second.trade_date.tolist() == ["20240103"]
+    pd.testing.assert_frame_equal(first.drop(columns="trade_date"), second.drop(columns="trade_date"))
 
 
 @pytest.mark.parametrize("corruption", ["hash", "date", "columns", "count", "metadata", "parquet"])
-def test_bad_checkpoint_is_rejected_and_refetched(tmp_path, monkeypatch, corruption):
-    cache = _cache(tmp_path)
-    date = "20240102"
-    cache.save(date, _frame("20240103") if corruption == "date" else _frame(date))
-    data_path, metadata_path = cache._paths(date)
+def test_bad_checkpoint_is_rejected_and_refetched(tmp_path, corruption):
+    checkpoint = QueryCheckpoint(tmp_path, protocol={"fields": ["adj_factor"]})
+    date, query = "20240102", {"trade_date": "20240102"}
+    calls = []
+
+    def request(endpoint, **query):
+        calls.append(query["trade_date"])
+        return _raw(query["trade_date"])
+
+    fetch = online.make_fetch(request, checkpoint)
+    fetch("adj_factor", query)
+    data_path, metadata_path = checkpoint.paths("adj_factor", query)
     metadata = json.loads(metadata_path.read_text())
     if corruption in {"hash", "columns", "count"}:
         key, value = {"hash": ("file_sha256", "bad"), "columns": ("columns", []), "count": ("rows", 0)}[corruption]
         metadata[key] = value
-        metadata_path.write_text(json.dumps(metadata))
     elif corruption == "metadata":
         metadata_path.write_text("not-json")
     elif corruption == "parquet":
         data_path.write_bytes(b"not-parquet")
-        from core.research_identity import sha256_file
-
         metadata["file_sha256"] = sha256_file(data_path)
+    else:
+        _raw("20240103").to_parquet(data_path, index=False)
+        metadata["file_sha256"] = sha256_file(data_path)
+    if corruption != "metadata":
         metadata_path.write_text(json.dumps(metadata))
-    assert cache.load(date) is None
-    calls = []
-    monkeypatch.setattr(
-        online, "_daily", lambda *args, trade_date, **kwargs: calls.append(trade_date) or _frame(trade_date)
-    )
-    frame = online._download_daily_dates(
-        args=_args(), pro=object(), token="token", dates=[date], columns=cache.columns, cache=cache
-    )
-    assert calls == [date]
-    pd.testing.assert_frame_equal(frame, _frame(date))
-    pd.testing.assert_frame_equal(cache.load(date), _frame(date))
+    actual, _ = fetch("adj_factor", query)
+    assert calls == [date, date]
+    assert actual.trade_date.tolist() == [date]
 
 
-def test_empty_and_current_day_checkpoints_are_not_reused(tmp_path):
-    cache = _cache(tmp_path)
-    cache.save("20240102", _frame("20240102").iloc[:0])
-    assert cache.load("20240102") is None
+def test_empty_and_current_day_daily_checkpoints_are_not_reused(tmp_path):
+    queries = QueryCheckpoint(tmp_path / "queries", protocol={})
+    pending = {"trade_date": "20240102"}
+    queries.failure("daily", pending, status="not_ready", message="empty price response after retry")
+    assert queries.load("daily", pending) is None
     today = datetime.now().strftime("%Y%m%d")
-    cache.save(today, _frame(today))
-    assert cache.load(today) is None
+    queries.save("adj_factor", {"trade_date": today}, _raw(today), {"request_status": "complete"})
+    assert queries.load("adj_factor", {"trade_date": today}) is None
 
 
-def test_cleanup_removes_only_published_dates_in_same_request_schema(tmp_path):
-    cache = _cache(tmp_path)
-    cache.save("20240102", _frame("20240102"))
-    cache.save("20240103", _frame("20240103"))
-    other = DailyFrameCache(tmp_path / "panel.parquet", columns=cache.columns, fields="other-fields")
-    other.save("20240102", _frame("20240102"))
-    cache.cleanup(["20240102"])
-    assert cache.load("20240102") is None
-    assert cache.load("20240103") is not None
-    assert other.load("20240102") is not None
+def test_queries_are_isolated_by_request_protocol(tmp_path):
+    original = QueryCheckpoint(tmp_path, protocol={"fields": ["adj_factor"]})
+    other = QueryCheckpoint(tmp_path, protocol={"fields": ["adj_factor"], "revision": 2})
+    query = {"trade_date": "20240102"}
+    original.save("adj_factor", query, _raw("20240102"), {"request_status": "complete"})
+    assert other.load("adj_factor", query) is None
+    changed = _raw("20240102")
+    changed["adj_factor"] = 2.0
+    other.save("adj_factor", query, changed, {"request_status": "complete"})
+    assert original.load("adj_factor", query)[0]["adj_factor"].tolist() == [1.0]
+    assert other.load("adj_factor", query)[0]["adj_factor"].tolist() == [2.0]

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import errno
 import logging
-import os
 from functools import partial
 from pathlib import Path
 from typing import Callable, Optional
@@ -28,47 +27,9 @@ from .trade_calendar import _parse_date_yyyymmdd_or_iso
 logger = logging.getLogger(__name__)
 ConfigLoader = Callable[[], object]
 
-_MYSQL_L2_MODE_OFF = "off"
-_MYSQL_L2_MODE_WRITE_THROUGH = "write_through"
-_MYSQL_L2_MODE_READ_STALE = "read_stale"
-_MYSQL_L2_MODE_ALIASES = {
-    "0": _MYSQL_L2_MODE_OFF,
-    "false": _MYSQL_L2_MODE_OFF,
-    "no": _MYSQL_L2_MODE_OFF,
-    "off": _MYSQL_L2_MODE_OFF,
-    "none": _MYSQL_L2_MODE_OFF,
-    "write": _MYSQL_L2_MODE_WRITE_THROUGH,
-    "write_through": _MYSQL_L2_MODE_WRITE_THROUGH,
-    "write-through": _MYSQL_L2_MODE_WRITE_THROUGH,
-    "read": _MYSQL_L2_MODE_READ_STALE,
-    "read_stale": _MYSQL_L2_MODE_READ_STALE,
-    "read-stale": _MYSQL_L2_MODE_READ_STALE,
-    "allow_stale": _MYSQL_L2_MODE_READ_STALE,
-    "allow-stale": _MYSQL_L2_MODE_READ_STALE,
-}
 _SERIOUS_L2_ERRNOS = {errno.EACCES, errno.EPERM, errno.ENOSPC, errno.EROFS}
 if hasattr(errno, "EIO"):
     _SERIOUS_L2_ERRNOS.add(errno.EIO)
-
-
-def _mysql_l2_mode_from_env() -> str:
-    raw = str(os.environ.get("PRICE_L2_MYSQL_MODE") or _MYSQL_L2_MODE_OFF).strip().lower()
-    return _MYSQL_L2_MODE_ALIASES.get(raw, _MYSQL_L2_MODE_OFF)
-
-
-def _safe_l2_path_part(value: object) -> str:
-    text = str(value or "").strip()
-    if not text:
-        return "default"
-    return "".join(ch if ch.isalnum() or ch in {"-", "_", "."} else "_" for ch in text)
-
-
-def _default_mysql_l2_cache_dir(cfg, *, db_name: str) -> Path:
-    configured = str(os.environ.get("PRICE_L2_MYSQL_CACHE_DIR") or "").strip()
-    if configured:
-        return Path(configured).expanduser().resolve()
-    base_dir = default_price_l2_cache_dir(cfg).parent
-    return base_dir / "mysql_ohlcv" / _safe_l2_path_part(db_name)
 
 
 def _build_local_l2_cache_bundle(
@@ -83,28 +44,6 @@ def _build_local_l2_cache_bundle(
             raise ConfigurationError("data.market_data 需要显式传入 cfg。")
         cfg = config_loader()
     return PriceParquetL2Cache(default_price_l2_cache_dir(cfg)), use_l2, write_l2
-
-
-def _build_mysql_l2_cache_bundle(cfg, *, db_name: str) -> tuple[PriceParquetL2Cache | None, str, bool]:
-    mode = _mysql_l2_mode_from_env()
-    if mode == _MYSQL_L2_MODE_OFF or not price_l2_cache_enabled_from_env():
-        return None, _MYSQL_L2_MODE_OFF, False
-    write_l2 = price_l2_cache_write_enabled_from_env(default=True)
-    return PriceParquetL2Cache(_default_mysql_l2_cache_dir(cfg, db_name=db_name)), mode, write_l2
-
-
-def _l2_frame_covers_window(df: pd.DataFrame, *, start_date: Optional[str], end_date: Optional[str]) -> bool:
-    if not start_date or not end_date or "trade_date" not in df.columns or df.empty:
-        return False
-    try:
-        trade_dates = _coerce_trade_date_series(df["trade_date"])
-        start_ts = _parse_date_yyyymmdd_or_iso(start_date)
-        end_ts = _parse_date_yyyymmdd_or_iso(end_date)
-    except Exception:
-        return False
-    if start_ts is None or end_ts is None or trade_dates.isna().any():
-        return False
-    return bool(trade_dates.min() <= start_ts and trade_dates.max() >= end_ts)
 
 
 def _is_serious_l2_os_error(exc: BaseException) -> bool:
@@ -156,20 +95,16 @@ def _try_read_ohlcv_from_l2(
     end_date: Optional[str],
     base_cols: list[str],
     operation: str,
-    require_window_coverage: bool,
-    mode: str,
     incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
 ) -> pd.DataFrame | None:
-    if l2_cache is None or (require_window_coverage and mode != _MYSQL_L2_MODE_READ_STALE):
+    if l2_cache is None:
         return None
     try:
         cached = l2_cache.read_if_fresh(symbol_code, source_csv_path=source_path)
     except Exception as exc:
         _handle_l2_read_error(exc, symbol_code=symbol_code, operation=operation)
         return None
-    if cached is None or (
-        require_window_coverage and not _l2_frame_covers_window(cached.frame, start_date=start_date, end_date=end_date)
-    ):
+    if cached is None:
         return None
     try:
         df = _slice_l2_price_window(cached.frame, start_date=start_date, end_date=end_date)
@@ -181,12 +116,7 @@ def _try_read_ohlcv_from_l2(
         return None
 
 
-_try_read_local_ohlcv_from_l2 = partial(
-    _try_read_ohlcv_from_l2, operation="local_ohlcv", require_window_coverage=False, mode=_MYSQL_L2_MODE_READ_STALE
-)
-_try_read_mysql_ohlcv_from_l2 = partial(
-    _try_read_ohlcv_from_l2, source_path=None, operation="mysql_ohlcv", require_window_coverage=True
-)
+_try_read_local_ohlcv_from_l2 = partial(_try_read_ohlcv_from_l2, operation="local_ohlcv")
 
 
 def _write_local_ohlcv_to_l2(
@@ -206,26 +136,4 @@ def _write_local_ohlcv_to_l2(
         _handle_l2_write_error(exc, symbol_code=symbol_code, operation="local_ohlcv")
 
 
-def _write_mysql_ohlcv_to_l2(
-    symbol_code: str, df: pd.DataFrame, *, l2_cache: PriceParquetL2Cache | None, write_l2: bool
-) -> None:
-    if not write_l2 or l2_cache is None or df.empty:
-        return
-    try:
-        cache_df = df.copy()
-        if "direction" not in cache_df.columns:
-            cache_df["direction"] = ""
-        normalized = normalize_price_frame(cache_df, stock_code=symbol_code, source="mysql_ohlcv")
-        l2_cache.write(symbol_code, normalized, source_csv_path=None)
-    except Exception as exc:
-        _handle_l2_write_error(exc, symbol_code=symbol_code, operation="mysql_ohlcv")
-
-
-__all__ = [
-    "_build_local_l2_cache_bundle",
-    "_build_mysql_l2_cache_bundle",
-    "_try_read_local_ohlcv_from_l2",
-    "_try_read_mysql_ohlcv_from_l2",
-    "_write_local_ohlcv_to_l2",
-    "_write_mysql_ohlcv_to_l2",
-]
+__all__ = ["_build_local_l2_cache_bundle", "_try_read_local_ohlcv_from_l2", "_write_local_ohlcv_to_l2"]

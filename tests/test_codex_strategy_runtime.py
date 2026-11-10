@@ -180,9 +180,7 @@ def test_fields_supports_alias_lookup_and_safe_configured_payload(monkeypatch, c
         },
         standard_runtime_payload=lambda: {"id": "v1", "supported_capabilities": ["cross_section"]},
     )
-    cfg = SimpleNamespace(
-        panel=SimpleNamespace(source="parquet"), mysql=SimpleNamespace(daily_fields=("amount", "net_mf_amount"))
-    )
+    cfg = SimpleNamespace(panel=SimpleNamespace(source="parquet", daily_fields=("amount", "net_mf_amount")))
 
     import config
 
@@ -198,7 +196,7 @@ def test_fields_supports_alias_lookup_and_safe_configured_payload(monkeypatch, c
     assert configured == {
         "claim": "configured_not_guaranteed_present",
         "configured_input_fields": ["trade_date", "stock_code", "volume", "amount", "net_mf_amount"],
-        "mysql_daily_fields": ["amount", "net_mf_amount"],
+        "panel_daily_fields": ["amount", "net_mf_amount"],
         "panel_source": "parquet",
         "runtime": {"id": "v1", "supported_capabilities": ["cross_section"]},
     }

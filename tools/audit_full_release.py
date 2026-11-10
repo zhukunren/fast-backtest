@@ -59,7 +59,7 @@ BINARY_SUFFIXES = {".docx", ".gif", ".gz", ".jpg", ".jpeg", ".parquet", ".png", 
 
 TEXT_SCAN_ALLOWLIST = {
     "tests/test_full_release_audit.py",
-    "tests/test_mysql_support.py",
+    "tests/test_market_data_no_database.py",
     "tests/test_run_metadata_git.py",
 }
 

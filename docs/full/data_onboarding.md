@@ -47,54 +47,60 @@ python tools\hotpath_smoke.py
 
 ## Maintainer Build: TuShare to Panel
 
-Use environment variables for secrets:
+The daily collector writes the mutable Parquet file used by `panel.path`, both
+CSV sidecars and the manifest. Use explicit environment credentials:
 
 ```powershell
-$env:MYSQL_PASSWORD = "..."
 $env:TUSHARE_TOKEN = "..."
+python tools\update_panel_online.py --mode full `
+  --start-date 20240101 --end-date 20251231 `
+  --output data/panel_cache/stock_daily.parquet --dry-run
+python tools\update_panel_online.py --mode full `
+  --start-date 20240101 --end-date 20251231 `
+  --output data/panel_cache/stock_daily.parquet --workers auto --max-bucket-rows 200000 --verify
 ```
 
-Build and verify the panel locally from MySQL:
+Choose the required dates and keep `--output` aligned with `panel.path`. The
+user clears old data before rebuilding; this command does not perform that
+cleanup. A dry run returns a plan without credentials, network access or data
+publication. The target is a mutable `.parquet` file, not a frozen version.
+
+`auto` selects full or incremental from file existence. Incremental mode
+requires the existing manifest and defaults to rechecking five open trading
+days. `repair --fields adj_factor` updates a named raw field on existing keys;
+official upper and lower price limits must be repaired together. The three
+`enrich-*` modes are aliases for named-field repair.
+
+Default collection adds reference close, adjustment factor, historical names,
+official price limits, money flow and share capital. Volume is converted to
+shares at import; amount remains CNY thousand, money flow CNY ten thousand and
+share capital ten thousand shares. Historical names are aligned by security
+identity and interval, without filling missing history from today's catalog.
+
+Per-query checkpoints stay in `.<panel filename>.daily-staging/<protocol-id>/`.
+Full retries can reuse valid historical responses. Incremental and repair
+requests refresh selected dates; current-day, incomplete or corrupt cached
+responses are not reused. Date fragments and recursive stock-prefix buckets
+keep full and incremental merging bounded. `--workers` and `--max-bucket-rows`
+control concurrency and materialization. A single symbol exceeding the row
+budget fails rather than disabling the memory boundary.
+
+Input, key, ordering and OHLCV checks run during collection and merging.
+`--verify` adds a reread of the written candidate. Publication replaces each
+CSV, Parquet and manifest file separately; an interrupted publication requires
+checking their consistency before recovery. Checkpoints remain outside the
+runtime input. `--progress-json` exposes progress to the maintenance console.
+
+Delivery validation uses synthetic fixtures. Real historical builds and migration
+comparisons require their own evidence. The project no longer requires a database
+service or SQL driver. Build and update the local bundle with the daily collector:
 
 ```powershell
-python tools\build_panel_parquet.py --db stock_data --verify
+python tools/update_panel_online.py --mode full --verify
 ```
 
-This command fetches the normal-listing A-share catalog and open trading days
-from TuShare, reads prices from local MySQL tables, and writes the Panel plus
-both sidecars. This path is intended for local development and fast full
-rebuilds.
-
-The Web maintenance path uses `tools/update_panel_online.py --mode auto` and
-does not require MySQL. Both initial and incremental builds use the full-market
-`daily(trade_date=...)` endpoint for each open trading date. Incremental builds
-start after the existing manifest `max_trade_date`; initial builds start at the
-configured calendar boundary. TuShare calls use a minimum interval and
-exponential retry; tune them with `PANEL_TUSHARE_MIN_INTERVAL_SEC`,
-`PANEL_TUSHARE_RETRY_ATTEMPTS`, and `PANEL_TUSHARE_RETRY_DELAY_SEC` when required
-by the account's rate limits.
-
-Incremental preparation reads only the manifest and Parquet footer. Each daily
-response is saved immediately under `.<panel filename>.daily-staging`, with a
-schema/request signature, row count and SHA-256. A retry reuses validated past
-dates; current dates, empty responses and corrupt checkpoints are fetched again.
-Completed dates survive failed runs and dry runs. Successful publication removes
-only this run's checkpoints.
-
-The existing single-file Panel remains the runtime input. Incremental merging
-reads history in bounded batches, carries stock boundaries between batches and
-lets new rows replace matching stock/date keys. It requires contiguous,
-stock-major history; incompatible cross-batch order fails without replacing the
-existing file. With `--verify` (always used by Web), the temporary result is
-checked in batches before replacing the Panel. Merge and verification print row
-progress. Newly downloaded dates are still concatenated in memory, so an initial
-full-history build needs memory for all incoming data during final normalization.
-
-Run a fixed slice check when real data is available:
-
-```powershell
-python tools\check_topn_slice.py --date 2025-05-16 --top 10
-```
-
-Do not commit vendor data, generated panels, database dumps, or local absolute
-paths.
+`tools/build_panel_parquet.py` is a compatibility CLI for the same collector.
+Additional single-symbol fields use `panel.daily_fields` / `PRICE_PANEL_DAILY_FIELDS`.
+See [the tool guide](../../tools/README.md#panel-重建与更新) for modes,
+field sources and retries. Do not commit vendor data, generated panels,
+database dumps or local credentials.

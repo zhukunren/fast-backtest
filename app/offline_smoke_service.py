@@ -324,7 +324,7 @@ def run_offline_smoke_backtest(
 
             cfg = apply_config_overrides(
                 get_config(),
-                {"mysql.daily_fields": (), "panel.source": "parquet", "panel.path": str(effective_panel_path)},
+                {"panel.daily_fields": (), "panel.source": "parquet", "panel.path": str(effective_panel_path)},
             )
             reset_runtime_state(clear_strategy_cache=True)
             descriptor = load_strategy_descriptor(cfg.strategy.module)

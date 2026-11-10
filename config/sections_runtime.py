@@ -291,6 +291,12 @@ def build_panel(parser: configparser.ConfigParser) -> PanelConfig:
     return PanelConfig(
         source=source,
         path=path,
+        price_adjustment=_pick_section_text(
+            parser, "panel", "price_adjustment", env="PRICE_PANEL_ADJUSTMENT", fallback="none", lower=True
+        ),
+        daily_fields=split_csv_items(
+            _pick_section_text(parser, "panel", "daily_fields", env="PRICE_PANEL_DAILY_FIELDS", fallback="", default="")
+        ),
         incomplete_ohlcv_policy=incomplete_ohlcv_policy,
         pit_snapshot_root=pit_snapshot_root,
         pit_snapshot_id=pit_snapshot_id,

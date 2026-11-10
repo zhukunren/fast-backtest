@@ -4,7 +4,7 @@
 
 用法:
 - 直接打印结果：`python tools/profile_backtest.py --case offline_smoke`
-- 真实股票数据（MySQL 或 Parquet panel）：`python tools/profile_backtest.py --case mysql_real --stock-limit 200`
+- 真实股票数据（Parquet panel）：`python tools/profile_backtest.py --case panel_real --stock-limit 200`
 - 输出到文件：`python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json`"""
 
 from __future__ import annotations
@@ -94,7 +94,7 @@ def _profile_offline_smoke() -> dict[str, object]:
     return _profile_payload_from_result(case="offline_smoke", elapsed=elapsed, result=run.result, extra=extra)
 
 
-_MYSQL_TABLE_RE = re.compile(r"^(?P<code>\d{6})[_\.](?P<suffix>SH|SZ|BJ)$", re.IGNORECASE)
+_STOCK_CODE_RE = re.compile(r"^(?P<code>\d{6})[_\.](?P<suffix>SH|SZ|BJ)$", re.IGNORECASE)
 
 
 def _split_csv(raw: object) -> tuple[str, ...]:
@@ -129,7 +129,7 @@ def _normalize_stock_code_token(raw: object) -> str | None:
     token = str(raw or "").strip().upper()
     if not token:
         return None
-    match = _MYSQL_TABLE_RE.fullmatch(token)
+    match = _STOCK_CODE_RE.fullmatch(token)
     if not match:
         return token if "." in token else None
     return f"{match.group('code')}.{match.group('suffix').upper()}"
@@ -168,17 +168,17 @@ def _list_parquet_panel_stock_codes(cfg, *, stock_limit: int | None) -> tuple[st
     return out
 
 
-def _resolve_mysql_profile_stock_codes(cfg, *, raw_stock_codes: object, stock_limit: int | None) -> tuple[str, ...]:
+def _resolve_panel_profile_stock_codes(cfg, *, raw_stock_codes: object, stock_limit: int | None) -> tuple[str, ...]:
     explicit = _unique_sorted_stock_codes(_split_csv(raw_stock_codes))
     if explicit:
         return explicit
     panel_source = str(getattr(getattr(cfg, "panel", None), "source", "") or "").strip().lower()
     if panel_source != "parquet":
-        raise RuntimeError("profile_mysql_real requires panel.source=parquet")
+        raise RuntimeError("profile_panel_real requires panel.source=parquet")
     return _list_parquet_panel_stock_codes(cfg, stock_limit=stock_limit)
 
 
-def _build_mysql_profile_overrides(options: dict[str, object]) -> dict[str, object]:
+def _build_panel_profile_overrides(options: dict[str, object]) -> dict[str, object]:
     overrides: dict[str, object] = {"run.profile_timing": True, "run.quiet": True, "run.plot_net_value": False}
     if options.get("start_date"):
         overrides["backtest.start_time"] = str(options["start_date"])
@@ -205,7 +205,7 @@ def _build_mysql_profile_overrides(options: dict[str, object]) -> dict[str, obje
     return overrides
 
 
-def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
+def _profile_panel_real(options: dict[str, object]) -> dict[str, object]:
     import pandas  # noqa: F401
 
     from backtest.context import prepare_backtest
@@ -218,16 +218,16 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
     _warm_offline_smoke_imports()
 
     base_cfg = get_config(reload=True)
-    cfg = apply_config_overrides(base_cfg, _build_mysql_profile_overrides(options))
+    cfg = apply_config_overrides(base_cfg, _build_panel_profile_overrides(options))
     stock_limit = _parse_optional_int(options.get("stock_limit"), default=200, minimum=0)
-    stock_codes = _resolve_mysql_profile_stock_codes(
+    stock_codes = _resolve_panel_profile_stock_codes(
         cfg, raw_stock_codes=options.get("stock_codes"), stock_limit=stock_limit
     )
     if not stock_codes:
         raise RuntimeError(
-            "mysql_real profile 未找到可用股票代码: "
-            f"panel_source={getattr(cfg.panel, 'source', '')!r} stock_db={cfg.mysql.stock_db!r}; "
-            "请检查 Parquet manifest 或 MySQL 配置，或通过 --stock-codes 显式指定。"
+            "panel_real profile 未找到可用股票代码: "
+            f"panel_source={getattr(cfg.panel, 'source', '')!r}; "
+            "请检查 Parquet manifest 或 panel 配置，或通过 --stock-codes 显式指定。"
         )
 
     reset_runtime_state(clear_strategy_cache=True)
@@ -249,10 +249,10 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
         strategy=strategy,
         strategy_descriptor=descriptor,
     )
-    result = run_prepared_backtest(prepared, run_id="profile_mysql_real")
+    result = run_prepared_backtest(prepared, run_id="profile_panel_real")
     elapsed = perf_counter() - started
     return _profile_payload_from_result(
-        case="mysql_real",
+        case="panel_real",
         elapsed=elapsed,
         result=result,
         extra={
@@ -265,7 +265,6 @@ def _profile_mysql_real(options: dict[str, object]) -> dict[str, object]:
             "build_topn_trade_segments_report": bool(cfg.run.build_topn_trade_segments_report),
             "state_machine_jit": bool(cfg.performance.state_machine_jit),
             "net_value_jit": bool(cfg.performance.net_value_jit),
-            "mysql_stock_db": str(cfg.mysql.stock_db),
             "panel_source": str(getattr(cfg.panel, "source", "")),
             "panel_path": str(getattr(cfg.panel, "path", "")),
         },
@@ -276,8 +275,8 @@ def _run_case(case: str, *, options: dict[str, object] | None = None) -> dict[st
     normalized = str(case or "").strip().lower()
     if normalized == "offline_smoke":
         return _profile_offline_smoke()
-    if normalized == "mysql_real":
-        return _profile_mysql_real(options or {})
+    if normalized == "panel_real":
+        return _profile_panel_real(options or {})
     raise ValueError(f"unsupported profile case: {case!r}")
 
 
@@ -288,19 +287,19 @@ def _profile_options_from_args(args: argparse.Namespace) -> dict[str, object]:
     elif args.no_build_topn_trade_segments:
         build_topn_cli = False
     else:
-        build_topn_cli = _parse_optional_bool(os.environ.get("PROFILE_MYSQL_BUILD_TOPN_TRADE_SEGMENTS"))
+        build_topn_cli = _parse_optional_bool(os.environ.get("PROFILE_PANEL_BUILD_TOPN_TRADE_SEGMENTS"))
 
     return {
-        "start_date": args.start_date or os.environ.get("PROFILE_MYSQL_START_DATE", ""),
-        "end_date": args.end_date or os.environ.get("PROFILE_MYSQL_END_DATE", ""),
-        "stock_limit": args.stock_limit or os.environ.get("PROFILE_MYSQL_STOCK_LIMIT", "200"),
-        "stock_codes": args.stock_codes or os.environ.get("PROFILE_MYSQL_STOCK_CODES", ""),
-        "offset_days": _parse_optional_int(args.offset_days or os.environ.get("PROFILE_MYSQL_OFFSET_DAYS"), minimum=0),
+        "start_date": args.start_date or os.environ.get("PROFILE_PANEL_START_DATE", ""),
+        "end_date": args.end_date or os.environ.get("PROFILE_PANEL_END_DATE", ""),
+        "stock_limit": args.stock_limit or os.environ.get("PROFILE_PANEL_STOCK_LIMIT", "200"),
+        "stock_codes": args.stock_codes or os.environ.get("PROFILE_PANEL_STOCK_CODES", ""),
+        "offset_days": _parse_optional_int(args.offset_days or os.environ.get("PROFILE_PANEL_OFFSET_DAYS"), minimum=0),
         "panel_source": args.panel_source or os.environ.get("PRICE_PANEL_SOURCE", ""),
         "panel_path": args.panel_path or os.environ.get("PRICE_PANEL_PATH", ""),
-        "strategy_module": args.strategy_module or os.environ.get("PROFILE_MYSQL_STRATEGY_MODULE", ""),
+        "strategy_module": args.strategy_module or os.environ.get("PROFILE_PANEL_STRATEGY_MODULE", ""),
         "build_topn_trade_segments": build_topn_cli,
-        "jit": args.jit or os.environ.get("PROFILE_MYSQL_JIT", ""),
+        "jit": args.jit or os.environ.get("PROFILE_PANEL_JIT", ""),
     }
 
 
@@ -311,40 +310,40 @@ def main(argv: list[str] | None = None) -> int:
         epilog=(
             "示例:\n"
             "  python tools/profile_backtest.py --case offline_smoke\n"
-            "  python tools/profile_backtest.py --case mysql_real --stock-limit 200 --start-date 20240101 --end-date 20251231\n"
+            "  python tools/profile_backtest.py --case panel_real --stock-limit 200 --start-date 20240101 --end-date 20251231\n"
             "  python tools/profile_backtest.py --case offline_smoke --json-out output/tools/profile/offline_smoke.json"
         ),
     )
     parser.add_argument(
-        "--case", default="offline_smoke", help="要剖析的 case 名称；支持 `offline_smoke` / `mysql_real`。"
+        "--case", default="offline_smoke", help="要剖析的 case 名称；支持 `offline_smoke` / `panel_real`。"
     )
     parser.add_argument("--json-out", default="", help="可选：JSON 输出路径；不传则直接打印到控制台。")
-    parser.add_argument("--start-date", default="", help="mysql_real: 覆盖回测开始日期 YYYYMMDD。")
-    parser.add_argument("--end-date", default="", help="mysql_real: 覆盖回测结束日期 YYYYMMDD。")
+    parser.add_argument("--start-date", default="", help="panel_real: 覆盖回测开始日期 YYYYMMDD。")
+    parser.add_argument("--end-date", default="", help="panel_real: 覆盖回测结束日期 YYYYMMDD。")
     parser.add_argument(
-        "--stock-limit", default="", help="mysql_real: 从 MySQL 行情表枚举时最多取多少只股票，默认 200。"
+        "--stock-limit", default="", help="panel_real: 从本地股票列表枚举时最多取多少只股票，默认 200。"
     )
-    parser.add_argument("--stock-codes", default="", help="mysql_real: 逗号分隔股票代码；传入后不枚举 MySQL 表。")
-    parser.add_argument("--offset-days", default="", help="mysql_real: 覆盖 backtest.offset_days。")
+    parser.add_argument("--stock-codes", default="", help="panel_real: 逗号分隔股票代码；传入后不枚举本地股票列表。")
+    parser.add_argument("--offset-days", default="", help="panel_real: 覆盖 backtest.offset_days。")
     parser.add_argument(
         "--panel-source",
         default="",
         choices=["", "parquet"],
-        help="mysql_real: 覆盖 panel.source；当前只支持 parquet。",
+        help="panel_real: 覆盖 panel.source；当前只支持 parquet。",
     )
-    parser.add_argument("--panel-path", default="", help="mysql_real: 覆盖 panel.path。")
-    parser.add_argument("--strategy-module", default="", help="mysql_real: 覆盖策略模块路径。")
+    parser.add_argument("--panel-path", default="", help="panel_real: 覆盖 panel.path。")
+    parser.add_argument("--strategy-module", default="", help="panel_real: 覆盖策略模块路径。")
     parser.add_argument(
-        "--build-topn-trade-segments", action="store_true", help="mysql_real: 打开 TopN 交易段报告阶段。"
+        "--build-topn-trade-segments", action="store_true", help="panel_real: 打开 TopN 交易段报告阶段。"
     )
     parser.add_argument(
-        "--no-build-topn-trade-segments", action="store_true", help="mysql_real: 关闭 TopN 交易段报告阶段。"
+        "--no-build-topn-trade-segments", action="store_true", help="panel_real: 关闭 TopN 交易段报告阶段。"
     )
     parser.add_argument(
         "--jit",
         choices=["", "on", "off"],
         default="",
-        help="mysql_real: 覆盖 STATE_MACHINE_JIT/NET_VALUE_JIT，默认使用配置。",
+        help="panel_real: 覆盖 STATE_MACHINE_JIT/NET_VALUE_JIT，默认使用配置。",
     )
     args = parser.parse_args(argv)
 

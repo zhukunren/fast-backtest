@@ -137,7 +137,7 @@ def test_native_feature_graph_entrypoint_parallel_equivalence(monkeypatch):
     cfg = apply_config_overrides(
         get_config(reload=True),
         {
-            "mysql.daily_fields": (),
+            "panel.daily_fields": (),
             "backtest.offset_days": 0,
             "performance.kernel_threads": 1,
             "performance.parallel_partition_threshold": 1,
@@ -228,7 +228,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
     cfg = apply_config_overrides(
         get_config(reload=True),
         {
-            "mysql.daily_fields": (),
+            "panel.daily_fields": (),
             "backtest.offset_days": 0,
             "run.run_mode": "curve",
             "run.compute_metrics": False,
@@ -396,7 +396,7 @@ def test_sequential_vs_parallel_equivalence():
             cfg = apply_config_overrides(
                 get_config(reload=True),
                 {
-                    "mysql.daily_fields": (),
+                    "panel.daily_fields": (),
                     "backtest.offset_days": 0,
                     "performance.kernel_threads": 1,
                     "performance.parallel_partition_threshold": 10_000,  # Lower threshold for test
@@ -470,7 +470,7 @@ def test_parallel_determinism():
             cfg = apply_config_overrides(
                 get_config(reload=True),
                 {
-                    "mysql.daily_fields": (),
+                    "panel.daily_fields": (),
                     "backtest.offset_days": 0,
                     "performance.kernel_threads": 4,  # Use 4 threads for faster test
                     "performance.parallel_partition_threshold": 10_000,
@@ -536,7 +536,7 @@ def test_parallel_below_threshold():
             cfg = apply_config_overrides(
                 get_config(reload=True),
                 {
-                    "mysql.daily_fields": (),
+                    "panel.daily_fields": (),
                     "backtest.offset_days": 0,
                     "performance.kernel_threads": 4,
                     "performance.parallel_partition_threshold": 100_000,  # High threshold

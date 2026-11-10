@@ -18,7 +18,7 @@ from typing import Any
 from core.artifact_schema import RUN_METADATA_SCHEMA_VERSION
 from core.caching.price_l2 import PriceParquetL2Cache, default_price_l2_cache_dir
 
-_SENSITIVE_ENV_KEYS = {"MYSQL_PASSWORD", "TUSHARE_TOKEN", "TS_TOKEN"}
+_SENSITIVE_ENV_KEYS = {"TUSHARE_TOKEN", "TS_TOKEN"}
 _GIT_SNAPSHOT_UNSET = object()
 
 
@@ -28,7 +28,11 @@ def create_run_id() -> str:
 
 def _safe_env_snapshot(keys: list[str]) -> dict[str, Any]:
     return {
-        key: "<set>" if key in _SENSITIVE_ENV_KEYS else os.environ.get(key, "") for key in keys if key in os.environ
+        key: "<set>"
+        if key in _SENSITIVE_ENV_KEYS or any(word in key.upper() for word in ("PASSWORD", "SECRET", "TOKEN"))
+        else os.environ.get(key, "")
+        for key in keys
+        if key in os.environ
     }
 
 
@@ -252,7 +256,7 @@ def _distribution_version(dist_name: str) -> str | None:
 
 def _version_snapshot() -> dict[str, Any]:
     versions = {"python": sys.version.split()[0], "platform": platform.platform()}
-    for name in ("numpy", "pandas", "joblib", "numba", "pyarrow", "pydantic", "SQLAlchemy", "PyMySQL", "tushare"):
+    for name in ("numpy", "pandas", "joblib", "numba", "pyarrow", "pydantic", "tushare"):
         resolved = _distribution_version(name)
         if resolved:
             versions[name] = resolved

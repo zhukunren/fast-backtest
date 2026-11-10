@@ -52,12 +52,12 @@ def test_product_environment_isolation_clears_and_restores_owned_values(tmp_path
     repository_root = tmp_path / "repo"
     config_dir = repository_root / "config"
     config_dir.mkdir(parents=True)
-    (config_dir / "config.ini").write_text("[mysql]\npassword_env = CUSTOM_DB_SECRET\n", encoding="utf-8")
+    (config_dir / "config.ini").write_text("[tushare]\ntoken_env = CUSTOM_DATA_SECRET\n", encoding="utf-8")
     environ = {
         "PATH": "system-path",
         "PORTFOLIO_ENGINE": "broker",
         "WEB_ADMIN_TOKEN": "secret",
-        "CUSTOM_DB_SECRET": "database-secret",
+        "CUSTOM_DATA_SECRET": "data-secret",
         "SAMPLE_DATA_DIR": "sample-data",
         "STOCK_BASIC_PATH": "stock-basic.csv",
         "TRADE_CALENDAR_PATH": "trade-calendar.csv",
@@ -75,7 +75,7 @@ def test_product_environment_isolation_clears_and_restores_owned_values(tmp_path
         "PATH": "system-path",
         "PORTFOLIO_ENGINE": "broker",
         "WEB_ADMIN_TOKEN": "secret",
-        "CUSTOM_DB_SECRET": "database-secret",
+        "CUSTOM_DATA_SECRET": "data-secret",
         "SAMPLE_DATA_DIR": "sample-data",
         "STOCK_BASIC_PATH": "stock-basic.csv",
         "TRADE_CALENDAR_PATH": "trade-calendar.csv",

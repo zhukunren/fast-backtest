@@ -7,12 +7,11 @@
 
 中心问题：在日频规则策略开发中，当回测评价成本下降时，如何在 LLM 候选生成、回测前预筛选和直接评价之间分配有限资源？金融合理性评分的价值是待检验问题，不预设无相关或有优势。
 
-- [论文大纲](manuscript_outline.md)
-- [实验计划](experiment_plan.md)
+- [冻结实验设计与修订记录](experiment_plan.md)：保存已执行研究的方法和协议位置，供复算与核验使用。
 - [英文主稿源码](manuscript.tex)，[方法](methods.tex)、[结果](results.tex)、[讨论](discussion.tex)、[有效性与工件](threats_artifacts.tex)、[复现说明](reproducibility.tex)。
 - [参考文献](references.bib)。原稿、大修、复验与本轮补充表图分别由 `build_manuscript_assets.py`、`build_revision_assets.py`、`build_replication_assets.py`、`build_presubmission_assets.py` 生成，PDF 由 `render_manuscript.py` 编译和逐页渲染。
 - [排版 PDF](../../../output/pdf/current_q2_manuscript.pdf)；[最新投稿准备包](../../../output/pdf/current_q2_presubmission_package_20261107.zip) 包含当前 PDF、活动源码、精简统计材料及验证记录。10 月 31 日整合包和完整账本包保留为本地历史审计材料。
-- [大修计划](revision_plan.md)与[逐项回复](revision_response.md)。新增分析均为事后或探索性分析，不覆盖原主终点。
+- [逐项修订回复](revision_response.md)：已完成的补充分析、独立复验和投稿前修改。事后或探索性分析不覆盖原主终点。
 
 大修补充了 10,000 次完整批次配对随机化、成本倍率网格、两场景摊销、分组影响与生成模型内部筛选、
 逐候选交易活动、六个冻结核心账户样例，以及 40 个随机顺序基准进程的 160 次 exact 评价。

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import csv
+import json
+import math
 import os
 import signal
 import subprocess
@@ -10,6 +13,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -198,7 +202,72 @@ def get_maintenance_progress() -> dict[str, Any]:
     progress = MAINTENANCE_PROGRESS.snapshot(deep=True)
     progress.setdefault("task_kind", "")
     progress["latest_trade_date"] = _latest_market_trade_date()
+    progress["data_anomalies"] = get_data_anomaly_summary()
     return progress
+
+
+def _data_anomaly_paths() -> tuple[Path, Path]:
+    from config import get_config
+    from data.market_panel import _resolve_panel_path
+
+    panel = _resolve_panel_path(None, cfg=get_config())
+    return panel.with_suffix(".anomalies.json"), panel.with_suffix(".anomalies.csv")
+
+
+def _read_anomaly_summary(path: Path) -> dict[str, Any]:
+    empty = {"report_id": "", "count": 0, "status": "none", "updated_at": None}
+    try:
+        if not path.is_file():
+            return empty
+        if path.stat().st_size > 16_384:
+            raise ValueError("invalid anomaly summary size")
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if not isinstance(value, dict) or type(value.get("count")) is not int or value["count"] < 0:
+            raise ValueError("invalid anomaly count")
+        if not isinstance(value.get("report_id"), str) or value.get("status") not in {
+            "running",
+            "completed",
+            "failed",
+            "cancelled",
+        }:
+            raise ValueError("invalid anomaly report")
+        return {key: value.get(key) for key in ("report_id", "count", "status", "updated_at", "started_at")}
+    except (OSError, ValueError, TypeError):
+        return {**empty, "error": "异常行情报告无法读取"}
+
+
+def get_data_anomaly_summary() -> dict[str, Any]:
+    try:
+        return _read_anomaly_summary(_data_anomaly_paths()[0])
+    except (OSError, ValueError, RuntimeError):
+        return {"report_id": "", "count": 0, "status": "none", "updated_at": None, "error": "异常行情报告无法读取"}
+
+
+def get_data_anomalies(*, offset=0, limit=20) -> dict[str, Any]:
+    try:
+        offset, limit = int(offset), int(limit)
+    except (ValueError, TypeError) as exc:
+        raise MaintenanceRequestError("异常记录分页参数必须是整数") from exc
+    if offset < 0 or not 1 <= limit <= 100:
+        raise MaintenanceRequestError("异常记录偏移不能为负，每页数量应在 1 到 100 之间")
+    summary_path, csv_path = _data_anomaly_paths()
+    summary = _read_anomaly_summary(summary_path)
+    if summary.get("error"):
+        raise MaintenanceRequestError(summary["error"], status_code=500)
+    items = []
+    if offset < summary["count"]:
+        try:
+            with csv_path.open(encoding="utf-8-sig", newline="") as stream:
+                for row in islice(csv.DictReader(stream), offset, min(offset + limit, summary["count"])):
+                    values = {name: float(row[name]) for name in ("open", "high", "low", "close", "volume_lots")}
+                    if not all(math.isfinite(value) for value in values.values()):
+                        raise ValueError("invalid anomaly price")
+                    items.append({**values, **{name: row[name] for name in ("stock_code", "trade_date", "issue")}})
+        except (OSError, ValueError, KeyError, csv.Error) as exc:
+            raise MaintenanceRequestError("异常行情明细无法读取，请刷新后重试", status_code=500) from exc
+    if _read_anomaly_summary(summary_path).get("report_id") != summary["report_id"]:
+        raise MaintenanceRequestError("新的采集任务已开始，请刷新异常记录", status_code=409)
+    return {**summary, "offset": offset, "limit": limit, "items": items}
 
 
 def _latest_market_trade_date() -> str | None:

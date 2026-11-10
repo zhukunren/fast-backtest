@@ -21,6 +21,7 @@ from .panel_hot_store_support import (
     _panel_to_frame,
     _requested_columns,
 )
+from .price_adjustment import adjustment_read_columns, apply_price_adjustment, price_adjustment_mode
 
 
 class PanelHotStore(PanelHotStoreBuildMixin, PanelHotStoreMappingMixin):
@@ -76,7 +77,7 @@ def _read_cold_frame(
         panel = PANEL_CONTRACT.filter_frame(panel, stock_codes=stock_codes, start_date=start_date, end_date=end_date)
     panel = panel.reset_index(drop=True)
     panel.attrs[PANEL_SORTED_ATTR] = True
-    return panel
+    return apply_price_adjustment(panel, cfg=cfg, copy_frame=False)
 
 
 def build_panel_hot_snapshot(
@@ -123,7 +124,7 @@ def read_price_panel_from_hot(
     pit_identity: Any = None,
     sidecar_identity: Any = None,
 ) -> pd.DataFrame:
-    requested = _requested_columns(columns)
+    requested = adjustment_read_columns(_requested_columns(columns), cfg=cfg)
     store = PanelHotStore(root)
     lease = store.open(
         path,
@@ -138,7 +139,10 @@ def read_price_panel_from_hot(
         sidecar_identity=sidecar_identity,
     )
     try:
-        return _panel_to_frame(lease.panel, requested)
+        frame = _panel_to_frame(lease.panel, requested)
+        if price_adjustment_mode(cfg) != "none":
+            frame.attrs["price_adjustment"] = price_adjustment_mode(cfg)
+        return frame
     finally:
         lease.close()
         store.close()

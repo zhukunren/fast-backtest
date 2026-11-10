@@ -555,21 +555,30 @@ SQLite 保留正式回测 task_id 与逐策略结果，单实例文件锁避免�
 
 ## 维护台
 
-“更新数据”只调用 `tools/update_panel_online.py --mode auto`，并统一逐交易日调用 TuShare
-`daily(trade_date=...)` 拉取全市场行情。已有 Panel 时从 `max_trade_date` 次日开始增量合并；首次构建时
-从配置的交易日起点逐日生成新的 `stock_daily.parquet`、`stock_daily.manifest.json` 及本地 sidecar，
-不使用逐股票 `pro_bar`，也不执行 MySQL 更新脚本。维护操作需要 `TUSHARE_TOKEN`，TuShare 请求带最小
-间隔和指数退避重试，Panel 发布完成后 Web 回测只读取本地 Panel。
-增量准备只读 manifest 与 Parquet 元数据。每个日期完成请求后即写入行情文件旁的隐藏暂存目录；失败重跑
-复用校验通过的历史日期，当日和空响应重新获取。历史行情分批合并和校验，控制台显示已处理行数；
-校验成功后替换正式文件并清理本轮暂存。试运行保留暂存，但不发布正式行情或最新日期。
+“更新数据”调用 `tools/update_panel_online.py --mode auto`，逐交易日从 TuShare `daily` 采集全市场行情，
+并获取原始扩展字段。已有可用 Panel 时增量默认复核最近 5 个开放交易日；首次构建使用配置的交易日起点。
+输出沿用当前 `panel.path` 的 Parquet、manifest 和两个 CSV sidecar，使用同一在线采集器。
+维护需要显式 `TUSHARE_TOKEN`；请求带限流和重试，日常回测继续消费本地文件。
+
+接口响应断点位于行情旁的隐藏暂存目录；full 重跑可复用有效历史响应，incremental 会重取选中日期。
+全量通过共享写缓冲追加较大的分桶段；增量只排序本次数据，旧历史单遍读取后有序归并。
+不将全部日期一次性装入内存，CLI 的 `--merge-buffer-mb` 默认写缓冲为 64 MiB。
+`--verify` 额外复读候选文件，输入、键、行序和 OHLCV 检查在构建过程中保留。
+`--dry-run` 仅输出计划，不请求供应商、不发布数据，也不创建下载断点。
+详细模式、字段、断点和单文件替换边界见 [工具说明](../tools/README.md#panel-重建与更新)。
 
 “更新数据”面板提供控制台形式的实时日志，逐行打印阶段、已完成交易日、本日与累计行情条数、
 完成数量/总数、百分比、耗时和重试；失败原因也保留在控制台。输出由更新程序立即刷新，页面每 2 秒读取
 最近日志并自动跟随；向上滚动查看时暂停跟随。并发下载每完成一个交易日即打印，不等待更早的慢请求。
 面板同时显示本地已保存的最新行情日期，结束后自动刷新日期。直接运行脚本同样打印日志，`--quiet` 隐藏普通进度。
-更新目标遵循 `[panel].path` / `PRICE_PANEL_PATH`；试运行只检查数据，不改写最新行情日期。
+更新目标遵循 `[panel].path` / `PRICE_PANEL_PATH`；试运行只输出计划，不改写最新行情日期。
 没有可读取的本地行情元数据时显示“暂无可用行情日期”，失败详情保留在任务记录中。
+
+“行情异常”显示最近一次采集发现的 OHLC 关系异常总数、日期、股票代码、原始开高低收与原因，
+每页 20 条，支持翻页和刷新。采集中自动更新，完成或失败后仍保留；CLI 采集生成的报告也可在此查看。
+完整明细来自行情旁的 `.anomalies.csv`，轮询只读取小型 JSON 摘要，不扫描 Panel；
+`GET /api/admin/data-anomalies?offset=0&limit=20` 沿用管理授权，每页上限 100，不接受客户端文件路径。
+新采集任务开始后切换为该任务报告，过期的明细响应不覆盖新任务。
 
 策略上传只接受包含完整策略包的 `.zip`，并执行路径、文件数/大小、静态源码风险筛查和策略合同校验；覆盖与
 删除会把旧目录移到 `web/data/admin/deleted_strategies/`。该筛查不是沙箱：上传的 Python 必须来自
@@ -584,8 +593,7 @@ loopback 绑定和 loopback 调用；只要配置了 token，
 这些敏感接口都必须提供该 token。未配置 token 时，绑定地址、调用方地址和请求 `Host` 必须同时为
 loopback；因此本机反向代理若要对外服务也必须配置 token。`WEB_HOST` 对外绑定但未配置 token 时，
 敏感接口会 fail closed。
-单个 `.py` 会在服务器端生成对应 `config.ini`；安装成功后立即出现在 `/` 的策略目录和
-`/admin` 的服务器策略列表中。远程维护必须通过 TLS 终止的可信反向代理或受控 VPN 访问，并使用
+完整 ZIP 包安装成功后出现在 `/` 的策略目录和 `/admin` 的服务器策略列表中；单个 `.py` 上传不受支持。远程维护必须通过 TLS 终止的可信反向代理或受控 VPN 访问，并使用
 密码学随机生成的高熵 token；推荐让内置服务继续只监听 loopback：
 
 服务器策略列表支持重命名。重命名会校验新的策略标识和显示标题，移动完整策略目录并保留其中的
@@ -613,6 +621,14 @@ worktree、非 detached branch、无分叉，并且只执行 fast-forward；更�
 主 Vue 前端分别保存访问令牌和管理令牌；策略服务优先发送 `X-Web-Access-Token`，未保存访问令牌时
 可使用当前会话管理令牌。后台只发送 `X-Web-Admin-Token`，访问令牌不会覆盖管理令牌。
 图表依赖由 Vite 构建并随前端产物提供，不加载外部 CDN 脚本。
+
+## 本地主机发布
+
+本地使用 `python tools/publish_strategy.py --strategy-dir <目录>` 调用现有上传接口；
+`--backtest --wait` 可继续提交回测并查询同一 task id。工具支持离线预检、显式覆盖和 JSON 报告，
+详见 [发布工具](../tools/README.md#本地策略发布到服务器)。
+服务器使用 `WEB_ADMIN_TOKEN` 验证 `X-Web-Admin-Token`；上传包、静态检查、回测队列及互斥规则保持不变。
+上传不会自动登记可信源码，服务器须配置好现有隔离执行端口或由部署方维护可信清单。
 
 ## API
 
@@ -669,4 +685,4 @@ worktree、非 detached branch、无分叉，并且只执行 fast-forward；更�
 
 策略生产默认 `WEB_CODEX_EXECUTION_MODE=native`。保留原服务器项目会话与 systemd 诊断能力时显式设置 `WEB_CODEX_EXECUTION_MODE=project`，并沿用现有会话内存、worker 与 swap 保护配置。两种模式的次数默认 20、上限 40；project 按有效回测计数并另计工程修复预算。源码接口不提供 Web 下载，运行配置仍可查看。
 
-Web 维护台完整下载显式使用 `--full-source daily`；CLI 默认保留 `pro_bar` 完整构建。增量更新、每日缓存与主线额外字段补全共用新数据合同。详细合并与验证范围见 `docs/architecture/SERVER_MAIN_INTEGRATION_2026-11-09.md`。
+Web 维护台与 CLI 完整下载均按交易日使用 `daily`，`--full-source daily` 保留为现有维护命令的参数。新增字段、接口断点和低内存合并由更新脚本直接处理；输出仍为现有 `panel.path` 的 Parquet 文件和配套 CSV。详细用法见 `tools/README.md`。

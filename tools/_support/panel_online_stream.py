@@ -24,6 +24,83 @@ from tools._support.panel_online_io import merge_frames
 BATCH_ROWS = 65_536
 
 
+def _sorted_frames(frames):
+    previous = None
+    for frame in frames:
+        if frame.empty:
+            continue
+        if not pd.api.types.is_datetime64_any_dtype(frame["trade_date"].dtype):
+            frame = frame.copy(deep=False)
+            frame["trade_date"] = pd.to_datetime(frame["trade_date"], errors="raise")
+        if frame["trade_date"].isna().any() or frame["stock_code"].isna().any():
+            raise DataValidationError("sorted merge input contains missing stock/date keys")
+        if not PANEL_CONTRACT.stock_date_keys_are_sorted_unique(frame):
+            raise DataValidationError("sorted merge input contains duplicate or unsorted stock/date keys")
+        first = (str(frame["stock_code"].iloc[0]), frame["trade_date"].iloc[0])
+        if previous is not None and previous >= first:
+            raise DataValidationError("sorted merge input contains duplicate or unsorted keys across batches")
+        previous = (str(frame["stock_code"].iloc[-1]), frame["trade_date"].iloc[-1])
+        yield frame
+
+
+def _last_key(frame):
+    return str(frame["stock_code"].iloc[-1]), frame["trade_date"].iloc[-1]
+
+
+def _through_key(frame, key):
+    return int(pd.MultiIndex.from_frame(frame[["stock_code", "trade_date"]]).get_slice_bound(key, "right"))
+
+
+def iter_merged_panel(
+    existing_path,
+    incoming_frames,
+    *,
+    incoming_rows,
+    merge_batch,
+    preserve_keys=False,
+    max_batch_rows=200_000,
+    batch_rows=BATCH_ROWS,
+    progress=None,
+):
+    """Merge bounded sorted ranges, reading old history once without sorting it."""
+    with pq.ParquetFile(existing_path) as source:
+        total = source.metadata.num_rows + incoming_rows
+        history = _sorted_frames(
+            batch.to_pandas()
+            for batch in source.iter_batches(batch_size=min(batch_rows, max_batch_rows), use_threads=False)
+        )
+        incoming = _sorted_frames(incoming_frames)
+        old, new = next(history, None), next(incoming, None)
+        completed = reported = 0
+        while old is not None or new is not None:
+            if old is None:
+                completed += len(new)
+                if not preserve_keys:
+                    yield new
+                new = next(incoming, None)
+            elif new is None:
+                completed += len(old)
+                yield old
+                old = next(history, None)
+            else:
+                boundary = min(_last_key(old), _last_key(new))
+                old_end, new_end = _through_key(old, boundary), _through_key(new, boundary)
+                old_part, new_part = old.iloc[:old_end], new.iloc[:new_end]
+                completed += old_end + new_end
+                if old_part.empty:
+                    if not preserve_keys:
+                        yield new_part
+                elif new_part.empty:
+                    yield old_part
+                else:
+                    yield merge_batch(old_part, new_part)
+                old = old.iloc[old_end:] if old_end < len(old) else next(history, None)
+                new = new.iloc[new_end:] if new_end < len(new) else next(incoming, None)
+            if progress and (completed - reported >= batch_rows or completed == total):
+                progress("merging", completed=completed, total=total, unit="rows")
+                reported = completed
+
+
 def load_existing_metadata(output: Path) -> tuple[list[str], dict[str, object]]:
     metadata_path = manifest_path(output)
     if not output.is_file() or not metadata_path.is_file():
