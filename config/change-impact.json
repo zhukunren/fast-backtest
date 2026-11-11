@@ -2,6 +2,11 @@
   "schema_version": 1,
   "default_rule": "unknown",
   "authority_docs": {
+    "strategy_lab": [
+      "projects/strategy_lab/README.md",
+      "projects/strategy_lab/AUTHORING.md",
+      "projects/strategy_lab/docs/validation.md"
+    ],
     "generated_strategy": [
       "docs/handbook.md",
       "docs/agent/CODEX_ONLY_WORKFLOW.md",
@@ -69,6 +74,15 @@
     ]
   },
   "rules": [
+    {
+      "id": "strategy_lab",
+      "label": "in-repository reusable batch research and authoring",
+      "patterns": ["projects/strategy_lab/**"],
+      "local_gates": [
+        "ruff", "python_format", "strategy_lab", "authoring", "offline_smoke", "perf", "hotpath"
+      ],
+      "notes": "Batch authoring, parameter identity, cache ownership and resident execution require dedicated regression plus the unchanged main authoring/financial/performance gates."
+    },
     {
       "id": "generated_strategy",
       "label": "generated strategy implementation",

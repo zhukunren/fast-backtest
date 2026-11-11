@@ -1,0 +1,10 @@
+---
+description: Codex batch strategy authoring in the in-repository Strategy Lab project
+alwaysApply: true
+---
+
+Read this subproject's AGENTS.md and AUTHORING.md before generating batch strategies.
+Use one workload source and parameter records; reuse the CLI and existing JSHS execution.
+Keep task conditions fixed, feature dependencies explicit, and account state independent.
+Use the main framework capability catalog instead of inventing unsupported behavior.
+Distinguish source checks, compilation, execution completion, financial validity and performance evidence.

@@ -15,6 +15,10 @@ Source of truth: `config/change-impact.json`
 
 ## 默认流程
 
+仓库内 projects/strategy_lab 的改动路由到专用 strategy_lab 回归，并保留作者门禁、
+离线 smoke、perf/hotpath quick。required CI 同时安装子项目并运行其回归，原有门禁不减少。
+批量运行与证据边界见 [子项目验证](../projects/strategy_lab/docs/validation.md)。
+
 ```powershell
 # 规划当前工作树（默认不启动重型 gate）
 python tools/verify_changed.py

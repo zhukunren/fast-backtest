@@ -1,14 +1,43 @@
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
+from contextvars import ContextVar
 from pathlib import Path
 
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE
+from core.exceptions import DataValidationError
 from core.market_timing import BoardMemberCache
 
-from .local_source import _get_local_data_dir, _read_local_daily, _resolve_local_price_path
+from .local_source import _get_local_data_dir, _read_local_daily, _read_local_daily_path, _resolve_local_price_path
+
+_FROZEN_REFERENCE_FILES: ContextVar[frozenset[Path] | None] = ContextVar("frozen_reference_files", default=None)
+
+
+@contextmanager
+def frozen_reference_inputs(paths):
+    """Restrict this serial execution scope to explicitly frozen local inputs."""
+    token = _FROZEN_REFERENCE_FILES.set(frozenset(Path(path).resolve() for path in paths))
+    try:
+        yield
+    finally:
+        _FROZEN_REFERENCE_FILES.reset(token)
+
+
+def board_member_input_path(path: str | Path | None = None) -> Path:
+    root = Path(__file__).resolve().parent.parent
+    return (Path(path) if path is not None else root / "data" / "ths_index_member_dict.json").resolve()
+
+
+def _require_frozen_reference(path: Path | None, *, label: str) -> Path:
+    allowed = _FROZEN_REFERENCE_FILES.get()
+    if path is None or (allowed is not None and path.resolve() not in allowed):
+        raise DataValidationError(
+            f"frozen reference input unavailable: {label}; materialize it in the configured local data directory"
+        )
+    return path.resolve()
 
 
 def _akshare_index_timing_columns(columns: list[str] | None) -> list[str] | None:
@@ -30,6 +59,10 @@ def _read_timing_frame(code, df, *, start_date, end_date, columns, remote_reader
         if end_date is None:
             end_date = end_ts.strftime("%Y%m%d")
     local_dir = _get_local_data_dir()
+    if _FROZEN_REFERENCE_FILES.get() is not None:
+        path = _resolve_local_price_path(local_dir, str(code)) if local_dir is not None else None
+        path = _require_frozen_reference(path, label=f"{label} {code}")
+        return _read_local_daily_path(path, str(code), start_date=start_date, end_date=end_date, columns=columns).copy()
     if local_dir is not None and _resolve_local_price_path(local_dir, str(code)) is not None:
         return _read_local_daily(local_dir, str(code), start_date=start_date, end_date=end_date, columns=columns).copy()
     return remote_reader(str(code), start_date=str(start_date), end_date=str(end_date), columns=columns)
@@ -82,8 +115,9 @@ def read_board_index_for_timing(
 
 
 def read_board_member_dict(path: str | Path | None = None) -> dict:
-    repo_root = Path(__file__).resolve().parent.parent
-    json_path = Path(path) if path is not None else repo_root / "data" / "ths_index_member_dict.json"
+    json_path = board_member_input_path(path)
+    if _FROZEN_REFERENCE_FILES.get() is not None:
+        _require_frozen_reference(json_path, label="board membership")
     if not json_path.exists():
         raise FileNotFoundError(f"未找到板块成分文件: {json_path}")
     try:
@@ -110,7 +144,9 @@ def get_all_board_codes(*, cache: BoardMemberCache) -> tuple[str, ...]:
 
 
 __all__ = [
+    "board_member_input_path",
     "create_board_member_cache",
+    "frozen_reference_inputs",
     "get_all_board_codes",
     "get_board_members",
     "read_board_index_for_timing",

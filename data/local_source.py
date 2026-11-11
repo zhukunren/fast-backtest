@@ -211,7 +211,13 @@ def _read_local_daily(
     path = _resolve_local_price_path(local_dir, symbol_code)
     if path is None:
         raise PriceDataError(_format_missing_local_price_message(local_dir, symbol_code))
+    return _read_local_daily_path(path, symbol_code, start_date=start_date, end_date=end_date, columns=columns)
 
+
+def _read_local_daily_path(
+    path: Path, symbol_code: str, *, start_date: Optional[str], end_date: Optional[str], columns: Optional[list[str]]
+) -> pd.DataFrame:
+    """Read one already-resolved file without re-selecting an alias mid-read."""
     wanted_cols = _normalize_local_requested_columns(columns)
     read_kwargs: dict[str, object] = {"memory_map": True}
     if wanted_cols:

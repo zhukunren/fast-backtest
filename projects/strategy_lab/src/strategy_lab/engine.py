@@ -1,0 +1,393 @@
+"""Version-bound JSHS bridge. Framework imports are isolated in this module/API."""
+
+from __future__ import annotations
+
+import contextlib
+import copy
+import json
+import logging
+import os
+import platform
+import sys
+import time
+from dataclasses import asdict, replace
+from pathlib import Path
+
+from .feature_cache import FeatureBank
+from .identity import digest, file_sha256, json_value, tree_identity
+
+BRIDGE_SCHEMA = 2
+
+
+def bind_program_config(cfg, program):
+    return replace(cfg, strategy=replace(cfg.strategy, module=str(program.path)))
+
+
+def preflight_descriptor(descriptor, cfg=None):
+    """Validate actual metadata against the adapter's real runtime contract."""
+    from strategies.api import RuntimeEnvironment, preflight_strategy_requirements
+
+    if cfg is not None and str(getattr(cfg.panel, "pit_snapshot_root", "") or "").strip():
+        raise ValueError("this batch adapter does not bind configured PIT snapshots; use a PIT-capable session adapter")
+    environment = RuntimeEnvironment.standard_v1(
+        panel_source=str(cfg.panel.source) if cfg is not None else "parquet",
+        portfolio_engine=str(cfg.portfolio.engine) if cfg is not None else "legacy",
+        run_mode=str(cfg.run.run_mode) if cfg is not None else "curve",
+    )
+    return preflight_strategy_requirements(
+        spec=descriptor.spec,
+        strategy=descriptor.strategy,
+        advanced_spec=descriptor.advanced,
+        runtime=environment,
+    )
+
+
+def load_profile(path: Path, *, output_root: Path, workers: int = 1, validate_adapter: bool = True):
+    from config import apply_config_overrides, get_config
+
+    path = Path(path).resolve()
+    profile = json.loads(path.read_text(encoding="utf-8"))
+    if profile.get("schema_version") != 1 or set(profile) - {"schema_version", "config_overrides", "data_directory"}:
+        raise ValueError("profile needs schema_version=1, config_overrides and optional data_directory")
+    overrides = profile.get("config_overrides")
+    if not isinstance(overrides, dict):
+        raise ValueError("config_overrides must be an object")
+    required = {"panel.path", "backtest.start_time", "backtest.end_time", "portfolio.engine", "run.run_mode"}
+    if required - set(overrides):
+        raise ValueError(f"profile must explicitly bind {sorted(required - set(overrides), key=str.casefold)}")
+    overrides = copy.deepcopy(overrides)
+    for name in ("panel.path", "panel.pit_snapshot_root"):
+        if overrides.get(name):
+            value = Path(overrides[name])
+            overrides[name] = str((value if value.is_absolute() else path.parent / value).resolve())
+    panel_path = Path(overrides["panel.path"])
+    data_directory = Path(profile.get("data_directory") or (panel_path if panel_path.is_dir() else panel_path.parent))
+    if not data_directory.is_absolute():
+        data_directory = path.parent / data_directory
+    data_directory = data_directory.resolve()
+    # These process-local values are explicitly pinned and forwarded to workers.
+    os.environ["LOCAL_DATA_DIR"] = str(data_directory)
+    os.environ.pop("SAMPLE_DATA_DIR", None)
+    output_root = Path(output_root).resolve()
+    overrides.update(
+        {
+            "paths.data_root": str(output_root),
+            "paths.signal_data": str(output_root / "signal_data"),
+            "paths.stock_data": str(output_root / "stock_data"),
+            "paths.trade_data": str(output_root / "trade_data"),
+            "paths.return_date": str(output_root / "return_date"),
+            "paths.return_date_with_returns": str(output_root / "return_date_with_returns"),
+            "paths.net_value_unique_date": str(output_root / "net_value_unique_date"),
+            "run.clear_outputs": False,
+            "run.clear_all_tables": False,
+            "run.plot_net_value": False,
+            "run.quiet": True,
+            "run.profile_timing": True,
+            "performance.outer_workers": 1,
+        }
+    )
+    if workers > 1:
+        overrides["performance.kernel_threads"] = 1
+    cfg = apply_config_overrides(get_config(reload=True), overrides)
+    compatible = str(cfg.run.run_mode) == "curve" and str(cfg.portfolio.engine) in {
+        "legacy",
+        "slot",
+        "slot_broker",
+        "broker",
+    }
+    if validate_adapter and not compatible:
+        raise ValueError(
+            "this adapter supports curve with legacy/slot/slot_broker/broker; other modes need another adapter"
+        )
+    if validate_adapter and str(getattr(cfg.panel, "pit_snapshot_root", "") or "").strip():
+        raise ValueError("this batch adapter does not bind configured PIT snapshots; use a PIT-capable session adapter")
+    from backtest.engines import ENGINE_REGISTRY
+    from core.config_validator import validate_config
+
+    errors, _ = validate_config(cfg, engine_catalog=ENGINE_REGISTRY)
+    if errors:
+        raise ValueError("; ".join(errors))
+    return cfg, {"LOCAL_DATA_DIR": str(data_directory)}
+
+
+def runtime_identity() -> dict:
+    import config
+
+    import strategy_lab
+
+    from .runtime_guard import FRAMEWORK_DIRECTORIES, runtime_packages
+
+    root = Path(config.__file__).resolve().parents[1]
+    package_root = Path(strategy_lab.__file__).resolve().parent
+    packages = runtime_packages()
+    return {
+        "bridge_schema": BRIDGE_SCHEMA,
+        "python": sys.version,
+        "platform": platform.platform(),
+        "numeric_environment": {
+            name: os.environ.get(name)
+            for name in (
+                "NUMBA_DISABLE_JIT",
+                "NUMBA_CPU_NAME",
+                "NUMBA_CPU_FEATURES",
+                "PANDAS_COPY_ON_WRITE",
+                "PYTHONHASHSEED",
+            )
+        },
+        "worker_numeric_threads": 1,
+        "packages": packages,
+        "framework_sources": tree_identity(
+            root,
+            FRAMEWORK_DIRECTORIES,
+        ),
+        "lab_sources": tree_identity(package_root.parent, (package_root.name,)),
+    }
+
+
+def input_identity(cfg):
+    from data.batch_panel_inputs import market_input_files, market_input_stamp
+    from data.local_source import _get_local_data_dir
+    from data.timing_readers import board_member_input_path
+
+    references = {board_member_input_path()}
+    local_root = _get_local_data_dir()
+    if local_root is not None:
+        # Freeze the reader's local lookup namespace, including aliases under
+        # prices/. A runtime read outside this set cannot fall back to the network.
+        for directory in (local_root, local_root / "prices"):
+            if directory.is_dir():
+                references.update(
+                    path.resolve()
+                    for path in sorted(directory.iterdir(), key=lambda p: p.name.casefold())
+                    if path.is_file() and path.suffix.casefold() in {".csv", ".json"}
+                )
+    paths = tuple(sorted(set(market_input_files(cfg)) | references, key=lambda p: str(p).casefold()))
+    stamps = market_input_stamp(paths)
+    manifests = {str(path): file_sha256(path) for path in paths if path.is_file() and path.suffix == ".json"}
+    return {
+        "stamps": stamps,
+        "manifests": manifests,
+        "reference_files": [str(path) for path in sorted(references, key=lambda p: str(p).casefold())],
+        "reference_policy": "frozen_local_only_v1",
+    }
+
+
+def safe_config_identity(cfg) -> dict:
+    values = asdict(cfg)
+    values.pop("tushare", None)  # Maintenance credentials are not part of backtest identity.
+    return json_value(values)
+
+
+def framework_capability_ids() -> tuple[str, ...]:
+    from strategies.authoring.capabilities import list_capabilities
+
+    return list_capabilities()
+
+
+def authoring_catalog(profile: Path | None = None, selected=()) -> dict:
+    """Read the full framework catalog without selecting investment formulas."""
+    from strategies.authoring.capabilities import list_capabilities
+    from strategies.authoring.capability_details import capability_details, composition_guidance, explain_composition
+    from strategies.authoring.fields import field_catalog_payload
+
+    request = {}
+    conditions = None
+    if profile is not None:
+        cfg, _ = load_profile(
+            profile, output_root=Path(profile).resolve().parent / "output" / "authoring", validate_adapter=False
+        )
+        request = {
+            "portfolio_engine": str(cfg.portfolio.engine),
+            "run_mode": str(cfg.run.run_mode),
+            "start_date": cfg.backtest.start_time,
+            "end_date": cfg.backtest.end_time,
+        }
+        conditions = safe_config_identity(cfg)
+    records = []
+    for name in sorted(list_capabilities(), key=str.casefold):
+        record = capability_details(name, request)
+        if profile is None:
+            record["availability"] = "requires_profile"
+            record["availability_reason"] = (
+                "fix the engine, mode, window and data before evaluating runtime availability"
+            )
+        records.append(record)
+    selected = tuple(sorted(set(selected), key=str.casefold))
+    unknown = sorted(set(selected) - set(list_capabilities()), key=str.casefold)
+    if unknown:
+        raise ValueError(f"unknown framework capabilities: {unknown}")
+    composition = explain_composition(list(selected), request) if selected and profile is not None else None
+    return {
+        "profile_bound": profile is not None,
+        "request": request,
+        "fixed_conditions": conditions,
+        "capabilities": records,
+        "selected": list(selected),
+        "composition": composition,
+        "field_catalog": field_catalog_payload(),
+        "composition_guidance": composition_guidance(),
+        "input_evidence": "not_inspected; field catalog and runtime availability do not establish actual input coverage",
+        "adapter": {
+            "execution_mode": "panel",
+            "run_mode": "curve",
+            "engines": ["broker", "legacy", "slot", "slot_broker"],
+            "compatible_with_profile": None
+            if profile is None
+            else (
+                request["run_mode"] == "curve"
+                and request["portfolio_engine"] in {"broker", "legacy", "slot", "slot_broker"}
+                and not str(getattr(cfg.panel, "pit_snapshot_root", "") or "").strip()
+            ),
+            "other_execution_shapes": "strategies/templates/README.md; an explicit batch adapter is required before bulk execution",
+        },
+    }
+
+
+def capability_report(program, cfg) -> dict:
+    from strategies.authoring.capabilities import list_capabilities
+    from strategies.authoring.capability_details import capability_details, explain_composition
+
+    request = {
+        "portfolio_engine": str(cfg.portfolio.engine),
+        "run_mode": str(cfg.run.run_mode),
+        "start_date": cfg.backtest.start_time,
+        "end_date": cfg.backtest.end_time,
+        "portfolio_num_j": program.metadata.get("portfolio_num_j", 1),
+        "portfolio_num_i": program.metadata.get("portfolio_num_i", 1),
+    }
+    records = []
+    for name in sorted(list_capabilities(), key=str.casefold):
+        item = capability_details(name, request)
+        records.append(
+            {
+                key: item.get(key)
+                for key in (
+                    "id",
+                    "availability",
+                    "availability_reason",
+                    "execution_stage",
+                    "depends_on",
+                    "conflicts_with",
+                    "decision_roles",
+                )
+            }
+        )
+    selected = program.spec.get("capabilities", [])
+    composition = explain_composition(selected, request) if selected else None
+    return {
+        "request": request,
+        "capabilities": records,
+        "composition": composition,
+        "input_evidence": "not_inspected; registry availability is not proof of physical inputs",
+        "adapter": "panel_signal_curve",
+        "feature_reuse": "same source owner + declared feature parameters; cross_section_specs execute in the framework",
+    }
+
+
+class EngineSession:
+    """One serial resident owner; each execution creates a fresh framework context."""
+
+    def __init__(self, cfg, program, root: Path, *, feature_cache_bytes: int, raw_cache_bytes: int, use_raw_cache=True):
+        from data.batch_panel_inputs import BatchPanelInputs
+
+        cfg = bind_program_config(cfg, program)
+        self.cfg = cfg
+        self.program = program
+        self.inputs_identity = input_identity(cfg)
+        self._input_files = tuple(Path(item[0]) for item in self.inputs_identity["stamps"])
+        self.context_identity = digest({"config": safe_config_identity(cfg), "inputs": self.inputs_identity})
+        self.features = FeatureBank(feature_cache_bytes)
+        self.raw = (
+            BatchPanelInputs(root / "market_inputs", cfg=cfg, max_bytes=max(1, raw_cache_bytes))
+            if use_raw_cache
+            else None
+        )
+        self.logger = logging.getLogger(f"strategy_lab.{id(self)}")
+        self.logger.addHandler(logging.NullHandler())
+        self.logger.propagate = False
+        report = capability_report(program, cfg)
+        composition = report["composition"] or {}
+        if composition.get("unsupported") or composition.get("conflicts"):
+            raise ValueError(f"unsupported capability composition: {composition}")
+
+    def check_inputs(self) -> None:
+        from data.batch_panel_inputs import market_input_stamp
+
+        if file_sha256(self.program.path) != self.program.source_sha256:
+            raise ValueError("batch source changed during execution")
+        if market_input_stamp(self._input_files) != tuple(tuple(item) for item in self.inputs_identity["stamps"]):
+            raise ValueError("market input changed during execution")
+
+    def execute(self, candidate: dict, *, include_result: bool = False) -> dict:
+        from backtest.context import RunControl, prepare_backtest
+        from backtest.orchestration import run_prepared_backtest
+        from backtest.result import CurvePayload
+        from config.app_config import config_cache_scope
+        from core.execution_policy import get_execution_policy
+        from data.timing_readers import frozen_reference_inputs
+        from strategies.api import LoadedStrategyDescriptor
+
+        self.check_inputs()
+        parameters = candidate["parameters"]
+        if self.program.candidate_id(parameters) != candidate["candidate_id"]:
+            raise ValueError("candidate identity does not match its parameter payload")
+        strategy = self.program.make_strategy(parameters)
+        strategy.bind_feature_bank(self.features, context_identity=self.context_identity)
+        started = time.perf_counter()
+        descriptor = LoadedStrategyDescriptor.build(
+            module_path=str(self.program.path), strategy=strategy, module=self.program.module
+        )
+        requirements = preflight_descriptor(descriptor, self.cfg)
+        with config_cache_scope(self.cfg), frozen_reference_inputs(self.inputs_identity["reference_files"]):
+            prepared = prepare_backtest(
+                cfg=self.cfg,
+                spec=descriptor.spec,
+                risk_cfg=descriptor.risk_control,
+                execution_policy=get_execution_policy(self.cfg),
+                artifact_policy="none",
+                strategy=strategy,
+                strategy_descriptor=descriptor,
+                requirements=requirements,
+            )
+            with self.raw.run_scope() if self.raw is not None else contextlib.nullcontext():
+                result = run_prepared_backtest(
+                    prepared,
+                    control=RunControl(),
+                    logger=self.logger,
+                    run_id=candidate.get("task_id", candidate["candidate_id"]),
+                    market_inputs=self.raw,
+                )
+        self.check_inputs()
+        payload = result.payload
+        if not isinstance(payload, CurvePayload):
+            raise TypeError("signal curve adapter received a non-curve result")
+        metrics = payload.metrics
+        summary = {
+            "candidate_id": candidate["candidate_id"],
+            "status": "completed" if metrics is not None else "no_signal",
+            "duration_sec": time.perf_counter() - started,
+            "metrics": asdict(metrics) if metrics is not None else None,
+            "timings_sec": dict(result.timings_sec),
+            "provenance": asdict(result.provenance),
+            "feature_cache": self.features.stats(),
+            "market_inputs": self.raw.stats() if self.raw is not None else {"disabled": True},
+            "strategy_evidence": {
+                "source_owner": self.program.source_sha256,
+                "formula_shape_id": self.program.formula_shape_id,
+                "declared_capabilities": sorted(set(self.program.spec.get("capabilities", [])), key=str.casefold),
+                "configured_capabilities": list(descriptor.requirements.capabilities),
+                "cross_section_methods": sorted({item.method for item in descriptor.advanced.cross_section_specs}),
+                "feature_scope": descriptor.spec.feature_scope,
+                "scope": "configured requirements and observed framework timings; no independent-alpha certification",
+            },
+            "validity_scope": "framework execution; formal research validation is not implied",
+        }
+        json_value(summary)  # Do not publish non-finite summary values as successful evidence.
+        if include_result:
+            summary["_run_result"] = result
+        return summary
+
+    def close(self) -> None:
+        self.features.clear()
+        if self.raw is not None:
+            self.raw.close()

@@ -2,6 +2,11 @@
 
 Status: canonical authoring contract
 
+本页继续拥有通用金融和输入输出不变量。用户明确要求批量参数研究时，
+仓库内 [Strategy Lab 批量作者合同](../../projects/strategy_lab/AUTHORING.md)
+补充其 BatchSignalStrategy 接口与同源码 owner 的显式特征参数复用；
+普通独立策略模块的接口、来源隔离和缓存约束保持本页定义。
+
 本文是策略作者的唯一接口与行为合同。工作流见 [README](README.md)，完整能力索引见
 [CAPABILITIES](CAPABILITIES.md)。参数详情和实际模式可用性以同一运行时的 `contract` 查询为准。
 

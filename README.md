@@ -810,6 +810,22 @@ MIT。详见 `LICENSE`
 
 ## 业务与共享服务
 
+数万或百万参数候选的重复研究使用仓库内
+[Strategy Lab](projects/strategy_lab/README.md)。它维护独立 Python 包、批量作者模板、
+参数候选账本和常驻执行工具，金融计算复用 V1。先在当前开发环境安装：
+
+~~~powershell
+python -m pip install --no-deps --no-build-isolation -e projects/strategy_lab
+python -m strategy_lab --help
+~~~
+
+后续 Codex 批量任务从 [AUTHORING.md](projects/strategy_lab/AUTHORING.md) 开始；
+单策略作者入口保持不变。合成 fixture、样本编译、实际完成回测和性能验收分别记录。
+批量候选使用 schema 2 内容/顺序绑定；旧产物保留并在新目录重生成。
+指数/板块择时须预先提供固定本地输入，框架或依赖在批次中变化会被 worker 版本校验拒绝。
+`python -m strategy_lab brief` 查询完整能力与接线，默认 scaffold 使用无投资公式的中性起点；
+Codex 先自由编写不同逻辑再展开参数，`coverage --run <目录>` 区分配置能力与实际阶段证据。
+
 日线 CLI、Web 和因子各自拥有业务公式，共用数据、计算、执行和结果服务。
 程序化会话先应用配置覆盖，再构造 `SessionRequest.from_config(cfg, ...)`，交给
 `run_backtest_session(request, print_summary=True)` 执行。

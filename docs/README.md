@@ -56,6 +56,11 @@ python -m web
 
 ## 策略与因子研究
 
+- [Strategy Lab 批量研究子项目](../projects/strategy_lab/README.md)：仓库内复用的生成、校验、
+  中性起点、完整能力简报、执行覆盖、常驻批测、特征组复用与恢复；[批量作者合同](../projects/strategy_lab/AUTHORING.md)
+  和 [Codex 任务提示](../projects/strategy_lab/docs/codex_task_template.md) 是批量任务入口。
+  审查修复后的绑定协议包括实际策略 preflight、本地参考输入冻结、worker 版本核对及 schema 2 候选摘要。
+
 - [策略作者入口](../strategies/templates/README.md)：默认工作流、停止条件与模板选择。
 - [唯一作者合同](../strategies/templates/CONTRACT.md)、[完整能力目录](../strategies/templates/CAPABILITIES.md)
   与[按需专题参考](../strategies/templates/reference/)：接口、金融不变量、数据、横截面、风控、参数和反馈。

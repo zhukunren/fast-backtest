@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "data_directory": "../../../data/panel_cache",
+  "config_overrides": {
+    "panel.path": "../../../data/panel_cache/stock_daily.parquet",
+    "backtest.start_time": "20210102",
+    "backtest.end_time": "20261231",
+    "backtest.universe_prefixes": ["300", "301", "688"],
+    "backtest.exclude_bj": true,
+    "backtest.exclude_st": true,
+    "portfolio.engine": "legacy",
+    "run.run_mode": "curve",
+    "performance.kernel_threads": 1,
+    "transaction_cost.enable": true
+  }
+}

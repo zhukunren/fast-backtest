@@ -32,6 +32,7 @@ jobs:
           python -m pip install pip setuptools wheel -c constraints-ci.txt
           python -m pip install -r requirements.txt -c constraints-ci.txt
           python -m pip install --no-build-isolation -e ".[dev]" -c constraints-ci.txt
+          python -m pip install --no-build-isolation --no-deps -e projects/strategy_lab -c constraints-ci.txt
 
       - name: Install frontend dependencies
         working-directory: web/frontend

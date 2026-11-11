@@ -42,6 +42,7 @@ GATE_ORDER = (
     "config_contract",
     "strategy_catalog",
     "offline_smoke",
+    "strategy_lab",
     "web_tests",
     "frontend_unit",
     "authoring",
@@ -72,6 +73,7 @@ GATE_DESCRIPTIONS = {
     "config_contract": "python -m pytest tests/test_app_config.py tests/test_config_sections.py tests/test_config_validation.py -q",
     "strategy_catalog": "python -m pytest tests/test_strategy_inventory.py web/tests/test_strategy_description_contract.py -q",
     "offline_smoke": "python tests/test_offline_smoke.py",
+    "strategy_lab": "python -m pytest projects/strategy_lab/tests -q",
     "web_tests": "python -m pytest web/tests -q",
     "frontend_unit": "npm --prefix web/frontend run test:unit",
     "authoring": "python tools/llm_authoring_gate.py",
@@ -483,6 +485,7 @@ def _runnable_gate(gate: str, paths: Iterable[str]) -> tuple[list[str], Path] | 
             ROOT,
         ),
         "offline_smoke": ([sys.executable, "tests/test_offline_smoke.py"], ROOT),
+        "strategy_lab": ([sys.executable, "-m", "pytest", "projects/strategy_lab/tests", "-q"], ROOT),
         "web_tests": ([sys.executable, "-m", "pytest", "web/tests", "-q"], ROOT),
         "frontend_unit": (
             ["npm.cmd" if sys.platform == "win32" else "npm", "run", "test:unit"],

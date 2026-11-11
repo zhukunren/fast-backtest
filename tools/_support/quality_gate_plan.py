@@ -22,6 +22,8 @@ ACTIVE_LINT_PATHS = (
     "factor_library",
     "factor_runtime",
     "main.py",
+    "projects/strategy_lab/src",
+    "projects/strategy_lab/tests",
     "quant_runtime",
     "runtime_lifecycle",
     "strategies",
@@ -104,6 +106,7 @@ def _required_base_commands(gate_tmp_root: Path) -> list[GateCommand]:
         ),
         GateCommand("llm_authoring_gate", (sys.executable, "tools/llm_authoring_gate.py", "--skip-offline-smoke")),
         GateCommand("active_source_lint", (sys.executable, "-m", "ruff", "check", *ACTIVE_LINT_PATHS)),
+        GateCommand("strategy_lab_regressions", (sys.executable, "-m", "pytest", "projects/strategy_lab/tests", "-q")),
         GateCommand("active_source_format", (sys.executable, "-m", "ruff", "format", "--check", *ACTIVE_LINT_PATHS)),
         GateCommand("offline_smoke", (sys.executable, "tests/test_offline_smoke.py")),
         GateCommand(

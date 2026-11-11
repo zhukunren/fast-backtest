@@ -1,0 +1,183 @@
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from importlib.resources import files
+from pathlib import Path
+
+from .identity import json_value, write_json
+
+
+def scaffold(template: str, output: Path) -> dict:
+    if output.exists():
+        raise ValueError("scaffold output already exists")
+    source = files("strategy_lab").joinpath("templates", f"{template}_batch.py").read_text(encoding="utf-8")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    output.write_text(source, encoding="utf-8")
+    return {"source": str(output.resolve()), "template": template, "status": "created"}
+
+
+def fixture(output: Path) -> dict:
+    if output.exists() and any(sorted(output.iterdir(), key=lambda p: p.name.casefold())):
+        raise ValueError("fixture output must be new/empty")
+    from app.offline_smoke_service import build_offline_smoke_panel, materialize_offline_smoke_data
+
+    output = output.resolve()
+    materialize_offline_smoke_data(output)
+    build_offline_smoke_panel(output, output / "panel.parquet")
+    profile = {
+        "schema_version": 1,
+        "data_directory": ".",
+        "config_overrides": {
+            "panel.path": "panel.parquet",
+            "panel.daily_fields": [],
+            "backtest.start_time": "20250102",
+            "backtest.end_time": "20250331",
+            "backtest.offset_days": 0,
+            "backtest.universe_prefixes": ["300"],
+            "backtest.benchmark_code": "399006.SZ",
+            "backtest.benchmark_source_codes": ["399006.SZ"],
+            "run.run_mode": "curve",
+            "portfolio.engine": "legacy",
+            "run.check_trade_calendar": False,
+            "run.compute_metrics": True,
+            "performance.kernel_threads": 1,
+            "performance.state_machine_jit": False,
+            "performance.net_value_jit": False,
+        },
+    }
+    write_json(output / "profile.json", profile)
+    return {
+        "profile": str(output / "profile.json"),
+        "scope": "synthetic offline fixture, not market performance evidence",
+    }
+
+
+def parser():
+    root = argparse.ArgumentParser(prog="strategy-lab", description="Reusable deterministic batch strategy tools.")
+    commands = root.add_subparsers(dest="command", required=True)
+    p = commands.add_parser("scaffold")
+    p.add_argument("--template", choices=("neutral", "panel", "cross_section"), default="neutral")
+    p.add_argument("--output", type=Path, required=True)
+    p = commands.add_parser(
+        "brief", help="Read the full framework catalog and prepare a method-neutral authoring task."
+    )
+    p.add_argument("--profile", type=Path)
+    p.add_argument("--capability", action="append", default=[])
+    p.add_argument("--run", action="append", type=Path, default=[])
+    p.add_argument("--output", type=Path)
+    p = commands.add_parser("coverage", help="Summarize configured capabilities and observed execution separately.")
+    p.add_argument("--run", action="append", type=Path, required=True)
+    p = commands.add_parser("fixture")
+    p.add_argument("--output", type=Path, required=True)
+    p = commands.add_parser("check")
+    p.add_argument("--source", type=Path, required=True)
+    p.add_argument("--profile", type=Path)
+    p.add_argument("--samples", type=int, default=8)
+    p = commands.add_parser("contract")
+    p.add_argument("--source", type=Path, required=True)
+    p.add_argument("--profile", type=Path, required=True)
+    p = commands.add_parser("generate")
+    p.add_argument("--source", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--count", type=int, required=True)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--resume", action="store_true")
+    p.add_argument("--max-proposals", type=int)
+    for command in ("run", "resume"):
+        p = commands.add_parser(command)
+        p.add_argument("--batch", type=Path, required=True)
+        p.add_argument("--profile", type=Path, required=True)
+        p.add_argument("--output", type=Path, required=True)
+        p.add_argument("--workers", type=int, default=1)
+        p.add_argument("--worker-memory-mb", type=int, default=6144)
+        p.add_argument(
+            "--memory-budget-mb", type=int, help="Whole-job RSS budget in MiB; includes parent and shared mappings."
+        )
+        p.add_argument("--feature-cache-mb", type=int, default=256)
+        p.add_argument("--worker-max-jobs", type=int, default=256)
+        p.add_argument("--timeout-sec", type=float, default=1800)
+        p.add_argument("--retry-failed", action="store_true")
+        p.add_argument("--no-panel-reuse", action="store_true")
+        p.add_argument("--max-tasks", type=int)
+    p = commands.add_parser("report")
+    p.add_argument("--run", type=Path, required=True)
+    p.add_argument("--csv", type=Path)
+    return root
+
+
+def main(argv=None) -> int:
+    args = parser().parse_args(argv)
+    try:
+        if args.command == "scaffold":
+            result = scaffold(args.template, args.output)
+        elif args.command == "brief":
+            from .authoring import authoring_brief
+
+            result = authoring_brief(profile=args.profile, selected=args.capability, runs=args.run)
+            if args.output is not None:
+                write_json(args.output, result)
+        elif args.command == "coverage":
+            from .authoring import coverage
+
+            result = coverage(args.run)
+        elif args.command == "fixture":
+            result = fixture(args.output)
+        elif args.command == "check":
+            from .checks import check_program
+
+            result = check_program(args.source, profile=args.profile, samples=args.samples)
+        elif args.command == "contract":
+            from .engine import capability_report, load_profile
+            from .program import BatchProgram
+
+            cfg, _ = load_profile(args.profile, output_root=args.source.resolve().parent / "output" / "contract")
+            result = capability_report(BatchProgram(args.source), cfg)
+        elif args.command == "generate":
+            from .checks import source_checks
+            from .generation import generate
+
+            issues = source_checks(args.source)
+            if issues:
+                raise ValueError(f"source check failed: {issues}")
+            result = generate(
+                args.source,
+                args.output,
+                count=args.count,
+                seed=args.seed,
+                resume=args.resume,
+                max_proposals=args.max_proposals,
+            )
+        elif args.command in {"run", "resume"}:
+            from .executor import run_batch
+
+            result = run_batch(
+                args.batch,
+                args.profile,
+                args.output,
+                workers=args.workers,
+                worker_memory_mb=args.worker_memory_mb,
+                feature_cache_mb=args.feature_cache_mb,
+                worker_max_jobs=args.worker_max_jobs,
+                timeout_sec=args.timeout_sec,
+                resume=args.command == "resume",
+                retry_failed=args.retry_failed,
+                use_raw_cache=not args.no_panel_reuse,
+                max_tasks=args.max_tasks,
+                memory_budget_mb=args.memory_budget_mb,
+            )
+        else:
+            from .reporting import report_run
+
+            result = report_run(args.run, export_csv=args.csv)
+        print(json.dumps(json_value(result), ensure_ascii=False, indent=2, allow_nan=False))
+        if result.get("ok") is False or result.get("counts", {}).get("failed", 0):
+            return 1
+        return 2 if result.get("status") == "blocked_memory" else 0
+    except KeyboardInterrupt:
+        print(json.dumps({"status": "interrupted"}))
+        return 130
+    except Exception as exc:
+        print(json.dumps({"ok": False, "error": f"{type(exc).__name__}: {exc}"}, ensure_ascii=False), file=sys.stderr)
+        return 2

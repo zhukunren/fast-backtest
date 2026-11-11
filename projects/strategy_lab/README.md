@@ -1,0 +1,143 @@
+# Strategy Lab
+
+仓库内可复用的 Codex 批量策略工具。每个研究任务维护一份批次源码和参数空间，
+通用工具负责生成、分组、常驻 worker、原始行情复用、同源码特征复用、断点续跑和摘要导出。
+金融执行继续使用主项目 V1 引擎。
+
+作者入口是 [AUTHORING.md](AUTHORING.md)，文档索引是 [docs/README.md](docs/README.md)。
+初版支持普通 panel 信号策略的 curve，引擎为 legacy/slot/slot_broker/broker。
+时序、横截面和合法的择时/风控声明遵循主框架；动态目标权重需要另行适配。
+
+## Codex 生成不同逻辑
+
+先让 Codex 查询完整能力和接线，再自由编写因果公式；参数枚举发生在公式结构确定之后。
+不预设指标族、排名方向、变换或择时方法的优先级，也不要求每个策略使用所有能力。
+不同逻辑使用不同的自包含批次源码；同一逻辑的参数变体共用源码和可复用特征。
+
+~~~powershell
+python -m strategy_lab brief --output output/strategy_lab/authoring_brief.json
+python -m strategy_lab scaffold --output projects/strategy_lab/workloads/new_research/batch.py
+~~~
+
+`brief` 直接读取主框架的完整能力注册表、字段目录、配置 schema 和组合说明。
+有固定条件时增加 `--profile <profile.json>`，按需重复 `--capability <id>`。
+完整目录也保留当前批量适配器之外的框架能力；profile 指向其他执行形状时，简报明确报告适配状态和规范作者入口，
+实际 run 仍拒绝未接通形状，不会改换用户引擎。
+没有 profile 时明确返回 `requires_profile`，不会替用户选择日期、股票池或引擎；字段目录不表示实际输入已经提供。
+可重复传入 `--run <运行目录>`，让下一轮作者看到已完成任务的能力覆盖和缺口。
+标识符排序仅用于查找，不代表搜索优先级；覆盖缺口是参考信息，不是算法白名单。
+
+默认 scaffold 为 `neutral`，不包含投资公式；作者填好特征、买卖和评分之前，check/generate 会拒绝占位 hooks。
+`panel` 和 `cross_section` 保留为显式选择的参考/回归样例，不是生成逻辑的范围限制。
+无需可调参数的固定公式允许 `parameter_grid={}`，其容量为 1，不要求人为添加窗口或阈值。
+
+## 安装与入口
+
+在主仓库、已有 JSHS 开发环境中执行：
+
+~~~powershell
+python -m pip install --no-deps --no-build-isolation -e projects/strategy_lab
+python -m strategy_lab --help
+~~~
+
+所有命令均返回 JSON；执行进度写 stderr。strategy-lab 与 python -m strategy_lab 等价。
+主仓库和子项目共用 Git 版本，默认复用主仓库 Python 环境。源码、参数和产物保持目录隔离。
+未激活环境时，将命令中的 python 替换为主仓库 .venv/Scripts/python.exe，
+避免误用另一个 Python 及不同的 NumPy/Numba 环境。
+
+## 最小闭环
+
+以下使用合成离线数据，仅验证执行与恢复，不是实际市场绩效证据：
+
+~~~powershell
+python -m strategy_lab scaffold --template cross_section --output projects/strategy_lab/workloads/demo/batch.py
+python -m strategy_lab fixture --output output/strategy_lab/demo_data
+python -m strategy_lab check --source projects/strategy_lab/workloads/demo/batch.py --profile output/strategy_lab/demo_data/profile.json
+python -m strategy_lab generate --source projects/strategy_lab/workloads/demo/batch.py --count 20 --seed 42 --output output/strategy_lab/demo_candidates
+python -m strategy_lab run --batch output/strategy_lab/demo_candidates --profile output/strategy_lab/demo_data/profile.json --output output/strategy_lab/demo_run
+python -m strategy_lab report --run output/strategy_lab/demo_run --csv output/strategy_lab/demo_run/summary.csv
+~~~
+
+默认 worker 私有预算 6 GiB，启动还需 1 GiB 主进程预留；不足会返回
+blocked_memory 并保留待办。worker-memory-mb 应按实际完整任务峰值配置；
+不能用缩小预算掩盖真实策略的内存需要。合成测试的资源规模不代表全市场回测。
+
+目标设备总预算为 8 GiB、最多请求 9 个 worker 时，可显式增加：
+
+~~~powershell
+python -m strategy_lab run --batch output/strategy_lab/demo_candidates --profile output/strategy_lab/demo_data/profile.json --output output/strategy_lab/budgeted_run --workers 9 --memory-budget-mb 8192
+~~~
+
+`--memory-budget-mb` 是整批任务预算，不是每个 worker 的预算。准入同时核对宿主可用内存和父进程/worker 树 RSS，
+保留 1 GiB 主进程准入余量；共享映射的 RSS 可能被重复计入，因此这是保守上界，不是唯一物理内存测量。
+默认每 worker 6 GiB 时，8 GiB 总预算的 worker 上限为 1；其他 worker 预算须按真实峰值配置。
+进度中的 resource_policy 报告请求数、预算允许上限和计量口径；上限不等于实际已启用并发。
+预算不足保留 pending；单 worker 私有内存、整批预算与宿主保护都继续生效。
+预算通过准入和 0.5 秒周期监测执行；操作系统的硬内存隔离由部署层提供。
+
+恢复使用相同配置、源码和运行目录：
+
+~~~powershell
+python -m strategy_lab resume --batch output/strategy_lab/demo_candidates --profile output/strategy_lab/demo_data/profile.json --output output/strategy_lab/demo_run
+~~~
+
+生成中断使用 generate --resume；执行失败可用 resume --retry-failed。
+max-proposals 和 max-tasks 可限制一次调用的工作量，剩余任务留待恢复。
+目标计数超过参数空间会直接报错，模板示例默认空间为 80 条，不能直接指定数万条而不扩大空间。
+此处 80 指两个显式参考模板；默认中性模板需先完成公式。
+
+## 每次研究由 Codex 修改什么
+
+- workloads/<研究名>/batch.py：公式、参数空间、必要的参数约束和能力声明。
+- 对应 profile：显式日期、数据位置、引擎和固定执行条件。
+- 研究结果说明：基于 run.sqlite 和导出的实际结果，记录失败与证据范围。
+
+通用 src/strategy_lab/ 不是每次研究的生成产物。新需求超出工具合同才修改它，
+并补测试与主仓库要求的门禁。
+
+## 产物
+
+生成目录包含一份冻结的 batch_source.py、manifest.json、candidates.sqlite
+及固定大小的进度文件。每个参数组合是数据库记录。
+执行目录包含 run.sqlite、绑定源码/数据/配置/运行时的 run_manifest.json、
+progress.json、有界 worker 数量的日志，以及原始行情映射目录。
+报告从账本流式重建，不依赖解析控制台，也不重复提交已完成任务。
+
+当前去重是同源码 owner 下的规范化参数去重，不宣称不同公式的语义等价。
+完成状态表示运行结束；不自动进行 promotion 或 sealed validation。
+
+~~~powershell
+python -m strategy_lab coverage --run output/strategy_lab/demo_run
+~~~
+
+coverage 流式读取已提交结果，分别列出源码 owner、公式语法分组、配置能力和有实际计时的执行阶段。
+归一化语法分组只帮助识别参数/常量微调，不证明交易行为或经济逻辑独立。
+声明能力不会自动计为实际执行；旧结果缺少证据时保持未知。输入核实、运行有效性和目标判断仍按主合同处理。
+
+## 复用与限制
+
+候选产物现在使用 schema 2：manifest 和数据库同时绑定生成 fingerprint、
+候选内容及顺序摘要。旧 schema 1 不会被静默接纳；请保留旧目录，使用其中的冻结源码、
+原 count 和 seed 在新目录重新生成，再创建新的运行目录。
+
+批量择时只消费已冻结的本地参考输入。指数/板块 CSV 应先放入 profile 的 data_directory
+或其 prices 子目录；板块成员 JSON 也参与身份检查。批量执行不会在缺少本地数据时在线兜底；
+普通主入口未进入这个冻结作用域时仍保持原行为。当前适配器未绑定的 PIT snapshot 配置会明确拒绝。
+
+实际 descriptor 会经过主框架运行时 preflight，不依赖作者手填能力列表来放行交易政策。
+worker 启动时核对父进程冻结的代码和依赖身份，任务前后检查源码、安装元数据和数值环境。
+变更触发 runtime_changed 并保留待办；每个结果同时记录 runtime_identity 和 runtime_guard_sec。
+后者包含在 worker_duration_sec 中，不能重复相加。
+
+- 同一 worker 只读复用原始行情，默认按特征组顺序取任务。
+- build_features 的结果按实际输入内容、冻结上下文、源码和特征参数复用，
+  有字节数和条目数上限；不同信号阈值可以复用相同特征。
+- 缓存进程内生效，worker 回收后重建；尚未实现跨 worker 的派生特征磁盘库。
+- 指纹备忘只持有弱引用，不延长原始行情生命周期；只读视图仍必须具有完整封存的底层存储。
+- 连续数值列直接通过缓冲区参与输入哈希，避免整列 bytes 临时复制；只有底层存储完整封存时复用指纹。
+  `identity_hits`、`identity_hashed_bytes` 和 `identity_sec` 用于分开观察身份校验成本，不能当作回测加速证明。
+- 框架的 cross_section_specs 仍由框架执行；当前特征缓存不宣称消除这一阶段。
+- 一份源码一个 batch owner；本工具不是任意外部 Python 的安全沙箱。
+- 源码直查与样本编译不是完整因果性证明；实际回测继续保留框架不变量校验。
+
+验证命令与具体证据边界见 [docs/validation.md](docs/validation.md)。

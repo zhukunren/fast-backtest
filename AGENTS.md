@@ -98,6 +98,11 @@
 - 变更到验证命令的路由表在 `docs/CHANGE_RECIPES.md`
 
 Codex 策略研究：
+
+- 用户明确要求批量生成、参数扫描或数万/百万次回测时，先读
+  [批量作者合同](projects/strategy_lab/AUTHORING.md)；仓库内子项目
+  [Strategy Lab](projects/strategy_lab/README.md) 提供可复用工具、模板、约束和恢复流程。
+  普通单策略迭代继续使用下述作者入口，金融语义和不变量要求相同。
 - 技能入口 `.agents/skills/strategy-research/SKILL.md` 只负责路由到作者资料。
 - 默认流程与停止条件统一维护在 `strategies/templates/README.md`。
 - 唯一作者合同为 `strategies/templates/CONTRACT.md`；完整能力目录为 `strategies/templates/CAPABILITIES.md`。

@@ -134,6 +134,17 @@ def test_unknown_paths_fail_closed_to_local_full_gate() -> None:
     assert plan_payload(plan)["status"] == "unmapped"
 
 
+def test_strategy_lab_is_mapped_to_its_regression_and_existing_financial_gates() -> None:
+    path = "projects/strategy_lab/src/strategy_lab/engine.py"
+    plan = build_plan([path])
+    assert plan.unknown_paths == ()
+    assert {"strategy_lab", "authoring", "offline_smoke", "perf", "hotpath"} <= set(plan.local_gates)
+    assert plan.ci_gates == ("full_ci",)
+    command, cwd = _runnable_gate("strategy_lab", (path,))
+    assert command[-2:] == ["projects/strategy_lab/tests", "-q"]
+    assert cwd.is_dir()
+
+
 @pytest.fixture
 def tool_registry_manifest(tmp_path):
     path = tmp_path / "change-impact.json"
