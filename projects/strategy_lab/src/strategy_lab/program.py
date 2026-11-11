@@ -60,6 +60,9 @@ class BatchProgram:
     """One self-contained trusted source owner, with parameters as task data."""
 
     def __init__(self, path: Path):
+        self.composition = None
+        self.enumerator = "affine-round-robin-v1"
+        self.count_unit = "parameter_instances"
         self.path = Path(path).resolve()
         from .checks import source_checks
 
@@ -93,6 +96,25 @@ class BatchProgram:
             raise ValueError("source changed during loading")
         self.module = module
         self.spec = copy.deepcopy(getattr(module, "BATCH_SPEC", None))
+        if isinstance(self.spec, dict) and self.spec.get("schema_version") == 2:
+            from .composition_program import CompositionProgram
+
+            self.composition = CompositionProgram(self)
+            for name in (
+                "enumerator",
+                "count_unit",
+                "name",
+                "capacity",
+                "feature_names",
+                "strategy_type",
+                "metadata",
+                "parameter_specs",
+                "defaults",
+                "identity",
+                "formula_shape_id",
+            ):
+                setattr(self, name, getattr(self.composition, name))
+            return
         if not isinstance(self.spec, dict) or self.spec.get("schema_version") != PROGRAM_SCHEMA:
             raise ValueError("BATCH_SPEC must have schema_version=1")
         unknown = set(self.spec) - {
@@ -182,6 +204,8 @@ class BatchProgram:
         self.formula_shape_id = formula_shape(self.path, code=source_text)
 
     def proposal(self, index: int, seed: int) -> dict:
+        if self.composition is not None:
+            return self.composition.proposal(index, seed)
         if not 0 <= index < self.capacity:
             raise IndexError("parameter space exhausted")
         feature_index = _permuted(index % self.feature_capacity, self.feature_capacity, f"{seed}:features")
@@ -195,6 +219,8 @@ class BatchProgram:
         }
 
     def accepts(self, parameters: dict) -> bool:
+        if self.composition is not None:
+            return self.composition.accepts(parameters)
         if self.constraint is None:
             return True
         from types import MappingProxyType
@@ -205,14 +231,20 @@ class BatchProgram:
         return result
 
     def candidate_id(self, parameters: Mapping) -> str:
+        if self.composition is not None:
+            return self.composition.candidate_id(parameters)
         return digest({"schema": 1, "source": self.source_sha256, "parameters": parameters})
 
     def feature_group(self, parameters: Mapping) -> str:
+        if self.composition is not None:
+            return self.composition.feature_group(parameters)
         return digest(
             {"source": self.source_sha256, "feature_parameters": {k: parameters[k] for k in self.feature_names}}
         )
 
     def make_strategy(self, parameters: dict):
+        if self.composition is not None:
+            return self.composition.make_strategy(parameters)
         from strategies.api import resolve_declared_parameters
 
         resolved = dict(resolve_declared_parameters({**self.metadata, "runtime_parameters": parameters}))
@@ -228,3 +260,6 @@ class BatchProgram:
         instance._feature_parameter_names = self.feature_names
         instance._batch_source_identity = self.source_sha256
         return instance
+
+    def logic_id(self, parameters):
+        return self.composition.logic_id(parameters) if self.composition is not None else self.formula_shape_id

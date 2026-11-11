@@ -7,7 +7,7 @@ import json
 import sqlite3
 from pathlib import Path
 
-from .identity import canonical, digest
+from .identity import digest
 
 GENERATION_SCHEMA = 2
 INITIAL_CANDIDATE_DIGEST = digest({"schema": "ordered-candidates-v1"})
@@ -22,7 +22,10 @@ def extend_candidate_digest(previous: str, row) -> str:
         "parameters": json.loads(parameters_json),
         "proposal_index": proposal_index,
     }
-    return hashlib.sha256(bytes.fromhex(previous) + canonical(payload).encode("utf-8")).hexdigest()
+    # parameters came from json.loads, so no Path/Enum/numpy normalization is
+    # needed here. Preserve exactly the existing canonical digest protocol.
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
+    return hashlib.sha256(bytes.fromhex(previous) + encoded.encode("utf-8")).hexdigest()
 
 
 def candidate_binding(manifest: dict) -> dict:

@@ -189,6 +189,7 @@ def run_batch(
     use_raw_cache=True,
     max_tasks: int | None = None,
     memory_budget_mb: int | None = None,
+    candidate_id: str | None = None,
 ):
     if workers < 1 or worker_memory_mb < 256 or feature_cache_mb < 0 or worker_max_jobs < 1 or timeout_sec <= 0:
         raise ValueError("invalid workers, memory budget, cache budget, recycling or timeout")
@@ -244,9 +245,10 @@ def run_batch(
             output,
             identity=binding,
             candidates=batch / "candidates.sqlite",
-            expected_count=manifest["counts"]["accepted"],
+            expected_count=manifest["counts"]["accepted"] if candidate_id is None else 1,
             resume=resume,
             candidate_manifest=manifest,
+            selected_candidate_id=candidate_id,
         )
         pool = []
         memory_bytes = worker_memory_mb * 1024**2

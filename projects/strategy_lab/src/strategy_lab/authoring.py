@@ -6,8 +6,10 @@ import json
 import math
 import sqlite3
 from collections import Counter
+from contextlib import closing
 from pathlib import Path
 
+from .behavior import Diversity
 from .engine import authoring_catalog
 
 _OBSERVED_STAGES = {
@@ -19,6 +21,11 @@ _OBSERVED_STAGES = {
 
 def coverage(runs=()) -> dict:
     """Stream committed outcomes; declarations never count as observed execution."""
+    with closing(Diversity()) as diversity:
+        return _coverage(runs, diversity)
+
+
+def _coverage(runs, diversity):
     totals = Counter()
     configured = Counter()
     observed = Counter()
@@ -46,6 +53,7 @@ def coverage(runs=()) -> dict:
                 if payload.get("status") not in {"completed", "no_signal"}:
                     continue
                 evidence = payload.get("strategy_evidence")
+                diversity.add(evidence)
                 if not isinstance(evidence, dict):
                     missing_evidence += 1
                     continue
@@ -65,6 +73,7 @@ def coverage(runs=()) -> dict:
                     methods.update(set(evidence.get("cross_section_methods", [])))
         finally:
             connection.close()
+    diversity_report = diversity.report()
     return {
         "runs": run_records,
         "counts": dict(sorted(totals.items())),
@@ -74,6 +83,7 @@ def coverage(runs=()) -> dict:
         "observed_stage_counts": dict(sorted(observed.items())),
         "observed_cross_section_method_counts": dict(sorted(methods.items())),
         "completed_rows_without_evidence": missing_evidence,
+        "diversity": diversity_report,
         "scope": "committed execution evidence; syntax groups are not economic independence or performance quality",
     }
 
@@ -104,6 +114,8 @@ def authoring_brief(*, profile: Path | None = None, selected=(), runs=()) -> dic
             "Keep short hypothesis and information-role descriptions; distinguish new formulas from parameter variants.",
             "Check source/compiled requirements, then verify representative real framework execution before expansion.",
             "Generate parameters only after choosing formula structure; group by feature parameters for bounded reuse.",
+            "For structural search use BATCH_SPEC schema 2: typed expression rules plus a frozen custom operator library.",
+            "Composition count measures unique normalized logic; parameter instances and observed output diversity are separate.",
             "Report candidate counts, source/formula groups, observed stages, cache statistics and full-batch wall time separately.",
         ],
         "ready_for_market_batch": False,

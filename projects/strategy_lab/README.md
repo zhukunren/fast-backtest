@@ -1,8 +1,13 @@
 # Strategy Lab
 
-仓库内可复用的 Codex 批量策略工具。每个研究任务维护一份批次源码和参数空间，
+仓库内可复用的 Codex 批量策略工具。每个研究任务维护一份批次源码和结构/参数空间，
 通用工具负责生成、分组、常驻 worker、原始行情复用、同源码特征复用、断点续跑和摘要导出。
 金融执行继续使用主项目 V1 引擎。
+
+需要百万级不同逻辑时，使用 [结构策略生成](docs/composition.md)：Codex 编写可扩展的算子/公式，
+统一生成器组合类型正确的指标表达式、买卖条件和评分结构；结构去重后计数，参数实例另计。
+schema 2 批次可显式 `scaffold --template composition`；默认 neutral 与 schema 1 参数流程继续适用。
+结构候选复用既有候选账本和执行器，`replay --candidate-id` 可独立复跑一条冻结候选。
 
 作者入口是 [AUTHORING.md](AUTHORING.md)，文档索引是 [docs/README.md](docs/README.md)。
 初版支持普通 panel 信号策略的 curve，引擎为 legacy/slot/slot_broker/broker。
@@ -12,7 +17,8 @@
 
 先让 Codex 查询完整能力和接线，再自由编写因果公式；参数枚举发生在公式结构确定之后。
 不预设指标族、排名方向、变换或择时方法的优先级，也不要求每个策略使用所有能力。
-不同逻辑使用不同的自包含批次源码；同一逻辑的参数变体共用源码和可复用特征。
+schema 1 的不同公式使用不同的自包含批次源码；同一公式的参数变体共用源码和可复用特征。
+schema 2 在同一冻结算子库内组合不同指标、条件与评分结构，结构选择由 search/rules 定义。
 
 ~~~powershell
 python -m strategy_lab brief --output output/strategy_lab/authoring_brief.json
@@ -83,8 +89,9 @@ python -m strategy_lab resume --batch output/strategy_lab/demo_candidates --prof
 
 生成中断使用 generate --resume；执行失败可用 resume --retry-failed。
 max-proposals 和 max-tasks 可限制一次调用的工作量，剩余任务留待恢复。
-目标计数超过参数空间会直接报错，模板示例默认空间为 80 条，不能直接指定数万条而不扩大空间。
-此处 80 指两个显式参考模板；默认中性模板需先完成公式。
+schema 1 目标计数超过参数空间会直接报错；panel/cross_section 两个参考模板默认空间为 80 条。
+schema 2 的结构空间由 search/rules 决定，规范化后接纳不足会明确 exhausted；参数不能补数。
+默认中性模板需先完成公式。
 
 ## 每次研究由 Codex 修改什么
 
@@ -99,11 +106,14 @@ max-proposals 和 max-tasks 可限制一次调用的工作量，剩余任务留�
 
 生成目录包含一份冻结的 batch_source.py、manifest.json、candidates.sqlite
 及固定大小的进度文件。每个参数组合是数据库记录。
+结构批次的 candidates.sqlite 还含 logics 表；`--count` 按去重结构计数，
+`--variants-per-logic` 指定每结构参数实例数。生成完成不等于已经执行百万次回测。
 执行目录包含 run.sqlite、绑定源码/数据/配置/运行时的 run_manifest.json、
 progress.json、有界 worker 数量的日志，以及原始行情映射目录。
 报告从账本流式重建，不依赖解析控制台，也不重复提交已完成任务。
 
-当前去重是同源码 owner 下的规范化参数去重，不宣称不同公式的语义等价。
+schema 1 在同源码 owner 下规范化参数去重；schema 2 另外规范化并去重逻辑结构。
+两种模式都不宣称一般公式语义等价或经济独立，观测行为另行统计。
 完成状态表示运行结束；不自动进行 promotion 或 sealed validation。
 
 ~~~powershell

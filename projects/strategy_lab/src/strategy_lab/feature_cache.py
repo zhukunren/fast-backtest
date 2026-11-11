@@ -165,6 +165,50 @@ class FeatureBank:
             "identity_hashed_bytes": self.identity_hashed_bytes,
         }
 
+    def get_node(self, *, context, source, panel_key, node, row_count, output_type, compute):
+        """Share pure nodes within one frozen composition library/input owner."""
+        key = (
+            digest(
+                {
+                    "schema": "composition-node-v1",
+                    "context": context,
+                    "source": source,
+                    "panel": panel_key,
+                    "node": node,
+                }
+            )
+            if self.max_bytes
+            else None
+        )
+        if key is not None and key in self._entries:
+            self.hits += 1
+            self._entries.move_to_end(key)
+            return self._entries[key][0]["value"]
+        self.misses += 1
+        started = time.perf_counter()
+        array = np.asarray(compute())
+        if array.ndim != 1 or len(array) != row_count:
+            raise ValueError("composition operators must return aligned one-dimensional arrays")
+        if (output_type == "bool" and array.dtype.kind != "b") or (
+            output_type == "number" and array.dtype.kind not in "iuf"
+        ):
+            raise TypeError(f"composition operator must return {output_type}")
+        owned = np.array(array, copy=True, order="C")
+        owned.flags.writeable = False
+        self.compute_sec += time.perf_counter() - started
+        if key is not None and owned.nbytes <= self.max_bytes:
+            while self._entries and (
+                self.bytes + owned.nbytes > self.max_bytes or len(self._entries) >= self.max_entries
+            ):
+                _, (_, removed_size) = self._entries.popitem(last=False)
+                self.bytes -= removed_size
+                self.evictions += 1
+            self._entries[key] = (MappingProxyType({"value": owned}), owned.nbytes)
+            self.bytes += owned.nbytes
+        elif key is not None:
+            self.oversize += 1
+        return owned
+
     def clear(self) -> None:
         self._entries.clear()
         self._fingerprints.clear()

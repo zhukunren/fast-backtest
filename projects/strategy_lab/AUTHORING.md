@@ -8,7 +8,8 @@
 ## 接收任务
 
 先固定用户给出的日期、股票池、数据版本、引擎、费用、交易时点、组合设置和数量。
-明确数量是原始组合数还是静态合法、去重后的接纳数；工具的 count 使用后者。
+明确数量是逻辑结构、参数实例还是实际行为。schema 1 的 count 为去重参数实例；
+schema 2 的 count 为静态接纳、规范化去重后的逻辑结构，参数实例数通过 variants-per-logic 另计。
 不存在的输入不能补零，未接通能力不能通过生成字段伪装实现。
 
 指标、方法、规则族、评分方向和市场信息用途不设默认优先级。模板公式只是接线示例，
@@ -20,7 +21,8 @@
 已有固定条件时传 `--profile`；已有结果时重复传 `--run` 查看配置与实际观测覆盖。
 无固定 profile 时先完成通用工具或公式草稿，不把示例配置、当前机器资源或合成 fixture 当作用户研究条件。
 
-Codex 自由选择信息、变换、资格、买卖和评分结构；不同逻辑分别维护自包含批次。
+Codex 自由选择信息、变换、资格、买卖和评分结构。schema 1 的不同公式分别维护自包含批次；
+schema 2 在同一冻结算子库内组合不同表达式结构，采用独立的 CompositionSignalStrategy 适配器。
 不沿固定指标清单、规则族、排名方向或复杂度顺序生成，不把能力目录顺序当搜索顺序。
 覆盖缺口可提示尚未研究的接线，但不要求凑齐每个能力，也不限制自定义因果时序或横截面公式。
 “无预设偏好”不宣称对所有可能公式具有统计均匀分布，也不证明收益独立。
@@ -30,9 +32,21 @@ parameter_grid 可为空，表示一条固定公式；有真实可调参数时�
 先报告源码/公式分组数量，再报告每组参数候选数量；不把百万个参数组合称为百万种已独立验证的逻辑。
 公式语法分组只是归一化 AST 的诊断信号，不能替代输入、信号、交易行为和正式独立性检查。
 
+## 结构搜索作者交付
+
+需要大量不同逻辑时采用 [结构策略生成合同与示例](docs/composition.md)。batch.py 声明
+schema_version=2 的 BATCH_SPEC（search/rules、parameter_grid）、同源 OPERATORS，以及
+仅维护主框架元数据的 Strategy(CompositionSignalStrategy)。回调使用显式只读数组和参数。
+生成器改变指标表达式、条件拓扑、买卖角色与评分结构，保留结构身份、完整实例身份和来源身份。
+只展开所选结构实际使用的参数；空间耗尽、类型不匹配或未接通能力不能用参数变体补足目标。
+组合适配器自行管理特征/信号生命周期；常规 hooks、FEATURE_GRAPH 的约束不能绕过。
+同一冻结库下允许按纯算子节点和完整依赖身份复用，不跨账户共享状态。
+report/coverage 分开给出结构、原始信号、净值及可获得的实际 fills 指纹；缺失证据保持未知。
+`replay --candidate-id` 从冻结候选库重建并独立执行，仍受原输入、版本和内存保护。
+
 ## 作者交付
 
-每次研究创建或修改 workloads/<研究名>/batch.py，保持源码自包含：
+schema 1 每次研究创建或修改 workloads/<研究名>/batch.py，保持源码自包含：
 
 1. BATCH_SPEC：schema_version、name、description、capabilities、parameter_grid、feature_parameters。
 2. Strategy(BatchSignalStrategy)：零参数构造由基类负责；声明 STRATEGY_META。
@@ -52,9 +66,10 @@ parameter_grid 可为空，表示一条固定公式；有真实可调参数时�
 参数值为有限的 bool/int/float/string；不允许 NaN、Infinity、重复域值和未知覆盖。
 默认值同样进入实际候选身份。量纲遵循主框架参数合同；基点、比例和整数交易日不要混用。
 
-feature_parameters 必须完整列出特征函数需要的可变参数。该函数仅收到这些参数，
+schema 1 的 feature_parameters 必须完整列出特征函数需要的可变参数。该函数仅收到这些参数，
 不能读取信号参数、模块全局运行参数、账户状态或外部可变数据。
 其余参数可控制买卖条件、信号阶段评分及支持的 hooks。
+schema 2 由选中表达式自动推导参数和算子依赖，不声明 feature_parameters。
 固定常量随源码哈希绑定；更改源码后创建新生成批次。
 
 生成器按稳定参数名和确定性混合进制/无放回排列生成。相同源码、参数域、seed 和协议，
@@ -92,7 +107,7 @@ SignalBatch 中的 buy_raw/sell_raw 是原始意图，不是实际成交。
 
 1. 先 brief，再默认 scaffold 建立中性源码；panel/cross_section 仅为可选参考。
 2. check --source ... --profile ...：直接源码诊断、样本参数编译、能力兼容性检查。
-3. generate --source ... --count ... --seed ... --output ...：生成静态参数候选。
+3. generate --source ... --count ... --seed ... --output ...：schema 1 生成参数实例；schema 2 按去重结构计数，variants-per-logic 另计参数实例。
 4. run --batch ... --profile ... --output ...，中断后用 resume。
 5. report --run ... --csv ...：读取账本并流式导出摘要。
 6. coverage --run ...：查看源码/公式分组、配置能力、实际阶段与横截面方法证据；可反馈到下一轮 brief。
@@ -111,7 +126,8 @@ check 没有执行所有参数的真实回测，也没有证明全部自定义�
 ## 高速回测边界
 
 先固定一批逻辑和参数，再利用已有按特征组调度、常驻 worker 和只读原始行情复用。
-影响 build_features 的变量必须进入 feature_parameters；信号阈值变化可以复用相同特征，不能省略真实依赖来制造命中。
+schema 1 影响 build_features 的变量必须进入 feature_parameters；schema 2 的节点依赖由表达式推导。
+信号阈值变化可以复用相同特征，不能省略真实依赖来制造命中。
 原始行情、特征计算、输入身份哈希、框架横截面、信号与账户时间分别观察，不能把缓存命中等同整轮加速。
 缓存计数是 worker 生命周期累计值；不能逐候选相加重复统计。
 

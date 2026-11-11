@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from .candidate_catalog import (
@@ -24,9 +25,16 @@ def generate(source: Path, output: Path, **options):
 
 
 def _generate(
-    source: Path, output: Path, *, count: int, seed: int = 0, resume: bool = False, max_proposals: int | None = None
+    source: Path,
+    output: Path,
+    *,
+    count: int,
+    seed: int = 0,
+    resume: bool = False,
+    max_proposals: int | None = None,
+    variants_per_logic: int = 1,
 ):
-    if count < 1:
+    if type(count) is not int or count < 1:
         raise ValueError("count must be positive")
     output = Path(output).resolve()
     if (
@@ -40,17 +48,31 @@ def _generate(
     if resume and not (output / "candidates.sqlite").is_file():
         raise ValueError("--resume requires an existing candidates.sqlite")
     program = BatchProgram(source)
+    if type(variants_per_logic) is not int or variants_per_logic < 1:
+        raise ValueError("variants_per_logic must be positive")
+    if max_proposals is not None and (type(max_proposals) is not int or max_proposals < 1):
+        raise ValueError("max_proposals must be positive")
+    if program.composition is not None:
+        from .composition_generation import generate_compositions
+
+        fingerprint = generation_fingerprint(
+            program, count * variants_per_logic, seed, logic_count=count, variants_per_logic=variants_per_logic
+        )
+        return generate_compositions(
+            program,
+            output,
+            count=count,
+            seed=seed,
+            resume=resume,
+            max_proposals=max_proposals,
+            variants_per_logic=variants_per_logic,
+            fingerprint=fingerprint,
+        )
+    if variants_per_logic != 1:
+        raise ValueError("variants_per_logic requires a composition source (BATCH_SPEC schema 2)")
     if count > program.capacity:
         raise ValueError(f"target {count} exceeds raw parameter capacity {program.capacity}")
-    fingerprint = digest(
-        {
-            "schema": GENERATION_SCHEMA,
-            "program": program.identity,
-            "count": count,
-            "seed": seed,
-            "enumerator": "affine-round-robin-v1",
-        }
-    )
+    fingerprint = generation_fingerprint(program, count, seed)
     output.mkdir(parents=True, exist_ok=True)
     snapshot = output / "batch_source.py"
     if snapshot.exists():
@@ -170,6 +192,19 @@ def _generate(
         db.close()
 
 
+def generation_fingerprint(program, count, seed, *, logic_count=None, variants_per_logic=1):
+    values = {
+        "schema": GENERATION_SCHEMA,
+        "program": program.identity,
+        "count": count,
+        "seed": seed,
+        "enumerator": program.enumerator,
+    }
+    if program.composition is not None:
+        values.update(logic_count=logic_count, variants_per_logic=variants_per_logic)
+    return digest(values)
+
+
 def read_batch(directory: Path) -> tuple[dict, BatchProgram]:
     directory = Path(directory).resolve()
     manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
@@ -184,16 +219,27 @@ def read_batch(directory: Path) -> tuple[dict, BatchProgram]:
     program = BatchProgram(directory / manifest["source_file"])
     if program.source_sha256 != manifest["source_sha256"] or program.identity != manifest["program"]:
         raise ValueError("batch source identity mismatch")
-    expected = digest(
-        {
-            "schema": GENERATION_SCHEMA,
-            "program": program.identity,
-            "count": manifest["requested_count"],
-            "seed": manifest["seed"],
-            "enumerator": "affine-round-robin-v1",
-        }
+    expected = generation_fingerprint(
+        program,
+        manifest["requested_count"],
+        manifest["seed"],
+        logic_count=manifest.get("requested_logic_count"),
+        variants_per_logic=manifest.get("variants_per_logic", 1),
     )
     if expected != manifest["fingerprint"] or manifest["counts"]["accepted"] != manifest["requested_count"]:
         raise ValueError("generation manifest identity/count mismatch")
     verify_candidate_file(directory / "candidates.sqlite", manifest)
+    if program.composition is not None:
+        from .composition_generation import verify_logic_catalog
+
+        if (
+            manifest.get("count_unit") != program.count_unit
+            or manifest["counts"]["logic_accepted"] != manifest["requested_logic_count"]
+        ):
+            raise ValueError("structure count does not match completed generation manifest")
+        with closing(
+            sqlite3.connect((directory / "candidates.sqlite").resolve().as_uri() + "?mode=ro", uri=True)
+        ) as connection:
+            connection.execute("BEGIN")
+            verify_logic_catalog(connection, manifest)
     return manifest, program

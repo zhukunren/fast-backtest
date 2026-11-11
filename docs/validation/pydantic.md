@@ -1,10 +1,10 @@
 # Pydantic 数据验证
 
-## 仓库内批量参数研究（2026-11-11）
+## 仓库内批量结构与参数研究（2026-11-11）
 
 projects/strategy_lab 使用专用批量作者合同：同一冻结源码 owner 的静态特征函数只接收
 显式特征参数，原始输入、行空间、资格、固定上下文和参数全部参与缓存身份。
-信号和账户逐任务独立；框架 cross_section_specs 仍按原合同执行。
+信号和账户逐任务独立；schema 1 的框架 cross_section_specs 仍按原合同执行。
 参数组合去重不等于逻辑等价去重，静态检查/样本编译不等于金融有效性或正式验证。
 默认中性 scaffold 的未实现公式会被拒绝；空参数网格可表达一条固定公式。
 brief 未绑定 profile 时保留运行可用性未知；coverage 区分声明、配置、实际计时阶段和缺失证据。
@@ -19,6 +19,14 @@ worker 对父进程冻结的代码/依赖做握手，并在任务前后拒绝漂
 时序、双向排名、截面变换/中性化和自定义截面样例在四个 signal 引擎比较缓存/非缓存完整 financial digest exact。
 完整覆盖与证据范围见 [Strategy Lab 验证](../../projects/strategy_lab/docs/validation.md)。
 required CI 增加子项目回归并保留全部原门禁；quick 性能检查不代表数万或百万任务吞吐。
+
+Strategy Lab 的结构批次使用 BATCH_SPEC schema 2、类型化指标/布尔/评分表达式与
+CompositionSignalStrategy，生成 count 为规范化逻辑数，每结构参数实例另计。
+恢复核对 logics/candidates 的内容摘要和成员关系；结构身份进入类型化执行计划绑定。
+独立手写公式和组合适配器在四引擎比较完整金融 digest，replay 从同一冻结候选库执行独立账户。
+原始信号、净值与已提供的 fills 输出分别形成观测指纹，未提供成交或未回测保持未知。
+协议见 [结构策略生成](../../projects/strategy_lab/docs/composition.md)；百万条生成记录不构成
+百万次市场回测、经济独立性或吞吐证据。
 
 ## 大批量独立策略验证（2026-11-10）
 
@@ -564,6 +572,7 @@ combined 82.30%，Web statement 82.02%，全部分组、两套类型、前端 28
 Web 批量任务的并发验证必须同时检查任务租约、进程超时/取消、结果发布 owner 和金融结果
 exact。外层 worker 默认有界，单次回测内部线程默认保持 1；任何提高并发度的部署参数都必须
 以固定输入的配对测量为依据，不能把 quick smoke 当作真实性能非回退证据。
+
 `web/tests/test_library_queue_runtime.py` 覆盖跨 owner 的原子容量/槽位限制、维护互斥、取消禁止发布、
 租约失效和结果顺序；`web/tests/test_library_worker_process.py` 使用独立离线输入及策略输出目录，
 验证两个请求的真实并行及结果隔离、进程复用、两段导出与原有顺序入口的金融产物 exact，以及取消、

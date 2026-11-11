@@ -136,6 +136,7 @@ def check_program(source: Path, *, profile: Path | None = None, samples: int = 8
         checked.append(
             {
                 "parameters": parameters,
+                "logic_id": program.logic_id(parameters),
                 "contract_hash": descriptor.contract_hash,
                 "plan_hash": descriptor.plan.plan_hash,
                 "configured_capabilities": list(descriptor.requirements.capabilities),
@@ -148,6 +149,7 @@ def check_program(source: Path, *, profile: Path | None = None, samples: int = 8
         "issues": runtime_issues,
         "program": program.identity,
         "raw_capacity": program.capacity,
+        "count_unit": program.count_unit,
         "sample_count": len(checked),
         "source_owner": program.source_sha256,
         "formula_shape_id": program.formula_shape_id,

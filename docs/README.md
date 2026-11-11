@@ -60,6 +60,9 @@ python -m web
   中性起点、完整能力简报、执行覆盖、常驻批测、特征组复用与恢复；[批量作者合同](../projects/strategy_lab/AUTHORING.md)
   和 [Codex 任务提示](../projects/strategy_lab/docs/codex_task_template.md) 是批量任务入口。
   审查修复后的绑定协议包括实际策略 preflight、本地参考输入冻结、worker 版本核对及 schema 2 候选摘要。
+  [结构策略生成](../projects/strategy_lab/docs/composition.md) 支持按去重逻辑结构计数的类型化表达式组合、
+  同源节点复用、单候选 replay，以及结构/信号/净值/成交输出分别统计。
+  参考语法的百万结构生成及逐条身份复核记录见 [子项目验证](../projects/strategy_lab/docs/validation.md)。
 
 - [策略作者入口](../strategies/templates/README.md)：默认工作流、停止条件与模板选择。
 - [唯一作者合同](../strategies/templates/CONTRACT.md)、[完整能力目录](../strategies/templates/CAPABILITIES.md)

@@ -18,17 +18,20 @@ class RunLedger:
         expected_count: int,
         resume: bool = False,
         candidate_manifest: dict | None = None,
+        selected_candidate_id: str | None = None,
     ):
         if candidate_manifest is None:
             candidate_manifest = json.loads(Path(candidates).with_name("manifest.json").read_text(encoding="utf-8"))
         catalog = candidate_binding(candidate_manifest)
         if (
-            catalog["count"] != expected_count
+            (catalog["count"] if selected_candidate_id is None else 1) != expected_count
             or ("generation" in identity and identity["generation"] != catalog["fingerprint"])
             or ("candidate_catalog" in identity and identity["candidate_catalog"] != catalog)
         ):
             raise ValueError("candidate manifest differs from the requested run binding")
         identity = {**identity, "candidate_catalog": catalog}
+        if selected_candidate_id is not None:
+            identity["selected_candidate_id"] = selected_candidate_id
         self.root = Path(root).resolve()
         self.path = self.root / "run.sqlite"
         if self.path.exists() and not resume:
@@ -74,8 +77,11 @@ class RunLedger:
             if not initialized:
                 with self.connection:
                     self.connection.execute("DELETE FROM tasks")
-                    rows = source.execute(
-                        "SELECT seq,candidate_id,feature_group,parameters_json FROM candidates ORDER BY seq"
+                    query = "SELECT seq,candidate_id,feature_group,parameters_json FROM candidates"
+                    rows = (
+                        source.execute(query + " ORDER BY seq")
+                        if selected_candidate_id is None
+                        else source.execute(query + " WHERE candidate_id=? ORDER BY seq", (selected_candidate_id,))
                     )
                     total = 0
                     for seq, candidate_id, feature_group, parameters_json in rows:

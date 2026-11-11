@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 from types import MappingProxyType
+from typing import TYPE_CHECKING
 
 from strategies.api import BaseStrategy, resolve_declared_parameters
 
 from .feature_cache import FeatureBank
+from .operators import Operator, OperatorContext
+
+if TYPE_CHECKING:
+    from .composition_runtime import CompositionSignalStrategy
 
 
 class BatchSignalStrategy(BaseStrategy):
@@ -49,4 +54,12 @@ class BatchSignalStrategy(BaseStrategy):
         raise NotImplementedError
 
 
-__all__ = ["BatchSignalStrategy"]
+def __getattr__(name):
+    if name == "CompositionSignalStrategy":
+        from .composition_runtime import CompositionSignalStrategy
+
+        return CompositionSignalStrategy
+    raise AttributeError(name)
+
+
+__all__ = ["BatchSignalStrategy", "CompositionSignalStrategy", "Operator", "OperatorContext"]

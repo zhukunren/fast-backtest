@@ -296,6 +296,12 @@ class EngineSession:
         self.inputs_identity = input_identity(cfg)
         self._input_files = tuple(Path(item[0]) for item in self.inputs_identity["stamps"])
         self.context_identity = digest({"config": safe_config_identity(cfg), "inputs": self.inputs_identity})
+        self.behavior_context = None
+        if program.composition is not None:
+            behavior_config = safe_config_identity(cfg)
+            behavior_config.pop("paths", None)
+            behavior_config.get("strategy", {}).pop("module", None)
+            self.behavior_context = digest({"inputs": self.inputs_identity, "config": behavior_config})
         self.features = FeatureBank(feature_cache_bytes)
         self.raw = (
             BatchPanelInputs(root / "market_inputs", cfg=cfg, max_bytes=max(1, raw_cache_bytes))
@@ -362,6 +368,9 @@ class EngineSession:
         if not isinstance(payload, CurvePayload):
             raise TypeError("signal curve adapter received a non-curve result")
         metrics = payload.metrics
+        from .behavior import execution_evidence
+
+        observation = execution_evidence(payload) if self.program.composition is not None else {}
         summary = {
             "candidate_id": candidate["candidate_id"],
             "status": "completed" if metrics is not None else "no_signal",
@@ -374,6 +383,14 @@ class EngineSession:
             "strategy_evidence": {
                 "source_owner": self.program.source_sha256,
                 "formula_shape_id": self.program.formula_shape_id,
+                "logic_id": self.program.logic_id(parameters),
+                "count_unit": self.program.count_unit,
+                "signal_fingerprint": getattr(strategy, "_composition_signal_fingerprint", None),
+                "signal_fingerprint_scope": "aligned raw buy/sell and numeric priority on this input; not trade equivalence",
+                "behavior_context": self.behavior_context,
+                "buy_intent_rows": getattr(strategy, "_composition_buy_rows", None),
+                "sell_intent_rows": getattr(strategy, "_composition_sell_rows", None),
+                **observation,
                 "declared_capabilities": sorted(set(self.program.spec.get("capabilities", [])), key=str.casefold),
                 "configured_capabilities": list(descriptor.requirements.capabilities),
                 "cross_section_methods": sorted({item.method for item in descriptor.advanced.cross_section_specs}),

@@ -58,7 +58,7 @@ def parser():
     root = argparse.ArgumentParser(prog="strategy-lab", description="Reusable deterministic batch strategy tools.")
     commands = root.add_subparsers(dest="command", required=True)
     p = commands.add_parser("scaffold")
-    p.add_argument("--template", choices=("neutral", "panel", "cross_section"), default="neutral")
+    p.add_argument("--template", choices=("neutral", "panel", "cross_section", "composition"), default="neutral")
     p.add_argument("--output", type=Path, required=True)
     p = commands.add_parser(
         "brief", help="Read the full framework catalog and prepare a method-neutral authoring task."
@@ -85,11 +85,22 @@ def parser():
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--resume", action="store_true")
     p.add_argument("--max-proposals", type=int)
-    for command in ("run", "resume"):
+    p.add_argument(
+        "--variants-per-logic",
+        type=int,
+        default=1,
+        help="Composition mode only: parameter instances per distinct logic; --count counts structures.",
+    )
+    for command in ("run", "resume", "replay"):
         p = commands.add_parser(command)
         p.add_argument("--batch", type=Path, required=True)
         p.add_argument("--profile", type=Path, required=True)
         p.add_argument("--output", type=Path, required=True)
+        p.add_argument(
+            "--candidate-id",
+            required=command == "replay",
+            help="Execute only this frozen candidate, with an independent ledger and account.",
+        )
         p.add_argument("--workers", type=int, default=1)
         p.add_argument("--worker-memory-mb", type=int, default=6144)
         p.add_argument(
@@ -148,8 +159,9 @@ def main(argv=None) -> int:
                 seed=args.seed,
                 resume=args.resume,
                 max_proposals=args.max_proposals,
+                variants_per_logic=args.variants_per_logic,
             )
-        elif args.command in {"run", "resume"}:
+        elif args.command in {"run", "resume", "replay"}:
             from .executor import run_batch
 
             result = run_batch(
@@ -166,6 +178,7 @@ def main(argv=None) -> int:
                 use_raw_cache=not args.no_panel_reuse,
                 max_tasks=args.max_tasks,
                 memory_budget_mb=args.memory_budget_mb,
+                candidate_id=args.candidate_id,
             )
         else:
             from .reporting import report_run

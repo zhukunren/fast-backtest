@@ -5,12 +5,15 @@ import json
 import sqlite3
 from pathlib import Path
 
+from .behavior import Diversity
+
 
 def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
     directory = Path(directory).resolve()
     uri = (directory / "run.sqlite").as_uri() + "?mode=ro"
     connection = sqlite3.connect(uri, uri=True)
     stream = None
+    diversity = Diversity()
     try:
         counts = dict(connection.execute("SELECT state,COUNT(*) FROM tasks GROUP BY state"))
         result = {"counts": counts, "total": sum(counts.values()), "best_final_net_value": None}
@@ -30,6 +33,10 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
                     "final_net_value",
                     "max_drawdown",
                     "error",
+                    "logic_id",
+                    "signal_fingerprint",
+                    "equity_fingerprint",
+                    "fill_fingerprint",
                 ],
             )
             writer.writeheader()
@@ -38,6 +45,11 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
         ):
             payload = json.loads(encoded)
             metrics = payload.get("metrics") or {}
+            evidence = payload.get("strategy_evidence") or {}
+            if not isinstance(evidence, dict):
+                evidence = {}
+            if payload.get("status") in {"completed", "no_signal"}:
+                diversity.add(evidence)
             value = metrics.get("final_net_value")
             if payload.get("status") == "completed" and value is not None:
                 best = result["best_final_net_value"]
@@ -53,13 +65,19 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
                         "final_net_value": value,
                         "max_drawdown": metrics.get("max_drawdown"),
                         "error": payload.get("error"),
+                        **{
+                            key: evidence.get(key)
+                            for key in ("logic_id", "signal_fingerprint", "equity_fingerprint", "fill_fingerprint")
+                        },
                     }
                 )
         if export_csv is not None:
             result["summary_csv"] = str(Path(export_csv).resolve())
         result["scope"] = "execution results; no profitability certification or promotion"
+        result["diversity"] = diversity.report()
         return result
     finally:
         if stream:
             stream.close()
         connection.close()
+        diversity.close()

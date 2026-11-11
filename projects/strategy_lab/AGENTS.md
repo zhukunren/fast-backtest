@@ -8,6 +8,8 @@
 - 固定用户的日期、股票池、引擎、交易时点、费用和组合约束；运行配置放在独立 profile 中。
 - 使用模板的 BATCH_SPEC、类型化参数和 BatchSignalStrategy。
   特征函数只能读取传入的特征参数；信号函数读取完整的只读参数。
+  多逻辑结构搜索使用 BATCH_SPEC schema 2 与 CompositionSignalStrategy；由同一冻结来源的
+  OPERATORS/search 组合逻辑，count 按规范化结构计数，参数实例和观测行为另计。
 - 时序、横截面、排名、择时等以主框架能力合同为准；未知输入或未接通能力明确失败。
   普通信号适配器不能伪装动态目标权重、single 或 fixed_rebalance。
 - 不修改调用方行情，不重排行键，不使用未来数据；输出与输入等长且按原位置对齐。

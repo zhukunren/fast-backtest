@@ -810,9 +810,9 @@ MIT。详见 `LICENSE`
 
 ## 业务与共享服务
 
-数万或百万参数候选的重复研究使用仓库内
+数万或百万逻辑结构/参数候选的重复研究使用仓库内
 [Strategy Lab](projects/strategy_lab/README.md)。它维护独立 Python 包、批量作者模板、
-参数候选账本和常驻执行工具，金融计算复用 V1。先在当前开发环境安装：
+结构/参数候选账本和常驻执行工具，金融计算复用 V1。先在当前开发环境安装：
 
 ~~~powershell
 python -m pip install --no-deps --no-build-isolation -e projects/strategy_lab
@@ -825,6 +825,9 @@ python -m strategy_lab --help
 指数/板块择时须预先提供固定本地输入，框架或依赖在批次中变化会被 worker 版本校验拒绝。
 `python -m strategy_lab brief` 查询完整能力与接线，默认 scaffold 使用无投资公式的中性起点；
 Codex 先自由编写不同逻辑再展开参数，`coverage --run <目录>` 区分配置能力与实际阶段证据。
+百万逻辑结构使用 [结构策略生成](projects/strategy_lab/docs/composition.md)：schema 2 批次组合
+类型化指标表达式、买卖条件和评分；count 为去重结构数，variants-per-logic 为每结构参数实例数。
+冻结算子库内按依赖复用节点，`replay --candidate-id` 独立复跑，报告结构与实际输出多样性。
 
 日线 CLI、Web 和因子各自拥有业务公式，共用数据、计算、执行和结果服务。
 程序化会话先应用配置覆盖，再构造 `SessionRequest.from_config(cfg, ...)`，交给
