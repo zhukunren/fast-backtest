@@ -178,6 +178,7 @@ python -m web
 每项能力有独立参考模板；多能力组合与真实反馈迭代见[完整复杂闭环](strategies/templates/reference/complex_iteration.md)。
 `contract` 与 `backtest` 共用 panel、执行覆盖及动态目标模式参数；普通运行首次有效达标后建议停止并保留。
 显式自主 CLI 验收使用 `tools/authoring_capability_eval.py autonomous`，默认门禁不调用模型。
+Windows 使用已配置的 elevated 沙箱执行自主验收；符号链接测试的进程特权处理见[测试环境](docs/TESTING.md#windows-测试环境)。
 
 **使用 Codex 创建策略**
 

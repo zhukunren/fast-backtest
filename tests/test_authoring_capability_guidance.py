@@ -80,6 +80,8 @@ def test_example_execution_shape_is_explicit_under_other_task_modes():
 
 
 def test_autonomous_command_keeps_shell_tools_and_workspace_boundary(tmp_path, monkeypatch):
+    import os
+
     from tools._support.authoring_autonomous_eval import build_command
 
     monkeypatch.setattr("shutil.which", lambda name: "codex")
@@ -87,6 +89,8 @@ def test_autonomous_command_keeps_shell_tools_and_workspace_boundary(tmp_path, m
     assert command[command.index("--sandbox") + 1] == "workspace-write"
     assert "shell_tool" not in command and "--dangerously-bypass-approvals-and-sandbox" not in command
     assert "--ignore-user-config" in command and "--json" in command
+    assert 'approval_policy="never"' in command
+    assert ('windows.sandbox="elevated"' in command) is (os.name == "nt")
 
 
 def test_autonomous_event_summary_uses_actual_tool_events(tmp_path):

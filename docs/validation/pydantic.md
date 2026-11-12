@@ -133,6 +133,9 @@ Web 管理端定向检查分页和授权、未发布 Panel 时的报告读取、
 Windows 子进程测试可通过进程环境 `PYTHONUTF8=1` 统一编码；符号链接测试的 `WinError 1314`
 属于系统权限不足，须保留失败并在具备权限的环境复跑，不删除覆盖或把该结果改记为通过。
 操作说明见 [测试指南](../TESTING.md#windows-测试环境)。
+需要符号链接特权的完整门禁可在 UAC 授权的管理员验收进程中重跑，保留原失败并使用相同测试集合。
+自主 CLI 验收显式绑定 workspace-write、never 审批及 Windows elevated 沙箱，避免忽略用户配置后依赖新项目默认信任；
+这不放宽固定任务、数据指纹、停止规则或独立重放条件。
 
 策略作者入口为 `strategies/templates/README.md`，接口规则只在 `CONTRACT.md` 维护；
 `CAPABILITIES.md` 从能力注册表生成，数据、横截面、择时风控、权重、参数、反馈和运行计划细节

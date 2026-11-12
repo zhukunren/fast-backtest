@@ -70,6 +70,7 @@ python -m web
 
 - [策略作者入口](../strategies/templates/README.md)：默认工作流、停止条件与模板选择。
 - [完整复杂策略闭环](../strategies/templates/reference/complex_iteration.md)：逐能力参考、复杂信号/目标权重模板、真实反馈修复与显式自主调用验收。
+  Windows 符号链接特权复测见[测试环境](TESTING.md#windows-测试环境)，自主子进程的执行设置见[作者验收](../strategies/templates/reference/validation.md)。
 - [唯一作者合同](../strategies/templates/CONTRACT.md)、[完整能力目录](../strategies/templates/CAPABILITIES.md)
   与[按需专题参考](../strategies/templates/reference/)：接口、金融不变量、数据、横截面、风控、参数和反馈。
 - [Agent 文档索引](agent/README.md)：companion plugin、底层 runner 与用户显式要求的正式研究工作流。

@@ -73,6 +73,15 @@ python -m pytest tests/test_documentation_contracts.py -q
 
 只给外层解释器加 `-X utf8` 不会自动把该命令行参数传给子解释器；进程环境变量会由子进程继承。
 `WinError 1314` 在符号链接测试中表示当前账户缺少所需系统权限；保留失败，在具备权限的环境复跑。
+可以在经 Windows UAC 授权的管理员 PowerShell 中运行同一门禁，使符号链接特权仅用于该验收进程：
+
+```powershell
+Set-Location -LiteralPath 'D:\项目\急速回测_重构版'
+$env:PYTHONUTF8 = '1'
+& .venv/Scripts/python.exe -B -X utf8 tools/llm_authoring_gate.py --json-out output/tools/authoring_gate_elevated.json
+```
+
+先复测原失败用例，再执行完整门禁；保留普通进程的失败记录和管理员进程的完整结果。
 不要通过删除用例、改变断言或把失败改为通过消除该环境限制。
 详细定位见 [故障排查](TROUBLESHOOTING.md#windows-测试环境)。
 

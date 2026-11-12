@@ -122,10 +122,16 @@ def build_command(workspace: Path, directory: Path, *, model: str, effort: str) 
         "--config",
         f"model_reasoning_effort={effort}",
         "--config",
+        'approval_policy="never"',
+        "--config",
         "web_search=disabled",
         "--config",
         "features.skip_host_skill_discovery=true",
     ]
+    if os.name == "nt":
+        # ignore-user-config also removes the host's Windows sandbox selection.
+        # Pin the provisioned sandbox and avoid an untrusted-project default.
+        command.extend(["--config", 'windows.sandbox="elevated"'])
     for feature in ("multi_agent", "apps", "plugins", "browser_use", "computer_use", "memories", "image_generation"):
         command.extend(["--disable", feature])
     command.extend(
@@ -330,6 +336,8 @@ def evaluate_autonomous(
     prompt = (
         "这是显式作者工程验收，输入为固定合成数据，绩效不是投资证据。你拥有文件和 shell 工具，"
         "自主读取 strategies/templates/README.md、必要合同和能力示例，调用 tools/codex_strategy.py，"
+        "本工程验收要求至少实际调用一次 contract 命令核验固定任务的真实输入，已有候选的修复场景也需要；"
+        "这项查询是本验收的检查项，不改变普通策略迭代按需查询的规则。"
         "按真实 summary.json 迭代。只能修改 " + SOURCE + " 和 output/ 产物；框架、配置和输入只读。"
         "不调用网络、不读取凭据、不修改全局配置、不提交 git、不发起其他代理。\n"
         f"Python 可执行文件是 {python}；Windows PowerShell 使用调用运算符 & 调用这个带引号的路径。\n"
