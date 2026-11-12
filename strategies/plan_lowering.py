@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+from collections import OrderedDict
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import Any
 
 from core.research_identity import stable_hash
@@ -10,6 +12,77 @@ from strategies.api import SharedFeatureCompiler as FeatureCompiler
 from strategies.api import SharedFeatureGraph
 
 from .plan_contracts import PlanOutputBoundaries, SharedStrategyPlan, _plan_callable_hash
+
+
+class StrategyCompilationContext:
+    """Bounded immutable lowering templates for one frozen source owner.
+
+    Only ordinary panel hooks are eligible. Every candidate retains its own
+    hooks, parameter resolution, requirements, contract and StrategyPlan.
+    No arrays, decisions or account state are retained.
+    """
+
+    def __init__(self, max_templates: int = 64):
+        if type(max_templates) is not int or max_templates < 1:
+            raise ValueError("max_templates must be positive")
+        self.max_templates = max_templates
+        self.templates = OrderedDict()
+        self.hits = self.misses = 0
+
+    def lower(
+        self, *, module_path, strategy, execution_mode, feature_graph, parameters, compile_panel_hook, source_sha256
+    ):
+        from .cross_section import _KERNEL_SOURCE
+        from .cross_section_contract import parse_cross_section_specs
+        from .shared_feature_adapter import CompiledPanelHookPlan
+
+        raw = getattr(strategy, "STRATEGY_META", {})
+        construction = raw.get("portfolio_construction", {}) if isinstance(raw, Mapping) else None
+        eligible = (
+            execution_mode == "panel"
+            and feature_graph is None
+            and compile_panel_hook
+            and source_sha256
+            and isinstance(construction, Mapping)
+            and construction.get("mode", "top_n") == "top_n"
+        )
+        arguments = dict(
+            module_path=module_path,
+            strategy=strategy,
+            execution_mode=execution_mode,
+            feature_graph=feature_graph,
+            parameters=parameters,
+            compile_panel_hook=compile_panel_hook,
+            source_sha256=source_sha256,
+        )
+        if not eligible:
+            return lower_strategy_plan(**arguments)
+        hook = getattr(strategy, "compute_features", None)
+        if not callable(hook):
+            raise TypeError("panel strategy must provide a callable compute_features hook")
+        boundaries = _default_boundaries(strategy=strategy, execution_mode=execution_mode, feature_outputs=())
+        specs = parse_cross_section_specs(raw.get("cross_section_specs", ()))
+        key = (str(module_path), source_sha256, _KERNEL_SOURCE, specs, boundaries)
+        cached = self.templates.get(key)
+        if cached is not None:
+            self.hits += 1
+            self.templates.move_to_end(key)
+            return replace(
+                cached,
+                feature_plan=CompiledPanelHookPlan(owner=str(module_path), source_sha256=source_sha256, hook=hook),
+            )
+        self.misses += 1
+        compiled = lower_strategy_plan(**arguments)
+        # Do not retain a bound candidate instance in the reusable template.
+        unbound = CompiledPanelHookPlan(owner=str(module_path), source_sha256=source_sha256, hook=_unbound_feature_hook)
+        self.templates[key] = replace(compiled, feature_plan=unbound)
+        if len(self.templates) > self.max_templates:
+            self.templates.popitem(last=False)
+        return compiled
+
+
+def _unbound_feature_hook(panel):
+    raise RuntimeError("a compilation template must be rebound before execution")
 
 
 def _market_outputs(strategy: object) -> tuple[str, ...]:
@@ -147,8 +220,20 @@ def lower_strategy_plan(
     parameters: Mapping[str, Any] | None = None,
     compile_panel_hook: bool = True,
     source_sha256: str = "",
+    compilation_context: StrategyCompilationContext | None = None,
 ) -> SharedStrategyPlan:
     """Build one shared plan at the descriptor loading boundary."""
+
+    if compilation_context is not None:
+        return compilation_context.lower(
+            module_path=module_path,
+            strategy=strategy,
+            execution_mode=execution_mode,
+            feature_graph=feature_graph,
+            parameters=parameters,
+            compile_panel_hook=compile_panel_hook,
+            source_sha256=source_sha256,
+        )
 
     cross_section_plan = None
     cross_section_specs = getattr(strategy, "STRATEGY_META", {}).get("cross_section_specs", ())
@@ -210,4 +295,4 @@ def lower_strategy_plan(
     )
 
 
-__all__ = ["lower_strategy_plan"]
+__all__ = ["StrategyCompilationContext", "lower_strategy_plan"]

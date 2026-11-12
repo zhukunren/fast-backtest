@@ -309,6 +309,32 @@ def _resolve_static_check_profile(*, skip_static_check: bool, promotion_check: b
     return DRAFT_STATIC_CHECK_PROFILE
 
 
+def build_task_overrides(
+    *,
+    start_time: str,
+    end_time: str,
+    panel_source: str = "parquet",
+    panel_path: str = "",
+    extra_overrides: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Resolve input and execution settings shared by discovery and backtests."""
+    overrides: dict[str, Any] = {
+        "backtest.start_time": str(start_time),
+        "backtest.end_time": str(end_time),
+        "panel.source": str(panel_source),
+    }
+    if str(panel_path or "").strip():
+        overrides["panel.path"] = str(panel_path).strip()
+    for key, value in (extra_overrides or {}).items():
+        key = str(key)
+        if _is_sensitive_key(key):
+            raise ValueError(f"sensitive override is not allowed in agent runner: {key!r}")
+        if key in PROTECTED_OVERRIDE_KEYS or key.startswith(PROTECTED_OVERRIDE_PREFIXES):
+            raise ValueError(f"identity or storage override is not allowed in agent runner: {key!r}")
+        overrides[key] = value
+    return overrides
+
+
 def build_backtest_overrides(
     *,
     module: str,
@@ -323,8 +349,6 @@ def build_backtest_overrides(
     runtime_root = output_dir / "runtime"
     overrides: dict[str, Any] = {
         "strategy.module": module,
-        "backtest.start_time": str(start_time),
-        "backtest.end_time": str(end_time),
         "paths.data_root": str(runtime_root),
         "paths.signal_data": "signal_data",
         "paths.stock_data": "stock_data",
@@ -332,7 +356,6 @@ def build_backtest_overrides(
         "paths.return_date": "return_date",
         "paths.return_date_with_returns": "return_date_with_returns",
         "paths.net_value_unique_date": "net_value_unique_date",
-        "panel.source": str(panel_source),
         "run.clear_outputs": False,
         "run.clear_all_tables": False,
         "run.plot_net_value": False,
@@ -340,15 +363,15 @@ def build_backtest_overrides(
         "run.quiet": True,
         "run.profile_timing": bool(profile_timing),
     }
-    if str(panel_path or "").strip():
-        overrides["panel.path"] = str(panel_path).strip()
-    if extra_overrides:
-        for key, value in extra_overrides.items():
-            if _is_sensitive_key(str(key)):
-                raise ValueError(f"sensitive override is not allowed in agent runner: {key!r}")
-            if str(key) in PROTECTED_OVERRIDE_KEYS or str(key).startswith(PROTECTED_OVERRIDE_PREFIXES):
-                raise ValueError(f"identity or storage override is not allowed in agent runner: {key!r}")
-            overrides[str(key)] = value
+    overrides.update(
+        build_task_overrides(
+            start_time=start_time,
+            end_time=end_time,
+            panel_source=panel_source,
+            panel_path=panel_path,
+            extra_overrides=extra_overrides,
+        )
+    )
     return overrides
 
 

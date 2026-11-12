@@ -557,6 +557,11 @@
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
       },
+      "tools/_support/authoring_autonomous_eval.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
       "tools/benchmark_parallel.py": {
         "category": "public",
         "change_rule": "governance"

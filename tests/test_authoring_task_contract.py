@@ -9,7 +9,7 @@ import pytest
 
 from app.authoring_inputs import inspect_task_inputs, project_input_inventory
 from strategies.authoring.public_contract import public_authoring_contract
-from strategies.authoring.run_validity import assess_run
+from strategies.authoring.run_validity import assess_run, attach_run_validity
 from web.codex_contract import execution_overrides, normalize_request, qualified, valid_backtest
 
 
@@ -69,6 +69,139 @@ def test_cli_contract_uses_public_contract_with_task_inputs(monkeypatch, capsys)
     assert result == public_authoring_contract(seen["request"], data_inventory=inventory)
     assert seen["request"]["start_date"] == "20250102"
     assert seen["cfg"].portfolio.engine == "legacy"
+
+
+def test_contract_inspects_the_overridden_panel_window_universe_and_fields(monkeypatch, capsys, tmp_path):
+    from tools.codex_strategy import main
+
+    seen = {}
+
+    def inspect(**kwargs):
+        seen.update(kwargs)
+        return {"status": "empty", "fields": []}
+
+    monkeypatch.setattr("app.authoring_inputs.inspect_task_inputs", inspect)
+    panel = tmp_path / "different_panel.parquet"
+    assert (
+        main(
+            [
+                "contract",
+                "--start-time",
+                "20240102",
+                "--end-time",
+                "20240301",
+                "--panel-path",
+                str(panel),
+                "--override",
+                "portfolio.engine=legacy",
+                "--override",
+                "run.run_mode=assess",
+                "--override",
+                'backtest.universe_prefixes=["300"]',
+                "--override",
+                "transaction_cost.enable=true",
+                "--input-field",
+                "amount",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert result["data_inventory"]["status"] == "empty"
+    assert str(seen["cfg"].panel.path) == str(panel)
+    assert str(seen["cfg"].backtest.start_time) == "20240102"
+    assert str(seen["cfg"].backtest.end_time) == "20240301"
+    assert seen["cfg"].backtest.universe_prefixes == ("300",)
+    assert seen["cfg"].transaction_cost.enable is True
+    assert seen["request"]["run_mode"] == "assess"
+    assert seen["price_columns"] == ["amount"]
+
+
+@pytest.mark.parametrize("mode", ["curve", "assess"])
+def test_contract_dynamic_flags_apply_the_backtest_execution_settings(mode, monkeypatch, capsys):
+    from tools.agent_strategy_backtest import target_weight_execution_overrides
+    from tools.codex_strategy import main
+
+    seen = {}
+
+    def inspect(**kwargs):
+        seen.update(kwargs)
+        return {"status": "not_inspected"}
+
+    monkeypatch.setattr("app.authoring_inputs.inspect_task_inputs", inspect)
+    assert main(["contract", f"--target-weight-{mode}", "--json"]) == 0
+    capsys.readouterr()
+    assert seen["request"]["portfolio_engine"] == "target_weight"
+    assert seen["request"]["run_mode"] == mode
+    for key, expected in target_weight_execution_overrides(run_mode=mode).items():
+        value = seen["cfg"]
+        for component in key.split("."):
+            value = getattr(value, component)
+        assert getattr(value, "value", value) == expected
+
+
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        ["--portfolio-engine", "legacy", "--override", "portfolio.engine=target_weight"],
+        ["--target-weight-curve", "--override", "run.exec_buy_timing=close"],
+        ["--override", "panel.path=other.parquet"],
+        ["--override", "paths.data_root=elsewhere"],
+        ["--override", "tushare.token=secret"],
+    ],
+)
+def test_contract_rejects_conflicting_or_protected_overrides(arguments, monkeypatch):
+    from tools.codex_strategy import main
+
+    def unexpected(**kwargs):
+        pytest.fail("rejected requests must not inspect inputs")
+
+    monkeypatch.setattr("app.authoring_inputs.inspect_task_inputs", unexpected)
+    with pytest.raises(SystemExit) as error:
+        main(["contract", *arguments])
+    assert error.value.code == 2
+
+
+@pytest.mark.parametrize("audit", ["pass", "warn"])
+@pytest.mark.parametrize("advice", ["inspect_protocol_evidence", "promotion_review"])
+def test_ordinary_valid_target_pass_stops_without_formal_research(audit, advice):
+    summary = _summary(_request())
+    summary["audit"] = {"status": audit}
+    summary.update(suggested_next_action=advice, promotable=True)
+    attach_run_validity(summary)
+    assert summary["run_valid"] is True
+    assert summary["targets_met"] is True
+    assert summary["suggested_decision"] == "stop"
+    assert summary["suggested_next_action"] == "stop_and_preserve"
+    assert summary["promotable"] is summary["promotion_ready"] is False
+    assert summary["audit"]["status"] == audit
+
+
+@pytest.mark.parametrize("promotion_marker", ["promotion_check", "static_check_profile", "static_profile"])
+def test_explicit_promotion_keeps_its_formal_advice(promotion_marker):
+    summary = _summary(_request())
+    if promotion_marker == "static_profile":
+        summary["static_check"] = {"profile": "promotion"}
+    else:
+        summary["request"][promotion_marker] = True if promotion_marker == "promotion_check" else "promotion"
+    summary["suggested_next_action"] = "promotion_review"
+    attach_run_validity(summary)
+    assert summary["suggested_next_action"] == "promotion_review"
+
+
+@pytest.mark.parametrize("state", ["invalid", "unmet", "no_targets"])
+def test_stop_advice_requires_a_valid_requested_target_pass(state):
+    summary = _summary(_request())
+    if state == "invalid":
+        summary["audit"]["status"] = "fail"
+    elif state == "unmet":
+        summary["metrics"]["cum_return"] = -0.1
+    else:
+        summary["request"]["objective"] = {}
+        summary["objective"]["passed"] = None
+    attach_run_validity(summary)
+    assert summary.get("suggested_next_action") != "stop_and_preserve"
 
 
 @pytest.mark.parametrize("fault", ["future", "audit", "contract", "runtime", "none"])

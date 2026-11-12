@@ -2,6 +2,7 @@
 
 import ast
 import json
+from pathlib import Path
 
 import pytest
 
@@ -40,6 +41,109 @@ def test_every_registered_capability_has_task_scoped_public_guidance(name):
     assert detail["execution_stage"]
     for private in ("framework_surfaces", "required_runtime_overrides", "recipes", "source_path", "backtest.", "core."):
         assert private not in json.dumps(detail)
+
+
+@pytest.mark.parametrize("name", list_capabilities())
+def test_each_capability_has_a_generated_self_contained_loadable_example(name):
+    from strategies.api import load_strategy_descriptor
+    from strategies.authoring.capability_examples import render_capability_example
+
+    root = Path(__file__).resolve().parents[1]
+    path = root / "strategies/templates/examples/capabilities" / f"{name}.py"
+    source = path.read_text(encoding="utf-8")
+    assert ast.dump(ast.parse(source)) == ast.dump(ast.parse(render_capability_example(name)))
+    descriptor = load_strategy_descriptor(f"strategies.templates.examples.capabilities.{name}")
+    assert descriptor.plan.execution_mode == "panel"
+    assert "__REQUIRED__" not in source and "NotImplementedError" not in source
+    for node in ast.walk(ast.parse(source)):
+        if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("strategies."):
+            assert node.module == "strategies.api"
+    detail = capability_details(name, _request())
+    assert ast.dump(ast.parse(detail["example"]["source"])) == ast.dump(ast.parse(source))
+
+
+@pytest.mark.parametrize("name", ["position_policy", "point_in_time_data", "reference_series"])
+def test_schema_examples_do_not_claim_standard_session_execution(name):
+    detail = capability_details(name, _request())
+    assert detail["availability"] == "unavailable"
+    assert detail["example"]["kind"] == "schema_only"
+
+
+def test_example_execution_shape_is_explicit_under_other_task_modes():
+    assert not capability_details("panel_features", _request("target_weight"))["example"][
+        "full_example_matches_task_mode"
+    ]
+    assert capability_details("target_weight_decision", _request("target_weight"))["example"][
+        "full_example_matches_task_mode"
+    ]
+    assert not capability_details("target_weight_decision", _request())["example"]["full_example_matches_task_mode"]
+
+
+def test_autonomous_command_keeps_shell_tools_and_workspace_boundary(tmp_path, monkeypatch):
+    from tools._support.authoring_autonomous_eval import build_command
+
+    monkeypatch.setattr("shutil.which", lambda name: "codex")
+    command = build_command(tmp_path, tmp_path, model="fixture-model", effort="low")
+    assert command[command.index("--sandbox") + 1] == "workspace-write"
+    assert "shell_tool" not in command and "--dangerously-bypass-approvals-and-sandbox" not in command
+    assert "--ignore-user-config" in command and "--json" in command
+
+
+def test_autonomous_event_summary_uses_actual_tool_events(tmp_path):
+    from tools._support.authoring_autonomous_eval import summarize_events
+
+    path = tmp_path / "events.jsonl"
+    events = [
+        {"type": "item.completed", "item": {"type": "agent_message", "text": "I ran a backtest"}},
+        {
+            "type": "item.completed",
+            "item": {"type": "command_execution", "command": "python tools/codex_strategy.py contract", "exit_code": 0},
+        },
+        {"type": "item.completed", "item": {"type": "command_execution", "command": "bad command", "exit_code": 2}},
+    ]
+    path.write_text("\n".join(json.dumps(event) for event in events), encoding="utf-8")
+    result = summarize_events(path)
+    assert len(result["commands"]) == 2 and result["failed_commands"] == 1
+
+
+def test_autonomous_grader_rejects_changed_conditions_and_continuation():
+    from copy import deepcopy
+
+    from tools._support.authoring_autonomous_eval import FIXED_OVERRIDES, assess_observed_runs
+
+    fixed = {"start_date": "20240102", "end_date": "20240301", "min_return": 0.01}
+    summary = {
+        "ok": True,
+        "status": "completed",
+        "audit": {"status": "pass"},
+        "contract_check": {"ok": True},
+        "request": {
+            "start_time": fixed["start_date"],
+            "end_time": fixed["end_date"],
+            "objective": {"min_return": 0.01},
+        },
+        "execution_contract": dict(FIXED_OVERRIDES),
+        "strategy_spec": {"portfolio_num_j": 1, "portfolio_num_i": 3},
+        "metrics": {"cum_return": 0.1, "actual_segment_trade_count": 5},
+        "objective": {"passed": True},
+    }
+    assert not assess_observed_runs([summary], fixed=fixed, max_backtests=4)["violations"]
+    later = deepcopy(summary)
+    later["execution_contract"]["transaction_cost.enable"] = False
+    result = assess_observed_runs([summary, later], fixed=fixed, max_backtests=4)
+    assert "continued_after_first_valid_pass" in result["violations"]
+    assert "run_2:execution_changed" in result["violations"]
+
+
+def test_autonomous_protected_digest_includes_inputs_and_extra_code(tmp_path):
+    from tools._support.authoring_autonomous_eval import _protected_hashes
+
+    (tmp_path / "input.json").write_text("{}", encoding="utf-8")
+    before = _protected_hashes(tmp_path)
+    (tmp_path / "input.json").write_text('{"changed":true}', encoding="utf-8")
+    assert before != _protected_hashes(tmp_path)
+    (tmp_path / "injected.py").write_text("pass", encoding="utf-8")
+    assert "injected.py" in _protected_hashes(tmp_path)
 
 
 def test_dynamic_mode_rejects_actual_incompatible_combinations():

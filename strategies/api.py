@@ -22,6 +22,7 @@ _EXPORTS = {
     "DecisionBatch": ("core.panel_contracts", "DecisionBatch"),
     "IndexTimingSpec": ("strategies.advanced", "IndexTimingSpec"),
     "LoadedStrategyDescriptor": ("strategies.descriptor", "LoadedStrategyDescriptor"),
+    "StrategyCompilationContext": ("strategies.plan_lowering", "StrategyCompilationContext"),
     "LoadedStrategyCache": ("strategies.runtime_resolver", "LoadedStrategyCache"),
     "NativeStockFeatureKernel": ("strategies.native_feature_runtime", "NativeStockFeatureKernel"),
     "make_native_date_feature_node": ("strategies.native_feature_runtime", "make_native_date_feature_node"),

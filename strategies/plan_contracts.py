@@ -11,6 +11,7 @@ import hashlib
 import inspect
 from collections.abc import Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from types import MappingProxyType
 from typing import Any
 
@@ -47,12 +48,25 @@ def _plan_owner(value: object) -> str:
 def _plan_callable_hash(function: object | None) -> str:
     if not callable(function):
         return ""
+    target = getattr(function, "__func__", function)
+    if inspect.isfunction(target):
+        return _cached_callable_hash(target, target.__code__)
+    return _uncached_callable_hash(function)
+
+
+def _uncached_callable_hash(function: object) -> str:
     try:
         source = inspect.getsource(function)
     except (OSError, TypeError):
         code = getattr(function, "__code__", None)
         source = repr(code) if code is not None else repr(function)
     return hashlib.sha256(source.encode("utf-8")).hexdigest()
+
+
+@lru_cache(maxsize=64)
+def _cached_callable_hash(function: object, code: object) -> str:
+    # Never retain bound instances or arrays. Code replacement gets a new key.
+    return _uncached_callable_hash(function)
 
 
 def _output_names(value: object, *, field: str) -> tuple[str, ...]:

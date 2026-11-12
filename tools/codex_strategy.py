@@ -609,6 +609,12 @@ def _contract_command(args: list[str]) -> int:
     parser.add_argument("--end-time", default="")
     parser.add_argument("--run-mode", choices=("curve", "assess", "single"), default="")
     parser.add_argument("--portfolio-engine", default="")
+    parser.add_argument("--panel-source", default="parquet", choices=("parquet",))
+    parser.add_argument("--panel-path", default="", help="Same panel.path override as backtest.")
+    parser.add_argument("--override", action="append", default=[], help="Same safe key=value overrides as backtest.")
+    target_weight_mode = parser.add_mutually_exclusive_group()
+    target_weight_mode.add_argument("--target-weight-curve", action="store_true")
+    target_weight_mode.add_argument("--target-weight-assess", action="store_true")
     parser.add_argument("--portfolio-num-j", type=int, default=1)
     parser.add_argument("--portfolio-num-i", type=int, default=1)
     parser.add_argument("--target-exposure", type=float, default=1.0)
@@ -619,24 +625,48 @@ def _contract_command(args: list[str]) -> int:
     from app.authoring_inputs import inspect_task_inputs
     from config import apply_config_overrides, get_config
     from strategies.authoring.public_contract import public_authoring_contract
+    from tools.agent_strategy_backtest import (
+        build_task_overrides,
+        parse_override_items,
+        target_weight_execution_overrides,
+    )
 
     cfg = get_config()
+    try:
+        overrides = parse_override_items(parsed.override)
+        for key, value in (("run.run_mode", parsed.run_mode), ("portfolio.engine", parsed.portfolio_engine)):
+            if value:
+                if key in overrides and overrides[key] != value:
+                    raise ValueError(f"explicit task option conflicts with --override {key}")
+                overrides[key] = value
+        if parsed.target_weight_curve or parsed.target_weight_assess:
+            overrides = target_weight_execution_overrides(
+                run_mode="curve" if parsed.target_weight_curve else "assess", overrides=overrides
+            )
+        cfg = apply_config_overrides(
+            cfg,
+            build_task_overrides(
+                start_time=parsed.start_time or str(cfg.backtest.start_time),
+                end_time=parsed.end_time or str(cfg.backtest.end_time),
+                panel_source=parsed.panel_source,
+                panel_path=parsed.panel_path,
+                extra_overrides=overrides,
+            ),
+        )
+    except (TypeError, ValueError) as exc:
+        parser.error(str(exc))
     request = {
-        "start_date": parsed.start_time or str(cfg.backtest.start_time),
-        "end_date": parsed.end_time or str(cfg.backtest.end_time),
-        "run_mode": parsed.run_mode or str(getattr(cfg.run.run_mode, "value", cfg.run.run_mode)),
-        "portfolio_engine": parsed.portfolio_engine
-        or str(getattr(cfg.portfolio.engine, "value", cfg.portfolio.engine)),
+        "start_date": str(cfg.backtest.start_time),
+        "end_date": str(cfg.backtest.end_time),
+        "run_mode": str(getattr(cfg.run.run_mode, "value", cfg.run.run_mode)),
+        "portfolio_engine": str(getattr(cfg.portfolio.engine, "value", cfg.portfolio.engine)),
         "portfolio_num_j": parsed.portfolio_num_j,
         "portfolio_num_i": parsed.portfolio_num_i,
         "target_exposure": parsed.target_exposure,
         "max_positions": parsed.max_positions,
         "rebalance_frequency": parsed.rebalance_frequency,
     }
-    cfg = apply_config_overrides(
-        cfg, {"run.run_mode": request["run_mode"], "portfolio.engine": request["portfolio_engine"]}
-    )
-    inventory = inspect_task_inputs(cfg=cfg, request=request)
+    inventory = inspect_task_inputs(cfg=cfg, request=request, price_columns=parsed.input_field)
     from strategies.authoring.capability_details import capability_details, explain_composition
 
     try:

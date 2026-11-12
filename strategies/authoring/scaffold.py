@@ -294,7 +294,12 @@ def _imports(profile: str, selected: set[str]) -> str:
         names.append("build_board_time_ok as _build_board_time_ok")
     if "typed_parameters" in selected:
         names.append("resolve_declared_parameters")
-    public = "from strategies.api import (\n    " + ",\n    ".join(sorted(names, key=str.casefold)) + ",\n)"
+    plain = sorted(
+        (name for name in names if " as " not in name), key=lambda name: (name[0].islower(), name.casefold())
+    )
+    public = "from strategies.api import (\n    " + ",\n    ".join(plain) + ",\n)"
+    for name in sorted((name for name in names if " as " in name), key=str.casefold):
+        public += "\nfrom strategies.api import " + name
     return "\n".join(libraries) + "\n\n" + public
 
 
@@ -484,6 +489,9 @@ def scaffold_strategy(
             )
         ),
         "recipes": _recipe_paths(resolved_capabilities),
+        "reference_examples": [
+            f"strategies/templates/examples/capabilities/{item}.py" for item in resolved_capabilities
+        ],
         "placeholders": ["__REQUIRED__", "NotImplementedError"],
         "generated_file": target.name,
         "sha256": digest,

@@ -15,6 +15,7 @@ import pandas as pd
 from core.exceptions import StrategyError
 from core.panel_contracts import FeatureBatch, SignalBatch
 from core.panel_native import PanelView
+from core.research_identity import stable_hash
 
 from .plan_contracts import (
     PLAN_SCHEMA_VERSION,
@@ -292,6 +293,7 @@ class StrategyPlan:
             if callable(getattr(strategy, name, None))
         }
         identity = {
+            "identity_encoding": "canonical-json-v2",
             "schema_version": PLAN_SCHEMA_VERSION,
             "module_path": str(module_path),
             "execution_mode": mode,
@@ -320,9 +322,7 @@ class StrategyPlan:
             if feature_kernel is not None
             else None,
         }
-        plan_hash = hashlib.sha256(
-            repr(sorted(identity.items(), key=lambda item: str(item[0]).casefold())).encode("utf-8")
-        ).hexdigest()
+        plan_hash = stable_hash(identity)
         return cls(
             owner=str(module_path),
             execution_mode=mode,

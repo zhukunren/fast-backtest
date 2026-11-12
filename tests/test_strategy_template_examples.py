@@ -74,6 +74,80 @@ def _capability_showcase_frame(rows: int = 140) -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
+def test_complex_signal_template_preserves_prefix_causality_and_input_ownership():
+    module_name = "strategies.templates.examples.complex_signal_example"
+    descriptor = load_strategy_descriptor(module_name)
+    frame = _capability_showcase_frame()
+    frame["float_share"] = frame["stock_code"].map(
+        {"000001.SZ": 1000.0, "000002.SZ": 2000.0, "600001.SH": 3000.0, "600002.SH": 4000.0}
+    )
+    original = frame.copy(deep=True)
+    full = run_panel_strategy(
+        descriptor.strategy, frame, spec=descriptor.spec, cross_section_specs=descriptor.advanced.cross_section_specs
+    ).signal_frame()
+    dates = sorted(frame["trade_date"].unique())[:80]
+    subset = frame.loc[frame["trade_date"].isin(dates)].copy()
+    prefix = run_panel_strategy(
+        descriptor.strategy, subset, spec=descriptor.spec, cross_section_specs=descriptor.advanced.cross_section_specs
+    ).signal_frame()
+    expected = full.loc[full["trade_date"].isin(dates)].reset_index(drop=True)
+    pd.testing.assert_frame_equal(prefix, expected)
+    pd.testing.assert_frame_equal(frame, original)
+    assert {"log_size", "residual", "strength_pct", "market_breadth", "candidate_priority"} <= set(full)
+    assert np.isfinite(full.loc[full["buy_signal_raw"], "candidate_priority"]).all()
+    assert descriptor.spec.use_index_timing and descriptor.risk_control.enable_dd
+
+
+def test_complex_target_weights_use_actual_account_and_keep_absolute_limits():
+    from types import SimpleNamespace
+
+    from strategies.templates.examples import complex_target_weight_example as example
+
+    frame = pd.DataFrame(
+        {
+            "stock_code": ["300001.SZ", "300002.SZ", "300003.SZ", "300004.SZ"],
+            "eligible": [True] * 4,
+            "strength_pct": [0.2, 0.21, 0.22, 0.23],
+            "market_breadth": [0.7] * 4,
+            "volatility": [0.02] * 4,
+        }
+    )
+    context = SimpleNamespace(
+        market_slice=frame, actual_weights={"300004.SZ": 0.1}, last_target_weights={"300001.SZ": 1.0}
+    )
+    weights = example.build_target_weights(context)
+    assert set(weights) == {"300001.SZ", "300002.SZ", "300004.SZ"}
+    assert sum(weights.values()) == pytest.approx(0.6) and max(weights.values()) <= 0.25
+    assert example.Strategy().STRATEGY_META["portfolio_construction"]["allocation_method"] == "custom"
+    assert "sort_spec" not in example.STRATEGY_META and not hasattr(example.Strategy(), "compute_signals")
+    context.market_slice = frame.assign(eligible=False)
+    assert example.build_target_weights(context) == {}
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "cross_section",
+        "extra_price_columns",
+        "panel_features",
+        "panel_signals",
+        "time_series_rules",
+        "typed_parameters",
+    ],
+)
+def test_capability_signal_examples_emit_aligned_finite_intent(name):
+    descriptor = load_strategy_descriptor("strategies.templates.examples.capabilities." + name)
+    frame = _multi_stock_frame()
+    original = frame.copy(deep=True)
+    result = run_panel_strategy(
+        descriptor.strategy, frame, spec=descriptor.spec, cross_section_specs=descriptor.advanced.cross_section_specs
+    ).signal_frame()
+    assert result["buy_signal_raw"].any()
+    assert np.isfinite(result.loc[result["buy_signal_raw"], "candidate_priority"]).all()
+    assert len(result) == len(frame)
+    pd.testing.assert_frame_equal(frame, original)
+
+
 @pytest.mark.parametrize(
     "module_name",
     (

@@ -2,8 +2,16 @@
 
 复制以下任务描述，填写固定条件。模板中的数量不是预设规模上限。
 
+用户要求 Codex 自由编写可组合原生模块时，使用
+[原生模块任务提示](../proposals/native_module/codex_task_template.md)：
+从 `scaffold --template native` 起步，按目标设计有效容量，再用 generate-module/audit-module 核验。
+`--template native-reference` 提供经过千组生成与逐条审计的规模接线示例；
+其中的指标、条件数量与连接方式都可自由改写。
+下方任务描述只适用于明确使用既有 BATCH_SPEC 协议的批次。
+
 ~~~text
-在本仓库 projects/strategy_lab 中创建一项批量策略研究。
+在本仓库 projects/strategy_lab 中创建一项明确使用既有 BATCH_SPEC 的批量策略研究。
+若任务要求原生自包含可组合模块，改读 proposals/native_module/codex_task_template.md，不执行本段旧协议流程。
 先阅读项目 AGENTS.md、AUTHORING.md 和主框架能力目录。
 
 研究假设/希望覆盖的信息或能力（可不预设方法）：

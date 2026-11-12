@@ -8,13 +8,25 @@ from pathlib import Path
 
 from .identity import json_value, write_json
 
+SCAFFOLD_TEMPLATES = {
+    "neutral": "neutral_batch.py",
+    "panel": "panel_batch.py",
+    "cross_section": "cross_section_batch.py",
+    "composition": "composition_batch.py",
+    "native": "native_module.py",
+    "native-reference": "native_reference.py",
+    "native-million": "native_million.py",
+}
+
 
 def scaffold(template: str, output: Path) -> dict:
     if output.exists():
         raise ValueError("scaffold output already exists")
-    source = files("strategy_lab").joinpath("templates", f"{template}_batch.py").read_text(encoding="utf-8")
+    if template not in SCAFFOLD_TEMPLATES:
+        raise ValueError(f"unknown scaffold template: {template}")
+    source = files("strategy_lab").joinpath("templates", SCAFFOLD_TEMPLATES[template]).read_text(encoding="utf-8")
     output.parent.mkdir(parents=True, exist_ok=True)
-    output.write_text(source, encoding="utf-8")
+    output.write_text(source, encoding="utf-8", newline="\n")
     return {"source": str(output.resolve()), "template": template, "status": "created"}
 
 
@@ -58,7 +70,7 @@ def parser():
     root = argparse.ArgumentParser(prog="strategy-lab", description="Reusable deterministic batch strategy tools.")
     commands = root.add_subparsers(dest="command", required=True)
     p = commands.add_parser("scaffold")
-    p.add_argument("--template", choices=("neutral", "panel", "cross_section", "composition"), default="neutral")
+    p.add_argument("--template", choices=tuple(SCAFFOLD_TEMPLATES), default="neutral")
     p.add_argument("--output", type=Path, required=True)
     p = commands.add_parser(
         "brief", help="Read the full framework catalog and prepare a method-neutral authoring task."
@@ -115,6 +127,21 @@ def parser():
     p = commands.add_parser("report")
     p.add_argument("--run", type=Path, required=True)
     p.add_argument("--csv", type=Path)
+    p = commands.add_parser("generate-module", help="Freeze and compile distinct native MODULE_SPEC assemblies.")
+    p.add_argument("--source", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument("--count", type=int, required=True)
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--resume", action="store_true")
+    p.add_argument("--max-proposals", type=int)
+    p.add_argument("--workers", type=int, default=1)
+    p.add_argument("--memory-budget-mb", type=int, default=8192)
+    p.add_argument("--min-free-memory-mb", type=int, default=512)
+    p = commands.add_parser("audit-module", help="Reconstruct and recompile every frozen native candidate.")
+    p.add_argument("--batch", type=Path, required=True)
+    p.add_argument("--workers", type=int, default=1)
+    p.add_argument("--memory-budget-mb", type=int, default=8192)
+    p.add_argument("--min-free-memory-mb", type=int, default=512)
     return root
 
 
@@ -145,6 +172,31 @@ def main(argv=None) -> int:
 
             cfg, _ = load_profile(args.profile, output_root=args.source.resolve().parent / "output" / "contract")
             result = capability_report(BatchProgram(args.source), cfg)
+        elif args.command == "generate-module":
+            from .native_resources import supervise_native
+
+            result = supervise_native(
+                "generate",
+                source=args.source,
+                output=args.output,
+                count=args.count,
+                seed=args.seed,
+                resume=args.resume,
+                max_proposals=args.max_proposals,
+                workers=args.workers,
+                memory_budget_mb=args.memory_budget_mb,
+                min_free_memory_mb=args.min_free_memory_mb,
+            )
+        elif args.command == "audit-module":
+            from .native_resources import supervise_native
+
+            result = supervise_native(
+                "audit",
+                output=args.batch,
+                workers=args.workers,
+                memory_budget_mb=args.memory_budget_mb,
+                min_free_memory_mb=args.min_free_memory_mb,
+            )
         elif args.command == "generate":
             from .checks import source_checks
             from .generation import generate

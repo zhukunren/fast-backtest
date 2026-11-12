@@ -24,6 +24,13 @@ import module
 `parameters` 是该合同的只读投影；runner、metadata 和 `strategy_spec.json` 使用同一个合同及
 `contract_hash`，不会再次从模块拼装配置。
 
+受信批量 loader 可显式传入 `StrategyCompilationContext`，在同一冻结来源内复用有界、不可变的
+普通 panel hook 编译子结构。每条实例仍解析实际参数/合同/能力要求并编译自己的 StrategyPlan，
+feature hook 重新绑定到本实例，不保留另一候选的策略对象、派生数组或账户状态。
+自定义 graph、kernel 和其他执行形状按完整原生编译处理；该优化不是执行模式回退。
+相同截面 schema 可复用不可变 IR，实际执行仍创建独立的列存储与诊断。
+计划身份采用嵌套规范 JSON，内存计划的输出键采用稳定顺序；不同进程 hash seed 不改变同一合同的身份。
+
 `LoadedStrategyDescriptor.plan` 是所有 V1 策略模式的唯一策略执行计划。panel 模式的 descriptor 计划
 必须携带编译后的 `SharedStrategyPlan`，由生产 executor 进一步消费 shared feature plan；single 模式的
 计划拥有 `build_single_signals(frame)`；fixed-rebalance 模式只记录目标权重能力。运行时消费 plan，不按

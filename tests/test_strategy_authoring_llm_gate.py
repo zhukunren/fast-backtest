@@ -46,7 +46,7 @@ AUTHORING_SOURCES = tuple(
     sorted(
         (
             *(ROOT / "strategies" / "templates").glob("*.py"),
-            *(ROOT / "strategies" / "templates" / "examples").glob("*.py"),
+            *(ROOT / "strategies" / "templates" / "examples").rglob("*.py"),
             *(ROOT / "strategies" / "authoring" / "skeletons").glob("*.tmpl"),
         ),
         key=lambda path: str(path).casefold(),

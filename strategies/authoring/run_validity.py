@@ -152,6 +152,23 @@ def attach_run_validity(payload: dict) -> dict:
             promotable=False,
             promotion_ready=False,
         )
+    elif payload["iteration_status"] == "passed":
+        request = _mapping(payload.get("request"))
+        static = _mapping(payload.get("static_check"))
+        promotion_requested = (
+            request.get("promotion_check") is True
+            or request.get("static_check_profile") == "promotion"
+            or static.get("profile") == "promotion"
+        )
+        if not promotion_requested:
+            payload.update(
+                suggested_decision="stop",
+                suggested_next_action="stop_and_preserve",
+                suggested_decision_reason="first_valid_target_pass",
+                suggested_decision_reasons=["first_valid_target_pass"],
+                promotable=False,
+                promotion_ready=False,
+            )
     return payload
 
 

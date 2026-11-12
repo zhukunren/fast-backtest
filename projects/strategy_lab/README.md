@@ -4,6 +4,15 @@
 通用工具负责生成、分组、常驻 worker、原始行情复用、同源码特征复用、断点续跑和摘要导出。
 金融执行继续使用主项目 V1 引擎。
 
+Codex 自由编写函数、再由组合器装配为原生策略的新路线，配套材料见
+[自包含可组合模块方案](proposals/native_module/README.md)：中性模板、原生装配参考、
+作者指南与任务提示。MODULE_SPEC 已支持 `generate-module` 与 `audit-module` 的冻结生成和逐条原生编译，
+原生中性起点使用 `scaffold --template native`；千组接线参考使用 `scaffold --template native-reference`。
+百万接线参考为 `--template native-million`；generate-module/audit-module 支持 `--workers` 和 `--memory-budget-mb`，
+以资源准入后的有界进程池编译、确定性单写者存储及完整内容摘要恢复执行，最终仍全量逐条审计。
+原始选择容量只是上界，须按目标设计、去重并实际审计；小型 12 接线示例不能直接承担千组任务。
+账户批量执行适配待接入；以下常规命令仍描述既有 BATCH_SPEC 路径。
+
 需要百万级不同逻辑时，使用 [结构策略生成](docs/composition.md)：Codex 编写可扩展的算子/公式，
 统一生成器组合类型正确的指标表达式、买卖条件和评分结构；结构去重后计数，参数实例另计。
 schema 2 批次可显式 `scaffold --template composition`；默认 neutral 与 schema 1 参数流程继续适用。

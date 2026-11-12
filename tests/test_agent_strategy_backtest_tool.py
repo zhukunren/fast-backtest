@@ -661,11 +661,11 @@ def test_agent_strategy_backtest_success_writes_artifacts_and_evaluates_objectiv
     assert result["universe"]["stock_count"] == 2
     assert result["compiled_plan"]["compiled_plan_hash"] == "plan-hash"
     assert result["experiment_registry"]["ok"] is True
-    assert result["suggested_decision"] == "watch"
+    assert result["suggested_decision"] == "stop"
     assert "decision" not in result
     assert "next_action" not in result
-    assert result["suggested_next_action"] == "inspect_protocol_evidence"
-    assert result["suggested_decision_reason"] == "audit=warn"
+    assert result["suggested_next_action"] == "stop_and_preserve"
+    assert result["suggested_decision_reason"] == "first_valid_target_pass"
     assert result["decision_authority"] == "advisory"
     assert result["codex_override_allowed"] is True
     assert result["evidence_policy"]["json_artifacts_role"] == "stable_index"

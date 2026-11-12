@@ -278,6 +278,9 @@ def capability_details(capability_id: str, request: dict, *, data_inventory: dic
     if name == "panel_features":
         result["custom_cross_section"] = _custom_cross_section(request)
         result["graph_api"] = deepcopy(_GRAPH_API)
+    from .capability_examples import public_capability_example
+
+    result["example"] = public_capability_example(name, request)
     return result
 
 

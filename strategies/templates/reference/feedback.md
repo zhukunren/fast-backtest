@@ -18,6 +18,8 @@ Status: canonical feedback reference
 未生成的账本或缺失字段仍保持未知，不从报告样本推断总量。
 
 建议字段 `suggested_decision/suggested_next_action` 是 advisory，不取代真实证据，也不能使无效运行合格。
+普通 draft/skipped 运行有效且固定目标达标时，建议统一为 `stop/stop_and_preserve`，原审计和诊断仍保留。
+仅显式 promotion 继续使用正式验证建议；未请求目标、无效或未达标运行不会获得该停止建议。
 字段状态、CLI 退出码与 worker 失败的完整类别见本页末尾；正式验证要求见 [验证边界](validation.md)。
 
 分阶段反馈有助于区分问题所在，但只应把已采集事实用于判断：

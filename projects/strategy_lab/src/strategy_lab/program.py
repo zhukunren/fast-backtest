@@ -56,6 +56,36 @@ def _decode(index: int, names: tuple[str, ...], grid: Mapping) -> dict:
     return output
 
 
+def load_source_owner(path: Path):
+    """Screen, hash and load the same source bytes for either authoring protocol."""
+    from .checks import source_checks
+
+    path = Path(path).resolve()
+    source_bytes = path.read_bytes()
+    source_text = source_bytes.decode("utf-8-sig")
+    issues = source_checks(path, code=source_text)
+    if issues:
+        raise ValueError(f"source checks failed: {issues}")
+    source_hash = hashlib.sha256(source_bytes).hexdigest()
+    module_name = f"_strategy_lab_source_{source_hash}"
+    specification = importlib.util.spec_from_file_location(module_name, path)
+    if specification is None or specification.loader is None:
+        raise ValueError(f"cannot load batch source: {path}")
+    module = importlib.util.module_from_spec(specification)
+    sys.modules[module_name] = module
+    try:
+        linecache.cache[str(path)] = (len(source_bytes), None, source_text.splitlines(keepends=True), str(path))
+        exec(compile(source_text, str(path), "exec"), module.__dict__)
+        module.__strategy_source_sha256__ = source_hash
+        module.__strategy_source_path__ = str(path)
+        if file_sha256(path) != source_hash:
+            raise ValueError("source changed during loading")
+    except BaseException:
+        sys.modules.pop(module_name, None)
+        raise
+    return module, source_bytes, source_text, source_hash
+
+
 class BatchProgram:
     """One self-contained trusted source owner, with parameters as task data."""
 
@@ -64,36 +94,7 @@ class BatchProgram:
         self.enumerator = "affine-round-robin-v1"
         self.count_unit = "parameter_instances"
         self.path = Path(path).resolve()
-        from .checks import source_checks
-
-        self.source_bytes = self.path.read_bytes()
-        source_text = self.source_bytes.decode("utf-8-sig")
-        issues = source_checks(self.path, code=source_text)
-        if issues:
-            raise ValueError(f"source checks failed: {issues}")
-        self.source_sha256 = hashlib.sha256(self.source_bytes).hexdigest()
-        module_name = f"_strategy_lab_source_{self.source_sha256}"
-        specification = importlib.util.spec_from_file_location(module_name, self.path)
-        if specification is None or specification.loader is None:
-            raise ValueError(f"cannot load batch source: {self.path}")
-        module = importlib.util.module_from_spec(specification)
-        sys.modules[module_name] = module
-        try:
-            # Execute the exact bytes that were screened and hashed. A timestamp
-            # .pyc can be stale after an equal-sized edit within the same second.
-            linecache.cache[str(self.path)] = (
-                len(self.source_bytes),
-                None,
-                source_text.splitlines(keepends=True),
-                str(self.path),
-            )
-            exec(compile(source_text, str(self.path), "exec"), module.__dict__)
-            module.__strategy_source_sha256__ = self.source_sha256
-        except BaseException:
-            sys.modules.pop(module_name, None)
-            raise
-        if file_sha256(self.path) != self.source_sha256:
-            raise ValueError("source changed during loading")
+        module, self.source_bytes, source_text, self.source_sha256 = load_source_owner(self.path)
         self.module = module
         self.spec = copy.deepcopy(getattr(module, "BATCH_SPEC", None))
         if isinstance(self.spec, dict) and self.spec.get("schema_version") == 2:

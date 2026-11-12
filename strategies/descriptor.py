@@ -11,7 +11,7 @@ from typing import Any, Mapping
 
 from .advanced import AdvancedStrategySpec
 from .authoring.requirements import StrategyRequirements, resolve_strategy_requirements
-from .plan_lowering import lower_strategy_plan
+from .plan_lowering import StrategyCompilationContext, lower_strategy_plan
 from .protocol import StrategyLike, StrategyPlan
 from .spec import CompleteStrategySpec, RiskControlSpec, StrategySpec, get_complete_strategy_spec
 
@@ -72,6 +72,7 @@ class LoadedStrategyDescriptor:
         strategy: StrategyLike,
         module: ModuleType | None = None,
         contract: CompleteStrategySpec | None = None,
+        compilation_context: StrategyCompilationContext | None = None,
     ) -> LoadedStrategyDescriptor:
         resolved_contract = contract or get_complete_strategy_spec(module=strategy)
         hooks = tuple(name for name in _HOOK_NAMES if callable(getattr(strategy, name, None)))
@@ -89,7 +90,14 @@ class LoadedStrategyDescriptor:
                 source = inspect.getsourcefile(type(strategy))
             except (OSError, TypeError):
                 source = None
-        source_path = str(Path(source).resolve()) if source else None
+        captured_path = getattr(module, "__strategy_source_path__", None)
+        source_path = (
+            str(captured_path)
+            if captured_path and Path(captured_path).is_absolute() and str(captured_path) == str(source)
+            else str(Path(source).resolve())
+            if source
+            else None
+        )
         source_sha256 = str(
             getattr(module, "__strategy_source_sha256__", "") or getattr(strategy, "_isolated_source_sha256", "") or ""
         )
@@ -114,6 +122,7 @@ class LoadedStrategyDescriptor:
             parameters=resolved_contract.resolved_parameters,
             compile_panel_hook=getattr(strategy, "FEATURE_KERNEL", None) is None,
             source_sha256=source_sha256,
+            compilation_context=compilation_context,
         )
         plan = StrategyPlan.compile(
             module_path=module_path,

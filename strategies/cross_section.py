@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 
 import numpy as np
@@ -49,6 +50,13 @@ def build_cross_section_plan(specs: Sequence[CrossSectionSpec | Mapping]):
     parsed = parse_cross_section_specs(specs)
     if not parsed:
         return None
+    return _compile_cross_section_plan(_KERNEL_SOURCE, parsed)
+
+
+@lru_cache(maxsize=128)
+def _compile_cross_section_plan(source_hash: str, parsed: tuple[CrossSectionSpec, ...]):
+    # Only immutable IR is shared. Every execution creates its own stores,
+    # diagnostics and arrays; no feature or account result is cached here.
     graph = FeatureGraph()
     refs = {
         name: FeatureRef(name, node_id=f"cross_section:{index}:{name}", dtype="float64")
@@ -57,7 +65,7 @@ def build_cross_section_plan(specs: Sequence[CrossSectionSpec | Mapping]):
     }
     for index, spec in enumerate(parsed):
         inputs = tuple(refs.get(name, BaseRef(name)) for name in spec.input_names)
-        kernel = CrossSectionKernel(f"cross_section:{index}", inputs, spec.output_names, spec)
+        kernel = CrossSectionKernel(f"cross_section:{index}", inputs, spec.output_names, spec, source_hash=source_hash)
         for name in spec.output_names:
             graph.add_node(
                 FeatureNodeSpec(

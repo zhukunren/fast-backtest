@@ -1,0 +1,147 @@
+"""Load arbitrary self-contained native strategy factories, without a formula DSL."""
+
+from __future__ import annotations
+
+import copy
+import math
+from pathlib import Path
+from types import MappingProxyType
+
+from .identity import canonical, digest, json_value
+from .native_identity import FunctionShapes, native_contract_shape
+from .program import _decode, _permuted, load_source_owner
+
+NATIVE_PROGRAM_SCHEMA = "native-module-program-v1"
+COUNT_UNIT = "source_backed_native_assemblies"
+
+
+class SelectionRejected(ValueError):
+    pass
+
+
+class NativeModuleProgram:
+    def __init__(self, path, *, compile_cache=True):
+        from strategies.api import LoadedStrategyDescriptor, StrategyCompilationContext
+
+        self.path = Path(path).resolve()
+        self.module, self.source_bytes, self.source_text, self.source_sha256 = load_source_owner(self.path)
+        self.spec = copy.deepcopy(getattr(self.module, "MODULE_SPEC", None))
+        if (
+            not isinstance(self.spec, dict)
+            or self.spec.get("kind") != "native_composition"
+            or self.spec.get("schema_version") != 1
+        ):
+            raise ValueError("expected MODULE_SPEC kind=native_composition, schema_version=1")
+        if self.spec.get("authoring_status") != "ready":
+            raise ValueError("native module is draft; unfinished templates cannot be generated")
+        self.name = self.spec.get("name")
+        if not isinstance(self.name, str) or not self.name.strip():
+            raise ValueError("MODULE_SPEC.name is required")
+        for name in ("accept_selection", "build_strategy", "describe_selection", "Strategy"):
+            if not callable(getattr(self.module, name, None)):
+                raise ValueError(f"native module must provide {name}")
+        self.choices = self._domains(self.spec.get("choices"), scalars=False)
+        self.choice_keys = {
+            name: frozenset(canonical(item) for item in values) for name, values in self.choices.items()
+        }
+        self.grid = self._domains(self.spec.get("parameter_grid"), scalars=True)
+        self.choice_names = tuple(sorted(self.choices, key=str.casefold))
+        self.parameter_names = tuple(sorted(self.grid, key=str.casefold))
+        self.capacity = math.prod(len(items) for items in self.choices.values())
+        self.parameter_capacity = math.prod(len(items) for items in self.grid.values())
+        self.owner = f"native_module.{self.source_sha256}"
+        self.functions = FunctionShapes(self.module, self.path)
+        self.compilation_context = StrategyCompilationContext() if compile_cache else None
+        default = LoadedStrategyDescriptor.build(
+            module_path=self.owner,
+            strategy=self.module.Strategy(),
+            module=self.module,
+            compilation_context=self.compilation_context,
+        )
+        self.defaults = {
+            name: value for name, value in default.parameters.items() if name != "module_selection_identity"
+        }
+        self.identity = digest({"schema": NATIVE_PROGRAM_SCHEMA, "source": self.source_sha256, "spec": self.spec})
+
+    @staticmethod
+    def _domains(value, *, scalars):
+        if not isinstance(value, dict):
+            raise ValueError("choices and parameter_grid must be objects")
+        for name, items in value.items():
+            if not isinstance(name, str) or not name.isidentifier() or not isinstance(items, list) or not items:
+                raise ValueError("selection/parameter domains need identifier keys and nonempty lists")
+            if scalars and any(type(item) not in {str, bool, int, float} for item in items):
+                raise ValueError("parameter grids require finite scalar values")
+            encoded = [canonical(item) for item in items]
+            if len(set(encoded)) != len(encoded):
+                raise ValueError(f"duplicate domain choices: {name}")
+        return value
+
+    def selection(self, index, seed):
+        if type(index) is not int or not 0 <= index < self.capacity:
+            raise IndexError("native assembly space exhausted")
+        index = _permuted(index, self.capacity, f"{seed}:native_assembly")
+        return copy.deepcopy(_decode(index, self.choice_names, self.choices))
+
+    def parameter_options(self, selection, seed):
+        for index in range(self.parameter_capacity):
+            permuted = _permuted(index, self.parameter_capacity, f"{seed}:native_parameters:{canonical(selection)}")
+            yield copy.deepcopy(_decode(permuted, self.parameter_names, self.grid))
+
+    def compile(self, selection, overrides):
+        from strategies.api import LoadedStrategyDescriptor
+
+        if set(selection) != set(self.choices) or any(
+            canonical(value) not in self.choice_keys[name] for name, value in selection.items()
+        ):
+            raise ValueError("selection does not match native module domains")
+        if set(overrides) - set(self.defaults) - set(self.grid) or "module_selection_identity" in overrides:
+            raise ValueError("unknown or reserved parameter overrides")
+        accepted = self.module.accept_selection(
+            copy.deepcopy(selection), MappingProxyType({**self.defaults, **overrides})
+        )
+        if type(accepted) is not bool:
+            raise ValueError("accept_selection must return bool")
+        if not accepted:
+            raise SelectionRejected("module rejected static selection/parameter compatibility")
+        # Factory, metadata or compiler failures are errors, not candidates to silently skip.
+        strategy = self.module.build_strategy(copy.deepcopy(selection), copy.deepcopy(overrides))
+        descriptor = LoadedStrategyDescriptor.build(
+            module_path=self.owner, strategy=strategy, module=self.module, compilation_context=self.compilation_context
+        )
+        parameters = {
+            name: value for name, value in descriptor.parameters.items() if name != "module_selection_identity"
+        }
+        description = json_value(self.module.describe_selection(copy.deepcopy(selection), MappingProxyType(parameters)))
+        if (
+            not isinstance(description, dict)
+            or not isinstance(description.get("assembly"), dict)
+            or not description["assembly"]
+        ):
+            raise ValueError("describe_selection must provide a nonempty effective assembly wiring object")
+        if self.module.accept_selection(copy.deepcopy(selection), MappingProxyType(parameters)) is not True:
+            raise SelectionRejected("module rejected resolved selection/parameter compatibility")
+        structure = {
+            "assembly": self.functions.bind(description["assembly"], tuple(parameters)),
+            "native": native_contract_shape(descriptor),
+        }
+        assembly_id = digest({"schema": NATIVE_PROGRAM_SCHEMA, "source": self.source_sha256, "structure": structure})
+        candidate_id = digest(
+            {
+                "schema": NATIVE_PROGRAM_SCHEMA,
+                "source": self.source_sha256,
+                "assembly": assembly_id,
+                "parameters": parameters,
+            }
+        )
+        return {
+            "candidate_id": candidate_id,
+            "assembly_id": assembly_id,
+            "selection": json_value(selection),
+            "parameters": parameters,
+            "structure": structure,
+            "description": description,
+            "contract_hash": descriptor.contract_hash,
+            "plan_hash": descriptor.plan.plan_hash,
+            "descriptor": descriptor,
+        }

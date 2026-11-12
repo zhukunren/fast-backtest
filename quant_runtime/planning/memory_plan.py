@@ -38,7 +38,7 @@ class MemoryPlan:
         positions = {node.node_id: index for index, node in enumerate(nodes)}
         output_positions = {node.output.name: index for index, node in enumerate(nodes)}
         output_names = {node.output.name for node in nodes}
-        use_counts: dict[str, int] = {name: 0 for name in output_names}
+        use_counts: dict[str, int] = {name: 0 for name in sorted(output_names, key=str.casefold)}
         last_use: dict[str, int] = {node.output.name: index for index, node in enumerate(nodes)}
 
         alias_by_name: dict[str, str] = {}

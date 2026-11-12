@@ -5,6 +5,9 @@ Status: canonical authoring entry
 Codex 编写策略只从本目录开始。默认读本页、[作者合同](CONTRACT.md) 和
 [完整能力目录](CAPABILITIES.md)，选定能力后再读对应 reference；已有任务已提供的合同无需重复加载。
 默认中性代码起点是 [iterative_template.py](iterative_template.py)。示例公式不代表方法偏好或搜索顺序。
+每项能力均有独立参考，入口见能力目录；需要多能力组合时按需读
+[复杂信号模板](examples/complex_signal_example.py)、[复杂目标权重模板](examples/complex_target_weight_example.py)
+与[完整复杂迭代案例](reference/complex_iteration.md)。这些参考不增加普通任务的必做步骤。
 
 ## 默认工作流
 
@@ -31,6 +34,10 @@ python tools/codex_strategy.py contract --start-time <yyyymmdd> --end-time <yyyy
 `get_contract`、`get_capability`、`explain_composition`、`list_fields`。
 默认 `contract` 返回任务约束、输入事实和完整能力短目录。自定义横截面与显式图详情查询
 `panel_features`，内置操作 schema 查询 `cross_section`；单项详情不重复通用组合规则。
+查询与回测共用 `--panel-path`、`--panel-source`、重复的 `--override key=value` 和
+`--target-weight-curve/--target-weight-assess`。查询的 `--run-mode/--portfolio-engine` 是同名配置的便捷选项，
+与显式覆盖冲突会报错。日期同时绑定请求与实际配置；`--input-field` 也进入输入检查的请求字段。
+能力详情的 `example` 返回同源完整参考代码、输入要求、示例类型及是否匹配当前执行形状。
 查询、scaffold、独立 draft check 都不是普通修改的必做前置步骤；当前可定向阅读框架源码。
 
 能力选择不设指标族、排名方向、变换或择时方法的默认优先级。市场信息可用于资格、排序或支持的目标，

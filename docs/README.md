@@ -63,8 +63,13 @@ python -m web
   [结构策略生成](../projects/strategy_lab/docs/composition.md) 支持按去重逻辑结构计数的类型化表达式组合、
   同源节点复用、单候选 replay，以及结构/信号/净值/成交输出分别统计。
   参考语法的百万结构生成及逐条身份复核记录见 [子项目验证](../projects/strategy_lab/docs/validation.md)。
+  [自包含可组合模块方案](../projects/strategy_lab/proposals/native_module/README.md) 提供中性模板、
+  原生装配参考和 Codex 作者说明；generate-module/audit-module 已接入冻结生成与逐条编译，账户批量执行待适配。
+  提供 native 中性与 native-reference 千组参考 scaffold，作者指南明确原始容量、有效去重容量和目标耗尽的处理。
+  native-million 提供百万接线参考；v2 原生库绑定候选、装配和拒绝内容，支持有界编译、内存准入与受检恢复。
 
 - [策略作者入口](../strategies/templates/README.md)：默认工作流、停止条件与模板选择。
+- [完整复杂策略闭环](../strategies/templates/reference/complex_iteration.md)：逐能力参考、复杂信号/目标权重模板、真实反馈修复与显式自主调用验收。
 - [唯一作者合同](../strategies/templates/CONTRACT.md)、[完整能力目录](../strategies/templates/CAPABILITIES.md)
   与[按需专题参考](../strategies/templates/reference/)：接口、金融不变量、数据、横截面、风控、参数和反馈。
 - [Agent 文档索引](agent/README.md)：companion plugin、底层 runner 与用户显式要求的正式研究工作流。

@@ -362,18 +362,41 @@ def evaluate(root: Path, case: str, attempt: int):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("prepare", "generate", "generate-all", "evaluate", "report"))
+    parser.add_argument("phase", choices=("prepare", "generate", "generate-all", "evaluate", "report", "autonomous"))
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--case", choices=tuple(TASKS))
     parser.add_argument("--attempt", type=int, choices=(1, 2, 3), default=1)
     parser.add_argument("--model", default="gpt-6-astra")
     parser.add_argument("--effort", default="low")
     parser.add_argument("--timeout", type=int, default=240)
+    parser.add_argument(
+        "--scenario",
+        choices=("complex_signal", "repair_invalid", "repair_unmet", "missing_inputs"),
+        default="complex_signal",
+    )
+    parser.add_argument("--max-backtests", type=int, default=4)
     args = parser.parse_args()
     root = args.output.resolve()
     if not root.is_relative_to(ROOT / "output"):
         parser.error("evaluation artifacts must stay below output/")
-    if args.phase == "prepare":
+    if args.phase == "autonomous":
+        from tools._support.authoring_autonomous_eval import evaluate_autonomous
+
+        try:
+            result = evaluate_autonomous(
+                root,
+                scenario=args.scenario,
+                model=args.model,
+                effort=args.effort,
+                timeout=args.timeout,
+                max_backtests=args.max_backtests,
+            )
+        except FileExistsError:
+            parser.error("autonomous output must be a new directory; preserve previous attempts")
+        except Exception as exc:
+            result = {"passed": False, "status": "evaluation_failed", "error": f"{type(exc).__name__}: {exc}"}
+            write(root / "evaluation.json", result)
+    elif args.phase == "prepare":
         result = prepare(root)
     elif args.phase == "generate-all":
         result = {}
@@ -408,7 +431,7 @@ def main():
         return 0 if result.get("status") == "completed" else 2
     if args.phase == "generate-all":
         return 0 if all(item.get("status") in {"completed", "existing"} for item in result.values()) else 2
-    if args.phase == "evaluate":
+    if args.phase in {"evaluate", "autonomous"}:
         return 0 if result.get("passed") is True else 1
     return 0
 

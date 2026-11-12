@@ -175,6 +175,9 @@ python -m web
 
 从 [策略作者入口](strategies/templates/README.md) 开始；接口规则、能力目录及按需参考均在同一目录。
 该入口统一覆盖本地与 Web 的策略编写、固定条件回测和反馈迭代。
+每项能力有独立参考模板；多能力组合与真实反馈迭代见[完整复杂闭环](strategies/templates/reference/complex_iteration.md)。
+`contract` 与 `backtest` 共用 panel、执行覆盖及动态目标模式参数；普通运行首次有效达标后建议停止并保留。
+显式自主 CLI 验收使用 `tools/authoring_capability_eval.py autonomous`，默认门禁不调用模型。
 
 **使用 Codex 创建策略**
 
@@ -828,6 +831,15 @@ Codex 先自由编写不同逻辑再展开参数，`coverage --run <目录>` 区
 百万逻辑结构使用 [结构策略生成](projects/strategy_lab/docs/composition.md)：schema 2 批次组合
 类型化指标表达式、买卖条件和评分；count 为去重结构数，variants-per-logic 为每结构参数实例数。
 冻结算子库内按依赖复用节点，`replay --candidate-id` 独立复跑，报告结构与实际输出多样性。
+
+由 Codex 自由编写函数和内部阶段的新路线见
+[自包含可组合模块方案](projects/strategy_lab/proposals/native_module/README.md)。
+配套提供中性模板、原生装配参考及作者指南；MODULE_SPEC 使用 generate-module 冻结生成和 audit-module 逐条编译审计。
+原生中性 scaffold 为 `--template native`，可改写的千组规模参考为 `--template native-reference`；
+作者先按有效连接设计目标容量，原始 choices 乘积只作为上界，不能用参数变体补数。
+百万接线参考为 `--template native-million`；原生生成与审计支持有界编译进程、整任务内存预算及进程树监测终止，
+v2 库恢复核验完整内容摘要并避免旧前缀重复编译，最终全量重建审计保持。
+原生账户批量执行适配待接入，既有批量运行命令仍使用 BATCH_SPEC。
 
 日线 CLI、Web 和因子各自拥有业务公式，共用数据、计算、执行和结果服务。
 程序化会话先应用配置覆盖，再构造 `SessionRequest.from_config(cfg, ...)`，交给
