@@ -134,6 +134,11 @@ def _validate_portfolio_config(
             errors.append(f"portfolio.engine invalid: {engine!r} (expected {expected})")
         if empty_reentry_mode not in {"fill_all", "staggered"}:
             errors.append(f"portfolio.empty_reentry_mode invalid: {empty_reentry_mode!r} (expected fill_all/staggered)")
+        if _parse_bool(getattr(cfg.portfolio, "rebalance_on_reentry", False)):
+            if engine not in {"slot", "slot_broker"}:
+                errors.append("portfolio.rebalance_on_reentry requires portfolio.engine=slot/slot_broker.")
+            if str(getattr(cfg.run, "run_mode", "curve")).strip().lower() != "curve":
+                errors.append("portfolio.rebalance_on_reentry requires run.run_mode=curve.")
         if slot_assignment_mode not in {"fixed", "round_robin"}:
             errors.append(
                 f"portfolio.slot_assignment_mode invalid: {slot_assignment_mode!r} (expected fixed/round_robin)"

@@ -70,6 +70,7 @@ def build_slot_broker_artifacts(
         "starting_order_index": starting_order_index,
         "trade_constraints": cfg.trade_constraints,
         "quote_resolver": quote_resolver,
+        "rebalance_on_reentry": build_risk_accounting and bool(getattr(cfg.portfolio, "rebalance_on_reentry", False)),
     }
     risk_result = build_slot_broker_risk_fill_result(
         strategy_fills_dfs=strategy_fills_for_risk,
@@ -176,6 +177,11 @@ def apply_slot_risk_accounting(
             out[column] = pd.to_numeric(accounting[column], errors="raise").to_numpy(copy=False)
         for column in risk_columns + ("strategy_buy_count", "strategy_sell_count"):
             out[column] = pd.to_numeric(accounting[column], errors="raise").to_numpy(copy=False)
+        if "cash_transfer" in accounting:
+            out["cash_transfer_raw"] = out["cash_transfer"]
+            out["cash_rebalanced_raw"] = out["cash_rebalanced"]
+            out["cash_transfer"] = accounting["cash_transfer"].to_numpy(copy=False)
+            out["cash_rebalanced"] = accounting["cash_rebalanced"].to_numpy(copy=False)
         out["buy_count"] = out["strategy_buy_count"] + out["risk_buy_count"]
         out["sell_count"] = out["strategy_sell_count"] + out["risk_sell_count"]
         for column, strategy_column, risk_column in (

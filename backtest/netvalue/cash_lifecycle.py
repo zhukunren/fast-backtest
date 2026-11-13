@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any
 
@@ -20,6 +21,7 @@ from .cash_execution import (
     last_valid_mark_price,
 )
 from .cash_quotes import CashQuoteResolver, ScheduledCashQuote, replace_with_held_quote, restore_scheduled_quote
+from .slot_rebalance import CashReentryPoint, finish_cash_steps
 
 
 @dataclass(slots=True)
@@ -243,7 +245,7 @@ def _record_execution_state(
     cash_arr[idx] = state.cash
 
 
-def simulate_cash_execution(
+def iter_cash_execution(
     *,
     open_arr: np.ndarray,
     high_arr: np.ndarray,
@@ -270,7 +272,9 @@ def simulate_cash_execution(
     quote_resolver: CashQuoteResolver | None = None,
     collect_arrays: bool = True,
     pre_close_arr: np.ndarray | None = None,
-) -> dict[str, Any]:
+    synchronize: bool = False,
+    stage: int = 0,
+) -> Generator[CashReentryPoint, None, dict[str, Any]]:
     n = len(open_arr)
     normalized_sell_timing = str(sell_timing).strip().lower()
     state = _CashExecutionState(
@@ -295,6 +299,11 @@ def simulate_cash_execution(
     order_events: list[dict[str, object]] = []
     suppressed_signal_indices: list[int] = []
     signal_codes = stock_code_arr.copy() if stock_code_arr is not None else None
+    cash_transfer = np.zeros(n, dtype="float64") if synchronize else None
+    cash_rebalanced = np.zeros(n, dtype=bool) if synchronize else None
+    reentry_requested = np.zeros(n, dtype=bool) if synchronize else None
+    previous_date = None
+    had_position = False
     ctx = _build_context(
         open_arr=open_arr,
         high_arr=high_arr,
@@ -328,6 +337,24 @@ def simulate_cash_execution(
     )
 
     for idx in range(n):
+        if synchronize:
+            trade_date = _resolve_text(trade_date_arr, idx)
+            if trade_date != previous_date:
+                end = idx + 1
+                while end < n and _resolve_text(trade_date_arr, end) == trade_date:
+                    end += 1
+                requested = bool(entry[idx:end].any())
+                point = CashReentryPoint(
+                    trade_date, state.cash, state.shares == 0, requested, stage=stage, had_position=had_position
+                )
+                yield point
+                state.cash = point.cash
+                assert cash_transfer is not None and cash_rebalanced is not None and reentry_requested is not None
+                cash_transfer[idx] = point.transfer
+                cash_rebalanced[idx] = point.rebalanced
+                reentry_requested[idx] = requested
+                previous_date = trade_date
+                had_position = False
         _normalize_flat_state(ctx, state)
         row = _resolve_execution_row(ctx, idx=idx, state=state, quote_resolver=quote_resolver)
         _ensure_active_stock_code(ctx, state, row)
@@ -353,6 +380,8 @@ def simulate_cash_execution(
         _execute_requested_buy(
             ctx, idx=idx, row=row, state=state, buy_exec=buy_exec, pending_sell_on_buy=pending_sell_on_buy
         )
+        if synchronize:
+            had_position = had_position or state.shares > 0
         _execute_requested_sell(ctx, idx=idx, row=row, state=state, sell_exec=sell_exec)
         _finalize_execution_row(
             ctx, idx=idx, row=row, state=state, entry=entry, suppressed_signal_indices=suppressed_signal_indices
@@ -381,11 +410,24 @@ def simulate_cash_execution(
             "order_events": order_events,
             "prev_close_arr": ctx.prev_close_arr,
             "suppressed_signal_indices": suppressed_signal_indices,
+            **(
+                {
+                    "cash_transfer": cash_transfer,
+                    "cash_rebalanced": cash_rebalanced,
+                    "reentry_requested": reentry_requested,
+                }
+                if synchronize
+                else {}
+            ),
         }
     mark_price = last_valid_mark_price(ctx.open_arr, ctx.close_arr, stock_codes=ctx.stock_code_arr)
     marked_position_value = state.shares * mark_price if mark_price is not None else 0.0
     final_equity = state.cash + marked_position_value
     return {"final_equity": final_equity}
+
+
+def simulate_cash_execution(**kwargs: Any) -> dict[str, Any]:
+    return finish_cash_steps(iter_cash_execution(**kwargs))
 
 
 __all__ = ["simulate_cash_execution"]

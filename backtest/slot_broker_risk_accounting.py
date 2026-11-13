@@ -22,6 +22,8 @@ def record_daily_accounting(
     *,
     emitted_rows: list[dict[str, object]],
     strategy_rows: list[dict[str, object]],
+    cash_transfer: float | None = None,
+    cash_rebalanced: bool = False,
 ) -> None:
     for stock_code, item in day.raw_positions.items():
         close_value = pd.to_numeric(item.get("mark_price", item.get("close", 0.0)), errors="coerce")
@@ -36,6 +38,7 @@ def record_daily_accounting(
     previous_equity = (
         float(cast(Any, state.daily_rows[-1]["equity"])) if state.daily_rows else float(state.initial_capital)
     )
+    previous_equity += cash_transfer or 0.0
     charges = fill_totals(emitted_rows)
     strategy_charges = fill_totals(strategy_rows)
     snapshot = DailySnapshot(
@@ -62,6 +65,9 @@ def record_daily_accounting(
         }
     )
     state.daily_rows.append(snapshot_row)
+    if cash_transfer is not None:
+        snapshot_row["cash_transfer"] = cash_transfer
+        snapshot_row["cash_rebalanced"] = cash_rebalanced
 
 
 __all__ = ["record_daily_accounting"]

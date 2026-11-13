@@ -84,6 +84,14 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
             fallback="fill_all",
             lower=True,
         ),
+        rebalance_on_reentry=_pick_section_bool(
+            parser,
+            _PORTFOLIO_SECTION,
+            "rebalance_on_reentry",
+            env="PORTFOLIO_REBALANCE_ON_REENTRY",
+            fallback="0",
+            default=False,
+        ),
         slot_assignment_mode=_pick_section_text(
             parser,
             _PORTFOLIO_SIGNAL_ALLOCATION_SECTION,

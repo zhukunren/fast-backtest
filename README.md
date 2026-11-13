@@ -38,6 +38,7 @@ Web 模型策略默认使用原生工具研究，固定配置和已保存候选�
 
 **回测引擎**
 - 六种内置引擎预设：legacy、slot、slot_broker、broker、fixed_rebalance、target_weight
+- 独立槽位组合净值回测支持 `portfolio.rebalance_on_reentry=1`：全空仓后重新入场前按总槽位数均分当前现金，默认关闭；配置与触发时点见[槽位资金均分](docs/configuration/README.md#全空仓后的槽位资金均分)。
 - 三种运行模式：curve（净值曲线）、assess（交易评估）、single（单股测试）
 - Schema-v2 不可变结果：带原子发布的版本化 artifact generations
 - A 股语义：T+1、涨跌停、停牌、成交量限制

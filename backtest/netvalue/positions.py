@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Generator
 from typing import Any
 
 import numpy as np
@@ -28,6 +29,7 @@ from .close_jit import compile_close_return_jit
 from .cost_helpers import _require_portfolio_fraction, _resolve_slot_like_single_position_ratio
 from .quote_utils import build_last_valid_mark_prices, is_valid_quote_price
 from .result import PositionAccountingResult
+from .slot_rebalance import CashReentryPoint, finish_cash_steps
 
 
 class NetValueRuntime:
@@ -642,7 +644,7 @@ def add_position_and_returns_close(
     return df
 
 
-def build_position_and_returns_cash_result(
+def iter_position_cash_result(
     df: pd.DataFrame,
     *,
     initial_capital: float,
@@ -651,9 +653,10 @@ def build_position_and_returns_cash_result(
     execution_policy=None,
     cfg=None,
     quote_store=None,
-) -> PositionAccountingResult:
+    synchronize: bool = False,
+) -> Generator[CashReentryPoint, None, PositionAccountingResult]:
     """Calculate cash, positions, costs, and net value for one asset."""
-    from .cash_lifecycle import simulate_cash_execution
+    from .cash_lifecycle import iter_cash_execution
     from .cash_quotes import build_cash_quote_resolver
 
     if cfg is None:
@@ -772,7 +775,9 @@ def build_position_and_returns_cash_result(
         if cost_enabled
         else {}
     )
-    sim = simulate_cash_execution(**simulation_inputs, cost_enabled=cost_enabled, collect_arrays=True)
+    sim = yield from iter_cash_execution(
+        **simulation_inputs, cost_enabled=cost_enabled, collect_arrays=True, synchronize=synchronize
+    )
     if quote_resolver is not None:
         df["open"], df["high"], df["low"], df["close"] = open_arr, high_arr, low_arr, close_arr
         if vol_arr is not None:
@@ -804,6 +809,12 @@ def build_position_and_returns_cash_result(
     df["daily_return"] = accounting["daily_return"]
     df["net_value"] = accounting["net_value"]
     df["utilization_rate"] = accounting["utilization_rate"]
+    if synchronize:
+        for column in ("cash_transfer", "cash_rebalanced", "reentry_requested"):
+            df[column] = sim[column]
+        # Internal funding changes capital, not the strategy's investment return.
+        previous_equity = df["equity"].shift(1, fill_value=init_cap) + df["cash_transfer"]
+        df["daily_return"] = (df["equity"] / previous_equity.where(previous_equity.ne(0)) - 1.0).fillna(0.0)
     for column in ("commission", "stamp_tax", "slippage_cost", "total_cost", "trade_return"):
         df[column] = sim[column]
     slot_fills_df = pd.DataFrame(sim.get("fill_events", []))
@@ -814,7 +825,9 @@ def build_position_and_returns_cash_result(
         slot_orders_df = ensure_trade_date_normalized(slot_orders_df, col="trade_date")
     cost_summary = None
     if cost_enabled:
-        pre_run = simulate_cash_execution(**no_cost_inputs, cost_enabled=False, collect_arrays=False)
+        pre_run = yield from iter_cash_execution(
+            **no_cost_inputs, cost_enabled=False, collect_arrays=False, synchronize=synchronize, stage=1
+        )
         pre_nv = float(pre_run.get("final_equity", 0.0)) / init_cap if init_cap else np.nan
         cost_summary = _build_frame_cost_summary(
             df,
@@ -824,6 +837,29 @@ def build_position_and_returns_cash_result(
         )
     return PositionAccountingResult(
         frame=df, cost_summary=cost_summary, orders_df=slot_orders_df, fills_df=slot_fills_df
+    )
+
+
+def build_position_and_returns_cash_result(
+    df: pd.DataFrame,
+    *,
+    initial_capital: float,
+    portfolio_initial_capital: float | None = None,
+    allow_intraday: bool | None = None,
+    execution_policy=None,
+    cfg=None,
+    quote_store=None,
+) -> PositionAccountingResult:
+    return finish_cash_steps(
+        iter_position_cash_result(
+            df,
+            initial_capital=initial_capital,
+            portfolio_initial_capital=portfolio_initial_capital,
+            allow_intraday=allow_intraday,
+            execution_policy=execution_policy,
+            cfg=cfg,
+            quote_store=quote_store,
+        )
     )
 
 

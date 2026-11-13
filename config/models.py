@@ -150,6 +150,7 @@ class PortfolioConfig:
     allow_partial_fill: bool
     lot_size: int
     force_close_mode: str = "mark_to_market"
+    rebalance_on_reentry: bool = False
 
 
 @dataclass(frozen=True)

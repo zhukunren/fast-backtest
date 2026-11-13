@@ -35,6 +35,20 @@ def _parser(data: dict[str, dict[str, str]]) -> configparser.ConfigParser:
     return parser
 
 
+def test_slot_reentry_rebalance_defaults_ini_env_and_cache_tracking(monkeypatch):
+    key = "PORTFOLIO_REBALANCE_ON_REENTRY"
+    monkeypatch.delenv(key, raising=False)
+    assert build_portfolio(_parser({})).rebalance_on_reentry is False
+    parser = _parser({"portfolio": {"rebalance_on_reentry": "1"}})
+    assert build_portfolio(parser).rebalance_on_reentry is True
+    monkeypatch.setenv(key, "0")
+    assert build_portfolio(parser).rebalance_on_reentry is False
+    assert key in TRACKED_CONFIG_ENV_KEYS
+    monkeypatch.setenv(key, "invalid")
+    with pytest.raises(ValueError, match="bool"):
+        build_portfolio(parser)
+
+
 def test_build_paths_resolves_output_dirs_from_data_root(tmp_path: Path, monkeypatch) -> None:
     for name in (
         "DATA_ROOT",

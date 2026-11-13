@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Generator
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -15,6 +16,7 @@ from .broker.shadow_costs import apply_shadow_strategy_fills as _apply_strategy_
 from .broker.shadow_costs import build_shadow_strategy_fills_frame as _strategy_fills_frame
 from .broker.shadow_costs import build_shadow_strategy_rejections_frame as _strategy_rejections_frame
 from .ledger_contracts import validate_risk_event_links
+from .netvalue.slot_rebalance import CashReentryPoint, finish_cash_steps, run_rebalanced_slots
 from .risk_execution import desired_risk_quantities, strategy_buy_rejection
 from .risk_fill_metadata import append_risk_event as _append_risk_event
 from .risk_lot_rules import normalize_risk_sell_qty as _normalize_risk_sell_qty
@@ -318,7 +320,7 @@ def _reconcile_risk_day(
             )
 
 
-def _build_slot_risk_rows(
+def _iter_slot_risk_rows(
     *,
     slot_id: str,
     raw_df: pd.DataFrame,
@@ -331,7 +333,9 @@ def _build_slot_risk_rows(
     strategy_cost_cfg: Any,
     trade_constraints: Any,
     quote_resolver: Any,
-) -> None:
+    synchronize: bool = False,
+    order_state: _SlotShadowState | None = None,
+) -> Generator[CashReentryPoint, None, None]:
     fills_by_date = _normalize_strategy_slot_fills(strategy_fills_df)
     snapshots_by_date = _build_slot_snapshot_by_date(raw_df)
     _overlay_snapshot_execution_quote(snapshots_by_date, quote_resolver=quote_resolver)
@@ -343,8 +347,29 @@ def _build_slot_risk_rows(
     raw_util_col = "utilization_rate_raw" if "utilization_rate_raw" in work.columns else "utilization_rate"
     previous_risk_state = "NORMAL"
     previous_dd_state = "NORMAL"
+    previous_date = None
+    had_position = False
+    entry_dates = set()
+    if synchronize and "reentry_requested" in raw_df:
+        entry_dates = set(pd.to_datetime(raw_df.loc[raw_df["reentry_requested"], COL_TRADE_DATE]).dt.normalize())
     for _, row in work.iterrows():
         trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
+        point = None
+        if synchronize and trade_date != previous_date:
+            point = CashReentryPoint(
+                str(trade_date.date()),
+                state.cash,
+                not any(state.quantities.values()),
+                trade_date in entry_dates
+                or any(fill.get("side") == "buy" for fill in fills_by_date.get(trade_date, [])),
+                had_position=had_position,
+            )
+            yield point
+            state.cash = point.cash
+            previous_date = trade_date
+            had_position = False
+        if order_state is not None:
+            state.next_order_idx = order_state.next_order_idx
         day = _build_risk_day_context(
             slot_id=slot_id, row=row, raw_positions=snapshots_by_date.get(trade_date, {}), raw_util_col=raw_util_col
         )
@@ -382,6 +407,9 @@ def _build_slot_risk_rows(
                 note="strategy order rejected by risk overlay",
             )
         state.strategy_rows.extend(strategy_rows)
+        had_position = (
+            had_position or any(state.quantities.values()) or any(fill.get("side") == "buy" for fill in strategy_rows)
+        )
         emitted_start = len(state.rows)
         _reconcile_risk_day(
             day,
@@ -391,7 +419,16 @@ def _build_slot_risk_rows(
             cost_cfg=cost_cfg,
             trade_constraints=trade_constraints,
         )
-        _record_daily_accounting(day, state, emitted_rows=state.rows[emitted_start:], strategy_rows=strategy_rows)
+        _record_daily_accounting(
+            day,
+            state,
+            emitted_rows=state.rows[emitted_start:],
+            strategy_rows=strategy_rows,
+            cash_transfer=point.transfer if point is not None else (0.0 if synchronize else None),
+            cash_rebalanced=point.rebalanced if point is not None else False,
+        )
+        if order_state is not None:
+            order_state.next_order_idx = state.next_order_idx
 
 
 def build_slot_broker_risk_fill_result(
@@ -407,6 +444,7 @@ def build_slot_broker_risk_fill_result(
     starting_order_index: int = 1,
     trade_constraints: Any = None,
     quote_resolver: Any = None,
+    rebalance_on_reentry: bool = False,
 ) -> SlotBrokerRiskFillResult:
     if not isinstance(raw_processed_dfs, dict) or not isinstance(risk_processed_dfs, dict):
         return SlotBrokerRiskFillResult(
@@ -424,6 +462,8 @@ def build_slot_broker_risk_fill_result(
         next_order_idx=int(starting_order_index),
     )
     daily_accounting_by_slot: dict[str, pd.DataFrame] = {}
+    slot_states: dict[str, _SlotShadowState] = {}
+    streams = {}
     for slot_id, raw_df in sorted(raw_processed_dfs.items(), key=lambda item: str(item[0]).casefold()):
         if not isinstance(raw_df, pd.DataFrame) or raw_df.empty:
             continue
@@ -436,7 +476,8 @@ def build_slot_broker_risk_fill_result(
             next_order_idx=state.next_order_idx,
             event_prefix=str(slot_id),
         )
-        _build_slot_risk_rows(
+        slot_states[str(slot_id)] = slot_state
+        steps = _iter_slot_risk_rows(
             slot_id=str(slot_id),
             raw_df=raw_df,
             risk_df=risk_df,
@@ -448,12 +489,23 @@ def build_slot_broker_risk_fill_result(
             strategy_cost_cfg=resolved_strategy_cost_cfg,
             trade_constraints=trade_constraints,
             quote_resolver=quote_resolver,
+            synchronize=rebalance_on_reentry,
+            order_state=state if rebalance_on_reentry else None,
         )
+        if rebalance_on_reentry:
+            streams[str(slot_id)] = steps
+        else:
+            finish_cash_steps(steps)
+            state.next_order_idx = slot_state.next_order_idx
+    if rebalance_on_reentry:
+        if len(streams) != len(raw_processed_dfs):
+            raise DataValidationError("rebalance_on_reentry requires a risk ledger for every configured slot.")
+        run_rebalanced_slots(streams)
+    for slot_id, slot_state in slot_states.items():
         state.rows.extend(slot_state.rows)
         state.strategy_rows.extend(slot_state.strategy_rows)
         state.strategy_rejections.extend(slot_state.strategy_rejections)
         state.risk_events.extend(slot_state.risk_events)
-        state.next_order_idx = slot_state.next_order_idx
         daily_accounting_by_slot[str(slot_id)] = (
             pd.DataFrame(slot_state.daily_rows) if slot_state.daily_rows else pd.DataFrame()
         )

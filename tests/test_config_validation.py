@@ -97,6 +97,18 @@ def test_validate_config_rejects_candidate_factor_below_one():
 
 
 @pytest.mark.parametrize("engine", ["legacy", "slot", "slot_broker", "broker", "fixed_rebalance", "target_weight"])
+@pytest.mark.parametrize("mode", ["curve", "assess", "single"])
+def test_reentry_rebalance_requires_cash_slot_curve(engine, mode):
+    cfg = _make_cfg()
+    cfg.portfolio.engine = engine
+    cfg.portfolio.rebalance_on_reentry = True
+    cfg.run.run_mode = mode
+    errors, _ = validate_config(cfg)
+    relevant = [error for error in errors if "rebalance_on_reentry" in error]
+    assert bool(relevant) is (engine not in {"slot", "slot_broker"} or mode != "curve")
+
+
+@pytest.mark.parametrize("engine", ["legacy", "slot", "slot_broker", "broker", "fixed_rebalance", "target_weight"])
 @pytest.mark.parametrize("run_mode", ["curve", "single"])
 def test_adjusted_price_config_does_not_feed_synthetic_prices_into_cash_ledgers(engine, run_mode):
     cfg = _make_cfg()

@@ -79,6 +79,7 @@ def merge_net_value_result_from_trading_dfs(
         raise DataValidationError("merge_net_value_result_from_trading_dfs 需要显式 risk_cfg。")
     if trade_days is None:
         raise DataValidationError("merge_net_value_result_from_trading_dfs 需要显式传入 trade_days。")
+    trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
 
     processed, raw_processed, accounting_results = _processing.process_trading_frames(
         trading_dfs,
@@ -93,12 +94,12 @@ def merge_net_value_result_from_trading_dfs(
         position_close_builder=build_position_and_returns_close_result,
         risk_controller=apply_risk_control,
         check_cancelled=check_cancelled,
+        trade_days=trade_days_idx,
     )
     if not processed:
         raise DataValidationError("processed 为空，无法合并净值。")
     trade_segments_df = build_trade_segments_from_processed_dfs(raw_processed)
     trade_segments_summary_df = build_trade_segments_summary_df(trade_segments_df, prefix="实际交易段")
-    trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
     _validate_processed_dates(processed, trade_days_idx=trade_days_idx)
     build_risk_accounting = accounting_mode == "cash" and bool(risk_cfg.enabled)
     (

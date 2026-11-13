@@ -175,6 +175,10 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
   三者的 `assess` 只计算信号交易段，保持原统计口径。`broker` 使用共享现金账户和实际成交；
   `fixed_rebalance` 消费配置目标权重 Decision；`target_weight` 消费策略程序生成的目标权重并使用共享
   broker 账本。后两种目标权重仍保留各自调仓/订单语义。
+- `slot/slot_broker` 的 `curve` 可启用 `portfolio.rebalance_on_reentry=1`（默认关闭）：所有槽位在当日
+  执行前已实际清仓，且出现新买入执行请求时，按总槽位数均分当前现金。待卖出仍有持仓时不触发，
+  无信号槽位保留分得的现金。内部划转不计交易收益或费用，风控和无费用账本独立计算；
+  配置、建仓节奏及审计字段见[槽位资金均分](configuration/README.md#全空仓后的槽位资金均分)。
 - `fixed_rebalance` 在每次目标权重调仓前也应用共享 `trade_constraints`：停牌/无量、涨跌停和启用的成交量参与率会阻止或缩减对应成交；当日仍按可用收盘价估值。
 - `fixed_rebalance` 的目标数量先按当日开盘价冻结，再按订单 phase 执行。`open -> close` 时开盘卖出资金可用于收盘买入；`close -> open` 时收盘卖出资金不能提前用于开盘买入。成交价只允许 `open`/`close`，`high`/`low` 会被拒绝，因为不能定义因果执行阶段。
 - engine 通过 `SegmentAssessmentSource` 或 `LedgerAssessmentSource` 显式提供 assess 输入，评估与净值底层不再读取 engine 名称。

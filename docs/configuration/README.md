@@ -40,6 +40,29 @@ Authority: reference
 `target_weight` 的配置、限制和作者接口见 [作者合同](../../strategies/templates/CONTRACT.md)与
 [动态仓位计划](../architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)。
 
+## 全空仓后的槽位资金均分
+
+独立槽位组合净值回测可在所用配置的 `[portfolio]` 设置：
+
+```ini
+[portfolio]
+engine = slot_broker
+rebalance_on_reentry = 1
+```
+
+`rebalance_on_reentry` 默认 `0`，环境变量为 `PORTFOLIO_REBALANCE_ON_REENTRY`。
+仅支持 `slot` / `slot_broker` 的 `run.run_mode=curve`；其他引擎或模式开启时会明确报错。
+所有槽位在交易日开始时已经实际清仓，且当日有新买入执行请求时，先将当前现金按配置总槽位数均分，
+再执行买入。没有信号的槽位也获得一份现金；`empty_reentry_mode=fill_all/staggered` 继续控制建仓节奏。
+每轮空仓只在重新入场时均分一次，无须等待固定天数；当日才卖出的资金不用于更早的买入阶段。
+停牌、跌停、部分卖出或待卖出仍有实际持仓时不均分。买入受阻仍保留均分后的现金。
+
+资金内部划转记录在每槽结果的 `cash_transfer`（流入为正）和 `cash_rebalanced` 中；
+划转不产生股票订单、成交或费用，槽位 `daily_return` 排除内部划转影响。
+`net_value` 仍表示槽位资金相对初始资金的贡献，组合净值由总权益计算，划转本身不改变组合净值。
+启用风控时，实际影子账本按自己的持仓和现金判断并均分；`cash_transfer_raw` / `cash_rebalanced_raw`
+保留未加风控账户的对应记录。无费用对照也独立计算自己的均分时点与金额。
+
 ## 本地行情
 
 ```ini

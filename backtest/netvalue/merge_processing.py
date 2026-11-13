@@ -13,6 +13,7 @@ from ..risk_control import apply_risk_control
 from .merge_helpers import slot_initial_capital
 from .positions import build_position_and_returns_cash_result, build_position_and_returns_close_result
 from .result import PositionAccountingResult
+from .slot_rebalance import align_cash_slot_frames, run_rebalanced_slots
 
 
 def process_trading_frames(
@@ -29,6 +30,7 @@ def process_trading_frames(
     position_close_builder=build_position_and_returns_close_result,
     risk_controller=apply_risk_control,
     check_cancelled: Callable[[], None] | None = None,
+    trade_days: pd.DatetimeIndex | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame], dict[str, PositionAccountingResult]]:
     processed: dict[str, pd.DataFrame] = {}
     raw_processed: dict[str, pd.DataFrame] = {}
@@ -36,12 +38,38 @@ def process_trading_frames(
     if accounting_mode not in {"close", "cash"}:
         raise DataValidationError(f"unsupported net-value accounting mode: {accounting_mode!r}")
     cash_accounting = accounting_mode == "cash"
+    rebalance = bool(getattr(cfg.portfolio, "rebalance_on_reentry", False))
+    if rebalance:
+        if not cash_accounting or trade_days is None:
+            raise DataValidationError("rebalance_on_reentry requires cash slot accounting and a trade calendar.")
+        from .positions import iter_position_cash_result
+
+        trading_dfs = align_cash_slot_frames(
+            trading_dfs, trade_days=trade_days, slot_count=int(spec.portfolio_num_j) * int(spec.portfolio_num_i)
+        )
+        accounting_results = run_rebalanced_slots(
+            {
+                name: iter_position_cash_result(
+                    df,
+                    initial_capital=slot_initial_capital(cfg, spec=spec),
+                    portfolio_initial_capital=float(cfg.portfolio.initial_capital),
+                    execution_policy=execution_policy,
+                    cfg=cfg,
+                    quote_store=quote_store,
+                    synchronize=True,
+                )
+                for name, df in trading_dfs.items()
+            },
+            check_cancelled=check_cancelled,
+        )
     for name, df in trading_dfs.items():
         if check_cancelled is not None:
             check_cancelled()
         if df is None or df.empty:
             raise DataValidationError(f"{name}: trading_df 为空，无法计算净值。")
-        if cash_accounting:
+        if rebalance:
+            accounting_result = accounting_results[name]
+        elif cash_accounting:
             accounting_result = position_cash_builder(
                 df,
                 initial_capital=slot_initial_capital(cfg, spec=spec),

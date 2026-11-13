@@ -7,6 +7,8 @@ Last verified: 2026-11-10
 本地 CSV/Parquet；附加字段迁移到 `panel.daily_fields` / `PRICE_PANEL_DAILY_FIELDS`。
 使用方式见[配置说明](configuration/README.md)与[数据接入说明](full/data_onboarding.md)。
 行情复权开关、因子校验及适用引擎见[复权行情配置](configuration/README.md#复权行情)。
+独立槽位全空仓后重新均分现金的开关、触发时点与审计字段见[槽位资金均分](configuration/README.md#全空仓后的槽位资金均分)。
+该开关的资金守恒合同与本机 A/B 性能测量摘要见[槽位重分配验证](validation/pydantic.md#全空仓后的槽位现金重分配2026-11-13)。
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护，当前实现以源码和对应合同为准。
 不在索引重复测试数量、覆盖率、依赖版本和运行合同。
