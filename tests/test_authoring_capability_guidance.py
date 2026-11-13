@@ -152,7 +152,7 @@ def test_autonomous_protected_digest_includes_inputs_and_extra_code(tmp_path):
 
 def test_dynamic_mode_rejects_actual_incompatible_combinations():
     request = _request("target_weight")
-    for name in ("nav_risk", "drawdown_risk", "index_timing", "board_timing", "board_membership", "panel_signals"):
+    for name in ("index_timing", "board_timing", "board_membership", "panel_signals"):
         detail = capability_details(name, request)
         assert detail["availability"] == "unavailable"
         plan = explain_composition(["target_weight_decision", name], request, data_inventory=_inventory())
@@ -162,6 +162,25 @@ def test_dynamic_mode_rejects_actual_incompatible_combinations():
     detail = capability_details("time_series_rules", request)
     assert "sort_spec" not in detail["configuration"]
     assert detail["decision_roles"] == ["feature", "allocation_input"]
+
+
+@pytest.mark.parametrize("name", ["nav_risk", "drawdown_risk"])
+def test_dynamic_mode_exposes_live_account_risk_capabilities(name):
+    request = _request("target_weight")
+    assert capability_details(name, request)["availability"] == "available"
+    plan = explain_composition(["target_weight_decision", name], request, data_inventory=_inventory())
+    assert name not in plan["unsupported"]
+    assert name in resolve_capabilities("panel", ["target_weight_decision", name])
+    example = capability_details(name, request)["example"]
+    assert example["full_example_matches_task_mode"] is True
+    methods = {node.name for node in ast.walk(ast.parse(example["source"])) if isinstance(node, ast.FunctionDef)}
+    assert "build_target_weights" in methods and "compute_signals" not in methods
+    namespace = {"__name__": "strategy_library.generated.dynamic_risk_example"}
+    exec(compile(example["source"], name, "exec"), namespace)
+    from strategies.descriptor import LoadedStrategyDescriptor
+
+    descriptor = LoadedStrategyDescriptor.build(module_path=namespace["__name__"], strategy=namespace["Strategy"]())
+    assert descriptor.risk_control.enabled and descriptor.plan.uses_target_weights
 
 
 def test_supported_composition_is_ordered_but_does_not_invent_input_availability():
@@ -364,3 +383,25 @@ def test_capability_queries_do_not_share_mutable_schema_objects():
     second = capability_details("panel_features", _request())
     assert second["graph_api"]["SharedFeatureGraph"]
     assert second["custom_cross_section"]["entry_points"]["metadata"]["feature_scope"] == "cross_section"
+
+
+def test_autonomous_entrypoint_supplies_fixture_builder_without_reverse_cli_import(tmp_path, monkeypatch):
+    import sys
+
+    from tools import authoring_capability_eval as entrypoint
+    from tools._support import authoring_autonomous_eval as controller
+
+    output = tmp_path / "output" / "evaluation"
+    observed = []
+
+    def evaluate(directory, *, materialize_inputs, **settings):
+        observed.append((directory, materialize_inputs, settings))
+        return {"passed": True}
+
+    monkeypatch.setattr(entrypoint, "ROOT", tmp_path)
+    monkeypatch.setattr(controller, "evaluate_autonomous", evaluate)
+    monkeypatch.setattr(sys, "argv", ["authoring_capability_eval", "autonomous", "--output", str(output)])
+    assert entrypoint.main() == 0
+    assert observed[0][0] == output
+    assert observed[0][1] is entrypoint.materialize
+    assert observed[0][2]["scenario"] == "complex_signal"

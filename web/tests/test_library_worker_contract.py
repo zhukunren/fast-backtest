@@ -11,6 +11,7 @@ import pytest
 from web import library_worker_process
 from web.library_worker import _watch_lease
 from web.library_worker_contract import (
+    WORKER_PROTOCOL_VERSION,
     WorkerJob,
     WorkerProtocolError,
     WorkerResult,
@@ -50,7 +51,7 @@ def test_commands_roundtrip_and_keep_partial_date_overrides(job: WorkerJob, tmp_
 @pytest.mark.parametrize(
     "changes",
     [
-        {"schema_version": 2},
+        {"schema_version": WORKER_PROTOCOL_VERSION + 1},
         {"schema_version": True},
         {"kind": "unknown"},
         {"extra": 1},
@@ -151,7 +152,7 @@ def test_parent_rejects_results_from_another_job(job: WorkerJob, changes: dict) 
 
 def test_parent_rejects_invalid_envelope_before_consuming_result(job: WorkerJob) -> None:
     payload = WorkerResult(job.task_id, job.job_id, job.name, "completed", 1).to_payload()
-    payload["schema_version"] = 2
+    payload["schema_version"] = WORKER_PROTOCOL_VERSION + 1
     job.result_path.write_text(json.dumps(payload), encoding="utf-8")
     worker = object.__new__(LibraryWorkerProcess)
     worker.job = job

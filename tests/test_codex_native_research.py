@@ -237,7 +237,6 @@ def _seeded_candidate(request, fault):
 def test_native_model_repairs_actual_invalid_or_unmet_candidate(native_environment, pytestconfig, fault):
     from web.codex_contract import normalize_request
     from web.codex_identity import OPERATOR
-    from web.codex_research_runtime import execute_research
     from web.codex_tools import StrategyTools
 
     service = native_environment
@@ -273,7 +272,7 @@ def test_native_model_repairs_actual_invalid_or_unmet_candidate(native_environme
         assert seed["status"] == "completed", seed
         assert seed["result"]["valid"] is (fault == "unmet") and seed["result"]["qualified"] is False
         tools.stop()
-        execute_research(lease, request, runtime=service.runtime_port())
+        service.execute_run(lease, request)
         task = service.get_run(task_id)
         observed.update(job["status"] for job in task["tool_jobs"].values())
         assert task["status"] == "qualified" and task["save_status"] == "saved", (
@@ -287,7 +286,7 @@ def test_native_model_repairs_actual_invalid_or_unmet_candidate(native_environme
         task = service.get_run(task_id)
         if task.get("running"):
             # This test owns the synchronous controller. Admission can fail
-            # before execute_research starts, leaving no controller to cancel.
+            # before execute_run starts, leaving no controller to cancel.
             service._finish(lease, "failed", error="real_research_fixture_incomplete")
             task = service.get_run(task_id)
         _persist(pytestconfig, "native_repair_" + fault, task, observed)

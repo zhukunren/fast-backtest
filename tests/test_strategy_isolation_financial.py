@@ -6,7 +6,7 @@ import math
 import threading
 import time
 from collections.abc import Mapping
-from dataclasses import fields, is_dataclass
+from dataclasses import fields, is_dataclass, replace
 from functools import wraps
 from pathlib import Path
 
@@ -15,6 +15,7 @@ import pandas as pd
 import psutil
 import pytest
 
+from backtest.artifacts import ArtifactPolicy
 from strategies.isolation.adapter import isolated_descriptor
 from strategies.isolation.client import DockerStrategySession
 
@@ -152,11 +153,11 @@ def test_real_canonical_backtest_accepts_only_a_host_owned_isolated_descriptor(
     get_config, real_session = runner._load_runtime_deps()
 
     @wraps(real_session)
-    def captured_session(*args, **kwargs):
+    def captured_session(request, *args, **kwargs):
         # The existing full publication policy exposes the actual financial
         # objects. No expected frame or trading result is mocked.
-        kwargs["artifact_policy"] = "full"
-        outcome = real_session(*args, **kwargs)
+        request = replace(request, runtime=replace(request.runtime, output_policy=ArtifactPolicy.FULL))
+        outcome = real_session(request, *args, **kwargs)
         captures.append(outcome)
         return outcome
 

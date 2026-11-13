@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import tempfile
 from pathlib import Path
 
 import pandas as pd
@@ -170,3 +171,41 @@ def test_dynamic_target_weight_worker_assess_flag_uses_actual_ledger_assessment(
     summary = pd.read_csv(runtime_root / "net_value_unique_date" / "trade_segments_summary.csv")
     assert int(summary.loc[0, "实际交易段交易笔数"]) >= 1
     assert (runtime_root / "signal_data" / "target_weight_program.json").is_file()
+
+
+@pytest.mark.parametrize("mode", ["curve", "assess"])
+def test_dynamic_nav_risk_runs_through_standard_cli_and_publishes_account_evidence(tmp_path, offline_runtime, mode):
+    output_dir = tmp_path / ("dynamic_risk_" + mode)
+    runtime_root, panel_path = offline_runtime(output_dir)
+    source = Path(__file__).resolve().parents[1] / "strategy_library/builtin/target_weight_smoke.py"
+    generated = source.parents[1] / "generated"
+    directory = tempfile.TemporaryDirectory(prefix="_risk_cli_", dir=generated)
+    candidate = Path(directory.name) / "risk_candidate.py"
+    candidate.write_text(
+        source.read_text(encoding="utf-8").replace(
+            '"risk_control": {"enable_nv": False, "enable_dd": False}',
+            '"risk_control": {"enable_nv": True, "enable_dd": True, "nv_warn": 1.1, '
+            '"nv_danger": 1.05, "nv_clear": 1.01, "nv_ratios": [1.0, 0.2, 0.1, 0.1]}',
+        ),
+        encoding="utf-8",
+    )
+    try:
+        result = run_agent_strategy_backtest(
+            module_or_path=str(candidate),
+            start_time="20250102",
+            end_time="20250331",
+            output_dir=output_dir,
+            panel_path=str(panel_path),
+            extra_overrides=_dynamic_overrides(run_mode=mode),
+            allow_outside_generated=True,
+        )
+    finally:
+        directory.cleanup()
+    assert result["ok"] is True, result
+    state = pd.read_csv(runtime_root / "net_value_unique_date/portfolio_daily_state.csv")
+    targets = pd.read_csv(runtime_root / "net_value_unique_date/portfolio_targets.csv")
+    assert {"risk_state", "dd_state", "risk_nav", "final_position_ratio"} <= set(state)
+    assert (state.final_position_ratio <= 0.1).all()
+    assert (targets.risk_cap <= 0.1).all()
+    assert targets.requested_weight.max() == pytest.approx(0.3)
+    assert targets.target_weight.max() == pytest.approx(0.1)

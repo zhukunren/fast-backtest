@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-11-09
+**更新日期**: 2026-11-14
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -32,7 +32,8 @@ Codex 历史任务只读；旧受信安装分支已删除，保存统一经过�
 新任务候选、产物和账号目录均移出仓库；容器归属与待清理标记持久化，租约失效后确认回收才接新任务。
 高级能力、Web27、正式性能及完整发布门禁仍待完成；冻结基线复现的 broker 分配缺陷已修复，175 项金融定向回归通过，原 golden 未改。
 P6 原生基础闭环、无效/未达标修复、恢复/追问和取消已有真实证据；实验复用父 EOF 工作进程，输入队列等待 SDK 确认。
-曾完成五项同源码统一复验；后续修订后的真实模型复验再次被内存保护拒绝，早期成功不替代最终源码验收。
+2026-11-14 当前源码真实模型 8 项、真实隔离专项 54 项及已保存产物回放已通过；完整本地门禁
+随后按用户要求暂停，代码完成、专项通过与完整验收状态分别保留。
 研究控制器通过 `CodexRuntimePort` 接收内部操作，避免与服务入口循环导入。页面消费个人产物响应、隔离重跑与追问/继续接口，
 只展示业务能力标志。个人产物写入有进程锁，继续研究以原 revision 为条件更新同一策略；达标自动保存未完成时不能继续。
 当前选择为少量团队成员使用本机 Codex、个人 Plus/Pro 登录；成员权限与任务归属仍独立。
@@ -285,8 +286,8 @@ web.library_runtime
 
 Web 的信任检查与会话请求从同一份已解析配置选择策略；隔离 descriptor 的 feature/decision 会话存活至
 会话调用返回，退出时仍复核源码。Web 经 session 编排请求并读取已发布的 schema-v2 产物；策略源码的加载、合同校验和语义执行属于
-`app/` 与 V1 session owner。Web 不直接调用 descriptor loader、解释器或语义编译器；动态 reference 仍由同一
-session owner 路由到 `target_weight` curve preset，Web catalog 不开放该 reference 的 `assess`。
+`app/` 与 V1 session owner。Web 不直接调用 descriptor loader、解释器或语义编译器；动态组合由同一
+session owner 路由到 `target_weight` curve preset，Web 页面不开放 `assess`。
 
 V1 有四条策略或组合决策路径；策略阶段统一由已加载 descriptor 的 `StrategyPlan` 承载：
 
@@ -299,6 +300,11 @@ V1 有四条策略或组合决策路径；策略阶段统一由已加载 descrip
 - `target_weight`：支持受限的 `curve/assess`；执行 descriptor-owned 无 signal 动态 panel plan，在每个调仓日以
   实际账户 context 生成绝对目标，并于下一交易日开盘经共享 broker 执行。`assess` 从实际 fills 和窗口末
   实际持仓标记生成 ledger assessment source。
+
+动态账户的 NAV/DD 风控由 `backtest/target_weight/risk.py` 观察实际收盘权益，复用既有阈值函数；
+`TargetOrderBook` 通过原 broker 在次日开盘执行有效目标及风险减仓。风险订单、成交和事件从同一
+真实账本拆出报告投影，既有引擎继续使用各自的风险语义。能力边界和作者接线见
+[目标权重合同](../../strategies/templates/reference/target_weight.md)。
 
 rule/factor scaffold 在一次完整 panel DataFrame 上表达 rolling/shift 公式，要求先按
 `stock_code`, `trade_date` 稳定排序并使用 grouped 操作；batch helper 只调用一次并写入与 panel 对齐的

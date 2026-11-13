@@ -46,7 +46,8 @@ def _exit_worker(code: int) -> None:
     os._exit(code)
 
 
-def _read_commands(commands: queue.Queue[WorkerCommand]) -> None:
+def _read_commands(commands: queue.Queue[WorkerCommand], *, stop_worker=None, on_command=None) -> None:
+    stop_worker = stop_worker or _exit_worker
     descriptor = sys.stdin.fileno()
     pending = b""
     if os.name == "nt":
@@ -69,7 +70,7 @@ def _read_commands(commands: queue.Queue[WorkerCommand]) -> None:
         if os.name == "nt":
             available = wintypes.DWORD()
             if not peek(handle, None, 0, None, ctypes.byref(available), None):
-                _exit_worker(0 if ctypes.get_last_error() in {109, 232} else 1)
+                stop_worker(0 if ctypes.get_last_error() in {109, 232} else 1)
             if not available.value:
                 time.sleep(0.05)
                 continue
@@ -83,25 +84,29 @@ def _read_commands(commands: queue.Queue[WorkerCommand]) -> None:
         try:
             chunk = os.read(descriptor, length)
         except OSError:
-            _exit_worker(1)
+            stop_worker(1)
         if not chunk:
-            _exit_worker(0)
+            stop_worker(0)
         pending += chunk
         while b"\n" in pending:
             line, pending = pending.split(b"\n", 1)
             try:
-                commands.put(decode_command(parse_message(line)))
+                command = decode_command(parse_message(line))
+                if on_command is not None:
+                    on_command(command)
+                commands.put(command)
             except (ValueError, TypeError):
-                _exit_worker(1)
+                stop_worker(1)
 
 
-def _watch_lease(binding: TaskLeaseBinding, stop: threading.Event) -> None:
+def _watch_lease(binding: TaskLeaseBinding, stop: threading.Event, *, stop_worker=None) -> None:
     from web.task_store import SQLiteTaskStore
 
+    stop_worker = stop_worker or _exit_worker
     try:
         store = SQLiteTaskStore(binding.state_db, lease_timeout_sec=binding.lease_timeout_sec)
     except Exception:
-        _exit_worker(1)
+        stop_worker(1)
         return
     while not stop.wait(min(1.0, binding.lease_timeout_sec / 4)):
         try:
@@ -110,11 +115,11 @@ def _watch_lease(binding: TaskLeaseBinding, stop: threading.Event) -> None:
             )
         except Exception:
             # An unreadable owner cannot authorize continued computation.
-            _exit_worker(1)
+            stop_worker(1)
             return
         if not active:
             print("Web strategy worker stopped: task lease inactive", flush=True)
-            _exit_worker(1)
+            stop_worker(1)
             return
 
 
@@ -125,6 +130,7 @@ def _serve(setup: WorkerSetup, commands: queue.Queue[WorkerCommand]) -> None:
     from config import get_config
     from web import library_cache_publication, library_metadata, library_runtime
     from web.batch_stock_basic import batch_stock_basic_scope
+    from web.codex_isolation_lifecycle import library_sandbox_job
     from web.task_coordinator import SharedProgressState, TaskOwnershipError
     from web.task_lease import task_lease_scope
 
@@ -149,7 +155,7 @@ def _serve(setup: WorkerSetup, commands: queue.Queue[WorkerCommand]) -> None:
                 print(f"Web strategy worker running name={job.name}", flush=True)
                 try:
                     lease.checkpoint()
-                    with task_lease_scope(lease):
+                    with task_lease_scope(lease), library_sandbox_job(setup.worker_id, job.job_id):
                         result = library_runtime.run_library_strategy(
                             job.name,
                             date_overrides=job.date_overrides,
@@ -202,13 +208,47 @@ def _reap_children() -> None:
 
 
 def main() -> None:
+    from web.codex_isolation_lifecycle import cleanup_library_sandboxes, library_sandbox_names
+
     commands: queue.Queue[WorkerCommand] = queue.Queue(maxsize=2)
-    threading.Thread(target=_read_commands, args=(commands,), daemon=True).start()
+    ownership = {"binding": None, "worker_id": None, "job_id": 0}
+
+    def register(command):
+        if isinstance(command, WorkerSetup):
+            ownership["binding"] = command.binding
+            ownership["worker_id"] = command.worker_id
+        elif isinstance(command, WorkerJob):
+            ownership["job_id"] = command.job_id
+
+    def stop_worker(code):
+        try:
+            if ownership["binding"] is not None and ownership["job_id"]:
+                binding = ownership["binding"]
+                from web.task_store import SQLiteTaskStore
+
+                store = SQLiteTaskStore(binding.state_db, lease_timeout_sec=binding.lease_timeout_sec)
+                store.fail_worker_connection(
+                    state_key=binding.state_key, task_id=binding.task_id, owner_token=binding.owner_token
+                )
+                cleanup_library_sandboxes(
+                    binding, library_sandbox_names(binding, ownership["worker_id"], ownership["job_id"])
+                )
+        finally:
+            _exit_worker(code)
+
+    threading.Thread(
+        target=_read_commands,
+        args=(commands,),
+        kwargs={"stop_worker": stop_worker, "on_command": register},
+        daemon=True,
+    ).start()
     setup = commands.get()
     if not isinstance(setup, WorkerSetup):
         raise WorkerProtocolError("worker setup must be the first message")
     stop = threading.Event()
-    threading.Thread(target=_watch_lease, args=(setup.binding, stop), daemon=True).start()
+    threading.Thread(
+        target=_watch_lease, args=(setup.binding, stop), kwargs={"stop_worker": stop_worker}, daemon=True
+    ).start()
     try:
         _serve(setup, commands)
     finally:

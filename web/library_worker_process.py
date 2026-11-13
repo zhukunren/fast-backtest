@@ -9,6 +9,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Protocol
+from uuid import uuid4
 
 from web.backtest_queue import WebBacktestQueue, WebWorkerSettings, available_memory_bytes
 from web.library_worker_contract import (
@@ -77,6 +78,7 @@ class LibraryWorkerProcess:
         self, *, queue_owner: WebBacktestQueue, lease: TaskLease, settings: WebWorkerSettings, slot: str, work_dir: Path
     ):
         self.binding = lease.worker_binding()
+        self.worker_id = uuid4().hex
         self.slot = slot
         self.work_dir = work_dir
         self.work_dir.mkdir(parents=True, exist_ok=True)
@@ -131,6 +133,7 @@ class LibraryWorkerProcess:
                     memory_bytes=settings.memory_bytes,
                     kernel_threads=settings.kernel_threads,
                     library_root=LIBRARY_ROOT.resolve(),
+                    worker_id=self.worker_id,
                 )
             )
         except Exception:
@@ -250,6 +253,7 @@ class LibraryWorkerProcess:
     def close(self, *, force: bool = False) -> None:
         if self._closed:
             return
+        stopped = False
         try:
             if not force and self.process.poll() is None:
                 try:
@@ -260,9 +264,16 @@ class LibraryWorkerProcess:
             # A graceful worker exit can still leave a strategy's children in
             # its process group. Reap those before returning its slot.
             terminate_worker_tree(self.process)
+            stopped = True
+            if self.job_number:
+                from web.codex_isolation_lifecycle import cleanup_library_sandboxes, library_sandbox_names
+
+                cleanup_library_sandboxes(
+                    self.binding, library_sandbox_names(self.binding, self.worker_id, self.job_number)
+                )
             self._closed = True
         finally:
-            if self._closed:
+            if stopped:
                 try:
                     if self.process.stdin is not None:
                         self.process.stdin.close()

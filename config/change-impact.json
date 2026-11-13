@@ -141,6 +141,7 @@
         "backtest/panel_native/**",
         "backtest/allocation/**",
         "backtest/broker/**",
+        "backtest/target_weight/**",
         "backtest/netvalue/**",
         "backtest/evaluation/assess_broker_projection.py",
         "backtest/reporting/diagnostic_projection.py",

@@ -312,7 +312,13 @@ def composition_guidance() -> dict:
             "portfolio_construction",
             "portfolio_risk",
         ],
-        "target_weight_path": ["data_load", "panel_features", "cross_section", "portfolio_construction"],
+        "target_weight_path": [
+            "data_load",
+            "panel_features",
+            "cross_section",
+            "portfolio_construction",
+            "portfolio_risk",
+        ],
         "semantics": [
             "特征表达信息；同一信息可服务于资格、排序、退出意图或支持的目标仓位，不必转为市场总开关。",
             "buy_raw 是候选意图；sort_spec 是候选优先级；两者不等于实际成交或目标权重。",

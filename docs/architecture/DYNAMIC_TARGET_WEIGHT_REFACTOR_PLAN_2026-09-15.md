@@ -1,13 +1,18 @@
 # 动态目标仓位能力与执行引擎重构计划
 
-状态：`IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`
+状态：`SUPPORTED_SCOPE_IMPLEMENTED / NAV_DD_IMPLEMENTED / VALIDATION_PAUSED_AT_USER_REQUEST`
 制定日期：2026-09-15
 规划时源码：`main`，`57068d224f6a39af03a630bccf234f0116b101a5`；规划开始时工作树干净。
 适用范围：当前完整 V1 工作区的组合构建接口、执行链、策略工具、结果及 Web 接入。
 
+2026-11-14 保存断点：NAV/DD 实际账户适配、目标/实际分离、风险订单重试和风险事件按执行顺序
+投影已实施；风险专项 **15 passed**，标准 CLI curve/assess 接入及完整作者门禁已执行通过。
+用户要求暂停测试并提交推送，第 12 轮 full/all 因此中止，W10/W11 未获得的完整或外部证据不补记通过。
+
 基础合同、无槽位编译、纯特征入口、broker 结算/预算、逐日执行和 `target_weight` curve/assess preset 已实施。
-本文同时保留完整目标方案和第 9 节实际进度；当前支持只限受约束的标准 CLI curve/assess 合同，checked-in Web
-reference 仍仅 curve。当前实现事实仍以
+2026-11-13 已按用户本轮要求实现实际账户 NAV/DD 风控；标准 CLI 支持 curve/assess，Web 组合结果仍按
+curve 展示。具体活动策略由当前 catalog 决定，历史 reference 不保证仍在库内。本文保留完整目标方案和
+历史实施记录；当前实现事实仍以
 [`CURRENT_ARCHITECTURE.md`](CURRENT_ARCHITECTURE.md)、
 [`strategies/API.md`](../../strategies/API.md) 和实际源码为准。
 实施从规划时的 `57068d22` 继续，接手时已有四个策略合同文件的未提交初稿；未覆盖这些初稿或其他用户变更。
@@ -332,7 +337,7 @@ context 只暴露截至当前时点需要的截面和账户字段；逐日账户
 
 ### W07：风险、账户反馈与关键执行场景
 
-- [ ] 接通明确支持的现有风控优先级；冲突买单撤销、限制解除及新目标恢复有可追踪事件。
+- [x] 接通实际账户 NAV/DD 上限；冲突买单撤销、限制解除及新目标恢复有可追踪事件。收盘观察、下一开盘执行，风险成交与事件关联。
 - [x] 验证部分成交后的再次分配、持仓变为 ST/不在新买股票池、受阻清仓和价格漂移超限。
 - [x] 验证缺行情、涨跌停、无量、成交量限制、板块手数、最低佣金和现金不足组合场景。
 - [x] 未适配的 `position_policy` 或其他高级配置保持 preflight 拒绝，能力清单准确列出范围。
@@ -446,11 +451,11 @@ python tools/full_quality_gate.py --profile full --gate-set all --include-web-bu
 | W03 | `IMPLEMENTED` | 旧 broker/fixed 路径及新结算/预算单测 | `tests/test_broker_dynamic_settlement.py`；共享 broker 支持动态 T+1 和买入预算 |
 | W04–W05 | `CLI CURVE + ASSESS IMPLEMENTED` | 动态 runner、preflight、离线 CLI 集成 | `tests/test_dynamic_target_runner.py`、`tests/test_dynamic_target_preflight.py`、`tests/test_dynamic_target_cli.py`；标准 CLI 支持 curve/assess，Web reference 仍仅 curve |
 | W06 | `IMPLEMENTED / AUTHORING TOOLS` | 等权/评分/逆波动率、零评分、截断留现金、scaffold 与静态检查 | 同一 helper 被 custom 作者与内置 provider 使用；无假 signal/slot 元数据 |
-| W07 | `PARTIAL / RISK PENDING` | T+1、现金、PIT 资格变化、方向性限价、受阻卖出恢复、比例缩量重试和开盘因果性定向覆盖 | NAV/DD 风险覆盖与完整高级约束适配未实施 |
+| W07 | `IMPLEMENTED / NAV_DD_LIVE_LEDGER` | 原有 T+1、资格、限价及重试覆盖，加实际账户 NAV/DD、逐日观察、冲突买单撤销和新目标恢复 | `tests/test_dynamic_target_risk.py`、标准 CLI curve/assess；未适配的 provider、timing、position_policy 继续拒绝 |
 | W08 | `IMPLEMENTED / LEDGER ASSESS + CURVE ARTIFACTS` | 实际 fills、费用现金流、终端持仓标记、targets/intents/positions/program generation 与缓存身份 | `tests/test_dynamic_target_runner.py`、`tests/test_dynamic_target_cli.py`；Web projection 仍仅 curve，正式容量/性能证据属于 W11 |
 | W09 | `REFERENCE WEB IMPLEMENTED` | `web/tests/test_dynamic_target_weight_web.py`、frontend detail fixture、catalog/loader/cache 合同 | 仅 checked-in reference；非通用动态策略编辑器 |
 | W10 | `PARTIAL / LOCAL GATES` | 定向回归、作者门禁、offline、inventory 与前端 typecheck | required CI/full quality/coverage/release 仍按正式流程 |
-| W11 | `NOT_STARTED` | `NOT_RUN` | Web27、容量与正式 paired performance 资源证据待补 |
+| W11 | `SCOPE_CHANGED / RELEASE_EVIDENCE_SEPARATE` | 历史冻结 Web29 最终累计收益率 29/29 PASS | 2026-10-27 用户停止本轮性能验收；完整金融、容量及性能不据此记为通过，正式发布仍需其适用证据 |
 
 ### 2026-09-16 CLI Curve/Assess 实施记录
 

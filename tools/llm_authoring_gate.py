@@ -34,6 +34,7 @@ AUTHORING_TESTS = tuple(
             "tests/test_dynamic_target_orders.py",
             "tests/test_dynamic_target_preflight.py",
             "tests/test_dynamic_target_runner.py",
+            "tests/test_dynamic_target_risk.py",
             "tests/test_dynamic_target_weight_plan.py",
             "tests/test_dynamic_target_weights.py",
             "tests/test_publication_product_panel_contract.py",

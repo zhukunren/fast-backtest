@@ -222,6 +222,7 @@ class SQLiteTaskStore:
         return bool(
             payload.get("running")
             and not payload.get("cancellation_requested")
+            and not payload.get("worker_connection_lost")
             and not self._is_stale(row, payload, now=time.time())
         )
 
@@ -302,6 +303,76 @@ class SQLiteTaskStore:
             )
             connection.commit()
 
+    def confirm_worker_sandbox_cleanup(
+        self,
+        *,
+        state_key: str,
+        task_id: str,
+        owner_token: str,
+        names: list[str],
+        conflict_error: Callable[[], Exception],
+    ) -> None:
+        """Acknowledge one job without clearing another live worker's ownership."""
+        with self._write_transaction() as connection:
+            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
+            if row is None or row["owner_token"] != owner_token or row["task_id"] != task_id:
+                raise conflict_error()
+            payload = self._row_payload(row)
+            current = payload.get("active_sandbox_names") or []
+            remaining = [name for name in current if name not in names]
+            payload.update(active_sandbox_names=remaining, isolation_cleanup_pending=bool(remaining))
+            self._write_row(
+                connection,
+                state_key=state_key,
+                exclusive_group=row["exclusive_group"],
+                current_key=row["current_key"],
+                owner_token=owner_token,
+                task_id=task_id,
+                payload=payload,
+                updated_at=float(row["updated_at"]),
+            )
+
+    def owned_sandbox_names(
+        self, *, state_key: str, task_id: str, owner_token: str, conflict_error: Callable[[], Exception]
+    ) -> list[str]:
+        """Read ownership without expiring or renewing a worker's parent lease."""
+        with closing(self._connect()) as connection:
+            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
+        if row is None or row["task_id"] != task_id or row["owner_token"] != owner_token:
+            raise conflict_error()
+        names = self._row_payload(row).get("active_sandbox_names") or []
+        if type(names) is not list or not all(isinstance(name, str) for name in names):
+            raise conflict_error()
+        return names
+
+    def fail_worker_connection(self, *, state_key: str, task_id: str, owner_token: str) -> None:
+        """A live parent's pipe loss is an execution failure, never a user cancel."""
+        with self._write_transaction() as connection:
+            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
+            if row is None or row["task_id"] != task_id or row["owner_token"] != owner_token:
+                return
+            payload = self._row_payload(row)
+            now = time.time()
+            if (
+                not payload.get("running")
+                or payload.get("cancellation_requested")
+                or self._is_stale(row, payload, now=now)
+            ):
+                return
+            # Keep maintenance exclusion until the coordinator has reaped all
+            # workers. This event revokes publication without renewing a lease.
+            payload.update(worker_connection_lost=True, failed=True, error="worker control connection lost")
+            self._write_row(
+                connection,
+                state_key=state_key,
+                exclusive_group=row["exclusive_group"],
+                current_key=row["current_key"],
+                owner_token=owner_token,
+                task_id=task_id,
+                payload=payload,
+                updated_at=float(row["updated_at"]),
+            )
+
     def request_cancel(
         self, *, state_key: str, task_id: str, authorize: Callable[[dict[str, Any]], None], status: str
     ) -> bool:
@@ -372,6 +443,7 @@ class SQLiteTaskStore:
             for row in rows:
                 current = self._row_payload(row)
                 if not bool(current.get("running")):
+                    active = active or bool(current.get("isolation_cleanup_pending"))
                     continue
                 if self._is_stale(row, current, now=now):
                     expired = _expire_payload(current, current_key=str(row["current_key"]), now=now)
@@ -385,6 +457,7 @@ class SQLiteTaskStore:
                         payload=expired,
                         updated_at=now,
                     )
+                    active = active or bool(expired.get("isolation_cleanup_pending"))
                 else:
                     active = True
             if active:

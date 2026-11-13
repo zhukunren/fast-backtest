@@ -15,9 +15,7 @@ TARGET_WEIGHT_INCOMPATIBLE = frozenset(
     {
         "board_membership",
         "board_timing",
-        "drawdown_risk",
         "index_timing",
-        "nav_risk",
         "panel_signals",
         "point_in_time_data",
         "position_policy",

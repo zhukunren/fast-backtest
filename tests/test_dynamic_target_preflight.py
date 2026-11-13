@@ -119,8 +119,6 @@ def test_target_weight_preset_rejects_daily_volume_participation_limit() -> None
 @pytest.mark.parametrize(
     ("meta_updates", "hooks", "message"),
     [
-        ({"risk": {"enable_nv": True}}, None, "NAV/drawdown risk overlays"),
-        ({"risk_dd_enabled": True}, None, "NAV/drawdown risk overlays"),
         ({"use_index_timing": True}, {"build_time_ok": staticmethod(lambda stock_code: None)}, "index/board timing"),
         (
             {"use_board_timing": True, "board_index_codes": ["TEST"]},
@@ -135,6 +133,12 @@ def test_dynamic_target_preflight_rejects_unadapted_strategy_capabilities(
 ) -> None:
     with pytest.raises(DataValidationError, match=message):
         validate_target_weight_context(_context(strategy=_strategy(meta_updates=meta_updates, hooks=hooks)))
+
+
+@pytest.mark.parametrize("risk", [{"enable_nv": True}, {"enable_dd": True}, {"enable_nv": True, "enable_dd": True}])
+def test_dynamic_target_preflight_accepts_descriptor_owned_nav_and_drawdown_risk(risk):
+    context = _context(strategy=_strategy(meta_updates={"risk_control": risk}))
+    assert validate_target_weight_context(context) is context.strategy_descriptor
 
 
 def test_dynamic_target_preflight_rejects_descriptor_plan_construction_mismatch() -> None:

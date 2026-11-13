@@ -57,11 +57,12 @@ legacy 的普通卖出与开盘重试同样遵守启用的跌停和无量约束�
 交易段中 `window_end_mark=True` 表示期末估值，此时 `卖出日` 为估值截止日，实际卖出以成交记录为准。
 
 动态目标仓位正在按[重构计划](docs/architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)实施。
-`portfolio.engine=target_weight` 已接通标准 CLI 的 `curve` 与 `assess` 路径；checked-in Web reference 仍只开放
-`curve`：策略模块声明通用分配公式，框架在调仓日按实际账户计算绝对权重，于下一交易日开盘执行，并发布目标、
+`portfolio.engine=target_weight` 已接通标准 CLI 的 `curve` 与 `assess` 路径；Web 组合结果按
+`curve` 展示：策略模块声明通用分配公式，框架在调仓日按实际账户计算绝对权重，于下一交易日开盘执行，并发布目标、
 意图、成交、持仓与逐日账户产物。`assess` 从实际 fills 和窗口末实际持仓标记构建交易段摘要。Web 详情将目标与
-实际仓位、现金、偏离和订单受阻原因分开显示。当前首版只支持收盘决策、`next_open` + T+1、无风险覆盖的 panel
-策略；严格开盘成交不使用日终成交量，`enable_volume_limit=1` 会拒绝。`single`、择时/板块/持仓政策等未适配能力
+实际仓位、现金、偏离和订单受阻原因分开显示。支持收盘决策、`next_open` + T+1 的 panel 策略，并可通过
+`risk_control` 启用实际账户 NAV/DD 仓位上限：收盘观察、次日开盘减仓，风险解除后须由新目标恢复买入。
+严格开盘成交不使用日终成交量，`enable_volume_limit=1` 会拒绝。`single`、择时/板块/持仓政策等未适配能力
 仍明确拒绝，不能按完整动态组合支持宣传。
 
 **Web 策略库**

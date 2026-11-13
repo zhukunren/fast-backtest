@@ -1,9 +1,21 @@
 # V1 主执行链重构计划
 
-Status: implementing
+Status: code-implemented / E08 validation paused at user request
 Started: 2026-10-20
 Completed packages: E00, E01, E02, E03, E04, E05, E06, E07
-Next package: E08
+Next package: E08 (resume validation only when requested)
+
+2026-11-14 保存断点：用户要求暂停测试并提交推送。本轮当前源码的真实模型 8 项、真实隔离专项
+54 项（含四种信号引擎的 24 组完整金融产物 exact）、个人产物重新加载回放 1 项均通过；
+类型及前端的 8 个标准分项检查通过。最近已完成的完整测试轮为 5976 passed / 1 failed /
+8 skipped，覆盖率 83.95%；唯一失败是定时刷新在低内存下被准入保护拒绝，随后原用例足额资源复验通过。
+第 12 轮完整门禁在全量 V1 回归期间按用户要求中止，不能记为 full/all 通过；required CI/release
+和对应外部证据仍待完成。详细原始记录保留在 `output/tools/refactor_closeout_20261113/`。
+
+2026-11-13 接续：E08 使用当前源码重新执行完整本地集成门禁，并修复作者工具循环依赖、发布文档的
+绝对路径，以及普通 Web worker 的沙箱归属/回收。动态账户 NAV/DD 作为用户明确要求的新增适配，
+由同一 broker 执行并纳入完整作者门禁。真实容器和当前模型单列复验；历史 Web29 的最终收益验收与
+停止性能验收的用户范围不变。当前证据目录为 `output/tools/refactor_closeout_20261113/`。
 
 ## 目标与范围
 

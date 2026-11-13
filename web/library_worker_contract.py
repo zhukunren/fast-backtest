@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass
+import re
+from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import AbstractSet, Any, Literal, Mapping, TypeAlias, cast
+from uuid import uuid4
 
 from web.task_lease import TaskLeaseBinding
 
-WORKER_PROTOCOL_VERSION = 1
+WORKER_PROTOCOL_VERSION = 2
 RunStatus: TypeAlias = Literal["completed", "cached", "no_signal", "failed", "config_failed", "error"]
 RUN_STATUSES = frozenset({"completed", "cached", "no_signal", "failed", "config_failed", "error"})
 
@@ -100,6 +102,7 @@ class WorkerSetup:
     memory_bytes: int
     kernel_threads: int
     library_root: Path
+    worker_id: str = field(default_factory=lambda: uuid4().hex)
 
     def to_payload(self) -> dict[str, Any]:
         binding = self.binding
@@ -116,13 +119,19 @@ class WorkerSetup:
             memory_bytes=self.memory_bytes,
             kernel_threads=self.kernel_threads,
             library_root=str(self.library_root),
+            worker_id=self.worker_id,
         )
 
     @classmethod
     def from_payload(cls, value: object) -> "WorkerSetup":
         payload = _object(value)
         _header(payload, "setup")
-        _fields(payload, {"schema_version", "kind", "binding", "memory_bytes", "kernel_threads", "library_root"})
+        _fields(
+            payload,
+            {"schema_version", "kind", "binding", "memory_bytes", "kernel_threads", "library_root", "worker_id"},
+        )
+        if not isinstance(payload["worker_id"], str) or not re.fullmatch(r"[0-9a-f]{32}", payload["worker_id"]):
+            raise WorkerProtocolError("worker_id must be a private worker identity")
         binding = _object(payload["binding"])
         _fields(binding, {"state_db", "state_key", "current_key", "lease_timeout_sec", "task_id", "owner_token"})
         return cls(
@@ -137,6 +146,7 @@ class WorkerSetup:
             memory_bytes=_integer(payload["memory_bytes"], "memory_bytes"),
             kernel_threads=_integer(payload["kernel_threads"], "kernel_threads"),
             library_root=_path(payload["library_root"], "library_root"),
+            worker_id=payload["worker_id"],
         )
 
 

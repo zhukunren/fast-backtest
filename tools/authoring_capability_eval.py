@@ -389,6 +389,7 @@ def main():
                 model=args.model,
                 effort=args.effort,
                 timeout=args.timeout,
+                materialize_inputs=materialize,
                 max_backtests=args.max_backtests,
             )
         except FileExistsError:

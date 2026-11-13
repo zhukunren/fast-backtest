@@ -92,6 +92,10 @@ class TargetSnapshot:
     execution_date: pd.Timestamp | None
     weights: Mapping[str, float]
     eligible_codes: frozenset[str]
+    source: str = "target_weight"
+    risk_state: str = "NORMAL"
+    dd_state: str = "NORMAL"
+    risk_cap: float = 1.0
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "weights", MappingProxyType(dict(self.weights)))
@@ -140,6 +144,8 @@ class TargetOrderBook:
         self.active: list[TargetIntent] = []
         self.order_metadata: dict[str, dict] = {}
         self.fill_metadata: dict[str, dict] = {}
+        self.risk_targets: dict[str, dict] = {}
+        self.risk_exposure_cap = 1.0
         self._last_attempt: pd.Timestamp | None = None
         self._last_activation: pd.Timestamp | None = None
         self._open_attempt: OpenOrderAttempt | None = None
@@ -172,6 +178,12 @@ class TargetOrderBook:
             if intent.status == "pending":
                 intent.status, intent.reason = "cancelled", "superseded"
         self._last_activation = day
+        if snapshot.source == "risk":
+            self.risk_targets[snapshot.target_id] = {
+                "risk_state": snapshot.risk_state,
+                "dd_state": snapshot.dd_state,
+                "risk_cap": snapshot.risk_cap,
+            }
         self.active = []
         codes = sorted(set(snapshot.weights) | set(self.broker.positions), key=str.casefold)
         for code in codes:
@@ -179,6 +191,10 @@ class TargetOrderBook:
             weight = snapshot.weights.get(code, 0.0)
             price, source = self._sizing_price(code, day)
             wanted = int(math.floor(mark.equity * weight / price)) if price and weight else 0
+            if snapshot.source == "risk":
+                # Overnight relative gaps must never turn a forced reduction
+                # into a purchase of an existing position.
+                wanted = min(current, wanted)
             reason = ""
             if weight and price is None:
                 reason = "missing_sizing_price"
@@ -210,6 +226,15 @@ class TargetOrderBook:
             )
             self.active.append(intent)
             self.intents.append(intent)
+
+    @property
+    def reduction_pending(self) -> bool:
+        return any(intent.status == "pending" and intent.target_id in self.risk_targets for intent in self.active)
+
+    def cancel_pending_buys(self) -> None:
+        for intent in self.active:
+            if intent.side == "buy" and intent.status == "pending":
+                intent.status, intent.reason = "cancelled", "risk_cap_reduced"
 
     def _eligible_now(self, code: str, day: pd.Timestamp) -> bool:
         row = self.program.quote_store.position(code, day)
@@ -258,6 +283,8 @@ class TargetOrderBook:
         return qty, price, "" if qty else "below_lot_size"
 
     def _record_attempt(self, intent: TargetIntent, day: pd.Timestamp, *, price, qty=0, reason="", budget=None) -> None:
+        risk_metadata = self.risk_targets.get(intent.target_id)
+        source = "risk" if risk_metadata is not None else "target_weight"
         intent.attempts += 1
         count = len(self.broker.orders)
         cash_before = self.broker.cash
@@ -298,10 +325,10 @@ class TargetOrderBook:
             )
         if fill is not None:
             intent.filled_qty += fill.qty
-            fill.source, fill.exec_price_type = "target_weight", "open"
+            fill.source, fill.exec_price_type = source, "open"
             self.fill_metadata[fill.order_id] = {"cash_before": cash_before, "cash_after": self.broker.cash}
         order = self.broker.orders[-1]
-        order.source, order.exec_price_type = "target_weight", "open"
+        order.source, order.exec_price_type = source, "open"
         intent.reason = reason or order.reason
         if intent.remaining_qty == 0:
             intent.status, intent.reason = "filled", ""
@@ -312,6 +339,8 @@ class TargetOrderBook:
             "target_qty": intent.target_qty,
             "intent_remaining_qty": intent.remaining_qty,
         }
+        if risk_metadata is not None:
+            self.order_metadata[order.order_id].update(risk_metadata)
 
     def _risk_allows_buy(self, code: str, execution, mark: AccountMark) -> bool:
         price = mark.prices.get(code, execution.raw_price)
@@ -319,7 +348,7 @@ class TargetOrderBook:
         cash = self.broker.cash + execution.cash_delta
         if equity <= 0 or cash < max(0.0, self.policy.cash_buffer * equity) - 1e-9:
             return False
-        if equity - cash > self.policy.max_gross_exposure * equity + 1e-9:
+        if equity - cash > min(self.policy.max_gross_exposure, self.risk_exposure_cap) * equity + 1e-9:
             return False
         for symbol in sorted(set(self.broker.positions) | {code}, key=str.casefold):
             quantity = self.broker.position_qty(symbol) + (execution.qty if symbol == code else 0)
@@ -441,7 +470,8 @@ class TargetOrderBook:
             0.0,
             min(
                 self.broker.cash - self.policy.cash_buffer * mark.equity,
-                self.policy.max_gross_exposure * mark.equity - (mark.equity - self.broker.cash),
+                min(self.policy.max_gross_exposure, self.risk_exposure_cap) * mark.equity
+                - (mark.equity - self.broker.cash),
             ),
         )
         quantities = self._buy_quantities(candidates, available)

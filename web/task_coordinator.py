@@ -13,7 +13,7 @@ from typing import Any
 from uuid import uuid4
 
 from web.progress_state import empty_progress, snapshot_progress, start_progress
-from web.task_lease import TaskLease, TaskLeaseBinding, TaskOwnershipError
+from web.task_lease import TaskLease, TaskLeaseBinding, TaskOwnershipError, WorkerConnectionLost
 from web.task_store import SQLiteTaskStore
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
@@ -236,7 +236,11 @@ class SharedProgressState:
         return payload
 
     def _checkpoint_lease(self, lease: TaskLease) -> None:
-        self._mutate_lease(lease, lambda _progress: None)
+        def check(progress):
+            if progress.get("worker_connection_lost"):
+                raise WorkerConnectionLost("worker control connection lost")
+
+        self._mutate_lease(lease, check)
 
     def _replace_lease(self, lease: TaskLease, progress: Mapping[str, Any]) -> None:
         payload = dict(progress)

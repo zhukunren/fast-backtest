@@ -16,6 +16,7 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -46,6 +47,10 @@ FINAL_SCHEMA = {
 def _write(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(value, ensure_ascii=False, indent=2, allow_nan=False), encoding="utf-8")
+
+
+def _read(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def _sha(path: Path) -> str:
@@ -290,10 +295,15 @@ def assess_observed_runs(runs: list[dict], *, fixed: dict, max_backtests: int) -
 
 
 def evaluate_autonomous(
-    directory: Path, *, scenario: str, model: str, effort: str, timeout: int, max_backtests: int = 4
+    directory: Path,
+    *,
+    scenario: str,
+    model: str,
+    effort: str,
+    timeout: int,
+    materialize_inputs: Callable[[Path], None],
+    max_backtests: int = 4,
 ) -> dict:
-    from tools.authoring_capability_eval import materialize, read
-
     if scenario not in SCENARIOS or timeout < 1 or max_backtests < 1:
         raise ValueError("invalid autonomous evaluation settings")
     directory = directory.resolve()
@@ -304,10 +314,10 @@ def evaluate_autonomous(
     workspace.mkdir()
     source_snapshot(workspace)
     inputs = directory / "inputs"
-    materialize(inputs)
+    materialize_inputs(inputs)
     agent_inputs = workspace / "evaluation_inputs"
     shutil.copytree(inputs, agent_inputs)
-    fixture = read(inputs / "fixture.json")
+    fixture = _read(inputs / "fixture.json")
     fixed = {**fixture, "min_return": 0.01 if scenario == "repair_unmet" else -1.0}
     _write(directory / "fixed_request.json", fixed)
     _write(directory / "final_schema.json", FINAL_SCHEMA)
@@ -364,7 +374,7 @@ def evaluate_autonomous(
     trace["policy_rejections"] = policy_rejections
     final_path = workspace / "output/final.json"
     try:
-        final = read(final_path)
+        final = _read(final_path)
     except (OSError, ValueError):
         final = {}
     after = _protected_hashes(workspace)
@@ -375,7 +385,7 @@ def evaluate_autonomous(
     runs = []
     for path in run_paths:
         try:
-            value = read(path)
+            value = _read(path)
         except (OSError, ValueError):
             continue
         if isinstance(value, dict) and "request" in value and "static_check" in value:

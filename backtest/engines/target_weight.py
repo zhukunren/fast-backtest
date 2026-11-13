@@ -17,8 +17,6 @@ class TargetWeightPreset:
         request.engine_spec.calculation.require("shared_cash", "ledger")
         if not isinstance(request.decision, TargetWeightProgramDecision) or request.engine_spec.strategy_spec is None:
             raise DataValidationError("target_weight requires a strategy-owned TargetWeightProgramDecision")
-        if request.risk_policy.enabled:
-            raise DataValidationError("target_weight risk overlays are not yet supported")
         policy = request.execution_policy
         if (
             policy.buy_timing != "next_open"
@@ -37,6 +35,7 @@ class TargetWeightPreset:
             start_time=request.run_spec.start_time,
             end_time=request.run_spec.end_time,
             check_cancelled=request.services.check_cancelled,
+            risk_policy=request.risk_policy,
         )
         return EngineResult(
             engine_id=self.engine_id,

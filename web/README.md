@@ -74,6 +74,11 @@ Windows 的进程历史峰值也纳入检查；系统物理余量低于 256 MiB 
 `run_library_strategy` / `publish_library_failure` 执行；队列面向 `LibraryWorkerHandle` Protocol。
 协议、progressive Mypy 和定向测试说明见 `docs/validation/pydantic.md`。
 
+普通 worker 的内部协议为 schema 2，父进程分配固定 worker 标识；容器归属不依赖 Python 启动器
+与解释器是否共享 PID。容器启动前登记到同一任务数据库，父 EOF 先撤销发布资格，再回收所属单元；
+强制退出后的父进程清理与下次准入恢复都只操作该 job 的容器。未确认清理时保留 pending 标记，
+维护和后续准入保持关闭，不能按普通进程已经退出就释放隔离资源。
+
 部署参数：`WEB_BACKTEST_WORKERS`、`WEB_BACKTEST_QUEUE_CAPACITY`、
 `WEB_BACKTEST_TARGET_CAPACITY`、`WEB_BACKTEST_WORKER_RESERVE_MB`、
 `WEB_BACKTEST_PARENT_RESERVE_MB`（worker 与父进程预留均至少 512 MiB，降低前须测量峰值）、

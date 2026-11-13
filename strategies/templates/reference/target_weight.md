@@ -49,12 +49,28 @@ shared feature graph，市场及横截面特征可独立计算。
   `next_open`、`exec_shift_t1=True`、无盘中/盘后固定价执行以及 `force_close_mode=mark_to_market`。
   开盘成交的可交易性只依据该时点有效开盘价；日成交量参与率 `trade_constraints.enable_volume_limit=True`
   因需要日终量而明确拒绝。
-  NAV/drawdown 风控、`position_policy`、auxiliary/reference provider、index/board timing 与 membership
+  `position_policy`、auxiliary/reference provider、index/board timing 与 membership
   filters、signal grouping 和 `position_size_method` 覆盖均明确拒绝，两个 run mode 都不放宽这些限制。
-  Web catalog 的 `target_weight_reference` 是受控 local adapter，只按 curve 合同运行并将目标与实际
-  账户分开展示；它不公开 assess。
+  Web 动态组合按 curve 报告合同将目标与实际账户分开展示；页面不公开 assess。当前目录中有哪些
+  具体策略由 catalog 决定，不保证历史 reference 仍在活动策略库中。
 
 进度及验证证据见[动态目标仓位重构计划](../../../docs/architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)。
+
+## 实际账户 NAV/DD 风控
+
+`curve/assess` 可在策略 `risk_control` 中启用 `enable_nv/enable_dd`，阈值及四档比例与
+[既有风险参数](timing_risk.md)共用。动态账户按每日收盘的实际权益计算 NAV，以及从实际权益历史
+峰值计算回撤；两者取更严格的绝对总敞口上限，再与账户本身的总敞口和现金限制取交集。
+低于上限的原目标不再乘一次比例，现金和收益不做二次缩放。
+
+风控独立于策略调仓频率观察每个交易日：收盘形成风险减仓意图，下一官方交易日开盘经同一个
+broker 结算，继续遵守 T+1、手数、费用、缺价和方向性涨跌停约束。未完成的风险卖单冻结数量并重试。
+降低上限会撤销冲突的待买意图；限制恢复后须有新的策略目标才恢复买入。策略主动清仓等更严格目标
+保留原含义。因手数、缺价或卖出受阻，实际持仓可以暂时高于上限，不伪造成交或修改账本。
+
+`execution_feedback` 提供 `kind=account_risk` 的只读观察，目标表区分 `requested_weight` 与有效
+`target_weight`，逐日账户提供风险状态、上限和实际 NAV。风险订单/成交单独投影，风险事件关联
+真实订单 ID；`assess` 使用同一完整账户的实际成交与期末标记，不重放另一套账户。
 
 ## 选择入口
 

@@ -83,6 +83,7 @@ def test_companion_strategy_skill_uses_the_authoring_validation_contract(relativ
         ("config/config.ini", {"config_contract", "offline_smoke"}),
         ("backtest/panel_native/selection.py", {"perf", "hotpath", "topn"}),
         ("backtest/broker/entry_execution.py", {"offline_smoke", "perf", "hotpath", "topn"}),
+        ("backtest/target_weight/risk.py", {"offline_smoke", "perf", "hotpath", "topn"}),
         ("backtest/allocation/transition.py", {"offline_smoke", "perf", "hotpath", "topn"}),
         ("tools/build_panel_parquet.py", {"offline_smoke", "perf"}),
         ("tools/publish_strategy.py", {"authoring"}),

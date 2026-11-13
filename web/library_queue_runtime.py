@@ -167,6 +167,8 @@ def _active_queue_progress(owner: WebBacktestQueue, lease: TaskLease) -> dict[st
     progress = owner.get(lease.task_id)
     if progress is None or not progress.get("running"):
         raise TaskOwnershipError("Web task lease is no longer active")
+    if progress.get("worker_connection_lost"):
+        raise RuntimeError("Web worker control connection lost")
     return progress
 
 

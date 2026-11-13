@@ -23,6 +23,9 @@ entry/exit logic separate.
 
 ## NAV scaling
 
+动态目标权重的 `curve/assess` 也支持以下参数。该路径观察实际账户收盘状态，形成次日开盘的
+绝对敞口限制和必要减仓；具体目标、重试与恢复合同见[动态目标权重](target_weight.md#实际账户-navdd-风控)。
+
 - Threshold order: `0 <= nv_clear <= nv_danger <= nv_warn`.
 - `nv_ratios` contains exactly four finite, non-negative values in
   `(normal, warning, danger, clear)` state order.

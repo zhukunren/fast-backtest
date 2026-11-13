@@ -1,7 +1,7 @@
 # Architecture Docs
 
 Status: active
-Last verified: 2026-11-10
+Last verified: 2026-11-14
 
 本目录维护当前架构、长期约束、仍在实施或待正式验收的计划，以及持久证据合同。
 实现事实以源码和 `docs/architecture/CURRENT_ARCHITECTURE.md` 为准；使用和验证命令见 `docs/handbook.md`。
@@ -19,10 +19,10 @@ Last verified: 2026-11-10
 
 ## 实施中与待验收计划
 
-- [V1 主执行链重构](V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md) - `IMPLEMENTING / E08`：E00–E07 已完成，剩余全仓、外部及集成验收以计划执行记录为准。
-- [Codex Web 策略生产隔离与源码保密](CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md) - `IMPLEMENTING / M1_BASIC_CLOSED_LOOP_PASS`：保留 Python SDK；资源、平台、团队认证、全链和正式性能证据仍需逐项验收。
-- [动态目标仓位与执行引擎](DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md) - `IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`：风险覆盖、高级能力、Web assess 和完整资源验收仍分别记录为未实施或待验。
-- [常驻增量运行时执行与验收](V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md) - `CODE_COMPLETE / LOCAL_FULL_GATE_PASS`：L00–L21 本地完整门禁已收口，正式 Web27 exact/performance 为 `DEFERRED_RESOURCE` / `NOT_MEASURED`。
+- [V1 主执行链重构](V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md) - `CODE_IMPLEMENTED / E08_VALIDATION_PAUSED`：E00–E07 已完成，E08 完整验收按用户要求暂停，未记为完整门禁通过。
+- [Codex Web 策略生产隔离与源码保密](CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md) - `LOCAL_REAL_EVIDENCE_PASS / FULL_VALIDATION_PAUSED`：真实模型与隔离专项已通过；完整门禁、团队托管认证和个人产物全链仍分别保留待验状态。
+- [动态目标仓位与执行引擎](DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md) - `SUPPORTED_SCOPE_IMPLEMENTED / VALIDATION_PAUSED`：CLI curve/assess、实际账户 NAV/DD 与 Web curve 投影已实施；高级 provider/position_policy 继续拒绝。
+- [常驻增量运行时执行与验收](V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md) - `CODE_COMPLETE / ACCEPTED_FINAL_RETURN_SCOPE`：L00–L21 本地门禁完成，按 2026-10-27 用户改定范围，冻结 Web29 最终收益率 29/29 精确一致；性能任务已停止，不记为性能通过。
 
 ## 维护规则
 

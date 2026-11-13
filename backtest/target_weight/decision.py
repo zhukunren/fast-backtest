@@ -53,8 +53,8 @@ def validate_target_weight_context(ctx):
         raise DataValidationError(
             "target_weight requires after_close decisions, next_open execution and T+1 without intraday/after-hours execution"
         )
-    if ctx.risk_cfg is None or ctx.risk_cfg.enabled or descriptor.risk_control.enabled:
-        raise DataValidationError("target_weight does not yet support NAV/drawdown risk overlays")
+    if ctx.risk_cfg is None or ctx.risk_cfg != descriptor.risk_control:
+        raise DataValidationError("target_weight requires the descriptor-owned risk policy")
     advanced = descriptor.advanced
     plan_construction = plan.mode_contract.get("portfolio_construction")
     if not isinstance(plan_construction, Mapping):

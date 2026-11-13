@@ -17,6 +17,10 @@ class TaskOwnershipError(RuntimeError):
     """Raised when a stale worker tries to mutate a task it no longer owns."""
 
 
+class WorkerConnectionLost(RuntimeError):
+    """The current owner must fail its task after reaping disconnected workers."""
+
+
 @dataclass(frozen=True)
 class TaskLeaseBinding:
     """Serializable ownership needed to attach an owned worker process."""
@@ -84,7 +88,7 @@ class TaskLease:
     def update_metadata(self, **values: Any) -> None:
         self.mutate(lambda progress: progress.update(values))
 
-    def publish(self, action: Callable[[], Any]) -> Any:
+    def publish(self, action: Callable[[], Any], *, failure: bool = False) -> Any:
         """Run one externally visible publication while this lease is current.
 
         ``_mutate_lease`` validates owner identity inside the SQLite write
@@ -99,6 +103,8 @@ class TaskLease:
         def _publish(_progress: dict[str, Any]) -> None:
             if _progress.get("cancellation_requested"):
                 raise TaskOwnershipError("task cancellation requested; publication denied")
+            if _progress.get("worker_connection_lost") and not failure:
+                raise WorkerConnectionLost("worker control connection lost; publication denied")
             result.append(action())
 
         self.mutate(_publish)
@@ -148,6 +154,7 @@ __all__ = [
     "TaskLeaseBinding",
     "TaskLeaseState",
     "TaskOwnershipError",
+    "WorkerConnectionLost",
     "current_task_lease",
     "task_lease_scope",
 ]

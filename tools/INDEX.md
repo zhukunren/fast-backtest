@@ -79,12 +79,13 @@ Status: active
 </details>
 
 <details>
-<summary>内部实现与 worker（45 个模块）</summary>
+<summary>内部实现与 worker（46 个模块）</summary>
 
 | 模块 | 类别 | 用途 |
 | --- | --- | --- |
 | [_support/__init__.py](_support/__init__.py) | internal | Private implementations used by the tool command entrypoints. |
 | [_support/agent_backtest_feedback.py](_support/agent_backtest_feedback.py) | internal | Pure objective checks and advisory feedback for the strategy backtest CLI. |
+| [_support/authoring_autonomous_eval.py](_support/authoring_autonomous_eval.py) | internal | Opt-in CLI agent evaluation with an isolated source copy and trusted replay. |
 | [_support/authoring_model_probe.py](_support/authoring_model_probe.py) | internal | Bounded structured Codex calls for engineering evaluation; never execute answers. |
 | [_support/build_web27_protocol_support.py](_support/build_web27_protocol_support.py) | internal | Freeze the replay identity for all 29 active Web strategy owners. |
 | [_support/coverage_grouping.py](_support/coverage_grouping.py) | internal | — |

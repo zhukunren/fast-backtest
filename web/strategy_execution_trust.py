@@ -96,14 +96,15 @@ def strategy_execution_port(cfg):
         return
     image = os.environ.get("WEB_CODEX_SANDBOX_IMAGE", "")
     from web.backtest_queue import WebWorkerSettings
+    from web.codex_isolation_lifecycle import library_sandbox_ownership
 
     settings = WebWorkerSettings.from_environment()
     limits = SandboxLimits(memory_bytes=settings.memory_bytes, timeout_sec=min(settings.timeout_sec, 600))
-    with ExitStack() as stack:
-        features = stack.enter_context(DockerStrategySession(image=image, limits=limits))
-        engine = cfg.portfolio.engine
+    engine = cfg.portfolio.engine
+    with library_sandbox_ownership(2 if engine == "target_weight" else 1) as names, ExitStack() as stack:
+        features = stack.enter_context(DockerStrategySession(image=image, limits=limits, container_name=names[0]))
         decisions = (
-            stack.enter_context(DockerStrategySession(image=image, limits=limits))
+            stack.enter_context(DockerStrategySession(image=image, limits=limits, container_name=names[1]))
             if engine == "target_weight"
             else None
         )

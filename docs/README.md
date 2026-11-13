@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-11-10
+Last verified: 2026-11-14
 
 项目已移除 MySQL 驱动、连接配置和写库工具。数据维护统一使用在线日行情采集器，单股与批量读取
 本地 CSV/Parquet；附加字段迁移到 `panel.daily_fields` / `PRICE_PANEL_DAILY_FIELDS`。
@@ -49,10 +49,10 @@ python -m web
   原始 OHLC 高低价关系异常告警保留，字段、主键及必需数值检查继续执行。
   Web 维护台分页显示异常总数与原始价格明细，最近一次采集记录在任务结束后保留，CLI 采集同样支持。
   用户自行清空旧数据后全量重建，交付阶段不执行真实行情验证或迁移比对；项目已移除 MySQL 依赖，单股与批量回测共用本地行情读取。
-- [V1 主执行链重构](architecture/V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md)：E00–E07 已完成，E08 集成与外部验证尚未收口。
-- [Codex Web 策略隔离](architecture/CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md)：本地闭环与资源、平台、认证验收分别记录，未开放普通用户。
-- [动态目标仓位](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)：CLI 支持 curve/assess，Web reference 仍仅 curve，风险覆盖与完整资源验收待完成。
-- [常驻运行时执行与验收记录](architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md)：代码与本地完整门禁已收口，正式 Web27 exact/performance 仍待资源证据。
+- [V1 主执行链重构](architecture/V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md)：E00–E07 已完成，E08 完整验收按用户要求暂停，代码与证据已保存。
+- [Codex Web 策略隔离](architecture/CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md)：当前源码的真实模型、容器与金融比较专项已通过，完整门禁暂停；平台、认证与普通用户上线仍单列待验。
+- [动态目标仓位](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)：CLI curve/assess 与实际账户 NAV/DD 已实施，Web 按 curve 展示；完整验收暂停，未适配能力继续拒绝。
+- [常驻运行时执行与验收记录](architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md)：按用户改定的最终累计收益率范围，冻结 Web29 为 29/29 PASS；停止的性能验收与历史资源证据保留。
 
 这些计划保留各自未完成事项；已关闭计划按[历史取回说明](archive/README.md)查询。
 

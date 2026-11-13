@@ -12,14 +12,16 @@ from backtest.broker.engine import BrokerConfig, SimpleBroker
 from backtest.broker.snapshots import snapshot_positions
 from backtest.decisions import TargetWeightProgramDecision
 from backtest.execution_state_machine import AccountDay, AccountPhases, run_account_days
-from backtest.ledger_contracts import validate_ledger_invariants
+from backtest.ledger_contracts import validate_ledger_invariants, validate_risk_event_links
 from backtest.portfolio_quotes import mark_account, snapshot_account
 from strategies.advanced import PortfolioConstructionSpec
+from strategies.spec import RiskControlSpec
 from strategies.target_weights import ResolvedPortfolioPolicy, target_turnover, validate_absolute_weights
 
 from .context import build_decision_context
 from .decision import validate_target_weight_trade_constraints
 from .orders import TargetOrderBook, TargetSnapshot
+from .risk import TargetWeightRisk
 from .schedule import build_decision_schedule
 
 TARGET_ROW_COLUMNS = (
@@ -49,6 +51,7 @@ class TargetWeightRunner:
         start_time: str,
         end_time: str,
         check_cancelled: Callable[[], None] | None = None,
+        risk_policy: RiskControlSpec | None = None,
     ) -> None:
         self._cancellation_check = check_cancelled
         self.program = program
@@ -74,6 +77,7 @@ class TargetWeightRunner:
             runtime_config.transaction_cost,
         )
         self.book = TargetOrderBook(program, self.broker, runtime_config)
+        self.risk = TargetWeightRisk(risk_policy, capital)
         self.schedule = build_decision_schedule(program.trade_days, self.construction)
         self.days = program.trade_days[(program.trade_days >= self.start) & (program.trade_days <= self.end)]
         if len(self.days) == 0:
@@ -92,34 +96,64 @@ class TargetWeightRunner:
 
     def _decide(self, day: pd.Timestamp) -> None:
         self._check_cancelled()
-        execution_date = self.schedule[day]
-        feedback = tuple(intent.to_record() for intent in self.book.active)
+        position = int(self.program.trade_days.get_indexer([day])[0])
+        execution_date = self.program.trade_days[position + 1] if position + 1 < len(self.program.trade_days) else None
+        risk_feedback: tuple[Mapping[str, object], ...] = ()
+        if self.risk.enabled:
+            mark = mark_account(self.broker, self.program.quote_store, day, column="close")
+            state = self.risk.observe(day, mark.equity)
+            self.book.risk_exposure_cap = self.risk.cap
+            if self.risk.cap_reduced:
+                self.book.cancel_pending_buys()
+                self.pending = None
+            risk_feedback = ({"kind": "account_risk", **state},)
+            if self.daily_rows and pd.Timestamp(self.daily_rows[-1]["trade_date"]) == day:
+                self.daily_rows[-1].update(state)
         context = build_decision_context(
             self.program,
             self.broker,
             day,
             execution_date=execution_date,
             last_target_weights=self.last_target_weights,
-            execution_feedback=feedback,
+            execution_feedback=tuple(intent.to_record() for intent in self.book.active) + risk_feedback,
         )
-        output = self.program.plan.execute_target_weights(context)
+        output = self.program.plan.execute_target_weights(context) if day in self.schedule else None
         self._check_cancelled()
-        self.decision_count += 1
-        decision_id = f"decision_{self.decision_count}"
-        weights = self.last_target_weights
-        target_id = ""
-        turnover = 0.0
-        if output is not None:
-            weights = validate_absolute_weights(
+        requested = (
+            validate_absolute_weights(
                 output,
                 policy=self.program.policy,
                 actual_weights=context.actual_weights,
                 known_codes=frozenset(self.program.quote_store.stock_codes),
             )
-            target_id = f"target_{self.decision_count}"
+            if output is not None
+            else None
+        )
+        pending_risk = self.book.reduction_pending or (self.pending is not None and self.pending.source == "risk")
+        effective, forced = self.risk.target(requested, context.actual_weights, reduction_pending=pending_risk)
+        if day not in self.schedule and effective is None:
+            return
+        self.decision_count += 1
+        decision_id = f"decision_{self.decision_count}"
+        weights = self.last_target_weights
+        target_id = ""
+        turnover = 0.0
+        if effective is not None:
+            weights = effective
+            target_id = f"{'risk_target' if forced else 'target'}_{self.decision_count}"
             market = context.market_slice
             eligible = frozenset(market.loc[market["new_buy_eligible"], "stock_code"])
-            self.pending = TargetSnapshot(target_id, day, execution_date, weights, eligible)
+            self.pending = TargetSnapshot(
+                target_id,
+                day,
+                execution_date,
+                weights,
+                eligible,
+                source="risk" if forced else "target_weight",
+                risk_state=str(self.risk.state.get("risk_state", "NORMAL")),
+                dd_state=str(self.risk.state.get("dd_state", "NORMAL")),
+                risk_cap=self.risk.cap,
+            )
             self.last_target_weights = weights
             turnover = target_turnover(weights, context.actual_weights)
         codes = sorted(set(weights) | set(context.actual_weights), key=str.casefold) or [""]
@@ -130,7 +164,7 @@ class TargetWeightRunner:
                     "target_id": target_id,
                     "decision_date": day,
                     "execution_date": execution_date,
-                    "action": "hold" if output is None else "replace",
+                    "action": "hold" if effective is None else "replace",
                     "stock_code": code,
                     "target_weight": weights.get(code, 0.0),
                     "actual_weight": context.actual_weights.get(code, 0.0),
@@ -144,6 +178,14 @@ class TargetWeightRunner:
                     else "scheduled",
                 }
             )
+            if self.risk.enabled:
+                self.target_rows[-1].update(
+                    requested_weight=None if requested is None else requested.get(code, 0.0),
+                    risk_cap=self.risk.cap,
+                    source="risk" if forced else "target_weight",
+                    risk_state=self.risk.state["risk_state"],
+                    dd_state=self.risk.state["dd_state"],
+                )
 
     def _snapshot(self, day: pd.Timestamp, first_fill: int) -> None:
         mark = mark_account(self.broker, self.program.quote_store, day, column="close")
@@ -191,7 +233,7 @@ class TargetWeightRunner:
             self.pending = None
 
     def _decide_close(self, day: AccountDay) -> None:
-        if day.date in self.schedule:
+        if day.date in self.schedule or self.risk.enabled:
             self._decide(day.date)
 
     def run(self):
@@ -219,6 +261,14 @@ class TargetWeightRunner:
         self.book.finish()
         validate_ledger_invariants(self.broker.orders, self.broker.fills, self.daily_rows)
         orders, fills, intents = self.book.frames()
+        risk_orders, risk_fills = pd.DataFrame(), pd.DataFrame()
+        if self.risk.enabled:
+            risk_orders = orders.loc[orders["source"].eq("risk")].copy()
+            risk_fills = fills.loc[fills["source"].eq("risk")].copy()
+            orders = orders.loc[~orders["source"].eq("risk")].copy()
+            fills = fills.loc[~fills["source"].eq("risk")].copy()
+            self.risk.record_executions(risk_orders)
+            validate_risk_event_links(self.risk.events, risk_fills.to_dict(orient="records"))
         equity = pd.DataFrame(self.daily_rows).sort_values("trade_date", kind="mergesort").reset_index(drop=True)
         daily_return = equity["sum_net_value"].pct_change()
         daily_return.iloc[0] = equity["sum_net_value"].iloc[0] - 1.0
@@ -242,9 +292,11 @@ class TargetWeightRunner:
             equity_curve=equity,
             orders_df=orders,
             fills_df=fills,
-            risk_orders_df=pd.DataFrame(),
-            risk_fills_df=pd.DataFrame(),
-            rejections_df=merge_ledger_rejections(orders, None),
+            risk_orders_df=risk_orders,
+            risk_fills_df=risk_fills,
+            rejections_df=merge_ledger_rejections(
+                pd.concat([orders, risk_orders], ignore_index=True) if self.risk.enabled else orders, None
+            ),
             daily_state_df=equity,
             daily_position_snapshots=tuple(self.position_snapshots),
             targets_df=(
@@ -252,6 +304,11 @@ class TargetWeightRunner:
             ),
             intents_df=intents,
             positions_df=positions,
+            risk_control_events_df=pd.DataFrame(
+                sorted(self.risk.events, key=lambda row: (pd.Timestamp(row["trade_date"]), row["phase"] != "open"))
+            )
+            if self.risk.enabled
+            else None,
             diagnostics={
                 "decision_count": self.decision_count,
                 "retry_policy": "next_session",
@@ -269,6 +326,7 @@ def run_target_weight_program(
     start_time: str,
     end_time: str,
     check_cancelled: Callable[[], None] | None = None,
+    risk_policy: RiskControlSpec | None = None,
 ):
     return TargetWeightRunner(
         program,
@@ -276,4 +334,5 @@ def run_target_weight_program(
         start_time=start_time,
         end_time=end_time,
         check_cancelled=check_cancelled,
+        risk_policy=risk_policy,
     ).run()

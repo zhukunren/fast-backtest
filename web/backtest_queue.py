@@ -136,6 +136,13 @@ class WebBacktestQueue:
         return active
 
     def enqueue(self, names: list[str], settings: WebWorkerSettings):
+        from strategies.isolation.client import IsolationExecutionError
+        from web.codex_isolation_lifecycle import reconcile_pending_sandboxes
+
+        try:
+            reconcile_pending_sandboxes(self.store, RUN_PREFIX, skip_running=True)
+        except IsolationExecutionError as exc:
+            raise BacktestQueueError(str(exc), status_code=503) from exc
         task_id = "web-run-" + uuid4().hex
         state = self._state(task_id)
         lease = state._new_lease(task_id)

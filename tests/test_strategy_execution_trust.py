@@ -1,11 +1,19 @@
 import hashlib
+import io
 import json
+import os
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
 
 from strategies.isolation.client import IsolationExecutionError
+from web import codex_isolation_lifecycle as lifecycle
 from web import strategy_execution_trust as trust
+from web.backtest_queue import BacktestQueueError, WebBacktestQueue, WebWorkerSettings
+from web.task_coordinator import SharedProgressState
+from web.task_lease import task_lease_scope
+from web.task_store import SQLiteTaskStore
 
 
 def test_deployment_trust_is_bound_to_actual_path_and_content():
@@ -14,6 +22,268 @@ def test_deployment_trust_is_bound_to_actual_path_and_content():
     with trust.strategy_execution_port(cfg) as arguments:
         assert arguments is None
     assert trust._trusted(path, "0" * 64) is False
+
+
+@pytest.fixture
+def owned_library_run(tmp_path):
+    owner = WebBacktestQueue(SQLiteTaskStore(tmp_path / "tasks.sqlite3", lease_timeout_sec=60))
+    lease = owner.enqueue(["fixture"], WebWorkerSettings())
+    try:
+        yield owner, lease
+    finally:
+        lease.stop_heartbeat()
+        if owner.get(lease.task_id).get("running"):
+            lease.cancel()
+
+
+def test_library_sandbox_names_bind_owner_worker_job_and_role(owned_library_run):
+    _owner, lease = owned_library_run
+    binding = lease.worker_binding()
+    names = lifecycle.library_sandbox_names(binding, "a" * 32, 1)
+    assert len(set(names)) == 2
+    assert names == lifecycle.library_sandbox_names(binding, "a" * 32, 1)
+    assert set(names).isdisjoint(lifecycle.library_sandbox_names(binding, "b" * 32, 1))
+    assert set(names).isdisjoint(lifecycle.library_sandbox_names(binding, "a" * 32, 2))
+    assert set(names).isdisjoint(lifecycle.library_sandbox_names(replace(binding, owner_token="other"), "a" * 32, 1))
+    with pytest.raises(ValueError, match="job identity"):
+        lifecycle.library_sandbox_names(binding, True, 1)
+
+
+def test_library_units_are_persisted_before_launch_and_cleanup_preserves_sibling(owned_library_run, monkeypatch):
+    owner, lease = owned_library_run
+    binding = lease.worker_binding()
+    sibling = lifecycle.library_sandbox_names(binding, "b" * 32, 1)
+    lease.update_metadata(active_sandbox_names=sibling, isolation_cleanup_pending=True)
+    removed = []
+    monkeypatch.setattr(lifecycle, "remove_owned_container", lambda _docker, name: removed.append(name) or True)
+    with (
+        task_lease_scope(lease),
+        lifecycle.library_sandbox_job("a" * 32, 1),
+        lifecycle.library_sandbox_ownership(2) as names,
+    ):
+        assert names == lifecycle.library_sandbox_names(binding, "a" * 32, 1)
+        state = owner.get(lease.task_id)
+        assert state["isolation_cleanup_pending"]
+        assert set(state["active_sandbox_names"]) == set(names + sibling)
+    state = owner.get(lease.task_id)
+    assert state["active_sandbox_names"] == sorted(sibling, key=str.casefold)
+    assert state["isolation_cleanup_pending"]
+    assert removed == names
+    lifecycle.cleanup_library_sandboxes(binding, sibling)
+    assert not owner.get(lease.task_id)["isolation_cleanup_pending"]
+    # Parent and EOF watcher can acknowledge the same completed job safely.
+    lifecycle.cleanup_library_sandboxes(binding, names)
+    assert removed == names + sibling
+
+
+@pytest.mark.parametrize("primary", [False, True])
+def test_library_cleanup_failure_stays_durable_and_preserves_primary(owned_library_run, monkeypatch, primary):
+    owner, lease = owned_library_run
+    monkeypatch.setattr(lifecycle, "remove_owned_container", lambda *_args: False)
+    expected, message = (ValueError, "original") if primary else (IsolationExecutionError, "cleanup_unconfirmed")
+    with pytest.raises(expected, match=message):
+        with (
+            task_lease_scope(lease),
+            lifecycle.library_sandbox_job("a" * 32, 1),
+            lifecycle.library_sandbox_ownership(1),
+        ):
+            if primary:
+                raise ValueError("original")
+    state = owner.get(lease.task_id)
+    assert state["isolation_cleanup_pending"] and len(state["active_sandbox_names"]) == 1
+
+
+def test_library_cancelled_owner_cannot_launch_another_sandbox(owned_library_run):
+    owner, lease = owned_library_run
+    lease.update_metadata(cancellation_requested=True)
+    with pytest.raises(IsolationExecutionError, match="task_cancelled"):
+        with task_lease_scope(lease), lifecycle.library_sandbox_ownership(1):
+            pytest.fail("cancelled task entered the launch boundary")
+    assert not owner.get(lease.task_id).get("active_sandbox_names")
+
+
+def test_next_library_admission_recovers_stopped_units_and_leaves_live_owner(owned_library_run, monkeypatch):
+    owner, lease = owned_library_run
+    names = lifecycle.library_sandbox_names(lease.worker_binding(), "a" * 32, 1)
+    lease.update_metadata(active_sandbox_names=names, isolation_cleanup_pending=True)
+    removed = []
+    monkeypatch.setattr(lifecycle, "remove_owned_container", lambda _docker, name: removed.append(name) or True)
+    # Live requests may coexist; they must never be reconciled as orphans.
+    other = owner.enqueue(["other"], WebWorkerSettings())
+    other.cancel()
+    assert removed == []
+    lease.cancel()
+    recovered = owner.enqueue(["recovered"], WebWorkerSettings())
+    try:
+        assert removed == names
+        assert not owner.get(lease.task_id)["isolation_cleanup_pending"]
+    finally:
+        recovered.cancel()
+
+
+def test_library_cleanup_failure_blocks_new_admission(owned_library_run, monkeypatch):
+    owner, lease = owned_library_run
+    lease.update_metadata(
+        active_sandbox_names=lifecycle.library_sandbox_names(lease.worker_binding(), "a" * 32, 1),
+        isolation_cleanup_pending=True,
+    )
+    lease.cancel()
+    monkeypatch.setattr(lifecycle, "remove_owned_container", lambda *_args: False)
+    with pytest.raises(BacktestQueueError, match="cleanup_unconfirmed") as caught:
+        owner.enqueue(["blocked"], WebWorkerSettings())
+    assert caught.value.status_code == 503
+    assert owner.get(lease.task_id)["isolation_cleanup_pending"]
+
+
+def test_unconfirmed_library_cleanup_keeps_maintenance_excluded(owned_library_run, monkeypatch):
+    owner, lease = owned_library_run
+    binding = lease.worker_binding()
+    names = lifecycle.library_sandbox_names(binding, "a" * 32, 1)
+    lease.update_metadata(active_sandbox_names=names, isolation_cleanup_pending=True)
+    lease.cancel()
+    maintenance = SharedProgressState(store=owner.store, state_key="maintenance", current_key="current")
+    assert maintenance.start_task(total=1) is None
+    monkeypatch.setattr(lifecycle, "remove_owned_container", lambda *_args: True)
+    lifecycle.cleanup_library_sandboxes(binding, names)
+    maintenance_lease = maintenance.start_task(total=1)
+    assert maintenance_lease is not None
+    maintenance_lease.cancel()
+
+
+def test_worker_connection_loss_denies_success_until_failed_coordinator_finishes(owned_library_run):
+    from web.task_lease import WorkerConnectionLost
+
+    owner, lease = owned_library_run
+    binding = lease.worker_binding()
+    owner.store.fail_worker_connection(
+        state_key=binding.state_key, task_id=binding.task_id, owner_token=binding.owner_token
+    )
+    state = owner.get(lease.task_id)
+    assert state["running"] and state["failed"] and not state["cancellation_requested"]
+    with pytest.raises(WorkerConnectionLost, match="connection lost"):
+        lease.publish(lambda: pytest.fail("success published after parent EOF"))
+    with pytest.raises(WorkerConnectionLost, match="connection lost"):
+        lease.checkpoint()
+    maintenance = SharedProgressState(store=owner.store, state_key="maintenance", current_key="current")
+    assert maintenance.start_task(total=1) is None
+    assert lease.publish(lambda: "failure diagnostic", failure=True) == "failure diagnostic"
+    lease.append_result({"status": "failed", "error": "worker control connection lost"})
+    lease.finish()
+    assert owner.get(lease.task_id)["status"] == "failed"
+    next_task = maintenance.start_task(total=1)
+    assert next_task is not None
+    next_task.cancel()
+
+
+def test_failure_publication_does_not_bypass_user_cancellation(owned_library_run):
+    from web.task_lease import TaskOwnershipError
+
+    _owner, lease = owned_library_run
+    lease.update_metadata(cancellation_requested=True)
+    with pytest.raises(TaskOwnershipError, match="cancellation requested"):
+        lease.publish(lambda: pytest.fail("cancelled task published"), failure=True)
+
+
+def test_connection_loss_between_progress_read_and_checkpoint_finishes_failed(owned_library_run, monkeypatch):
+    from web import library_runtime
+    from web.library_queue_runtime import run_queued_library_task
+
+    owner, lease = owned_library_run
+    binding = lease.worker_binding()
+    original_get = owner.get
+    first = True
+
+    def lose_connection_after_read(task_id):
+        nonlocal first
+        payload = original_get(task_id)
+        if first:
+            first = False
+            owner.store.fail_worker_connection(
+                state_key=binding.state_key, task_id=binding.task_id, owner_token=binding.owner_token
+            )
+        return payload
+
+    monkeypatch.setattr(owner, "get", lose_connection_after_read)
+    monkeypatch.setattr(library_runtime, "publish_library_failure", lambda _name, **kwargs: kwargs["error"])
+    run_queued_library_task(
+        owner=owner, lease=lease, names=["fixture"], dates={}, windows={}, settings=WebWorkerSettings()
+    )
+    state = original_get(lease.task_id)
+    assert state["status"] == "failed" and not state["running"] and not state["cancelled"]
+    assert state["results"][0]["status"] == "failed"
+    assert "connection lost" in state["results"][0]["error"]
+
+
+@pytest.mark.parametrize("cleaned", [False, True])
+def test_forced_library_worker_exit_cleans_durable_job_and_closes_handles(owned_library_run, monkeypatch, cleaned):
+    from web import library_worker_process
+
+    owner, lease = owned_library_run
+    binding = lease.worker_binding()
+    worker = object.__new__(library_worker_process.LibraryWorkerProcess)
+    worker.binding = binding
+    worker.worker_id = "a" * 32
+    worker.process = SimpleNamespace(pid=23456, stdin=io.BytesIO(), poll=lambda: 0)
+    worker.job_number = 1
+    worker.log = io.BytesIO()
+    worker._closed = False
+    names = lifecycle.library_sandbox_names(binding, worker.worker_id, worker.job_number)
+    lease.update_metadata(active_sandbox_names=names, isolation_cleanup_pending=True)
+    events = []
+    monkeypatch.setattr(library_worker_process, "terminate_worker_tree", lambda _process: events.append("stopped"))
+
+    def remove(_docker, name):
+        assert events[0] == "stopped"
+        events.append(name)
+        return cleaned
+
+    monkeypatch.setattr(lifecycle, "remove_owned_container", remove)
+    if cleaned:
+        worker.close(force=True)
+        assert worker._closed
+        worker.close(force=True)
+        assert events == ["stopped", *names]
+    else:
+        with pytest.raises(IsolationExecutionError, match="cleanup_unconfirmed"):
+            worker.close(force=True)
+        assert not worker._closed
+    assert worker.log.closed and worker.process.stdin.closed
+    assert owner.get(lease.task_id)["isolation_cleanup_pending"] is not cleaned
+
+
+@pytest.mark.parametrize("during_removal", [False, True])
+def test_library_cleanup_rechecks_owner_without_erasing_replacement(owned_library_run, monkeypatch, during_removal):
+    owner, lease = owned_library_run
+    binding = lease.worker_binding()
+    names = lifecycle.library_sandbox_names(binding, "a" * 32, 1)
+    lease.update_metadata(active_sandbox_names=names, isolation_cleanup_pending=True)
+    removed = []
+
+    def change_owner():
+        with owner.store._write_transaction() as connection:
+            connection.execute(
+                "UPDATE web_task_state SET owner_token = ? WHERE state_key = ?", ("replacement", binding.state_key)
+            )
+
+    def remove(_docker, name):
+        removed.append(name)
+        change_owner()
+        return True
+
+    monkeypatch.setattr(lifecycle, "remove_owned_container", remove)
+    if not during_removal:
+        change_owner()
+    try:
+        with pytest.raises(IsolationExecutionError, match="owner_changed"):
+            lifecycle.cleanup_library_sandboxes(binding, names)
+        assert removed == (names if during_removal else [])
+        assert owner.get(lease.task_id)["active_sandbox_names"] == names
+    finally:
+        with owner.store._write_transaction() as connection:
+            connection.execute(
+                "UPDATE web_task_state SET owner_token = ? WHERE state_key = ?",
+                (binding.owner_token, binding.state_key),
+            )
 
 
 @pytest.mark.parametrize("value", ["web.codex_service", "../private.py", "C:/private/strategy.py", "os"])
@@ -162,3 +432,104 @@ def test_unknown_library_python_is_loaded_only_in_a_real_container(pytestconfig,
         descriptor = arguments
         assert descriptor.strategy.__class__.__module__ == "strategies.isolation.adapter"
         assert descriptor.strategy._isolated_source_sha256 == hashlib.sha256(source.encode()).hexdigest()
+
+
+@pytest.mark.external_evidence
+@pytest.mark.parametrize("termination", ["parent_eof", "forced"])
+def test_ordinary_library_worker_reclaims_real_sandbox_after_abrupt_exit(
+    pytestconfig, monkeypatch, tmp_path, owned_library_run, termination
+):
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
+    from web.library_worker_contract import WorkerJob, WorkerSetup
+    from web.library_worker_process import LibraryWorkerProcess
+
+    image = pytestconfig.getoption("--strategy-sandbox-image")
+    if not image:
+        pytest.skip("requires real immutable sandbox image")
+    owner, lease = owned_library_run
+    binding = lease.worker_binding()
+    root = tmp_path / "checkout"
+    directory = root / "web/strategy_library/hang"
+    directory.mkdir(parents=True)
+    (directory / "strategy.py").write_text("while True: pass\n", encoding="utf-8")
+    (directory / "config.ini").write_text(
+        "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20250102\nend_time = 20250331\n"
+        "offset_days = 0\n[panel]\ndaily_fields =\n",
+        encoding="utf-8",
+    )
+    manifest = root / "deployment.json"
+    manifest.write_text(json.dumps({"version": 1, "trusted_sources": []}), encoding="utf-8")
+    monkeypatch.setenv("WEB_CODEX_SANDBOX_IMAGE", image)
+    monkeypatch.setenv("WEB_STRATEGY_DEPLOYMENT_MANIFEST", str(manifest))
+    monkeypatch.setenv("ALLOW_UNSAFE_STRATEGY_PATH", "1")
+    monkeypatch.setenv("WEB_BACKTEST_WORKER_RESERVE_MB", "512")
+    sample = tmp_path / "sample"
+    materialize_offline_smoke_data(sample)
+    script = (
+        "from pathlib import Path; from web import strategy_execution_trust as trust; "
+        f"trust.ROOT = Path({str(root)!r}); "
+        "from web.library_worker import main; main()"
+    )
+    worker = object.__new__(LibraryWorkerProcess)
+    worker.binding, worker.job_number, worker._closed = binding, 1, False
+    worker.worker_id = "a" * 32
+    worker.log = (tmp_path / "worker.log").open("wb")
+    flags = (
+        {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW}
+        if os.name == "nt"
+        else {"start_new_session": True}
+    )
+    with offline_smoke_environment(sample):
+        worker.process = subprocess.Popen(
+            [sys.executable, "-X", "utf8", "-c", script],
+            cwd=Path(__file__).resolve().parents[1],
+            stdin=subprocess.PIPE,
+            stdout=worker.log,
+            stderr=worker.log,
+            **flags,
+        )
+    names = lifecycle.library_sandbox_names(binding, worker.worker_id, 1)
+    try:
+        worker._send(WorkerSetup(binding, 512 * 1024**2, 1, directory.parent, worker_id=worker.worker_id))
+        worker._send(WorkerJob(lease.task_id, 1, "hang", None, None, tmp_path / "result.json"))
+        deadline = time.monotonic() + 45
+        running = False
+        while time.monotonic() < deadline and worker.process.poll() is None:
+            probe = subprocess.run(
+                ["docker", "ps", "--filter", "name=" + names[0], "--format", "{{.Names}}"],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=5,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            if names[0] in probe.stdout.splitlines():
+                running = True
+                break
+            time.sleep(0.1)
+        assert running, (tmp_path / "worker.log").read_text(encoding="utf-8", errors="replace")
+        assert owner.get(lease.task_id)["isolation_cleanup_pending"]
+        if termination == "parent_eof":
+            worker.process.stdin.close()
+            worker.process.wait(timeout=30)
+        else:
+            worker.close(force=True)
+        state = owner.get(lease.task_id)
+        assert not state["isolation_cleanup_pending"] and not state["active_sandbox_names"]
+        for name in names:
+            probe = subprocess.run(
+                ["docker", "ps", "--all", "--filter", "name=" + name, "--format", "{{.Names}}"],
+                capture_output=True,
+                text=True,
+                check=True,
+                timeout=5,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            assert not probe.stdout.strip()
+    finally:
+        worker.close(force=True)

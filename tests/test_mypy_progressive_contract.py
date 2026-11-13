@@ -32,6 +32,7 @@ PROGRESSIVE_GROUPS = {
         "backtest/target_weight/context.py",
         "backtest/target_weight/decision.py",
         "backtest/target_weight/orders.py",
+        "backtest/target_weight/risk.py",
         "backtest/target_weight/runner.py",
         "backtest/target_weight/schedule.py",
     ),

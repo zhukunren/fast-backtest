@@ -76,7 +76,7 @@ python -m pytest tests/test_documentation_contracts.py -q
 可以在经 Windows UAC 授权的管理员 PowerShell 中运行同一门禁，使符号链接特权仅用于该验收进程：
 
 ```powershell
-Set-Location -LiteralPath 'D:\项目\急速回测_重构版'
+# 先进入本项目根目录，再执行以下命令。
 $env:PYTHONUTF8 = '1'
 & .venv/Scripts/python.exe -B -X utf8 tools/llm_authoring_gate.py --json-out output/tools/authoring_gate_elevated.json
 ```

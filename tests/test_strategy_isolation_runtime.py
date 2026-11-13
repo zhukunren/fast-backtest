@@ -237,7 +237,7 @@ def test_public_batch_helpers_parameters_and_panel_access_have_real_worker_consu
 import numpy as np
 from strategies.api import BaseStrategy, FeatureBatch, SignalBatch, PanelView, compute_feature_batch, compute_signal_batch, resolve_declared_parameters, finalize_signals
 class Strategy(BaseStrategy):
-    STRATEGY_META = {"strategy_parameter_specs": {"score": {"type": "int", "default": 2, "min": 1, "max": 3}}, "runtime_parameters": {"score": 3}}
+    STRATEGY_META = {"strategy_contract_version": "2.0", "execution_mode": "panel", "strategy_parameter_specs": {"score": {"type": "int", "default": 2, "min": 1, "max": 3}}, "runtime_parameters": {"score": 3}}
     def compute_features(self, panel: PanelView) -> FeatureBatch:
         assert panel.stock_slice(0) == slice(0, 2)
         assert panel.date_rows(0).tolist() == [0, 2]

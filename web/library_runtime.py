@@ -30,11 +30,11 @@ from web.task_coordinator import TaskOwnershipError
 from web.task_lease import current_task_lease
 
 
-def _publish_with_task_lease(action):
+def _publish_with_task_lease(action, *, failure: bool = False):
     """Publish only while the batch worker still owns its SQLite lease."""
 
     lease = current_task_lease()
-    return action() if lease is None else lease.publish(action)
+    return action() if lease is None else lease.publish(action, failure=failure)
 
 
 def _build_library_cache_meta(
@@ -130,7 +130,8 @@ def _publish_failure_state(
         _publish_with_task_lease(
             lambda: library_cache_publication._write_failure_cache(
                 name, module=module, status="failed", error=message, meta=failure_meta
-            )
+            ),
+            failure=True,
         )
     except TaskOwnershipError:
         raise
@@ -235,7 +236,8 @@ def _run_single(
             _publish_with_task_lease(
                 lambda: library_cache_publication._write_failure_cache(
                     name, module=module, status=status, error=message, meta=_failure_meta_base(initial_meta)
-                )
+                ),
+                failure=True,
             )
         except TaskOwnershipError:
             raise

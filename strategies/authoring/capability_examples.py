@@ -39,11 +39,11 @@ def example_info(capability_id: str) -> dict:
     }
 
 
-def render_capability_example(capability_id: str) -> str:
+def render_capability_example(capability_id: str, *, target_weight: bool = False) -> str:
     """Return a complete self-contained source; never import another strategy."""
     info = example_info(capability_id)
-    dynamic = info["execution_shape"] == "panel_target_weight"
-    requested = ["target_weight_decision"] if dynamic else [capability_id]
+    dynamic = target_weight or info["execution_shape"] == "panel_target_weight"
+    requested = ["target_weight_decision", capability_id] if dynamic else [capability_id]
     selected = set(resolve_capabilities("panel", requested))
     meta = _strategy_meta(f"example_{capability_id}", "rule", selected)
     meta["hypothesis"] = "Interface demonstration using causal historical change; choose formulas for the actual task."
@@ -135,7 +135,7 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
 """
     source += "    return out\n"
     if dynamic:
-        if capability_id == "target_weight_decision":
+        if capability_id == "target_weight_decision" or target_weight:
             source += """
 
 def build_target_weights(context):
@@ -176,12 +176,15 @@ def {hook}(frame: pd.DataFrame) -> pd.Series:
 def public_capability_example(capability_id: str, request: dict) -> dict:
     info = example_info(capability_id)
     dynamic = request.get("portfolio_engine") == "target_weight"
+    dynamic_risk = dynamic and capability_id in {"nav_risk", "drawdown_risk"}
+    if dynamic_risk:
+        info["execution_shape"] = "panel_target_weight"
     compatible = request.get("run_mode", "curve") != "single" and request.get("portfolio_engine") != "fixed_rebalance"
     compatible &= dynamic == (info["execution_shape"] == "panel_target_weight")
     return {
         **info,
         "full_example_matches_task_mode": bool(compatible),
-        "source": render_capability_example(capability_id),
+        "source": render_capability_example(capability_id, target_weight=dynamic_risk),
     }
 
 

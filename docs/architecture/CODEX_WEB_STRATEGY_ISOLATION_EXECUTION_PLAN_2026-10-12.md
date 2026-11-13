@@ -1,10 +1,24 @@
 # Codex Web 策略生产隔离与源码保密：P0–P7 执行计划
 
-Status: IMPLEMENTING / M1_BASIC_CLOSED_LOOP_PASS
+Status: LOCAL_REAL_EVIDENCE_PASS / FULL_VALIDATION_PAUSED
 Authority: implementation-plan (proposed, not current behavior)
 Created: 2026-10-12
-Last verified: 2026-10-13 (P7 local full/all gate passed; current-source native suite pending)
+Last verified: 2026-11-14 (current-source native and isolation suites passed; full validation paused by user)
 Baseline commit: `78673cc2`
+
+2026-11-14 保存断点：当前源码真实模型套件 **8 passed**，完整真实隔离专项 **54 passed**，
+已保存个人产物重新加载后的隔离回放 **1 passed**。8 份模型报告的起止源码身份均为
+`c2cac55de7506b2c3ec1ddd7ea8c99399be2e2ad39a8b5308e812b04325b5113`，与保存前工作区匹配。
+普通 worker 的连接丢失按执行失败处理，保持维护互斥至协调端完成回收；过期租约检查不续租、不
+因清理读取而提前修改父状态，用户取消仍独立处理。完整门禁第 12 轮按用户要求暂停，未标记通过。
+本记录不把个人产物目录/批量/缓存/导出、托管认证和普通用户上线记为完成。
+
+2026-11-13 接续：普通库 worker 已接通启动前持久登记、父 EOF/租约失效/强制退出清理及准入恢复。
+schema 2 由父进程提供 worker 标识，真实 Docker 复测修复并验证了 Windows 启动器 PID 差异；
+清理确认保留并发 worker 的记录，未确认前继续阻止维护/准入。当前源码模型复验前两项已通过，
+第三项发现旧测试仍导入已删除的 `execute_research`；已迁往现行 `codex_service.execute_run`，
+完整当前源码复验与质量报告仍须完成。证据保留在 `output/tools/refactor_closeout_20261113/`。
+本节不把目录/批量/缓存/导出、团队托管认证或普通用户上线记为通过。
 
 用户于 2026-10-12 授权开始执行，并选择本机 Docker Desktop 作为隔离验证环境，
 随后完成官方 SDK OAuth 登录。首批已实现公开资料投影、身份与任务归属、容器计算边界和
