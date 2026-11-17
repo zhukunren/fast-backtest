@@ -37,9 +37,7 @@ import type { Run } from './codexTypes'
 import {
   formatRecordTime,
   groupRunRecords,
-  isPortfolioRule,
   portfolioRuleLabel,
-  portfolioRuleLabels,
   runRecordTime,
   serviceMessage,
 } from './codexPresentation'
@@ -51,23 +49,31 @@ interface Account {
   models: { id: string; name: string; default: boolean }[]
   error?: string
 }
+interface InputPolicy {
+  input_kind: 'single' | 'slots' | 'fixed_weights' | 'target_weights'
+  requires_model: boolean
+  panel_debug: boolean
+  win_rate_target: boolean
+  default_iterations: number
+  max_iterations: number
+  default_frequency: string | null
+  frequencies: { id: string; label: string }[]
+}
 interface Capability {
   id: string
   label: string
   description: string
   modes?: string[]
+  selectable?: boolean
+  profiles?: Record<string, InputPolicy>
+  input_policy?: InputPolicy
 }
 const capabilities = ref<{ engines: Capability[]; modes: Capability[] }>({ engines: [], modes: [] })
 const capabilitiesReady = ref(false)
 const portfolioEngine = ref('slot_broker')
-const selectableEngines = computed(() =>
-  Object.entries(portfolioRuleLabels).map(([id, label]) => ({
-    id,
-    label,
-    modes: capabilities.value.engines.find((item) => item.id === id)?.modes || [],
-  })),
-)
-const historicalEngine = computed(() => !isPortfolioRule(portfolioEngine.value))
+const selectableEngines = computed(() => capabilities.value.engines.filter((item) => item.selectable === true))
+const historicalEngine = computed(() => !selectableEngines.value.some((item) => item.id === portfolioEngine.value))
+const defaultEngine = (mode: string) => selectableEngines.value.find((item) => item.modes?.includes(mode))?.id || ''
 const runMode = ref('curve')
 const singleStock = ref('300001.SZ')
 const panelDebugStock = ref('')
@@ -76,17 +82,24 @@ const maxPositions = ref(5)
 const frequency = ref('daily')
 const weights = ref([{ symbol: '300001.SZ', percent: 100 }])
 const weightTotal = computed(() => weights.value.reduce((sum, item) => sum + Number(item.percent), 0))
-const configured = computed(() => runMode.value !== 'single' && portfolioEngine.value === 'fixed_rebalance')
-const dynamic = computed(() => runMode.value !== 'single' && portfolioEngine.value === 'target_weight')
-const usesSlots = computed(() => runMode.value !== 'single' && !configured.value && !dynamic.value)
 const engineCapability = computed(() => capabilities.value.engines.find((item) => item.id === portfolioEngine.value))
+const inputPolicy = computed(() =>
+  runMode.value === 'single'
+    ? capabilities.value.modes.find((item) => item.id === 'single')?.input_policy
+    : engineCapability.value?.profiles?.[runMode.value],
+)
+const configured = computed(() => inputPolicy.value?.input_kind === 'fixed_weights')
+const dynamic = computed(() => inputPolicy.value?.input_kind === 'target_weights')
+const usesSlots = computed(() => inputPolicy.value?.input_kind === 'slots')
+const requiresModel = computed(() => inputPolicy.value?.requires_model === true)
 watch(runMode, (value) => {
-  if (value !== 'single' && !engineCapability.value?.modes?.includes(value)) portfolioEngine.value = 'slot_broker'
+  if (value !== 'single' && !engineCapability.value?.modes?.includes(value))
+    portfolioEngine.value = defaultEngine(value)
 })
 watch(
-  portfolioEngine,
+  inputPolicy,
   (value) => {
-    frequency.value = value === 'fixed_rebalance' ? 'month_start' : 'daily'
+    if (value?.default_frequency) frequency.value = value.default_frequency
   },
   { flush: 'sync' },
 )
@@ -214,9 +227,10 @@ const strategyDisabled = computed(
     needsAuth.value ||
     active.value ||
     !capabilitiesReady.value ||
+    !inputPolicy.value ||
     (runMode.value !== 'single' && historicalEngine.value) ||
     (runMode.value !== 'single' && !engineCapability.value?.modes?.includes(runMode.value)) ||
-    (!configured.value &&
+    (requiresModel.value &&
       (!account.value?.authenticated || !requirement.value.trim() || !selectedModel.value || blockedModel.value)) ||
     (configured.value && Math.abs(weightTotal.value - 100) > 0.000001),
 )
@@ -225,6 +239,7 @@ const submissionHint = computed(() => {
   if (needsAuth.value) return '请先填写访问令牌并连接。'
   if (active.value) return '当前任务正在运行，你可以先编辑并保存下一份草稿，结束后再提交。'
   if (!capabilitiesReady.value) return '正在加载配置…'
+  if (!inputPolicy.value) return '此组合缺少可用的输入协议，请重新选择。'
   if (runMode.value !== 'single' && historicalEngine.value) return '请选择新的组合方式后提交。'
   if (runMode.value !== 'single' && !engineCapability.value?.modes?.includes(runMode.value))
     return '当前模式不支持此组合方式，请重新选择。'
@@ -275,8 +290,9 @@ function newTask() {
   selectedId.value = ''
   requirement.value = ''
   model.value = DEFAULT_MODEL
-  iterations.value = 20
-  if (historicalEngine.value) portfolioEngine.value = 'slot_broker'
+  iterations.value = inputPolicy.value?.default_iterations ?? 20
+  if (historicalEngine.value)
+    portfolioEngine.value = defaultEngine(runMode.value === 'single' ? 'curve' : runMode.value)
   runConfig.value = ''
   showConfig.value = false
   error.value = ''
@@ -307,7 +323,7 @@ function restoreConditions(run?: Run) {
   startDate.value = isoDate(request.start_date)
   endDate.value = isoDate(request.end_date)
   runMode.value = request.run_mode || 'curve'
-  portfolioEngine.value = request.portfolio_engine || 'slot_broker'
+  portfolioEngine.value = request.portfolio_engine || defaultEngine('curve')
   if (request.model) model.value = request.model
   if (request.single_stock_code) singleStock.value = request.single_stock_code
   panelDebugStock.value = request.panel_debug_stock || ''
@@ -449,6 +465,7 @@ async function login() {
   })
 }
 async function submit() {
+  if (strategyDisabled.value) return
   await act(async () => {
     const result = await command<{ run: Run; error?: string }>('/api/codex/runs', {
       requirement: requirement.value,
@@ -457,10 +474,10 @@ async function submit() {
       end_date: endDate.value,
       portfolio_engine: runMode.value === 'single' ? null : portfolioEngine.value,
       run_mode: runMode.value,
-      iterations: configured.value ? 1 : iterations.value,
+      iterations: configured.value ? inputPolicy.value!.default_iterations : iterations.value,
       ...(usesSlots.value ? { portfolio_num_j: slotsJ.value, portfolio_num_i: slotsI.value } : {}),
       ...(runMode.value === 'single' ? { single_stock_code: singleStock.value } : {}),
-      ...(runMode.value !== 'single' && !configured.value && panelDebugStock.value.trim()
+      ...(inputPolicy.value?.panel_debug && panelDebugStock.value.trim()
         ? { panel_debug_stock: panelDebugStock.value.trim().toUpperCase() }
         : {}),
       ...(configured.value ? { target_weights: fixedWeights(), rebalance_frequency: frequency.value } : {}),
@@ -474,9 +491,7 @@ async function submit() {
       min_return: runMode.value !== 'curve' || minReturn.value === '' ? null : Number(minReturn.value) / 100,
       max_drawdown: runMode.value !== 'curve' || maxDrawdown.value === '' ? null : Number(maxDrawdown.value) / 100,
       min_win_rate:
-        runMode.value === 'single' || configured.value || minWinRate.value === ''
-          ? null
-          : Number(minWinRate.value) / 100,
+        !inputPolicy.value?.win_rate_target || minWinRate.value === '' ? null : Number(minWinRate.value) / 100,
     })
     selectedId.value = result.run.task_id
     draft.discard()
@@ -685,7 +700,10 @@ function downloadConfig() {
   URL.revokeObjectURL(url)
 }
 function capabilityLabel(id: string | null | undefined, mode = false) {
-  if (!mode) return portfolioRuleLabel(id)
+  if (!mode) {
+    const item = capabilities.value.engines.find((item) => item.id === id)
+    return item?.selectable ? item.label : portfolioRuleLabel(id)
+  }
   return capabilities.value.modes.find((item) => item.id === id)?.label || '未设置'
 }
 onMounted(() => {
@@ -946,12 +964,12 @@ onBeforeUnmount(() => {
                 <textarea
                   id="strategy-requirement"
                   v-model="requirement"
-                  :required="!configured"
+                  :required="requiresModel"
                   maxlength="12000"
                   rows="3"
                   :placeholder="configured ? '组合名称（可选）' : '描述选股、买卖和风控规则…'"
                 />
-                <div v-if="!configured" class="starter-prompts">
+                <div v-if="requiresModel" class="starter-prompts">
                   <button v-for="item in starters" :key="item.label" type="button" @click="useStarter(item.text)">
                     {{ item.label }}
                   </button>
@@ -1050,12 +1068,8 @@ onBeforeUnmount(() => {
                     ></template>
                     <label v-if="dynamic || configured"
                       >调仓频率<select id="codex-frequency" v-model="frequency" aria-describedby="codex-holdings-help">
-                        <option value="daily">每天</option>
-                        <option :value="configured ? 'week_start' : 'week_end'">
-                          {{ configured ? '周初' : '周末决策，下一交易日执行' }}
-                        </option>
-                        <option :value="configured ? 'month_start' : 'month_end'">
-                          {{ configured ? '月初' : '月末决策，下一交易日执行' }}
+                        <option v-for="item in inputPolicy?.frequencies || []" :key="item.id" :value="item.id">
+                          {{ item.label }}
                         </option>
                       </select></label
                     >
@@ -1105,7 +1119,7 @@ onBeforeUnmount(() => {
                     <p class="codex-help">权重合计须为 100%。</p>
                   </div>
                 </section>
-                <section v-if="runMode !== 'single' && !configured" class="configuration-section">
+                <section v-if="inputPolicy?.panel_debug" class="configuration-section">
                   <label for="codex-panel-debug-stock">查看单股指标（可选）</label>
                   <input
                     id="codex-panel-debug-stock"
@@ -1139,7 +1153,7 @@ onBeforeUnmount(() => {
                           placeholder="不限制"
                       /></label>
                     </template>
-                    <label v-if="!configured"
+                    <label v-if="inputPolicy?.win_rate_target"
                       >实际交易胜率下限 (%)<input
                         id="codex-win-rate"
                         v-model.number="minWinRate"
@@ -1192,10 +1206,10 @@ onBeforeUnmount(() => {
                         type="number"
                         required
                         min="1"
-                        max="40"
+                        :max="inputPolicy?.max_iterations"
                         step="1"
                     /></label>
-                    <label v-if="!configured" for="codex-model" class="model-field">
+                    <label v-if="requiresModel" for="codex-model" class="model-field">
                       <span><Bot :size="15" />生成模型</span>
                       <select id="codex-model" v-model="model" required>
                         <option v-if="!selectedModel" :value="model" disabled>{{ model }}（当前不可用）</option>

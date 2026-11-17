@@ -7,6 +7,8 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
+from tests_support.local_data import with_synthetic_previous_close
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -26,7 +28,7 @@ from trading.market_rules import limit_price
 
 def _price_df() -> pd.DataFrame:
     dates = pd.date_range("2024-01-01", periods=4, freq="D")
-    return pd.DataFrame(
+    frame = pd.DataFrame(
         {
             "trade_date": dates,
             "open": [10.0, 11.0, 12.0, 13.0],
@@ -36,6 +38,8 @@ def _price_df() -> pd.DataFrame:
             "volume": [1000.0, 1200.0, 1100.0, 1300.0],
         }
     )
+
+    return with_synthetic_previous_close(frame)
 
 
 def test_metrics_return_numeric() -> None:
@@ -256,6 +260,7 @@ def test_signal_close_failed_sell_retries_on_next_open() -> None:
                 "direction": ["buy", "", "sell", "", ""],
             }
         )
+        df = with_synthetic_previous_close(df)
         policy = ExecutionPolicy(
             buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
         )
@@ -272,7 +277,7 @@ def test_signal_close_limit_locked_sell_retries_on_next_open() -> None:
     with temporary_env({"TC_ENABLE": "0"}):
         dates = pd.date_range("2024-01-01", periods=5, freq="D")
         prev_close = 11.6
-        limit_down_close = limit_price(prev_close, 0.098, side="down")
+        limit_down_close = limit_price(prev_close, 0.1, side="down")
         df = pd.DataFrame(
             {
                 "trade_date": dates,
@@ -284,6 +289,7 @@ def test_signal_close_limit_locked_sell_retries_on_next_open() -> None:
                 "direction": ["buy", "", "sell", "", ""],
             }
         )
+        df = with_synthetic_previous_close(df)
         policy = ExecutionPolicy(
             buy_timing="next_open", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
         )

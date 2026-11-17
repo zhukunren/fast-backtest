@@ -31,6 +31,30 @@ ENGINE_LABELS = {
     "target_weight": ("动态目标权重", "策略根据实际账户生成绝对目标权重，次日开盘执行。"),
 }
 SYMBOL_PATTERN = re.compile(r"^\d{6}\.(SH|SZ)$")
+HISTORICAL_ENGINES = frozenset({"legacy", "slot", "broker"})
+
+
+def authoring_input_policy(execution: ResolvedExecution) -> dict:
+    """Production-form policy; product/model workflow remains owned by Web."""
+    fixed, dynamic = execution.uses_config_weights, execution.uses_strategy_weights
+    single = execution.data_scope == "single_stock"
+    frequencies = (
+        [("daily", "每天"), ("week_start", "周初"), ("month_start", "月初")]
+        if fixed
+        else [("daily", "每天"), ("week_end", "周末决策，下一交易日执行"), ("month_end", "月末决策，下一交易日执行")]
+        if dynamic
+        else []
+    )
+    return {
+        "input_kind": "single" if single else "fixed_weights" if fixed else "target_weights" if dynamic else "slots",
+        "requires_model": execution.decision_source == "strategy",
+        "panel_debug": not single and execution.decision_source == "strategy",
+        "win_rate_target": not single and not fixed,
+        "default_iterations": 1 if fixed else 20,
+        "max_iterations": 1 if fixed else 40,
+        "default_frequency": "month_start" if fixed else "daily" if dynamic else None,
+        "frequencies": [{"id": key, "label": label} for key, label in frequencies],
+    }
 
 
 def request_execution(request: dict, *, engine_catalog=None) -> ResolvedExecution:
@@ -42,8 +66,11 @@ def request_execution(request: dict, *, engine_catalog=None) -> ResolvedExecutio
     return resolve_execution(request.get("portfolio_engine", "slot_broker"), request.get("run_mode", "curve"))
 
 
-def authoring_capabilities() -> dict:
-    from backtest.engines.registry import engine_registration
+def authoring_capabilities(*, engine_catalog=None, engine_labels=None) -> dict:
+    from backtest.engines.registry import default_engine_catalog
+
+    catalog = default_engine_catalog() if engine_catalog is None else engine_catalog
+    labels = ENGINE_LABELS if engine_labels is None else engine_labels
 
     return {
         "engines": [
@@ -51,9 +78,14 @@ def authoring_capabilities() -> dict:
                 "id": key,
                 "label": label,
                 "description": description,
-                "modes": sorted(engine_registration(key).supported_modes),
+                "modes": sorted(catalog.definitions[key].supported_modes),
+                "selectable": key not in HISTORICAL_ENGINES,
+                "profiles": {
+                    mode: authoring_input_policy(catalog.resolve(key, mode))
+                    for mode in sorted(catalog.definitions[key].supported_modes)
+                },
             }
-            for key, (label, description) in ENGINE_LABELS.items()
+            for key, (label, description) in labels.items()
         ],
         "modes": [
             {"id": "curve", "label": "组合净值回测", "description": "验证组合收益、回撤及适用的交易胜率目标。"},
@@ -62,6 +94,7 @@ def authoring_capabilities() -> dict:
                 "id": "single",
                 "label": "单股调试",
                 "description": "检查指定股票的独立信号接口，不作为组合达标或安装依据。",
+                "input_policy": authoring_input_policy(catalog.resolve(None, "single")),
             },
         ],
     }
@@ -102,7 +135,7 @@ RESPONSE_SCHEMA = {
 }
 
 
-def normalize_request(data: object) -> dict:
+def normalize_request(data: object, *, engine_catalog=None, engine_labels=None) -> dict:
     if not isinstance(data, dict):
         raise ValueError("请求必须是 JSON 对象")
     allowed = {
@@ -134,11 +167,15 @@ def normalize_request(data: object) -> dict:
     if mode == "single":
         if engine is not None:
             raise ValueError("单股模式不使用组合引擎")
-    elif engine not in ENGINE_LABELS:
+    elif engine not in (ENGINE_LABELS if engine_labels is None else engine_labels):
         raise ValueError("不支持的组合方式")
-    elif mode not in next(item["modes"] for item in authoring_capabilities()["engines"] if item["id"] == engine):
+    elif mode not in next(
+        item["modes"]
+        for item in authoring_capabilities(engine_catalog=engine_catalog, engine_labels=engine_labels)["engines"]
+        if item["id"] == engine
+    ):
         raise ValueError("所选组合方式不支持此运行模式")
-    execution = request_execution({"portfolio_engine": engine, "run_mode": mode})
+    execution = request_execution({"portfolio_engine": engine, "run_mode": mode}, engine_catalog=engine_catalog)
     requirement = str(data.get("requirement") or ("固定权重组合" if execution.uses_config_weights else "")).strip()
     if not 1 <= len(requirement) <= 12000:
         raise ValueError("策略要求需为 1-12000 个字符")
@@ -177,6 +214,7 @@ def _normalize_window(data, result):
 
 def _normalize_execution_fields(data, result, *, execution: ResolvedExecution):
     mode = execution.run_mode
+    input_policy = authoring_input_policy(execution)
     debug_symbol = data.get("panel_debug_stock")
     if debug_symbol is not None and debug_symbol != "":
         if mode == "single" or execution.uses_config_weights:
@@ -193,8 +231,8 @@ def _normalize_execution_fields(data, result, *, execution: ResolvedExecution):
         raise ValueError("只有单股模式可指定单股代码")
     if execution.uses_config_weights:
         result["target_weights"] = _weights(data.get("target_weights"))
-        frequency = data.get("rebalance_frequency", "month_start")
-        if frequency not in {"daily", "week_start", "month_start"}:
+        frequency = data.get("rebalance_frequency", input_policy["default_frequency"])
+        if frequency not in {item["id"] for item in input_policy["frequencies"]}:
             raise ValueError("固定组合调仓频率须为 daily、week_start 或 month_start")
         result["rebalance_frequency"] = frequency
     elif execution.uses_strategy_weights:
@@ -203,8 +241,8 @@ def _normalize_execution_fields(data, result, *, execution: ResolvedExecution):
             raise ValueError("动态目标总仓位须大于 0 且不超过 100%")
         result["target_exposure"] = float(exposure)
         result["max_positions"] = _integer(data.get("max_positions", 5), "max_positions", 20)
-        frequency = data.get("rebalance_frequency", "daily")
-        if frequency not in {"daily", "week_end", "month_end"}:
+        frequency = data.get("rebalance_frequency", input_policy["default_frequency"])
+        if frequency not in {item["id"] for item in input_policy["frequencies"]}:
             raise ValueError("动态组合调仓频率须为 daily、week_end 或 month_end")
         result["rebalance_frequency"] = frequency
     if not execution.uses_config_weights and data.get("target_weights") is not None:

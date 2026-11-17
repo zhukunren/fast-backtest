@@ -15,7 +15,7 @@ from app.offline_smoke_service import (
     materialize_offline_smoke_data,
     offline_smoke_environment,
 )
-from tests_support.library_owners import library
+from tests_support.library_owners import library, patch_library
 from web.backtest_queue import WebBacktestQueue, WebWorkerSettings, available_memory_bytes
 from web.cache_generation import resolve_current_web_cache
 from web.library_queue_runtime import run_queued_library_task
@@ -53,7 +53,7 @@ def _offline_library(tmp_path, monkeypatch, names=("alpha", "beta")):
             "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20250102\nend_time = 20250331\noffset_days = 0\n[panel]\ndaily_fields =\n",
             encoding="utf-8",
         )
-    monkeypatch.setattr(library, "LIBRARY_ROOT", root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", root)
     monkeypatch.setenv("ALLOW_UNSAFE_STRATEGY_PATH", "1")
     _register_fixture_deployment(root)
     monkeypatch.setenv("WEB_STRATEGY_DEPLOYMENT_MANIFEST", str(root / "deployment.json"))

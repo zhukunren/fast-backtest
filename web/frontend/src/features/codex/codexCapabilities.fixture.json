@@ -1,0 +1,557 @@
+{
+  "builtin": {
+    "engines": [
+      {
+        "id": "slot_broker",
+        "label": "独立槽位",
+        "description": "逐槽现金管理，保留订单和成交账本。",
+        "modes": ["assess", "curve"],
+        "selectable": true,
+        "profiles": {
+          "assess": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          },
+          "curve": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          }
+        }
+      },
+      {
+        "id": "slot",
+        "label": "槽位现金组合",
+        "description": "按组合数量与每组持仓管理槽位现金。",
+        "modes": ["assess", "curve"],
+        "selectable": false,
+        "profiles": {
+          "assess": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          },
+          "curve": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          }
+        }
+      },
+      {
+        "id": "broker",
+        "label": "组合现金池",
+        "description": "按组合账户处理现金、订单和部分成交。",
+        "modes": ["assess", "curve"],
+        "selectable": false,
+        "profiles": {
+          "assess": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          },
+          "curve": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          }
+        }
+      },
+      {
+        "id": "legacy",
+        "label": "历史收益率口径",
+        "description": "按历史分段收益率计算，适合研究对照。",
+        "modes": ["assess", "curve"],
+        "selectable": false,
+        "profiles": {
+          "assess": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          },
+          "curve": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          }
+        }
+      },
+      {
+        "id": "fixed_rebalance",
+        "label": "固定权重再平衡",
+        "description": "直接回测用户配置的股票权重，无需模型生成代码。",
+        "modes": ["curve"],
+        "selectable": true,
+        "profiles": {
+          "curve": {
+            "input_kind": "fixed_weights",
+            "requires_model": false,
+            "panel_debug": false,
+            "win_rate_target": false,
+            "default_iterations": 1,
+            "max_iterations": 1,
+            "default_frequency": "month_start",
+            "frequencies": [
+              {
+                "id": "daily",
+                "label": "每天"
+              },
+              {
+                "id": "week_start",
+                "label": "周初"
+              },
+              {
+                "id": "month_start",
+                "label": "月初"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "target_weight",
+        "label": "动态目标权重",
+        "description": "策略根据实际账户生成绝对目标权重，次日开盘执行。",
+        "modes": ["assess", "curve"],
+        "selectable": true,
+        "profiles": {
+          "assess": {
+            "input_kind": "target_weights",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": "daily",
+            "frequencies": [
+              {
+                "id": "daily",
+                "label": "每天"
+              },
+              {
+                "id": "week_end",
+                "label": "周末决策，下一交易日执行"
+              },
+              {
+                "id": "month_end",
+                "label": "月末决策，下一交易日执行"
+              }
+            ]
+          },
+          "curve": {
+            "input_kind": "target_weights",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": "daily",
+            "frequencies": [
+              {
+                "id": "daily",
+                "label": "每天"
+              },
+              {
+                "id": "week_end",
+                "label": "周末决策，下一交易日执行"
+              },
+              {
+                "id": "month_end",
+                "label": "月末决策，下一交易日执行"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "modes": [
+      {
+        "id": "curve",
+        "label": "组合净值回测",
+        "description": "验证组合收益、回撤及适用的交易胜率目标。"
+      },
+      {
+        "id": "assess",
+        "label": "交易评估",
+        "description": "以交易胜率为目标，不以缺失的组合净值指标判定达标。"
+      },
+      {
+        "id": "single",
+        "label": "单股调试",
+        "description": "检查指定股票的独立信号接口，不作为组合达标或安装依据。",
+        "input_policy": {
+          "input_kind": "single",
+          "requires_model": true,
+          "panel_debug": false,
+          "win_rate_target": false,
+          "default_iterations": 20,
+          "max_iterations": 40,
+          "default_frequency": null,
+          "frequencies": []
+        }
+      }
+    ]
+  },
+  "extended": {
+    "engines": [
+      {
+        "id": "slot_broker",
+        "label": "独立槽位",
+        "description": "逐槽现金管理，保留订单和成交账本。",
+        "modes": ["assess", "curve"],
+        "selectable": true,
+        "profiles": {
+          "assess": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          },
+          "curve": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          }
+        }
+      },
+      {
+        "id": "slot",
+        "label": "槽位现金组合",
+        "description": "按组合数量与每组持仓管理槽位现金。",
+        "modes": ["assess", "curve"],
+        "selectable": false,
+        "profiles": {
+          "assess": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          },
+          "curve": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          }
+        }
+      },
+      {
+        "id": "broker",
+        "label": "组合现金池",
+        "description": "按组合账户处理现金、订单和部分成交。",
+        "modes": ["assess", "curve"],
+        "selectable": false,
+        "profiles": {
+          "assess": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          },
+          "curve": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          }
+        }
+      },
+      {
+        "id": "legacy",
+        "label": "历史收益率口径",
+        "description": "按历史分段收益率计算，适合研究对照。",
+        "modes": ["assess", "curve"],
+        "selectable": false,
+        "profiles": {
+          "assess": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          },
+          "curve": {
+            "input_kind": "slots",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": null,
+            "frequencies": []
+          }
+        }
+      },
+      {
+        "id": "fixed_rebalance",
+        "label": "固定权重再平衡",
+        "description": "直接回测用户配置的股票权重，无需模型生成代码。",
+        "modes": ["curve"],
+        "selectable": true,
+        "profiles": {
+          "curve": {
+            "input_kind": "fixed_weights",
+            "requires_model": false,
+            "panel_debug": false,
+            "win_rate_target": false,
+            "default_iterations": 1,
+            "max_iterations": 1,
+            "default_frequency": "month_start",
+            "frequencies": [
+              {
+                "id": "daily",
+                "label": "每天"
+              },
+              {
+                "id": "week_start",
+                "label": "周初"
+              },
+              {
+                "id": "month_start",
+                "label": "月初"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "target_weight",
+        "label": "动态目标权重",
+        "description": "策略根据实际账户生成绝对目标权重，次日开盘执行。",
+        "modes": ["assess", "curve"],
+        "selectable": true,
+        "profiles": {
+          "assess": {
+            "input_kind": "target_weights",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": "daily",
+            "frequencies": [
+              {
+                "id": "daily",
+                "label": "每天"
+              },
+              {
+                "id": "week_end",
+                "label": "周末决策，下一交易日执行"
+              },
+              {
+                "id": "month_end",
+                "label": "月末决策，下一交易日执行"
+              }
+            ]
+          },
+          "curve": {
+            "input_kind": "target_weights",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": "daily",
+            "frequencies": [
+              {
+                "id": "daily",
+                "label": "每天"
+              },
+              {
+                "id": "week_end",
+                "label": "周末决策，下一交易日执行"
+              },
+              {
+                "id": "month_end",
+                "label": "月末决策，下一交易日执行"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "preset_a",
+        "label": "配置权重研究预设",
+        "description": "复用已有执行语义的测试预设",
+        "modes": ["curve"],
+        "selectable": true,
+        "profiles": {
+          "curve": {
+            "input_kind": "fixed_weights",
+            "requires_model": false,
+            "panel_debug": false,
+            "win_rate_target": false,
+            "default_iterations": 1,
+            "max_iterations": 1,
+            "default_frequency": "month_start",
+            "frequencies": [
+              {
+                "id": "daily",
+                "label": "每天"
+              },
+              {
+                "id": "week_start",
+                "label": "周初"
+              },
+              {
+                "id": "month_start",
+                "label": "月初"
+              }
+            ]
+          }
+        }
+      },
+      {
+        "id": "preset_b",
+        "label": "策略权重研究预设",
+        "description": "复用已有执行语义的测试预设",
+        "modes": ["assess", "curve"],
+        "selectable": true,
+        "profiles": {
+          "assess": {
+            "input_kind": "target_weights",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": "daily",
+            "frequencies": [
+              {
+                "id": "daily",
+                "label": "每天"
+              },
+              {
+                "id": "week_end",
+                "label": "周末决策，下一交易日执行"
+              },
+              {
+                "id": "month_end",
+                "label": "月末决策，下一交易日执行"
+              }
+            ]
+          },
+          "curve": {
+            "input_kind": "target_weights",
+            "requires_model": true,
+            "panel_debug": true,
+            "win_rate_target": true,
+            "default_iterations": 20,
+            "max_iterations": 40,
+            "default_frequency": "daily",
+            "frequencies": [
+              {
+                "id": "daily",
+                "label": "每天"
+              },
+              {
+                "id": "week_end",
+                "label": "周末决策，下一交易日执行"
+              },
+              {
+                "id": "month_end",
+                "label": "月末决策，下一交易日执行"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "modes": [
+      {
+        "id": "curve",
+        "label": "组合净值回测",
+        "description": "验证组合收益、回撤及适用的交易胜率目标。"
+      },
+      {
+        "id": "assess",
+        "label": "交易评估",
+        "description": "以交易胜率为目标，不以缺失的组合净值指标判定达标。"
+      },
+      {
+        "id": "single",
+        "label": "单股调试",
+        "description": "检查指定股票的独立信号接口，不作为组合达标或安装依据。",
+        "input_policy": {
+          "input_kind": "single",
+          "requires_model": true,
+          "panel_debug": false,
+          "win_rate_target": false,
+          "default_iterations": 20,
+          "max_iterations": 40,
+          "default_frequency": null,
+          "frequencies": []
+        }
+      }
+    ]
+  }
+}

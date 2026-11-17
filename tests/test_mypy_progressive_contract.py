@@ -65,6 +65,7 @@ PROGRESSIVE_GROUPS = {
         "web/codex_isolation_lifecycle.py",
         "web/strategy_artifact_store.py",
         "web/strategy_execution_trust.py",
+        "web/strategy_execution_plan.py",
         "web/codex_sdk_config.py",
         "web/codex_sdk_native.py",
         "web/codex_sdk_process.py",

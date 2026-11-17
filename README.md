@@ -871,3 +871,5 @@ Web 使用与报告导出见 [Web 文档](web/README.md)。
 横截面接口与样本口径见 `strategies/templates/reference/cross_section.md`；单股投影与迭代诊断见同目录 `feedback.md`。
 
 服务器升级到当前主线时，项目会话部署显式设置 `WEB_CODEX_EXECUTION_MODE=project`；默认 `native` 使用原生业务工具入口。整合与切换说明见 [服务器集成说明](docs/architecture/SERVER_MAIN_INTEGRATION_2026-11-09.md)。
+
+Web 生产页面通过 `/api/codex/capabilities` 读取产品开放名单及每个模式的输入协议。应用层从执行政策派生输入类型、模型要求和调仓频率；新增同语义预设登记后，前端直接消费该协议。缺少协议时禁止提交，历史任务仍保留原条件。

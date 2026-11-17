@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CodexPage from './CodexPage.vue'
+import capabilityFixture from './codexCapabilities.fixture.json'
 import { cacheExportTasks, stopCacheExportTracking } from '../../stores/cacheExportStore'
 import { clearFinishedTask, currentBacktestTask, registerTaskCompleted } from '../../stores/taskStore'
 import { trackProduction, workspaceTasks } from '../../stores/workspaceTasks'
@@ -15,15 +16,8 @@ const ready = {
     { id: 'model', name: 'Test Model', default: false },
   ],
 }
-const choices = {
-  engines: ['slot_broker', 'slot', 'broker', 'legacy', 'fixed_rebalance', 'target_weight'].map((id) => ({
-    id,
-    label: id,
-    description: id,
-    modes: id === 'fixed_rebalance' ? ['curve'] : ['curve', 'assess'],
-  })),
-  modes: ['curve', 'assess', 'single'].map((id) => ({ id, label: id, description: id })),
-}
+const choices = capabilityFixture.builtin
+let capabilityResponse = choices
 let authenticated = true
 let history: any[] = []
 let wrapper: ReturnType<typeof mount> | undefined
@@ -46,6 +40,7 @@ function deleteDialogButton(selector: string): HTMLButtonElement {
 }
 
 beforeEach(() => {
+  capabilityResponse = choices
   history = []
   authenticated = true
   // happy-dom treats multiples of step=0.1 as mismatches; Chromium is checked separately.
@@ -56,7 +51,7 @@ beforeEach(() => {
       const body = options?.body ? JSON.parse(options.body as string) : {}
       let data: unknown
       if (url.endsWith('/status')) data = { ...ready, authenticated }
-      else if (url.endsWith('/capabilities')) data = choices
+      else if (url.endsWith('/capabilities')) data = capabilityResponse
       else if (url.endsWith('/config')) data = { config: '[run]\nrun_mode = assess' }
       else if (url.endsWith('/runs') && options?.method === 'POST') {
         const run = {
@@ -94,6 +89,52 @@ afterEach(() => {
 })
 
 describe('Codex production panel', () => {
+  it.each(['preset_a', 'preset_b'])('submits a new-name preset from its advertised policy: %s', async (id) => {
+    capabilityResponse = capabilityFixture.extended
+    authenticated = id !== 'preset_a'
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    expect(wrapper.find(`#codex-engine option[value="${id}"]`).exists()).toBe(true)
+    await wrapper.get('#codex-engine').setValue(id)
+    expect(wrapper.find('#codex-model').exists()).toBe(id === 'preset_b')
+    if (id === 'preset_b') {
+      await wrapper.get('#strategy-requirement').setValue('新预设策略')
+      await wrapper.get('#codex-exposure').setValue('60')
+      await wrapper.get('#codex-max-positions').setValue('4')
+      await wrapper.get('#codex-frequency').setValue('month_end')
+    }
+    expect(wrapper.get('.codex-primary').attributes('disabled')).toBeUndefined()
+    await wrapper.get('.codex-request').trigger('submit')
+    await flushPromises()
+    const call = vi
+      .mocked(fetch)
+      .mock.calls.find(([url, options]) => url === '/api/codex/runs' && options?.method === 'POST')!
+    const payload = JSON.parse(call[1]!.body as string)
+    expect(payload.portfolio_engine).toBe(id)
+    expect(payload).not.toHaveProperty('portfolio_num_j')
+    expect(payload).not.toHaveProperty('portfolio_num_i')
+    if (id === 'preset_a')
+      expect(payload).toMatchObject({
+        iterations: 1,
+        target_weights: { '300001.SZ': 1 },
+        rebalance_frequency: 'month_start',
+        min_win_rate: null,
+      })
+    else expect(payload).toMatchObject({ target_exposure: 0.6, max_positions: 4, rebalance_frequency: 'month_end' })
+  })
+
+  it('blocks submission when the selected engine has no input protocol', async () => {
+    capabilityResponse = structuredClone(choices)
+    capabilityResponse.engines[0]!.profiles = {} as (typeof capabilityResponse.engines)[0]['profiles']
+    wrapper = mount(CodexPage)
+    await flushPromises()
+    await wrapper.get('#strategy-requirement').setValue('不能猜测输入协议')
+    expect(wrapper.get('.codex-primary').attributes('disabled')).toBeDefined()
+    await wrapper.get('.codex-request').trigger('submit')
+    expect(
+      vi.mocked(fetch).mock.calls.some(([url, options]) => url === '/api/codex/runs' && options?.method === 'POST'),
+    ).toBe(false)
+  })
   it('restores a production draft after navigating away and allows editing while another task runs', async () => {
     wrapper = mount(CodexPage)
     await flushPromises()
@@ -1147,7 +1188,7 @@ describe('Codex production panel', () => {
     await wrapper.get('#codex-mode').setValue('single')
     expect(wrapper.find('[aria-label="生产配置概览"]').exists()).toBe(false)
     expect(history[0].request.portfolio_engine).toBe('target_weight')
-    expect(wrapper.get('.configuration-summary').text()).toContain('single')
+    expect(wrapper.get('.configuration-summary').text()).toContain('单股调试')
     expect(wrapper.get('.codex-request').text()).toContain('调试条件')
     expect((wrapper.get('#codex-mode').element as HTMLSelectElement).value).toBe('single')
   })

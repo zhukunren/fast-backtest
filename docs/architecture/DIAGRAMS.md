@@ -35,7 +35,7 @@ flowchart LR
         orchestration["backtest/orchestration/\n模式路由与 SignalDecisionPipeline"]
         panel["backtest/panel_native/\nsealed panel / arrays / selection"]
         decisions["backtest/decisions/\nDecisionBatch / TargetWeightDecision"]
-        engines["backtest/engines/\n静态 registry + 五个 preset"]
+        engines["backtest/engines/\n冻结 EngineCatalog + 六个内置 preset"]
         allocation["backtest/allocation/\ntrade segments"]
         broker["backtest/broker/\norders / fills / ledger"]
         static_alloc["backtest/static_allocation.py\n目标权重执行"]
@@ -117,7 +117,7 @@ flowchart LR
 - `main.py` 和 Web API 是两类入口；Web 的策略回测最终进入 `app.backtest_session_service`，不维护第二套 V1 执行引擎。
 - `app/` 负责配置、策略 descriptor、session 生命周期和结果收口；`backtest/orchestration/` 负责模式路由及决策编排。
 - `data/` 读取并校验行情，`backtest/panel_native/` 将其密封为按行对齐的数组合同；策略只通过 `strategies/` 公共合同提供特征和信号。
-- `backtest/engines/` 只从不可变内置 registry 组合 engine preset；执行、净值、评估、结果和 artifact 是相互分工的 owner。
+- `backtest/engines/` 从冻结 EngineCatalog 组合 engine preset（默认含六个内置预设）；执行、净值、评估、结果和 artifact 是相互分工的 owner。
 - `factor_runtime/`、`quant_runtime/` 当前是只读研究面，不进入标准 V1 回测生产链；`../engine_v2/` 和 `../engine_v3/` 是独立项目。
 
 ## 自动生成的模块依赖图
@@ -173,11 +173,15 @@ flowchart TD
         f_single --> f_single_runner["backtest.single_runner::run_single_stock()"]
         f_single_runner --> f_single_result["SinglePayload"]
 
-        f_mode -->|fixed_rebalance| f_fixed["mode_runners::run_fixed_rebalance()"]
+        f_mode -->|配置目标权重| f_fixed["mode_runners::run_fixed_rebalance()"]
         f_fixed --> f_target["fixed_rebalance_runner::build_target_weight_decision()"]
         f_target --> f_engine["BacktestOrchestrator::_run_engine()\n+ compose_engine().run()"]
 
-        f_mode -->|curve / assess| f_signal["BacktestOrchestrator::_run_signal_pipeline()"]
+        f_mode -->|策略目标权重| f_dynamic_mode["mode_runners::run_dynamic_target_weight()"]
+        f_dynamic_mode --> f_program_weights["build_target_weight_program()"]
+        f_program_weights --> f_engine
+
+        f_mode -->|signal: curve / assess| f_signal["BacktestOrchestrator::_run_signal_pipeline()"]
         f_signal --> f_pipeline["SignalDecisionPipeline::run()"]
         f_pipeline --> f_batch["engine_batch::run_backtest_all_stocks()"]
         f_batch --> f_read_panel["data.market_panel::read_price_panel()"]
@@ -208,6 +212,10 @@ flowchart TD
         f_preset -->|fixed_rebalance| f_rebalance["FixedRebalancePreset::run()"]
         f_rebalance --> f_static["static_allocation::run_static_allocation_backtest()"]
         f_static --> f_rebalance_artifacts["RebalanceExecutionArtifacts"]
+
+        f_preset -->|target_weight| f_dynamic["TargetWeightPreset::run()"]
+        f_dynamic --> f_dynamic_artifacts["策略目标权重 / orders / fills / NAV / intents"]
+        f_dynamic_artifacts --> f_engine_result
 
         f_vectorized_artifacts --> f_engine_result["EngineResult"]
         f_ledger --> f_engine_result

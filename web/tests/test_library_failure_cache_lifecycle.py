@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.library_owners import library
+from tests_support.library_owners import library, patch_library
 from tests_support.run_result_factory import curve_result, ledger_execution
 from web.cache_generation import resolve_current_web_cache, resolve_latest_web_cache_attempt
 
@@ -35,12 +35,12 @@ def test_first_failure_is_current_and_catalog_reports_failure(tmp_path, monkeypa
         json.dumps({"dates": ["2024-01-02"], "net_value": [1.23]}, ensure_ascii=False), encoding="utf-8"
     )
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
-    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
-    monkeypatch.setattr(library, "build_library_run_overrides", lambda strat_cfg, output_root, date_overrides=None: {})
-    monkeypatch.setattr(
-        library,
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "get_config", lambda reload=True: object())
+    patch_library(monkeypatch, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
+    patch_library(monkeypatch, "build_library_run_overrides", lambda strat_cfg, output_root, date_overrides=None: {})
+    patch_library(
+        monkeypatch,
         "execute_web_backtest",
         lambda **kwargs: SimpleNamespace(
             status="failed",
@@ -120,13 +120,13 @@ def test_failed_rerun_replaces_last_known_good_current(tmp_path, monkeypatch):
             outcome=None,
         )
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
-    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240103")
-    monkeypatch.setattr(library, "build_library_run_overrides", lambda *args, **kwargs: {})
-    monkeypatch.setattr(library, "execute_web_backtest", fake_execute_web_backtest)
-    monkeypatch.setattr(library, "_persist_library_outputs", lambda *args, **kwargs: None)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "get_config", lambda reload=True: object())
+    patch_library(monkeypatch, "_resolve_latest_backtest_end_time", lambda start_time: "20240103")
+    patch_library(monkeypatch, "build_library_run_overrides", lambda *args, **kwargs: {})
+    patch_library(monkeypatch, "execute_web_backtest", fake_execute_web_backtest)
+    patch_library(monkeypatch, "_persist_library_outputs", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
 
     first = library._run_single("demo")
     second = library._run_single("demo")

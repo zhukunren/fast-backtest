@@ -4,6 +4,8 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from tests_support.local_data import with_synthetic_previous_close
+
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -62,6 +64,8 @@ def main():
     )
 
     price_frames["AAA.SZ"] = price_df
+
+    price_frames = {code: with_synthetic_previous_close(frame) for code, frame in price_frames.items()}
 
     from config import get_config
 
@@ -126,6 +130,8 @@ def test_allocator_starts_segment_from_selected_later_buy_candidate():
         )
     }
 
+    price_frames = {code: with_synthetic_previous_close(frame) for code, frame in price_frames.items()}
+
     from config import get_config
 
     cfg = get_config()
@@ -174,6 +180,8 @@ def test_allocator_uses_sell_signal_event_for_segment_exit():
             }
         )
     }
+
+    price_frames = {code: with_synthetic_previous_close(frame) for code, frame in price_frames.items()}
 
     from config import get_config
 

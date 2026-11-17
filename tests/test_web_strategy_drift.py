@@ -33,6 +33,29 @@ def catalog(tmp_path: Path) -> Path:
     return tmp_path
 
 
+def test_registered_new_name_uses_its_decision_contract(catalog):
+    from dataclasses import replace
+
+    from backtest.engines.registry import ENGINE_REGISTRY, EngineCatalog, EngineRegistration
+
+    dynamic = replace(ENGINE_REGISTRY["target_weight"].definition, engine_id="different_program")
+    signal = replace(ENGINE_REGISTRY["slot"].definition, engine_id="different_signal")
+    engines = EngineCatalog(
+        (
+            *ENGINE_REGISTRY.values(),
+            EngineRegistration(dynamic, ENGINE_REGISTRY["target_weight"].factory),
+            EngineRegistration(signal, ENGINE_REGISTRY["slot"].factory),
+        )
+    )
+    _owner(catalog, "weights", reference=False, engine=dynamic.engine_id)
+    _owner(catalog, "signals", engine=signal.engine_id)
+    report = drift.build_drift_report(catalog, current_catalog=True, engine_catalog=engines)
+    assert report["status"] != "blocked"
+    assert {row["name"] for row in report["rows"]} == {"alpha", "beta", "signals"}
+    _owner(catalog, "unknown", engine="not_registered")
+    assert drift.build_drift_report(catalog, current_catalog=True, engine_catalog=engines)["status"] == "blocked"
+
+
 def test_current_working_catalog_is_valid_without_a_fixed_strategy_count() -> None:
     report = drift.build_drift_report(current_catalog=True)
     assert report["status"] == "ok", report["catalog_failures"]

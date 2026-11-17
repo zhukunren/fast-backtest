@@ -60,3 +60,11 @@ def write_local_market_dataset(
 
 
 __all__ = ["build_price_frame", "build_standard_price_frame", "write_local_market_dataset"]
+
+
+def with_synthetic_previous_close(frame: pd.DataFrame) -> pd.DataFrame:
+    """Complete synthetic test quotes; the first open is the fixture seed reference."""
+    result = frame.sort_values("trade_date", kind="mergesort").copy()
+    result["pre_close"] = result["close"].shift(1)
+    result.loc[result.index[0], "pre_close"] = result["open"].iloc[0]
+    return result

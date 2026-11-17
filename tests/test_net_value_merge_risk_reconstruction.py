@@ -8,6 +8,8 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
+from tests_support.local_data import with_synthetic_previous_close
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -204,6 +206,7 @@ def test_merge_preserves_explicit_trade_days_after_trailing_empty_prices():
             "volume": [1000, 1000, 1000, 1000, float("nan"), float("nan")],
         }
     )
+    active_df = with_synthetic_previous_close(active_df)
     empty_df = pd.DataFrame(
         {
             "trade_date": pd.to_datetime(trade_days),

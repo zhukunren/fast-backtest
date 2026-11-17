@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from tests_support.library_owners import library
+from tests_support.library_owners import library, patch_library
 from tests_support.run_result_factory import curve_result
 from web import library_queue_runtime
 from web.backtest_queue import WebBacktestQueue, WebWorkerSettings
@@ -24,10 +24,10 @@ def test_replaced_batch_worker_cannot_publish_success_or_failure(tmp_path, monke
     strategy_dir.mkdir(parents=True)
     (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
     (strategy_dir / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "get_config", lambda **kwargs: object())
-    monkeypatch.setattr(library, "build_library_run_overrides", lambda *args, **kwargs: {})
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "get_config", lambda **kwargs: object())
+    patch_library(monkeypatch, "build_library_run_overrides", lambda *args, **kwargs: {})
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
     path = tmp_path / "tasks.sqlite3"
     owner = WebBacktestQueue(SQLiteTaskStore(path, lease_timeout_sec=30))
     settings = WebWorkerSettings(workers=1)
@@ -35,7 +35,7 @@ def test_replaced_batch_worker_cannot_publish_success_or_failure(tmp_path, monke
     lease.stop_heartbeat()
     replacements = []
     persisted = []
-    monkeypatch.setattr(library, "_persist_library_outputs", lambda *args, **kwargs: persisted.append(True))
+    patch_library(monkeypatch, "_persist_library_outputs", lambda *args, **kwargs: persisted.append(True))
 
     def execute(**kwargs):
         with sqlite3.connect(path) as connection:
@@ -82,7 +82,7 @@ def test_replaced_batch_worker_cannot_publish_success_or_failure(tmp_path, monke
         def close(self, **kwargs):
             pass
 
-    monkeypatch.setattr(library, "execute_web_backtest", execute)
+    patch_library(monkeypatch, "execute_web_backtest", execute)
     monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: 32 * 1024**3)
     monkeypatch.setattr(library_queue_runtime, "available_commit_bytes", lambda: 32 * 1024**3)
     try:

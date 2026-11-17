@@ -31,6 +31,8 @@ ALLOCATION_SCHEMA = [
     "direction",
     "volume",
     "pre_close",
+    "up_limit",
+    "down_limit",
     "stock_name",
 ]
 
@@ -165,6 +167,8 @@ def _normalize_allocation_result(result: AllocationBuildResult) -> dict[str, obj
                 "direction": None if pd.isna(direction) else str(direction),
                 "volume": None if pd.isna(volume) else round(float(volume), 12),
                 "pre_close": None if pd.isna(pre_close) else round(float(pre_close), 12),
+                "up_limit": None if pd.isna(up_limit) else round(float(up_limit), 12),
+                "down_limit": None if pd.isna(down_limit) else round(float(down_limit), 12),
                 "stock_name": None if pd.isna(stock_name) else str(stock_name),
             }
             for (
@@ -177,6 +181,8 @@ def _normalize_allocation_result(result: AllocationBuildResult) -> dict[str, obj
                 direction,
                 volume,
                 pre_close,
+                up_limit,
+                down_limit,
                 stock_name,
             ) in frame.itertuples(index=False, name=None)
         ]

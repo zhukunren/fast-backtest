@@ -94,7 +94,8 @@ def test_diagnostic_rerun_owns_an_isolated_host_and_closes_it(fail, monkeypatch)
     host = SimpleNamespace(close=lambda: events.append("close"))
     monkeypatch.setattr(sessions, "RuntimeHost", lambda: host)
 
-    def run(request, *, runtime_host, raw_print, print_summary):
+    def run(request, *, runtime_host, raw_print, print_summary, engine_catalog):
+        assert engine_catalog is None
         assert isinstance(request, SessionRequest)
         assert request.config.backtest.start_time == "20250102"
         assert runtime_host is host

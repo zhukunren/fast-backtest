@@ -107,6 +107,8 @@ def test_panel_native_broker_financial_parity_truth_table(tmp_path: Path) -> Non
             "execution_close": 12.0,
             "volume": 1000.0,
             "pre_close": 11.0,
+            "up_limit": None,
+            "down_limit": None,
             "stock_name": None,
         }
     ]

@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.library_owners import library
+from tests_support.library_owners import library, patch_library
 from tests_support.web_cache import publish_web_cache_fixture
 from web.server import app
 
@@ -110,8 +110,8 @@ def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatc
 
     write_strategy("demo_a", [1.0, 1.03, 1.01, 1.06, 1.04])
     write_strategy("demo_b", [1.0, 0.99, 1.0, 1.01, 1.02])
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
 
     market_state = library.compute_library_market_state_analysis("demo_a")
     assert market_state is not None
@@ -193,8 +193,8 @@ def test_enhanced_compare_keeps_zero_return_and_drawdown_as_real_values(tmp_path
         )
         publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, generation_id=f"run-{name}")
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
 
     result = library.compute_enhanced_compare(["zero", "loss"])
 
@@ -231,8 +231,8 @@ def test_enhanced_compare_excludes_unpaired_first_observation_from_daily_returns
         (cache_dir / "net_value.json").write_text(json.dumps({"dates": dates, "net_value": values}), encoding="utf-8")
         publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, generation_id=f"run-{name}")
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
 
     result = library.compute_enhanced_compare(["early", "late"])
 

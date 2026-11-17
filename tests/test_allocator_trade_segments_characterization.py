@@ -24,6 +24,8 @@ OUTPUT_COLUMNS = [
     "direction",
     "volume",
     "pre_close",
+    "up_limit",
+    "down_limit",
     "stock_name",
 ]
 

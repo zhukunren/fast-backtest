@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.result import CurveMetrics
-from tests_support.library_owners import library
+from tests_support.library_owners import library, patch_library
 from tests_support.run_result_factory import curve_result, ledger_execution
 from tests_support.strategy_inventory import active_web_strategy_names
 from web import library_cache_publication, library_metadata, library_runtime
@@ -60,12 +60,12 @@ def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch
         duration_sec=8.5,
     )
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
-    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
-    monkeypatch.setattr(library, "build_library_run_overrides", lambda strat_cfg, output_root, date_overrides=None: {})
-    monkeypatch.setattr(
-        library,
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "get_config", lambda reload=True: object())
+    patch_library(monkeypatch, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
+    patch_library(monkeypatch, "build_library_run_overrides", lambda strat_cfg, output_root, date_overrides=None: {})
+    patch_library(
+        monkeypatch,
         "execute_web_backtest",
         lambda **kwargs: SimpleNamespace(
             status="completed",
@@ -74,8 +74,8 @@ def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch
             run_result=fake_result,
         ),
     )
-    monkeypatch.setattr(
-        library,
+    patch_library(
+        monkeypatch,
         "_publish_cache",
         lambda run_result, meta, strategy_dir: captured.update(
             {"run_result": run_result, "meta": meta, "strategy_dir": strategy_dir}
@@ -112,7 +112,7 @@ def test_run_single_records_duration_for_missing_strategy_module(tmp_path, monke
 
     monkeypatch.setattr(library_runtime.time, "time", fake_time)
     monkeypatch.setattr(library_cache_publication, "_write_failure_cache", lambda *args, **kwargs: None)
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
 
     result = library._run_single("missing_module")
 
@@ -164,12 +164,12 @@ def test_run_single_publishes_schema_v2_generation_readable_by_catalog_and_api(t
     fake_result = curve_result(
         run_id="web-generation-run", equity_curve=equity_curve, execution=ledger_execution(equity_curve=equity_curve)
     )
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
-    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240103")
-    monkeypatch.setattr(library, "build_library_run_overrides", lambda *args, **kwargs: {})
-    monkeypatch.setattr(
-        library,
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "get_config", lambda reload=True: object())
+    patch_library(monkeypatch, "_resolve_latest_backtest_end_time", lambda start_time: "20240103")
+    patch_library(monkeypatch, "build_library_run_overrides", lambda *args, **kwargs: {})
+    patch_library(
+        monkeypatch,
         "execute_web_backtest",
         lambda **kwargs: SimpleNamespace(
             status="completed",
@@ -179,8 +179,8 @@ def test_run_single_publishes_schema_v2_generation_readable_by_catalog_and_api(t
             outcome=None,
         ),
     )
-    monkeypatch.setattr(library, "_persist_library_outputs", lambda *args, **kwargs: None)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "_persist_library_outputs", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
 
     result = library._run_single("demo")
     snapshot = resolve_current_web_cache(strategy_dir)
@@ -213,13 +213,13 @@ def test_run_single_treats_config_equivalent_date_overrides_as_default_generatio
         run_id="configured-window-run", equity_curve=equity_curve, execution=ledger_execution(equity_curve=equity_curve)
     )
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
-    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
-    monkeypatch.setattr(library, "_persist_library_outputs", lambda *args, **kwargs: None)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        library,
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "get_config", lambda reload=True: object())
+    patch_library(monkeypatch, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
+    patch_library(monkeypatch, "_persist_library_outputs", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    patch_library(
+        monkeypatch,
         "execute_web_backtest",
         lambda **kwargs: SimpleNamespace(
             status="completed",
@@ -255,13 +255,13 @@ def test_run_single_publishes_custom_date_success_as_current_generation(tmp_path
         run_id="custom-window-run", equity_curve=equity_curve, execution=ledger_execution(equity_curve=equity_curve)
     )
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
-    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20241231")
-    monkeypatch.setattr(library, "_persist_library_outputs", lambda *args, **kwargs: None)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
-    monkeypatch.setattr(
-        library,
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "get_config", lambda reload=True: object())
+    patch_library(monkeypatch, "_resolve_latest_backtest_end_time", lambda start_time: "20241231")
+    patch_library(monkeypatch, "_persist_library_outputs", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    patch_library(
+        monkeypatch,
         "execute_web_backtest",
         lambda **kwargs: SimpleNamespace(
             status="completed",
@@ -297,13 +297,11 @@ def test_export_cache_removes_stale_payload_files_when_new_run_has_no_payloads(t
 
     run_result = curve_result()
 
-    monkeypatch.setattr(library, "build_net_value_payload", lambda artifacts_arg: None)
-    monkeypatch.setattr(library, "build_trades_payload", lambda artifacts_arg: {})
-    monkeypatch.setattr(
-        library, "build_daily_holdings_payload", lambda run_result_arg, *, initial_asset_hint=None: None
-    )
-    monkeypatch.setattr(library, "build_positions_cache_payload", lambda artifacts_arg: None)
-    monkeypatch.setattr(library, "build_position_changes_payload", lambda artifacts_arg: None)
+    patch_library(monkeypatch, "build_net_value_payload", lambda artifacts_arg: None)
+    patch_library(monkeypatch, "build_trades_payload", lambda artifacts_arg: {})
+    patch_library(monkeypatch, "build_daily_holdings_payload", lambda run_result_arg, *, initial_asset_hint=None: None)
+    patch_library(monkeypatch, "build_positions_cache_payload", lambda artifacts_arg: None)
+    patch_library(monkeypatch, "build_position_changes_payload", lambda artifacts_arg: None)
     library._export_cache(run_result, {"strategy_module": "strategy_library.builtin.demo"}, cache_dir)
 
     assert (cache_dir / "meta.json").is_file()
@@ -325,12 +323,12 @@ def test_run_single_persists_library_outputs_when_artifacts_exist(tmp_path, monk
     fake_result = curve_result(equity_curve=pd.DataFrame({"sum_net_value": [1.0]}), duration_sec=1.0)
     captured: dict[str, object] = {}
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
-    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
-    monkeypatch.setattr(library, "build_library_run_overrides", lambda strat_cfg, output_root, date_overrides=None: {})
-    monkeypatch.setattr(
-        library,
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "get_config", lambda reload=True: object())
+    patch_library(monkeypatch, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
+    patch_library(monkeypatch, "build_library_run_overrides", lambda strat_cfg, output_root, date_overrides=None: {})
+    patch_library(
+        monkeypatch,
         "execute_web_backtest",
         lambda **kwargs: SimpleNamespace(
             status="completed",
@@ -340,9 +338,9 @@ def test_run_single_persists_library_outputs_when_artifacts_exist(tmp_path, monk
             outcome=SimpleNamespace(ctx=SimpleNamespace(cfg=cfg)),
         ),
     )
-    monkeypatch.setattr(library, "_publish_cache", lambda artifacts, meta, strategy_dir: None)
-    monkeypatch.setattr(
-        library,
+    patch_library(monkeypatch, "_publish_cache", lambda artifacts, meta, strategy_dir: None)
+    patch_library(
+        monkeypatch,
         "_persist_library_outputs",
         lambda run_result, cfg_arg: captured.update({"run_result": run_result, "cfg": cfg_arg}),
     )
@@ -364,12 +362,12 @@ def test_run_single_does_not_publish_success_cache_when_output_persistence_fails
     published: list[object] = []
     failures: list[str] = []
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
-    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
-    monkeypatch.setattr(library, "build_library_run_overrides", lambda *args, **kwargs: {})
-    monkeypatch.setattr(
-        library,
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "get_config", lambda reload=True: object())
+    patch_library(monkeypatch, "_resolve_latest_backtest_end_time", lambda start_time: "20240131")
+    patch_library(monkeypatch, "build_library_run_overrides", lambda *args, **kwargs: {})
+    patch_library(
+        monkeypatch,
         "execute_web_backtest",
         lambda **kwargs: SimpleNamespace(
             status="completed",
@@ -379,10 +377,12 @@ def test_run_single_does_not_publish_success_cache_when_output_persistence_fails
             outcome=SimpleNamespace(ctx=SimpleNamespace(cfg=SimpleNamespace(paths=SimpleNamespace()))),
         ),
     )
-    monkeypatch.setattr(
-        library, "_persist_library_outputs", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("disk unavailable"))
+    patch_library(
+        monkeypatch,
+        "_persist_library_outputs",
+        lambda *args, **kwargs: (_ for _ in ()).throw(OSError("disk unavailable")),
     )
-    monkeypatch.setattr(library, "_publish_cache", lambda *args, **kwargs: published.append(args))
+    patch_library(monkeypatch, "_publish_cache", lambda *args, **kwargs: published.append(args))
     monkeypatch.setattr(
         library_cache_publication, "_write_failure_cache", lambda _name, **kwargs: failures.append(str(kwargs["error"]))
     )
@@ -456,16 +456,16 @@ def test_run_single_clips_end_time_before_building_run_overrides(tmp_path, monke
     (strategy_dir / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
 
     captured: dict[str, object] = {}
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "get_config", lambda reload=True: object())
-    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240228")
-    monkeypatch.setattr(
-        library,
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "get_config", lambda reload=True: object())
+    patch_library(monkeypatch, "_resolve_latest_backtest_end_time", lambda start_time: "20240228")
+    patch_library(
+        monkeypatch,
         "build_library_run_overrides",
         lambda strat_cfg, output_root, date_overrides=None: captured.setdefault("date_overrides", date_overrides) or {},
     )
-    monkeypatch.setattr(
-        library,
+    patch_library(
+        monkeypatch,
         "execute_web_backtest",
         lambda **kwargs: SimpleNamespace(status="completed", error=None, meta={}, run_result=None, artifacts=None),
     )

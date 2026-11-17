@@ -15,6 +15,7 @@ def test_backtest_session_service_accepts_one_request_and_explicit_execution_ser
         "summary",
         "diagnostics",
         "runtime_host",
+        "engine_catalog",
     ]
     assert params["request"].kind is inspect.Parameter.POSITIONAL_OR_KEYWORD
     assert all(

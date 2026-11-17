@@ -84,29 +84,30 @@ class _LibraryOwners:
         return getattr(owner, attribute)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if name == "LIBRARY_ROOT":
-            for module in (
-                library_metadata,
-                library_cache,
-                library_cache_publication,
-                library_catalog,
-                library_curves,
-                library_runtime,
-                health,
-                holding_review,
-                metrics,
-                strategy_analysis,
-            ):
-                setattr(module, name, value)
-            return
-        target = _OWNER_BY_NAME.get(name)
-        if target is None:
-            object.__setattr__(self, name, value)
-            return
-        owner, attribute = target
-        setattr(owner, attribute, value)
+        raise AttributeError("library owner handles are read-only; use patch_library on the real owners")
+
+
+def patch_library(monkeypatch, name: str, value: Any, *, raising: bool = True) -> None:
+    """Record each real owner's original attribute, including absent attributes."""
+    if name == "LIBRARY_ROOT":
+        for module in (
+            library_metadata,
+            library_cache,
+            library_cache_publication,
+            library_catalog,
+            library_curves,
+            library_runtime,
+            health,
+            holding_review,
+            metrics,
+            strategy_analysis,
+        ):
+            monkeypatch.setattr(module, name, value, raising=False)
+        return
+    owner, attribute = _OWNER_BY_NAME[name]
+    monkeypatch.setattr(owner, attribute, value, raising=raising)
 
 
 library = _LibraryOwners()
 
-__all__ = ["library"]
+__all__ = ["library", "patch_library"]

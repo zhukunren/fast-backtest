@@ -13,7 +13,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any, Mapping
 
-from core.enums import EngineId
+from backtest.engines.registry import default_engine_catalog
 from strategies.independence import STRATEGY_CLUSTER_SIMILARITY_LIMIT, normalized_signal_logic_tokens
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -129,7 +129,7 @@ def _row(root: Path, web_path: str, candidates: dict[str, list[str]], threshold:
     }
 
 
-def _is_signal_web_owner(root: Path, web_path: str) -> bool:
+def _is_signal_web_owner(root: Path, web_path: str, *, engine_catalog=None) -> bool:
     """Keep the signal-source drift baseline separate from target-weight owners."""
     config_path = root / Path(web_path).parent / "config.ini"
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
@@ -138,15 +138,21 @@ def _is_signal_web_owner(root: Path, web_path: str) -> bool:
     except (configparser.Error, OSError, UnicodeError):
         return True
     engine = parser.get("portfolio", "engine", fallback="slot_broker")
-    return str(engine or "").strip().casefold() != "target_weight"
+    catalog = default_engine_catalog() if engine_catalog is None else engine_catalog
+    return not catalog.resolve(engine, "curve").uses_strategy_weights
 
 
 def build_drift_report(
-    root: Path = ROOT, *, threshold: float = STRATEGY_CLUSTER_SIMILARITY_LIMIT, current_catalog: bool = False
+    root: Path = ROOT,
+    *,
+    threshold: float = STRATEGY_CLUSTER_SIMILARITY_LIMIT,
+    current_catalog: bool = False,
+    engine_catalog=None,
 ) -> dict[str, Any]:
     # Config owns catalog membership. A deleted tracked file or old trust hash
     # is not an active entry; a remaining config with no source is an error.
     web_paths: list[str] = []
+    catalog = default_engine_catalog() if engine_catalog is None else engine_catalog
     failures: list[str] = []
     for config_path in _repo_files(root, "web/strategy_library/*/config.ini"):
         if Path(config_path).parent.name.startswith(("_", ".")):
@@ -156,7 +162,8 @@ def build_drift_report(
             parser.read(root / config_path, encoding="utf-8")
             if parser.get("strategy", "module", fallback="").strip() != "strategy.py":
                 raise ValueError("catalog source must be owned local strategy.py")
-            if parser.get("portfolio", "engine", fallback="").strip() not in {item.value for item in EngineId}:
+            engine = parser.get("portfolio", "engine", fallback="").strip()
+            if not engine or engine.casefold() not in catalog.definitions:
                 raise ValueError("catalog must declare a supported portfolio engine")
             source = Path(config_path).with_name("strategy.py")
             if not (root / source).is_file():
@@ -164,7 +171,7 @@ def build_drift_report(
             tree = ast.parse((root / source).read_text(encoding="utf-8"), filename=source.as_posix())
             if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
                 raise ValueError("active strategy source must declare Strategy")
-            if _is_signal_web_owner(root, source.as_posix()):
+            if _is_signal_web_owner(root, source.as_posix(), engine_catalog=catalog):
                 web_paths.append(source.as_posix())
         except (ValueError, SyntaxError, configparser.Error, OSError, UnicodeError) as exc:
             failures.append(f"{config_path}: {exc}")

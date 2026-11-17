@@ -84,7 +84,8 @@ def test_real_advanced_mode_uses_the_existing_canonical_runner(image, tmp_path, 
 def test_fixed_configuration_never_loads_or_executes_source(tmp_path, monkeypatch):
     from app.offline_smoke_service import offline_smoke_environment
     from web.codex_backtest_worker import run_fixed_configuration
-    from web.codex_contract import fixed_candidate, normalize_request
+    from web.codex_contract import fixed_candidate, normalize_request, request_execution
+    from web.strategy_execution_plan import StrategyExecutionPlan
 
     request = normalize_request(
         {
@@ -102,7 +103,8 @@ def test_fixed_configuration_never_loads_or_executes_source(tmp_path, monkeypatc
     with offline_smoke_environment(sample):
         assert (
             run_fixed_configuration(
-                {"request": request, "source_path": str(candidate), "output": str(tmp_path / "result")}
+                {"request": request, "source_path": str(candidate), "output": str(tmp_path / "result")},
+                execution_plan=StrategyExecutionPlan(request_execution(request), isolated=True).to_dict(),
             )
             == 0
         )
@@ -111,7 +113,8 @@ def test_fixed_configuration_never_loads_or_executes_source(tmp_path, monkeypatc
     )
     with pytest.raises(ValueError, match="source_changed"):
         run_fixed_configuration(
-            {"request": request, "source_path": str(candidate), "output": str(tmp_path / "tampered")}
+            {"request": request, "source_path": str(candidate), "output": str(tmp_path / "tampered")},
+            execution_plan=StrategyExecutionPlan(request_execution(request), isolated=True).to_dict(),
         )
 
 

@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 
 import web.server as server_module
-from tests_support.library_owners import library
+from tests_support.library_owners import library, patch_library
 from tests_support.web_cache import publish_web_cache_fixture
 from web.server import app
 
@@ -130,8 +130,8 @@ def test_registered_strategy_without_cache_exposes_rules_but_no_performance(tmp_
         summary="可以先阅读规则",
         strategy_body="class Strategy:\n    STRATEGY_META = {}",
     )
-    monkeypatch.setattr(library, "_project_root", project_root)
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "_project_root", project_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
     with app.test_client() as client:
         response = client.get("/api/strategies/definition_only/detail")
         assert response.status_code == 200
@@ -214,8 +214,8 @@ STRATEGY_META = {
         description_runtime={"top_n": 12, "portfolio_num_j": 6, "portfolio_num_i": 2, "use_index_timing": True},
     )
 
-    monkeypatch.setattr(library, "_project_root", project_root)
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "_project_root", project_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
     frontend_dist = tmp_path / "frontend_dist"
     frontend_manifest = frontend_dist / ".vite" / "manifest.json"
     frontend_manifest.parent.mkdir(parents=True, exist_ok=True)
@@ -350,9 +350,9 @@ def test_catalog_and_detail_normalize_legacy_negative_drawdown(tmp_path, monkeyp
             "result": {"cum_return": 0.2, "max_drawdown": -0.12, "final_net_value": 1.2},
         },
     )
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(
-        library,
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(
+        monkeypatch,
         "_build_benchmark_curves",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("strategy detail must not query benchmark data")),
     )
@@ -396,7 +396,7 @@ def test_catalog_metrics_follow_net_value_curve_baseline(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, generation_id="20260314_220000_00004")
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
 
     entry = library.get_library_catalog()["items"][0]
     detail = library.get_library_detail("curve_metrics")
@@ -678,8 +678,8 @@ STRATEGY_LIMITS = {
     manifest["limits"] = {"max_conditions": 10}
     manifest_path.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
-    monkeypatch.setattr(library, "_project_root", project_root)
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "_project_root", project_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
 
     item = library.get_library_catalog()["items"][0]
     assert item["summary"] == "LLM authored summary"

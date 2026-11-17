@@ -252,6 +252,8 @@ def test_run_backtest_session_does_not_clear_outputs_when_strategy_load_fails() 
 
 def test_run_backtest_session_fixed_rebalance_skips_strategy_load(monkeypatch) -> None:
     cfg = _make_cfg()
+    from backtest.result import RebalanceExecutionArtifacts
+
     cfg.portfolio = SimpleNamespace(engine="fixed_rebalance")
     ctx = _make_ctx(cfg)
     bootstrap = _BootstrapStub(
@@ -262,6 +264,7 @@ def test_run_backtest_session_fixed_rebalance_skips_strategy_load(monkeypatch) -
     fake_result = curve_result(
         equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.0]}),
         engine_id="fixed_rebalance",
+        execution=RebalanceExecutionArtifacts(*(pd.DataFrame() for _ in range(5))),
     )
 
     bootstrap.load_strategy_or_fail = lambda current_ctx: pytest.fail("fixed_rebalance should not load strategy")

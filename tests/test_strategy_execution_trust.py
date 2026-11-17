@@ -372,7 +372,11 @@ def test_untrusted_descriptor_owns_separate_feature_and_decision_sessions(tmp_pa
 
     monkeypatch.setattr(trust, "DockerStrategySession", Session)
     monkeypatch.setattr(trust, "isolated_descriptor", descriptor)
-    cfg = SimpleNamespace(strategy=SimpleNamespace(module=str(source)), portfolio=SimpleNamespace(engine=engine))
+    cfg = SimpleNamespace(
+        strategy=SimpleNamespace(module=str(source)),
+        portfolio=SimpleNamespace(engine=engine),
+        run=SimpleNamespace(run_mode="curve"),
+    )
     with trust.strategy_execution_port(cfg) as actual:
         assert actual is descriptors[0]
         assert len(sessions) == count

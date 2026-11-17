@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 import web.run_config as run_config
 import web.server as server_module
-from tests_support.library_owners import library
+from tests_support.library_owners import library, patch_library
 from tests_support.run_result_factory import curve_result
 from web import library_metadata, library_queue_runtime, library_runtime
 from web.backtest_queue import BacktestQueueError, WebBacktestQueue
@@ -39,9 +39,9 @@ def test_library_preserves_explicit_reference_and_buffer_execution_policy(tmp_pa
 
 
 def test_resolve_latest_backtest_end_time_clips_to_latest_panel_data(monkeypatch):
-    monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
-    monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
-    monkeypatch.setattr(library, "_probe_latest_panel_data_date", lambda start_date, end_date: "20260318")
+    patch_library(monkeypatch, "_today_yyyymmdd", lambda: "20260319")
+    patch_library(monkeypatch, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
+    patch_library(monkeypatch, "_probe_latest_panel_data_date", lambda start_date, end_date: "20260318")
 
     end_time = library._resolve_latest_backtest_end_time("20240101")
 
@@ -49,27 +49,27 @@ def test_resolve_latest_backtest_end_time_clips_to_latest_panel_data(monkeypatch
 
 
 def test_resolve_latest_backtest_end_time_fails_closed_on_missing_panel_data(monkeypatch):
-    monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
-    monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
+    patch_library(monkeypatch, "_today_yyyymmdd", lambda: "20260319")
+    patch_library(monkeypatch, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
 
     def raise_missing_panel(start_date: str, end_date: str) -> str:
         raise library_metadata.BacktestWindowError("panel manifest 缺少 manifest")
 
-    monkeypatch.setattr(library, "_probe_latest_panel_data_date", raise_missing_panel)
+    patch_library(monkeypatch, "_probe_latest_panel_data_date", raise_missing_panel)
 
     with pytest.raises(library_metadata.BacktestWindowError, match="panel manifest"):
         library._resolve_latest_backtest_end_time("20240101")
 
 
 def test_resolve_latest_backtest_end_time_fails_closed_on_empty_trade_calendar(monkeypatch):
-    monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260822")
+    patch_library(monkeypatch, "_today_yyyymmdd", lambda: "20260822")
 
     def raise_empty_calendar(start_date: str, end_date: str) -> str:
         raise library_metadata.BacktestWindowError(
             "trade_cal 为空: exchange='' start_date='20260822' end_date='20260822'"
         )
 
-    monkeypatch.setattr(library, "_latest_trade_calendar_day", raise_empty_calendar)
+    patch_library(monkeypatch, "_latest_trade_calendar_day", raise_empty_calendar)
 
     with pytest.raises(library_metadata.BacktestWindowError, match="trade_cal 为空"):
         library._resolve_latest_backtest_end_time("20260822")
@@ -90,9 +90,9 @@ def test_start_library_backtest_rejects_empty_calendar_before_worker(tmp_path, m
         run_calls.append(name)
         return {"name": name, "status": "completed", "duration_sec": 0.0}
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "list_library", lambda: [{"name": "demo"}])
-    monkeypatch.setattr(library, "_run_single", fake_run_single)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "list_library", lambda: [{"name": "demo"}])
+    patch_library(monkeypatch, "_run_single", fake_run_single)
 
     def raise_empty_calendar(start_date: str, end_date: str) -> str:
         raise library_metadata.BacktestWindowError(
@@ -133,7 +133,7 @@ def test_resolve_module_file_rejects_path_traversal_and_private_parts(tmp_path, 
     module_path = project_root / "strategy_library" / "builtin" / "demo.py"
     module_path.parent.mkdir(parents=True, exist_ok=True)
     module_path.write_text("STRATEGY_META = {}\n", encoding="utf-8")
-    monkeypatch.setattr(library, "_project_root", project_root)
+    patch_library(monkeypatch, "_project_root", project_root)
 
     assert library._resolve_module_file("strategy_library.builtin.demo") == module_path.resolve()
     assert library._resolve_module_file("strategy_library.builtin..../../config") is None
@@ -215,23 +215,23 @@ def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkey
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(payload, ensure_ascii=False, default=default), encoding="utf-8")
 
-    monkeypatch.setattr(library, "_write_json_atomic", fake_write_json_atomic)
-    monkeypatch.setattr(
-        library, "build_net_value_payload", lambda artifacts_arg: {"dates": ["2024-01-02"], "net_value": [1.0]}
+    patch_library(monkeypatch, "_write_json_atomic", fake_write_json_atomic)
+    patch_library(
+        monkeypatch, "build_net_value_payload", lambda artifacts_arg: {"dates": ["2024-01-02"], "net_value": [1.0]}
     )
-    monkeypatch.setattr(library, "build_trades_payload", lambda artifacts_arg: {"records": []})
-    monkeypatch.setattr(
-        library,
+    patch_library(monkeypatch, "build_trades_payload", lambda artifacts_arg: {"records": []})
+    patch_library(
+        monkeypatch,
         "build_daily_holdings_payload",
         lambda artifacts_arg, **kwargs: {"dates": ["2024-01-02"], "holdings_by_date": {}, "summary_by_date": {}},
     )
-    monkeypatch.setattr(
-        library,
+    patch_library(
+        monkeypatch,
         "build_positions_cache_payload",
         lambda artifacts_arg: {"artifact_type": "positions", "schema_version": 2, "records": [{"name": "slot"}]},
     )
-    monkeypatch.setattr(
-        library,
+    patch_library(
+        monkeypatch,
         "build_position_changes_payload",
         lambda artifacts_arg: {
             "artifact_type": "position_changes",
@@ -259,7 +259,7 @@ def test_submission_rejects_concurrent_requests_for_the_same_strategy(monkeypatc
         leases.append(kwargs["kwargs"]["lease"])
         return SimpleNamespace(start=lambda: None)
 
-    monkeypatch.setattr(library, "list_library", lambda: [{"name": "demo"}])
+    patch_library(monkeypatch, "list_library", lambda: [{"name": "demo"}])
     monkeypatch.setattr(library_runtime, "_preflight_library_backtest_windows", lambda *args, **kwargs: {})
     monkeypatch.setattr(library_queue_runtime, "_queue_owner", lambda: owner)
     monkeypatch.setattr(library_queue_runtime, "threading", SimpleNamespace(Thread=thread))
@@ -388,7 +388,7 @@ def test_cache_static_signature_does_not_store_sensitive_strategy_overrides():
 
 
 def test_resolve_effective_backtest_window_clips_requested_end_time(monkeypatch):
-    monkeypatch.setattr(library, "_resolve_latest_backtest_end_time", lambda start_time: "20240228")
+    patch_library(monkeypatch, "_resolve_latest_backtest_end_time", lambda start_time: "20240228")
 
     window = library._resolve_effective_backtest_window(
         {"backtest.start_time": "20240101", "backtest.end_time": "20241231"},

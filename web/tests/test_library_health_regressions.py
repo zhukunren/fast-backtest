@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 import web.library_metadata as metadata
 from strategies.source_policy import find_strategy_dependency_issues
-from tests_support.library_owners import library
+from tests_support.library_owners import library, patch_library
 from tests_support.strategy_inventory import active_web_strategy_names
 from tests_support.web_cache import publish_web_cache_fixture
 from web.server import app
@@ -36,7 +36,7 @@ def test_strategy_library_health_does_not_flag_window_mismatch_as_invalid(tmp_pa
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(health_tool, "LIBRARY_ROOT", library_root)
 
     entries = health_tool.check_strategy_library_health()
@@ -79,7 +79,7 @@ def test_strategy_library_health_rejects_cross_strategy_dependency(tmp_path, mon
     (strategy_dir / "config.ini").write_text(
         "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\n", encoding="utf-8"
     )
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(health_tool, "LIBRARY_ROOT", library_root)
 
     entries = health_tool.check_strategy_library_health()
@@ -124,7 +124,7 @@ def test_catalog_and_health_survive_malformed_config(tmp_path, monkeypatch):
     bad_dir.mkdir(parents=True, exist_ok=True)
     (bad_dir / "config.ini").write_text("[strategy\nmodule = strategy.py\n", encoding="utf-8")
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
 
     catalog = library.get_library_catalog()
     assert {item["name"] for item in catalog["items"]} == {"bad_strategy", "ok_strategy"}
@@ -226,9 +226,9 @@ def test_library_strategy_export_health_and_report_api(tmp_path, monkeypatch):
     )
 
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
-    monkeypatch.setattr(library, "_project_root", project_root)
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "_project_root", project_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
 
     analysis = library.compute_library_strategy_analysis("demo_strategy")
     assert analysis is not None

@@ -24,6 +24,7 @@ from strategies.api import load_strategy
 from strategies.spec import get_strategy_spec
 from tests_support import build_price_frame, stub_tushare_trade_calendar, temporary_env, write_local_market_dataset
 from tests_support.backtest_execution import build_test_context
+from tests_support.local_data import with_synthetic_previous_close
 
 pytestmark = pytest.mark.integration
 
@@ -53,6 +54,7 @@ def test_market_feature_strategy_parallelizes_only_stock_features():
                 }
             )
     frame = pd.DataFrame(rows).sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    frame["pre_close"] = frame.groupby("stock_code", sort=False)["close"].shift(1).fillna(frame["open"])
     panel = PricePanel.from_frame(frame)
     strategy = load_strategy("strategy_library.validated.codex_2021_now_star_chinext_3x2")
     descriptor = LoadedStrategyDescriptor.build(
@@ -111,6 +113,7 @@ def test_native_feature_graph_entrypoint_parallel_equivalence(monkeypatch):
                 }
             )
     frame = pd.DataFrame(rows).sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    frame["pre_close"] = frame.groupby("stock_code", sort=False)["close"].shift(1).fillna(frame["open"])
 
     def fake_read_price_panel(stock_codes_arg, *, start_date, end_date, columns, cfg):
         assert tuple(stock_codes_arg) == stock_codes
@@ -206,6 +209,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
                 }
             )
     frame = pd.DataFrame(rows).sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+    frame["pre_close"] = frame.groupby("stock_code", sort=False)["close"].shift(1).fillna(frame["open"])
 
     def fake_read_price_panel(stock_codes_arg, *, start_date, end_date, columns, cfg):
         assert tuple(stock_codes_arg) == stock_codes
@@ -293,7 +297,7 @@ def _create_large_panel_dataset(sample_dir: Path, n_stocks: int = 50, n_days: in
             close=close.round(4),
             volume=volume.astype(int),
         )
-        price_frames[code] = price_df
+        price_frames[code] = with_synthetic_previous_close(price_df)
 
     write_local_market_dataset(sample_dir, price_frames=price_frames, stock_rows=stock_rows)
     pd.DataFrame({"cal_date": trade_days.strftime("%Y%m%d"), "is_open": 1}).to_csv(

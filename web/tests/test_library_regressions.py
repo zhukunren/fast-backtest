@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.artifacts import ArtifactGenerationError
-from tests_support.library_owners import library
+from tests_support.library_owners import library, patch_library
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from tests_support.web_cache import publish_web_cache_fixture
 from web import library_catalog as library_catalog_module
@@ -437,8 +437,8 @@ def test_compute_derived_metrics_derives_calmar_without_drawdown(tmp_path, monke
         encoding="utf-8",
     )
     publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
 
     metrics = library.compute_derived_metrics("demo_strategy")
 
@@ -466,9 +466,9 @@ def test_compute_derived_metrics_includes_first_point_relative_to_initial_capita
         encoding="utf-8",
     )
     publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(
-        library,
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(
+        monkeypatch,
         "_build_benchmark_curves",
         lambda *args, **kwargs: (_ for _ in ()).throw(AssertionError("derived metrics must not query benchmark data")),
     )
@@ -509,8 +509,8 @@ def test_compute_derived_metrics_zero_volatility_has_explicit_sharpe(tmp_path, m
         encoding="utf-8",
     )
     publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
 
     metrics = library.compute_derived_metrics("demo_strategy")
 
@@ -622,8 +622,8 @@ def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback
             raise FileNotFoundError(f"missing {symbol_code} table")
         return pd.DataFrame({"trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"], "close": [100.0, 105.0, 110.0]})
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "_read_benchmark_daily", fake_read_benchmark_daily)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "_read_benchmark_daily", fake_read_benchmark_daily)
 
     payload = library.get_library_net_value("demo_strategy")
 
@@ -650,8 +650,8 @@ def test_get_library_net_value_can_skip_catalog_enrichment(tmp_path, monkeypatch
     def fail_if_benchmark_is_requested(*args, **kwargs):
         raise AssertionError("catalog net-value reads must not request benchmark curves")
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(library, "_build_benchmark_curves", fail_if_benchmark_is_requested)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "_build_benchmark_curves", fail_if_benchmark_is_requested)
 
     payload = library.get_library_net_value("demo_strategy", include_benchmark=False)
 
@@ -725,7 +725,7 @@ def test_mismatched_strategy_cache_remains_available_to_catalog_and_api(tmp_path
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
 
     catalog = library.get_library_catalog()
     entry = catalog["items"][0]
@@ -769,7 +769,7 @@ def test_cache_with_mismatched_backtest_window_remains_available(tmp_path, monke
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
 
     entry = library.get_library_catalog()["items"][0]
     assert entry["has_cache"] is True
@@ -806,7 +806,7 @@ def test_legacy_cache_without_end_date_remains_available_for_closed_config_windo
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
 
     entry = library.get_library_catalog()["items"][0]
     assert entry["cache_status"] == "valid"
@@ -824,7 +824,7 @@ def test_payload_without_meta_is_ignored_when_config_declares_module(tmp_path, m
         json.dumps({"dates": ["2024-01-02"], "net_value": [1.23]}, ensure_ascii=False), encoding="utf-8"
     )
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
 
     assert library.get_library_catalog()["items"][0]["has_cache"] is False
     assert library.get_library_catalog()["items"][0]["cache_status"] == "missing"
@@ -867,7 +867,7 @@ def test_cache_remains_available_while_strategy_version_changes(tmp_path, monkey
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir)
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
 
     entry = library.get_library_catalog()["items"][0]
     assert entry["cache_status"] == "valid"
@@ -926,7 +926,7 @@ def test_schema1_cache_without_source_fingerprint_remains_readable(tmp_path, mon
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
 
     entry = library.get_library_catalog()["items"][0]
     assert entry["cache_status"] == "valid"
@@ -971,7 +971,7 @@ def test_clean_invalid_library_cache_dry_run_and_apply(tmp_path, monkeypatch):
     )
     publish_web_cache_fixture(strategy_dir, flat_cache_dir=cache_dir, with_cache_config=False)
 
-    monkeypatch.setattr(library, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
     monkeypatch.setattr(clean_cache_tool, "LIBRARY_ROOT", library_root)
 
     dry_run = clean_cache_tool.clean_invalid_library_caches(dry_run=True)

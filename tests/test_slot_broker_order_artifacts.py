@@ -333,7 +333,10 @@ def test_slot_broker_preset_projects_shadow_rejections_to_ledger_csv(
     )
     request = SimpleNamespace(
         engine_spec=SimpleNamespace(
-            engine_id="slot_broker", calculation=CASH_LEDGER, strategy_spec=object(), runtime_config=SimpleNamespace()
+            engine_id="slot_broker",
+            calculation=CASH_LEDGER,
+            strategy_spec=object(),
+            runtime_config=_make_slot_broker_cfg(),
         ),
         decision=DecisionBatch(
             identity=DecisionIdentity(source="test"),

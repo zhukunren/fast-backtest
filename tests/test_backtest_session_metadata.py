@@ -100,15 +100,27 @@ def test_session_projects_observations_before_optional_artifacts(monkeypatch, mo
 
     import pandas as pd
 
+    from backtest.engines.contracts import resolve_execution
     from backtest.result import RunDiagnostics
-    from tests_support.run_result_factory import assess_result, ledger_execution
+    from tests_support.run_result_factory import assess_result, target_weight_execution
 
-    execution = ledger_execution(fills_df=pd.DataFrame({"stock_code": ["AAA.SZ"], "commission": [2.0]}))
-    result = curve_result(execution=execution) if mode == "curve" else assess_result(execution=execution)
+    execution = target_weight_execution(
+        fills_df=pd.DataFrame({"stock_code": ["AAA.SZ"], "commission": [2.0]}),
+        targets_df=pd.DataFrame(),
+        intents_df=pd.DataFrame(),
+        positions_df=pd.DataFrame(),
+    )
+    result = (
+        curve_result(execution=execution, engine_id="target_weight")
+        if mode == "curve"
+        else assess_result(execution=execution, engine_id="target_weight")
+    )
     result = replace(result, diagnostics=RunDiagnostics(values={"engine": "test"}))
     ctx = SimpleNamespace(
         prepared=SimpleNamespace(
-            artifact_policy=SimpleNamespace(writes_outputs=writes_outputs), strategy_descriptor=None
+            artifact_policy=SimpleNamespace(writes_outputs=writes_outputs),
+            strategy_descriptor=None,
+            execution=resolve_execution("target_weight", mode),
         ),
         cfg=SimpleNamespace(run=SimpleNamespace(profile_timing=False)),
         run_id=result.identity.run_id,

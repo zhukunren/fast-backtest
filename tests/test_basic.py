@@ -42,6 +42,8 @@ def _prepare_sample_data(sample_dir: Path) -> None:
         close=close.round(4),
         volume=volume.astype(int),
     )
+    price_df = price_df.sort_values("trade_date", kind="mergesort")
+    price_df["pre_close"] = price_df["close"].shift(1).fillna(price_df["open"])
     write_local_market_dataset(
         sample_dir,
         price_frames={stock_code: price_df},
@@ -51,10 +53,8 @@ def _prepare_sample_data(sample_dir: Path) -> None:
 
 @lru_cache(maxsize=1)
 def _get_sample_dir() -> Path:
-    sample_dir = Path(tempfile.gettempdir()) / "backtest_test_basic_sample"
-    sample_dir.mkdir(parents=True, exist_ok=True)
-    if not ((sample_dir / "stock_basic.csv").is_file() and (sample_dir / "prices" / "300001.SZ.csv").is_file()):
-        _prepare_sample_data(sample_dir)
+    sample_dir = Path(tempfile.mkdtemp(prefix="backtest_test_basic_sample_"))
+    _prepare_sample_data(sample_dir)
     return sample_dir
 
 

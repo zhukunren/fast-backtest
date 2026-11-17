@@ -146,11 +146,18 @@ def _run_environment_probe(probe_file: Path, output_path: Path) -> dict[str, obj
 def _run_failed_close_probe(
     probe_file: Path, output_path: Path, *, ci: bool
 ) -> tuple[subprocess.CompletedProcess[str], dict[str, str]]:
+    probe_temp = output_path.parent / "probe-temp"
+    probe_temp.mkdir(exist_ok=True)
     completed = subprocess.run(
         [sys.executable, "-m", "pytest", "-q", str(probe_file)],
         cwd=str(ROOT),
         env=_subprocess_env(
-            CI="true" if ci else "false", PYTEST_DISABLE_PLUGIN_AUTOLOAD="1", WP02_TEMP_PROBE_OUT=str(output_path)
+            CI="true" if ci else "false",
+            PYTEST_DISABLE_PLUGIN_AUTOLOAD="1",
+            WP02_TEMP_PROBE_OUT=str(output_path),
+            TMP=str(probe_temp),
+            TEMP=str(probe_temp),
+            TMPDIR=str(probe_temp),
         ),
         capture_output=True,
         text=True,
@@ -385,7 +392,7 @@ def test_teardown_delete_failure_warns_locally_and_fails_in_ci(tmp_path: Path, r
         assert "warning" in local_output.casefold()
         assert "PermissionError" in local_output
 
-        cleanup_stale_entries(DEFAULT_TEMP_ROOT, strict=True)
+        cleanup_stale_entries(tmp_path / "probe-temp" / "jshs" / "_pytest_tmp", strict=True)
         assert all(not path.exists() for path in leftover_paths)
         leftover_paths.clear()
 
@@ -397,6 +404,6 @@ def test_teardown_delete_failure_warns_locally_and_fails_in_ci(tmp_path: Path, r
         assert str(ci_run.absolute()) in ci_output
         assert "PermissionError" in ci_output
     finally:
-        cleanup_stale_entries(DEFAULT_TEMP_ROOT, strict=True)
+        cleanup_stale_entries(tmp_path / "probe-temp" / "jshs" / "_pytest_tmp", strict=True)
 
     assert all(not path.exists() for path in leftover_paths)

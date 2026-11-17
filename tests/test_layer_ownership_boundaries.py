@@ -224,12 +224,16 @@ def test_run_protocol_public_entrypoints_stay_stable() -> None:
         "build_compiled_plan": ("ctx", "meta"),
         "build_research_audit": ("ctx", "meta", "result"),
         "build_robustness_report": ("ctx", "result"),
-        "write_artifact_manifest": ("ctx", "paths"),
+        "write_artifact_manifest": ("ctx", "paths", "require_complete"),
         "write_completed_run_protocol_artifacts": ("ctx", "meta", "result"),
     }
     for name, parameter_names in expected_parameters.items():
         signature = inspect.signature(getattr(run_protocol_artifacts, name))
         assert tuple(signature.parameters) == parameter_names
+
+    complete = inspect.signature(run_protocol_artifacts.write_artifact_manifest).parameters["require_complete"]
+    assert complete.kind is inspect.Parameter.KEYWORD_ONLY
+    assert complete.default is False
 
     assert run_protocol_artifacts.__all__ == [
         "RUN_PROTOCOL_SCHEMA_VERSION",

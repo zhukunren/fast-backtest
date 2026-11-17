@@ -33,7 +33,7 @@ backtest/                # V1 回测域：panel、显式 single、批量、TopN�
 backtest/orchestration/  # run mode 路由、信号 pipeline、engine composition root
 backtest/panel_native/   # sealed panel、位置索引、只读列、选择与行情查询
 backtest/decisions/      # DecisionBatch / TargetWeightDecision
-backtest/engines/        # legacy / slot / slot_broker / broker / fixed_rebalance presets
+backtest/engines/        # legacy / slot / slot_broker / broker / fixed_rebalance / target_weight presets
 backtest/result/         # schema-v2 RunResult 与显式 execution artifacts
 backtest/artifacts/      # artifact catalog、immutable generation writer/reader
 backtest/metrics/        # 交易、权益曲线和指标计算
