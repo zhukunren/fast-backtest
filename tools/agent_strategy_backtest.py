@@ -9,6 +9,7 @@ future agent workflows without introducing another backtest implementation.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import sys
@@ -110,17 +111,67 @@ def _json_safe(value: Any) -> Any:
     return value
 
 
+def summary_execution(payload: Mapping[str, Any]):
+    """Adapt persisted summaries at the tool boundary, outside pure validity rules."""
+    from backtest.engines.contracts import ResolvedExecution, resolve_execution
+    from core.exceptions import DataValidationError
+
+    try:
+        profile = payload.get("execution_profile")
+        if isinstance(profile, Mapping):
+            return ResolvedExecution.from_dict(profile)
+        if payload.get("status") != "completed":
+            return None
+        contract = payload.get("execution_contract") or {}
+        return resolve_execution(contract.get("portfolio.engine", "legacy"), contract.get("run.run_mode", "curve"))
+    except (DataValidationError, TypeError, ValueError):
+        return None
+
+
 def _write_json(path: Path, payload: Mapping[str, Any]) -> Path:
     if path.name == "summary.json" and isinstance(payload, dict):
         from strategies.authoring.run_validity import attach_run_validity
 
-        attach_run_validity(payload)
+        attach_run_validity(payload, resolved_execution=summary_execution(payload))
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(_json_safe(dict(payload)), ensure_ascii=True, indent=2, sort_keys=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     os.replace(str(tmp), str(path))
     return path
+
+
+def _preserve_strategy_source(path: Path, output_dir: Path) -> dict[str, Any]:
+    """Preserve exact attempted bytes, including invalid candidates, by content."""
+    if not path.is_file():
+        record: dict[str, Any] = {"status": "missing", "original_path": str(path), "sha256": ""}
+        _write_json(output_dir / "source_snapshot.json", record)
+        return record
+    source = path.read_bytes()
+    digest = hashlib.sha256(source).hexdigest()
+    directory = output_dir / "strategy_source"
+    directory.mkdir(parents=True, exist_ok=True)
+    if directory.is_symlink() or getattr(directory, "is_junction", lambda: False)():
+        raise ValueError("strategy source snapshot directory must not be a link")
+    snapshot = directory / f"{digest}.py"
+    if snapshot.is_symlink():
+        raise ValueError("strategy source snapshot must not be a link")
+    if snapshot.exists():
+        if snapshot.read_bytes() != source:
+            raise ValueError("existing strategy source snapshot failed its content identity")
+    else:
+        temporary = snapshot.with_suffix(".py.tmp")
+        temporary.write_bytes(source)
+        os.replace(temporary, snapshot)
+    record = {
+        "status": "saved",
+        "original_path": str(path),
+        "path": str(snapshot),
+        "sha256": digest,
+        "size_bytes": len(source),
+    }
+    _write_json(output_dir / "source_snapshot.json", record)
+    return record
 
 
 def _is_sensitive_key(key: str) -> bool:
@@ -170,12 +221,27 @@ _TARGET_WEIGHT_EXECUTION_OVERRIDES: dict[str, Any] = {
 }
 
 
-def target_weight_execution_overrides(*, run_mode: str, overrides: Mapping[str, Any] | None = None) -> dict[str, Any]:
+def target_weight_execution_overrides(
+    *, run_mode: str, overrides: Mapping[str, Any] | None = None, engine_id: str = "target_weight", execution=None
+) -> dict[str, Any]:
     """Merge a supported dynamic execution contract without silent conflicts."""
+    from backtest.engines.contracts import resolve_execution
+
     mode = str(run_mode or "").strip().casefold()
     if mode not in {"curve", "assess"}:
         raise ValueError(f"target_weight run_mode must be curve or assess: {run_mode!r}")
-    expected_overrides = {**_TARGET_WEIGHT_EXECUTION_OVERRIDES, "run.run_mode": mode}
+    execution = resolve_execution(engine_id, mode) if execution is None else execution
+    if (
+        not execution.uses_strategy_weights
+        or mode != execution.run_mode
+        or str(engine_id).strip().casefold() != execution.engine_id
+    ):
+        raise ValueError("target-weight execution requires a strategy-owned target-weight engine")
+    expected_overrides = {
+        **_TARGET_WEIGHT_EXECUTION_OVERRIDES,
+        "portfolio.engine": execution.engine_id,
+        "run.run_mode": mode,
+    }
     supplied = dict(overrides or {})
     conflicts = sorted(
         (key for key, expected in expected_overrides.items() if key in supplied and supplied[key] != expected),
@@ -388,9 +454,8 @@ def _load_runtime_host():
     return get_runtime_host()
 
 
-def _dynamic_execution_artifact_policy(overrides: Mapping[str, Any]) -> str | None:
-    engine = str(overrides.get("portfolio.engine", "") or "").strip().casefold()
-    return "full" if engine == "target_weight" else None
+def _dynamic_execution_artifact_policy(execution) -> str | None:
+    return "full" if execution.uses_strategy_weights else None
 
 
 def _metrics_from_result(result: RunResult | None) -> dict[str, Any]:
@@ -549,7 +614,14 @@ def _execution_contract_from_context(ctx: Any) -> dict[str, Any]:
         ),
         "backtest": ("exclude_bj", "exclude_st", "default_stock_code"),
         "transaction_cost": ("enable",),
-        "trade_constraints": ("enable_volume_limit",),
+        "trade_constraints": (
+            "enable_volume_limit",
+            "enable_limit",
+            "limit_up_pct",
+            "limit_down_pct",
+            "limit_buffer_pct",
+            "require_pre_close",
+        ),
         "fixed_rebalance": (
             "target_weights",
             "symbol_type",
@@ -571,14 +643,19 @@ def _execution_contract_from_context(ctx: Any) -> dict[str, Any]:
     }
 
 
-def _fixed_allocation_contract(result: Any, *, strict: bool) -> dict[str, Any]:
+def _fixed_allocation_contract(result: Any, *, strict: bool, execution) -> dict[str, Any]:
     """Validate the configuration decision consumed by the fixed allocation engine."""
     from backtest.result import CurvePayload, RebalanceExecutionArtifacts
     from strategies.api import validate_target_weights
 
     try:
         payload = result.payload
-        if strict or not isinstance(payload, CurvePayload) or payload.engine_id != "fixed_rebalance":
+        if (
+            strict
+            or not isinstance(payload, CurvePayload)
+            or not execution.uses_config_weights
+            or payload.engine_id != execution.engine_id
+        ):
             raise ValueError("fixed allocation requires curve; promotion requires a strategy descriptor")
         if not isinstance(payload.execution, RebalanceExecutionArtifacts):
             raise ValueError("fixed allocation execution artifacts are unavailable")
@@ -876,17 +953,22 @@ def _run_agent_strategy_backtest_once(
     min_slots: tuple[int, int] | None = None,
     stock_code_list: Sequence[str] | None = None,
     prepared_strategy_descriptor: object | None = None,
+    resolved_execution=None,
+    engine_catalog=None,
 ) -> dict[str, Any]:
     import re
+
+    from backtest.engines.contracts import engine_definition, resolve_execution
 
     panel_debug_stock = str(panel_debug_stock or "").strip().upper()
     if panel_debug_stock:
         if not re.fullmatch(r"\d{6}\.(SH|SZ)", panel_debug_stock):
             raise ValueError("panel_debug_stock requires a six-digit .SH/.SZ stock code")
         extra_overrides = dict(extra_overrides or {})
-        if (
-            extra_overrides.get("run.run_mode", "curve") == "single"
-            or extra_overrides.get("portfolio.engine") == "fixed_rebalance"
+        if extra_overrides.get("run.run_mode", "curve") == "single" or (
+            resolved_execution.uses_config_weights
+            if resolved_execution is not None
+            else engine_definition(extra_overrides.get("portfolio.engine")).uses_config_weights
         ):
             raise ValueError("panel_debug_stock requires a panel strategy in curve/assess mode")
         extra_overrides["run.panel_debug_stock"] = panel_debug_stock
@@ -1027,14 +1109,25 @@ def _run_agent_strategy_backtest_once(
         from config import apply_config_overrides
 
         cfg = apply_config_overrides(get_config(reload=True), overrides)
+        if resolved_execution is None:
+            resolved_execution = (
+                engine_catalog.resolve(cfg.portfolio.engine, cfg.run.run_mode)
+                if engine_catalog is not None
+                else resolve_execution(cfg.portfolio.engine, cfg.run.run_mode)
+            )
         request = SessionRequest.from_config(
             cfg,
             stock_code_list=stock_code_list,
             descriptor=prepared_strategy_descriptor,
-            artifact_policy=_dynamic_execution_artifact_policy(overrides) or "none",
+            artifact_policy=_dynamic_execution_artifact_policy(resolved_execution) or "none",
+            execution=resolved_execution,
         )
         outcome = run_backtest_session(
-            request, raw_print=lambda *args, **kwargs: None, print_summary=False, runtime_host=_load_runtime_host()
+            request,
+            raw_print=lambda *args, **kwargs: None,
+            print_summary=False,
+            runtime_host=_load_runtime_host(),
+            **({"engine_catalog": engine_catalog} if engine_catalog is not None else {}),
         )
     except Exception as exc:
         failure = _runtime_failure_details(_latest_runtime_meta(out_dir), fallback=exc)
@@ -1063,8 +1156,8 @@ def _run_agent_strategy_backtest_once(
     promotion_mode = static_check_profile == PROMOTION_STATIC_CHECK_PROFILE
     contract_check = _contract_check_from_descriptor(descriptor, strict=bool(promotion_mode))
     execution_contract = _execution_contract_from_context(ctx)
-    if execution_contract.get("portfolio.engine") == "fixed_rebalance":
-        contract_check = _fixed_allocation_contract(result, strict=bool(promotion_mode))
+    if resolved_execution is not None and resolved_execution.uses_config_weights:
+        contract_check = _fixed_allocation_contract(result, strict=bool(promotion_mode), execution=resolved_execution)
     runtime_meta = _runtime_meta_from_ctx(ctx)
     runtime_protocol = _runtime_protocol_from_meta(runtime_meta)
     objective = evaluate_objective(
@@ -1133,6 +1226,7 @@ def _run_agent_strategy_backtest_once(
         "strategy_spec": strategy_spec,
         "contract_check": contract_check,
         "execution_contract": execution_contract,
+        "execution_profile": ctx.execution.to_dict() if getattr(ctx, "execution", None) is not None else None,
         "diagnostics_summary": iteration_diagnostics,
         "portfolio_construction": _json_safe(descriptor.advanced.portfolio_construction.to_dict())
         if descriptor is not None and hasattr(descriptor, "advanced")
@@ -1200,6 +1294,8 @@ def run_agent_strategy_backtest(
     candidate_id: str = "",
     campaign_db: str | Path | None = None,
     prepared_strategy_descriptor: object | None = None,
+    resolved_execution=None,
+    engine_catalog=None,
 ) -> dict[str, Any]:
     static_check_profile = _resolve_static_check_profile(
         skip_static_check=bool(skip_static_check), promotion_check=bool(promotion_check)
@@ -1211,11 +1307,14 @@ def run_agent_strategy_backtest(
         db_path = ROOT / db_path
     module, path = _resolve_prepared_target(module_or_path, prepared_strategy_descriptor)
     effective_output_dir = (Path(output_dir) if output_dir is not None else default_output_dir(module)).resolve()
+    source_snapshot: dict[str, Any] = {}
 
-    def _campaign_precheck_failure(reason: str) -> dict[str, Any]:
+    def _campaign_precheck_failure(
+        reason: str, *, status: str = "campaign_precheck_failed", stage: str = "campaign"
+    ) -> dict[str, Any]:
         effective_output_dir.mkdir(parents=True, exist_ok=True)
         stages = _initial_stage_status()
-        stages["precheck"] = {"status": "fail", "failure_stage": "campaign"}
+        stages["precheck"] = {"status": "fail", "failure_stage": stage}
         static_check = _not_run_static_check(static_check_profile)
         request = {
             "module": module,
@@ -1223,26 +1322,27 @@ def run_agent_strategy_backtest(
             "campaign_id": campaign_id,
             "candidate_id": candidate_id,
             "static_check_profile": static_check_profile,
+            "source_snapshot": source_snapshot,
         }
         _write_json(effective_output_dir / "static_check.json", static_check)
         _write_json(effective_output_dir / "request.json", request)
         return _finish_failure(
-            status="campaign_precheck_failed",
+            status=status,
             reason=reason,
             module=module,
             path=path,
             output_dir=effective_output_dir,
             static_check=static_check,
             request=request,
-            failure_stage="campaign",
+            failure_stage=stage,
             stages=stages,
         )
 
-    source_hash = ""
-    if path.is_file():
-        from core.research_identity import sha256_file
-
-        source_hash = sha256_file(path)
+    try:
+        source_snapshot = _preserve_strategy_source(path, effective_output_dir)
+    except (OSError, ValueError) as exc:
+        return _campaign_precheck_failure(str(exc), status="source_snapshot_failed", stage="source_snapshot")
+    source_hash = str(source_snapshot.get("sha256") or "")
     if campaign_id:
         if not candidate_id:
             return _campaign_precheck_failure("candidate_id is required when campaign_id is set")
@@ -1276,8 +1376,38 @@ def run_agent_strategy_backtest(
         min_slots=min_slots,
         stock_code_list=stock_code_list,
         prepared_strategy_descriptor=prepared_strategy_descriptor,
+        resolved_execution=resolved_execution,
+        engine_catalog=engine_catalog,
     )
     payload["identity"] = {"strategy_source_sha256": source_hash, "strategy_module": module}
+    payload["source_snapshot"] = source_snapshot
+    if source_hash:
+        try:
+            unchanged = hashlib.sha256(path.read_bytes()).hexdigest() == source_hash
+        except OSError:
+            unchanged = False
+        source_snapshot["matches_original_after_run"] = unchanged
+        try:
+            snapshot_intact = hashlib.sha256(Path(source_snapshot["path"]).read_bytes()).hexdigest() == source_hash
+        except OSError:
+            snapshot_intact = False
+        source_snapshot["matches_saved_content_after_run"] = snapshot_intact
+        payload.setdefault("artifacts", {})["strategy_source_path"] = source_snapshot["path"]
+        if not unchanged or not snapshot_intact:
+            payload.setdefault("stages", {})["source_identity"] = {
+                "status": "fail",
+                "reason": "source_changed_during_run",
+            }
+            _write_json(effective_output_dir / "execution_stages.json", payload["stages"])
+            payload.update(
+                ok=False,
+                status="source_changed_during_run",
+                reason="strategy source or its snapshot changed during execution; preserved snapshot cannot certify this result",
+                failure_stage="source_identity",
+                failure_code="source_changed_during_run",
+                promotion_ready=False,
+            )
+        _write_json(effective_output_dir / "source_snapshot.json", source_snapshot)
     payload["research_governance"] = {
         "role": "discovery",
         "campaign_id": campaign_id,
@@ -1373,6 +1503,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument("--candidate-id", default="", help="Candidate id, immutable within the campaign.")
     parser.add_argument("--campaign-db", default="", help="Optional campaign SQLite path.")
     parser.add_argument("--json-out", default="", help="Optional copy of summary JSON.")
+    parser.add_argument("--execution-profile-json", default="", help=argparse.SUPPRESS)
     return parser
 
 
@@ -1382,6 +1513,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         args = parser.parse_args(list(argv) if argv is not None else None)
         extra_overrides = parse_override_items(list(args.override or []))
+        resolved_execution = None
+        if args.execution_profile_json:
+            from backtest.engines.contracts import ResolvedExecution
+            from backtest.engines.registry import default_engine_catalog
+
+            resolved_execution = ResolvedExecution.from_dict(json.loads(args.execution_profile_json))
+            default_engine_catalog().validate_execution(resolved_execution, engine_id=resolved_execution.engine_id)
         if bool(args.target_weight_curve):
             extra_overrides = target_weight_curve_overrides(extra_overrides)
         elif bool(args.target_weight_assess):
@@ -1409,6 +1547,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 campaign_id=str(args.campaign_id or "").strip(),
                 candidate_id=str(args.candidate_id or "").strip(),
                 campaign_db=(Path(args.campaign_db) if str(args.campaign_db).strip() else None),
+                resolved_execution=resolved_execution,
             )
     except Exception as exc:
         payload = {"ok": False, "status": "argument_failed", "reason": str(exc)}

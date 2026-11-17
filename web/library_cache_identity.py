@@ -128,7 +128,10 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
         fixed_rebalance[key] = value
     if fixed_rebalance:
         static["fixed_rebalance"] = fixed_rebalance
-    if static["portfolio"]["engine"].casefold() == "target_weight":
+    from backtest.engines.contracts import ENGINE_DEFINITIONS
+
+    definition = ENGINE_DEFINITIONS.get(static["portfolio"]["engine"].casefold())
+    if definition is not None and definition.uses_strategy_weights:
         static["target_weight"] = {
             "execution": {
                 "signal_available_at": str(strat_cfg.get("run.signal_available_at") or "").strip(),

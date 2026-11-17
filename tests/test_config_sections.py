@@ -409,6 +409,17 @@ def test_build_trade_constraints_honors_env_override_for_next_bar(monkeypatch) -
     assert cfg.require_next_bar is False
 
 
+def test_execution_limits_default_to_real_bands_without_research_buffer(monkeypatch) -> None:
+    for key in ("TC_LIMIT_UP_PCT", "TC_LIMIT_DOWN_PCT", "TC_LIMIT_BUFFER_PCT", "TC_REQUIRE_PRE_CLOSE"):
+        monkeypatch.delenv(key, raising=False)
+    cfg = build_trade_constraints(_parser({"trade_constraints": {}}))
+    assert (cfg.limit_up_pct, cfg.limit_down_pct, cfg.limit_buffer_pct, cfg.require_pre_close) == (0.1, 0.1, 0.0, True)
+    monkeypatch.setenv("TC_LIMIT_BUFFER_PCT", "0.002")
+    monkeypatch.setenv("TC_REQUIRE_PRE_CLOSE", "0")
+    cfg = build_trade_constraints(_parser({"trade_constraints": {}}))
+    assert cfg.limit_buffer_pct == 0.002 and cfg.require_pre_close is False
+
+
 def test_build_transaction_cost_honors_env_override(monkeypatch) -> None:
     monkeypatch.setenv("TC_COMMISSION_RATE", "0.0008")
     monkeypatch.setenv("TC_INCLUDE_SELL_COMMISSION", "0")

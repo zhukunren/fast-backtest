@@ -390,6 +390,10 @@ def test_signal_close_rotation_never_uses_previous_security_close(engine, suppli
     if supplied_previous_close is not None:
         frame["pre_close"] = [10.0, 10.0, supplied_previous_close, 100.0]
     cfg = _cfg(engine)
+    # This case specifically exercises the explicit legacy approximation and
+    # still forbids borrowing another security's preceding close.
+    if supplied_previous_close is None:
+        cfg = replace(cfg, trade_constraints=replace(cfg.trade_constraints, require_pre_close=False))
     policy = ExecutionPolicy("signal_close", "signal_close", False, False)
     if engine == "legacy":
         result = build_position_and_returns_close_result(frame, execution_policy=policy, cfg=cfg)

@@ -40,6 +40,15 @@ python tools/codex_strategy.py contract --start-time <yyyymmdd> --end-time <yyyy
 能力详情的 `example` 返回同源完整参考代码、输入要求、示例类型及是否匹配当前执行形状。
 查询、scaffold、独立 draft check 都不是普通修改的必做前置步骤；当前可定向阅读框架源码。
 
+`contract` 的 `task_brief` 汇总固定目标、实际输入覆盖和所需 hooks；本地查询还返回带
+`<strategy_module>` 占位的 `local_argv_template`，填入策略模块后沿用全部固定选项。
+查询时可传 `--min-return`、`--max-drawdown`、`--min-win-rate`，不要在后续回测中改变目标。
+完整接线仍使用同一响应的 `example`，无需新增一套作者接口。
+
+用户明确要求参数扫描时，使用 [Strategy Lab 批量作者合同](../../projects/strategy_lab/AUTHORING.md)
+的同源码参数批测：声明真正影响特征的参数，复用相同输入和特征参数的计算；信号和账户仍独立。
+先与不复用路径核对金融结果，再测量端到端时间。普通单策略迭代不增加批次前置步骤。
+
 能力选择不设指标族、排名方向、变换或择时方法的默认优先级。市场信息可用于资格、排序或支持的目标，
 不必变成统一买入开关；简单策略也可以充分利用所需能力。策略说明保持简短，不额外建立候选池、
 强制迭代日志或对照实验。campaign、promotion、sealed validation 仅在用户明确要求时进入。

@@ -144,14 +144,11 @@ class ToolJobs:
             self.changed.set()
 
     def _backtest(self, directory, task):
-        from web.backtest_queue import WebWorkerSettings
-
+        settings = self.runtime.worker_settings
+        if settings is None:
+            raise ValueError("research jobs require admitted worker settings")
         result = self.runtime.backtest(
-            directory / "candidate.py",
-            directory,
-            task["request"],
-            self._worker_lease(),
-            WebWorkerSettings.from_environment(),
+            directory / "candidate.py", directory, task["request"], self._worker_lease(), settings
         )
         valid = valid_backtest(result, task["request"])
         return {

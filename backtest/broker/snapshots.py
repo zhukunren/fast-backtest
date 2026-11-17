@@ -21,10 +21,12 @@ def _finite_at(values: np.ndarray | None, idx: int) -> float | None:
     return value if math.isfinite(value) else None
 
 
-def _execution_pre_close(meta: dict[str, Any], idx: int) -> float | None:
+def _execution_pre_close(meta: dict[str, Any], idx: int, *, constraints: object = None) -> float | None:
     supplied = _finite_at(meta.get("pre_close"), idx)
     if supplied is not None and supplied > 0:
         return supplied
+    if bool(getattr(constraints, "require_pre_close", False)):
+        return None
     fallback = _finite_at(meta.get("close"), idx - 1)
     return fallback if fallback is not None and fallback > 0 else None
 
@@ -54,7 +56,11 @@ def build_current_quote_validity(
 
 
 def build_execution_state(
-    price_meta: dict[str, dict[str, Any]], *, codes: list[str] | tuple[str, ...], date_np: np.datetime64
+    price_meta: dict[str, dict[str, Any]],
+    *,
+    codes: list[str] | tuple[str, ...],
+    date_np: np.datetime64,
+    constraints: object = None,
 ) -> dict[str, dict[str, Any]]:
     """Return the raw bar fields required to validate a synthetic risk fill."""
     states: dict[str, dict[str, Any]] = {}
@@ -77,7 +83,9 @@ def build_execution_state(
             "low": _finite_at(meta.get("low"), idx),
             "execution_close": _finite_at(meta.get("close"), idx),
             "volume": _finite_at(meta.get("volume"), idx),
-            "pre_close": _execution_pre_close(meta, idx),
+            "pre_close": _execution_pre_close(meta, idx, constraints=constraints),
+            "up_limit": _finite_at(meta.get("up_limit"), idx),
+            "down_limit": _finite_at(meta.get("down_limit"), idx),
             "stock_name": stock_name,
         }
     return states

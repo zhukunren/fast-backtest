@@ -50,7 +50,12 @@ class Capability:
     recipe: str = ""
 
     def to_payload(
-        self, *, runtime_id: str | None = None, portfolio_engine: str | None = None, run_mode: str | None = None
+        self,
+        *,
+        runtime_id: str | None = None,
+        portfolio_engine: str | None = None,
+        run_mode: str | None = None,
+        execution=None,
     ) -> dict[str, Any]:
         recipes = sorted({item for item in (self.recipe, COMMON_FAILURES_RECIPE) if item}, key=str.casefold)
         payload = {
@@ -80,7 +85,7 @@ class Capability:
         }
         if runtime_id:
             payload["runtime"] = _runtime_availability(
-                self, runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode
+                self, runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode, execution=execution
             )
         return payload
 
@@ -425,16 +430,26 @@ _PROFILE_DEFAULTS = {
 
 
 def _runtime_availability(
-    capability: Capability, runtime_id: str, *, portfolio_engine: str | None = None, run_mode: str | None = None
+    capability: Capability,
+    runtime_id: str,
+    *,
+    portfolio_engine: str | None = None,
+    run_mode: str | None = None,
+    execution=None,
 ) -> dict[str, Any]:
-    runtime = standard_runtime_payload(runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode)
+    runtime = standard_runtime_payload(
+        runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode, execution=execution
+    )
+    fixed = execution is not None and execution.uses_config_weights
+    dynamic = execution is not None and execution.uses_strategy_weights
+    mode = execution.run_mode if execution is not None else run_mode
     supported = set(runtime["supported_capabilities"])
     missing = sorted(set(capability.required_runtime_capabilities) - supported, key=str.casefold)
-    if capability.requires_full_panel and (run_mode == "single" or portfolio_engine == "fixed_rebalance"):
+    if capability.requires_full_panel and (mode == "single" or fixed):
         missing = sorted({*missing, "panel_feature_stage"}, key=str.casefold)
-    if portfolio_engine == "target_weight" and capability.capability_id in TARGET_WEIGHT_INCOMPATIBLE:
+    if dynamic and capability.capability_id in TARGET_WEIGHT_INCOMPATIBLE:
         missing = sorted({*missing, "signal_strategy_engine"}, key=str.casefold)
-    if portfolio_engine == "fixed_rebalance" and capability.capability_id in {
+    if fixed and capability.capability_id in {
         "time_series_rules",
         "panel_signals",
         "index_timing",
@@ -444,7 +459,7 @@ def _runtime_availability(
         "drawdown_risk",
     }:
         missing = sorted({*missing, "strategy_hook_stage"}, key=str.casefold)
-    if run_mode == "single" and capability.capability_id == "panel_signals":
+    if mode == "single" and capability.capability_id == "panel_signals":
         missing = sorted({*missing, "panel_signal_stage"}, key=str.casefold)
     status = "available" if not missing else "unavailable"
     reason = (
@@ -484,6 +499,7 @@ def capability_payload(
     runtime_id: str | None = None,
     portfolio_engine: str | None = None,
     run_mode: str | None = None,
+    execution=None,
 ) -> dict[str, Any]:
     """Return a JSON-serializable registry payload or one capability record."""
     if capability_id is None:
@@ -494,13 +510,15 @@ def capability_payload(
                 profile: {"default_capabilities": list(_PROFILE_DEFAULTS[profile])} for profile in SUPPORTED_PROFILES
             },
             "capabilities": [
-                _REGISTRY[item].to_payload(runtime_id=runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode)
+                _REGISTRY[item].to_payload(
+                    runtime_id=runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode, execution=execution
+                )
                 for item in list_capabilities()
             ],
         }
         if runtime_id:
             payload["runtime"] = standard_runtime_payload(
-                runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode
+                runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode, execution=execution
             )
         return payload
 
@@ -508,7 +526,9 @@ def capability_payload(
     capability = _REGISTRY.get(normalized)
     if capability is None:
         raise ValueError(f"Unknown strategy capability: {capability_id!r}")
-    payload = capability.to_payload(runtime_id=runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode)
+    payload = capability.to_payload(
+        runtime_id=runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode, execution=execution
+    )
     payload["registry_version"] = REGISTRY_VERSION
     return payload
 
@@ -519,11 +539,16 @@ def unavailable_runtime_capabilities(
     runtime_id: str = STANDARD_RUNTIME_ID,
     portfolio_engine: str | None = None,
     run_mode: str | None = None,
+    execution=None,
 ) -> dict[str, tuple[str, ...]]:
     unavailable: dict[str, tuple[str, ...]] = {}
     for capability_id in _requested_ids(capability_ids):
         availability = _runtime_availability(
-            _REGISTRY[capability_id], runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode
+            _REGISTRY[capability_id],
+            runtime_id,
+            portfolio_engine=portfolio_engine,
+            run_mode=run_mode,
+            execution=execution,
         )
         missing = tuple(availability["missing_capabilities"])
         if missing:

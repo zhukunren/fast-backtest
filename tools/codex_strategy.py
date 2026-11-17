@@ -40,7 +40,7 @@ _COMMAND_HELP = {
     "check": "Inspect a draft or run promotion checks against repository source.",
     "compile": "Compile one strategy plan and explain its runtime stages.",
 }
-_BACKTEST_ARTIFACT_NAMES = ("summary.json", "static_check.json", "execution_stages.json")
+_BACKTEST_ARTIFACT_NAMES = ("summary.json", "static_check.json", "execution_stages.json", "source_snapshot.json")
 _ArtifactState = tuple[bool, int | None, bytes | None]
 
 
@@ -189,8 +189,9 @@ def _campaign_db_write_paths(args: list[str]) -> list[Path]:
 def _write_json_artifact(path: Path, payload: dict[str, object]) -> None:
     if path.name == "summary.json":
         from strategies.authoring.run_validity import attach_run_validity
+        from tools.agent_strategy_backtest import summary_execution
 
-        attach_run_validity(payload)
+        attach_run_validity(payload, resolved_execution=summary_execution(payload))
     path.parent.mkdir(parents=True, exist_ok=True)
     text = json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True)
     tmp = path.with_suffix(path.suffix + ".tmp")
@@ -253,6 +254,9 @@ def _ensure_backtest_worker_failure_artifacts(
         _write_json_artifact(output_root / "execution_stages.json", stages)
     if preserve_updated_summary and summary_updated:
         return
+    snapshot = {}
+    if _artifact_updated(output_root, "source_snapshot.json", artifacts_before):
+        snapshot = json.loads((output_root / "source_snapshot.json").read_text(encoding="utf-8"))
     _write_json_artifact(
         summary_path,
         {
@@ -267,6 +271,7 @@ def _ensure_backtest_worker_failure_artifacts(
             "output_dir": str(output_root),
             "promotion_ready": False,
             "stages": stages,
+            "source_snapshot": snapshot,
         },
     )
 
@@ -281,6 +286,24 @@ def _run_worker(*, entrypoint: str, args: list[str], output_root: Path, timeout_
     }.get(entrypoint)
     if entrypoint_path is None:
         raise ValueError(f"Unsupported Codex strategy entrypoint: {entrypoint}")
+    if entrypoint == "backtest":
+        from tools.agent_strategy_backtest import _preserve_strategy_source
+
+        target = _option_value(args, "--module")
+        candidate = Path(target) if target.endswith(".py") else Path(target.replace(".", "/") + ".py")
+        candidate = (candidate if candidate.is_absolute() else ROOT / candidate).resolve()
+        if target and candidate.is_relative_to(ROOT.resolve()):
+            try:
+                _preserve_strategy_source(candidate, output_root)
+            except (OSError, ValueError) as exc:
+                _ensure_backtest_worker_failure_artifacts(
+                    output_root,
+                    artifacts_before=artifacts_before,
+                    status="source_snapshot_failed",
+                    reason=str(exc),
+                    exit_code=1,
+                )
+                return 1
     command = [sys.executable, "-I", str(entrypoint_path), *args]
     creationflags = int(getattr(subprocess, "CREATE_NO_WINDOW", 0))
     try:
@@ -539,6 +562,10 @@ def _capabilities_command(args: list[str]) -> int:
     if run_mode:
         payload_kwargs["run_mode"] = run_mode
     try:
+        if portfolio_engine or run_mode:
+            from backtest.engines.contracts import resolve_execution
+
+            payload_kwargs["execution"] = resolve_execution(portfolio_engine, run_mode)
         payload = api.capability_payload(capability_id or None, **payload_kwargs)
     except (KeyError, TypeError, ValueError) as exc:
         parser.error(str(exc))
@@ -617,11 +644,20 @@ def _contract_command(args: list[str]) -> int:
     target_weight_mode.add_argument("--target-weight-assess", action="store_true")
     parser.add_argument("--portfolio-num-j", type=int, default=1)
     parser.add_argument("--portfolio-num-i", type=int, default=1)
+    parser.add_argument("--min-return", type=float, default=None)
+    parser.add_argument("--max-drawdown", type=float, default=None)
+    parser.add_argument("--min-win-rate", type=float, default=None)
     parser.add_argument("--target-exposure", type=float, default=1.0)
     parser.add_argument("--max-positions", type=int, default=5)
     parser.add_argument("--rebalance-frequency", default="daily")
     parser.add_argument("--json", action="store_true", help="Print the shared JSON contract (also the default).")
     parsed = parser.parse_args(args)
+    import math
+
+    for key in ("min_return", "max_drawdown", "min_win_rate"):
+        value = getattr(parsed, key)
+        if value is not None and (not math.isfinite(value) or value < 0 or (key != "min_return" and value > 1)):
+            parser.error(f"invalid fixed target {key}: {value}")
     from app.authoring_inputs import inspect_task_inputs
     from config import apply_config_overrides, get_config
     from strategies.authoring.public_contract import public_authoring_contract
@@ -665,22 +701,57 @@ def _contract_command(args: list[str]) -> int:
         "target_exposure": parsed.target_exposure,
         "max_positions": parsed.max_positions,
         "rebalance_frequency": parsed.rebalance_frequency,
+        "min_return": parsed.min_return,
+        "max_drawdown": parsed.max_drawdown,
+        "min_win_rate": parsed.min_win_rate,
     }
+    command = [
+        "python",
+        "tools/codex_strategy.py",
+        "backtest",
+        "--module",
+        "<strategy_module>",
+        "--start-time",
+        request["start_date"],
+        "--end-time",
+        request["end_date"],
+        "--panel-source",
+        parsed.panel_source,
+    ]
+    if parsed.panel_path:
+        command.extend(["--panel-path", parsed.panel_path])
+    fixed_overrides = {
+        **overrides,
+        "portfolio.engine": request["portfolio_engine"],
+        "run.run_mode": request["run_mode"],
+    }
+    for key in sorted(fixed_overrides, key=str.casefold):
+        command.extend(["--override", f"{key}={json.dumps(fixed_overrides[key], ensure_ascii=False)}"])
+    for field in ("min_return", "max_drawdown", "min_win_rate"):
+        if request[field] is not None:
+            command.extend(["--" + field.replace("_", "-"), str(request[field])])
+    from backtest.engines.contracts import resolve_execution
+
+    execution = resolve_execution(request["portfolio_engine"], request["run_mode"])
+    if execution.data_scope != "single_stock" and execution.decision_kind == "signal":
+        command.extend(["--min-slots", f"{parsed.portfolio_num_j}x{parsed.portfolio_num_i}"])
+    request["_local_backtest_command"] = command
     inventory = inspect_task_inputs(cfg=cfg, request=request, price_columns=parsed.input_field)
     from strategies.authoring.capability_details import capability_details, explain_composition
 
     try:
         if parsed.capability:
-            payload = capability_details(parsed.capability, request, data_inventory=inventory)
+            payload = capability_details(parsed.capability, request, execution=execution, data_inventory=inventory)
         elif parsed.compose:
             payload = explain_composition(
                 [item.strip() for item in parsed.compose.split(",")],
                 request,
+                execution=execution,
                 input_fields=parsed.input_field,
                 data_inventory=inventory,
             )
         else:
-            payload = public_authoring_contract(request, data_inventory=inventory)
+            payload = public_authoring_contract(request, execution=execution, data_inventory=inventory)
     except ValueError as exc:
         parser.error(str(exc))
     print(_json_text(payload))
@@ -798,6 +869,10 @@ def _scaffold_command(args: list[str]) -> int:
             scaffold_kwargs["portfolio_engine"] = portfolio_engine
         if run_mode:
             scaffold_kwargs["run_mode"] = run_mode
+        if portfolio_engine or run_mode:
+            from backtest.engines.contracts import resolve_execution
+
+            scaffold_kwargs["execution"] = resolve_execution(portfolio_engine, run_mode)
         result = api.scaffold_strategy(**scaffold_kwargs)
     except (FileExistsError, KeyError, OSError, TypeError, ValueError) as exc:
         parser.error(str(exc))

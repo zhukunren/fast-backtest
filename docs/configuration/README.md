@@ -40,6 +40,14 @@ Authority: reference
 `target_weight` 的配置、限制和作者接口见 [作者合同](../../strategies/templates/CONTRACT.md)与
 [动态仓位计划](../architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)。
 
+## 执行报价与参考价
+
+成交限制与参考价的默认规则见[手册交易语义](../handbook.md)：`TC_REQUIRE_PRE_CLOSE=1`
+要求执行日参考价；`TC_LIMIT_BUFFER_PCT=0` 默认关闭额外研究缓冲。框架自动读取已有的
+`pre_close/up_limit/down_limit`，与策略特征依赖分离。只有 OHLCV 的旧 panel 需补真实参考字段；
+显式 `TC_REQUIRE_PRE_CLOSE=0` 是原始昨收近似，不认证除权日执行。CLI 回测的
+`execution_contract` 会记录实际开关、普通日主板比例与缓冲。
+
 ## 全空仓后的槽位资金均分
 
 独立槽位组合净值回测可在所用配置的 `[portfolio]` 设置：

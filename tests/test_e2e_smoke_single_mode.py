@@ -41,6 +41,8 @@ def _prepare_sample_data(sample_dir: Path) -> None:
         close=close.round(4),
         volume=volume.astype(int),
     )
+    price_df = price_df.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
+    price_df["pre_close"] = price_df["close"].shift(1).fillna(12.0)
     write_local_market_dataset(
         sample_dir,
         price_frames={stock_code: price_df},

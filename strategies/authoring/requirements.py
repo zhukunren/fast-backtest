@@ -5,7 +5,10 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from backtest.engines.contracts import ResolvedExecution
 
 from strategies.advanced import AdvancedStrategySpec
 
@@ -64,18 +67,22 @@ class RuntimeEnvironment:
         available_reference_symbols: frozenset[str] | None = None,
         portfolio_engine: str | None = None,
         run_mode: str | None = None,
+        execution: ResolvedExecution | None = None,
     ) -> RuntimeEnvironment:
         capabilities = STANDARD_RUNTIME_CAPABILITIES
-        if portfolio_engine is not None and run_mode is not None:
-            # Authoring contracts cannot import the engine registry: engine
-            # composition reaches assessment/context, which in turn loads
-            # strategy descriptors. The built-in target-weight contract is a
-            # stable product boundary, so this capability decision only needs
-            # the normalized identifier and the supported execution modes.
-            if (str(portfolio_engine or "").strip().casefold() or "legacy") == "target_weight" and str(
-                run_mode
-            ).strip().casefold() in {"curve", "assess"}:
+        if execution is not None:
+            if (
+                portfolio_engine is not None
+                and execution.engine_id is not None
+                and str(portfolio_engine).strip().casefold() != execution.engine_id
+            ):
+                raise ValueError("authoring engine label differs from resolved execution")
+            if run_mode is not None and str(run_mode).strip().casefold() != execution.run_mode:
+                raise ValueError("authoring run mode differs from resolved execution")
+            if execution.uses_strategy_weights:
                 capabilities = capabilities | {"target_weight_decision", "portfolio_construction"}
+        elif portfolio_engine is not None or run_mode is not None:
+            raise ValueError("engine-scoped authoring requires resolved execution from the host")
         return cls(
             engine=STANDARD_RUNTIME_ID,
             panel_source=panel_source,
@@ -128,12 +135,18 @@ class RuntimeEnvironment:
 
 
 def standard_runtime_payload(
-    runtime_id: str = STANDARD_RUNTIME_ID, *, portfolio_engine: str | None = None, run_mode: str | None = None
+    runtime_id: str = STANDARD_RUNTIME_ID,
+    *,
+    portfolio_engine: str | None = None,
+    run_mode: str | None = None,
+    execution: ResolvedExecution | None = None,
 ) -> dict[str, Any]:
     normalized = str(runtime_id or "").strip().casefold()
     if normalized != STANDARD_RUNTIME_ID:
         raise ValueError(f"unsupported runtime {runtime_id!r}; expected {STANDARD_RUNTIME_ID!r}")
-    environment = RuntimeEnvironment.standard_v1(portfolio_engine=portfolio_engine, run_mode=run_mode)
+    environment = RuntimeEnvironment.standard_v1(
+        portfolio_engine=portfolio_engine, run_mode=run_mode, execution=execution
+    )
     payload = {
         "id": STANDARD_RUNTIME_ID,
         "supported_capabilities": sorted(environment.supported_capabilities, key=str.casefold),

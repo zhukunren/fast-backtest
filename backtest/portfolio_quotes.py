@@ -150,13 +150,17 @@ def _positive_quote_value(quotes: QuoteStore, column: str, row: int) -> float | 
     return value if value is not None and value > 0 else None
 
 
-def quote_bar_for_date(quotes: QuoteStore, *, code: str, date: pd.Timestamp) -> dict | None:
+def quote_bar_for_date(quotes: QuoteStore, *, code: str, date: pd.Timestamp, constraints: object = None) -> dict | None:
     row = quotes.position(code, date)
     if row < 0:
         return None
     stock_slice = quotes.stock_slice(code)
     previous_close = _positive_quote_value(quotes, "pre_close", row)
-    if previous_close is None and row > int(stock_slice.start or 0):
+    if (
+        previous_close is None
+        and not bool(getattr(constraints, "require_pre_close", False))
+        and row > int(stock_slice.start or 0)
+    ):
         previous_close = _positive_quote_value(quotes, "close", row - 1)
     stock_name = None
     if "stock_name" in quotes.columns:
@@ -169,5 +173,7 @@ def quote_bar_for_date(quotes: QuoteStore, *, code: str, date: pd.Timestamp) -> 
         "close": _quote_value(quotes, "close", row),
         "volume": _quote_value(quotes, "volume", row),
         "previous_close": previous_close,
+        "up_limit": _positive_quote_value(quotes, "up_limit", row),
+        "down_limit": _positive_quote_value(quotes, "down_limit", row),
         "stock_name": stock_name,
     }

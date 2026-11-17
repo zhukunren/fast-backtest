@@ -216,6 +216,7 @@ def execute_probe(descriptor, frame):
 
 
 def test_workload_all_feature_families_are_causal_and_use_native_stages(tmp_path):
+    from backtest.engines.contracts import resolve_execution
     from strategies.api import RuntimeEnvironment, preflight_strategy_requirements
 
     program = NativeModuleProgram(authored(tmp_path))
@@ -234,7 +235,12 @@ def test_workload_all_feature_families_are_causal_and_use_native_stages(tmp_path
             spec=loaded.spec,
             strategy=loaded.strategy,
             advanced_spec=loaded.advanced,
-            runtime=RuntimeEnvironment.standard_v1(panel_source="parquet", portfolio_engine="legacy", run_mode="curve"),
+            runtime=RuntimeEnvironment.standard_v1(
+                panel_source="parquet",
+                portfolio_engine="legacy",
+                run_mode="curve",
+                execution=resolve_execution("legacy", "curve"),
+            ),
         ).ready
         panel, features, signals = execute_probe(loaded, frame)
         _, shorter, short_signals = execute_probe(loaded, frame.loc[frame["trade_date"].le(cutoff)])

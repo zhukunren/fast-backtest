@@ -15,7 +15,9 @@ from app import backtest_session_service as session_service
 from app.runtime import RunPreparation, RuntimeContext
 from app.runtime_request import RuntimeRequest, SessionRequest
 from backtest.artifacts import ArtifactPolicy
+from backtest.engines.contracts import resolve_execution
 from core.caching.plan_cache import ExecutionCache
+from core.exceptions import DataValidationError
 from core.logging import close_run_logger
 
 pytestmark = pytest.mark.unit
@@ -139,7 +141,8 @@ def _make_ctx(*, quiet: bool = True, universe_prefixes: tuple[str, ...] = ("300"
                 run=SimpleNamespace(quiet=quiet, compute_metrics=False, build_topn_trade_segments_report=False),
                 backtest=SimpleNamespace(universe_prefixes=universe_prefixes, exclude_bj=True, exclude_st=True),
                 strategy=SimpleNamespace(module="strategy_library.builtin.offline_smoke"),
-            )
+            ),
+            execution=resolve_execution("legacy", "curve"),
         ),
         start_ts=0.0,
         run_id="bootstrap_test",
@@ -174,7 +177,7 @@ def test_validate_and_log_config_marks_failed_once(monkeypatch) -> None:
     ctx.warn_collector = SimpleNamespace(emit_summary=lambda raw_print: warn_summary_calls.append(1))
 
     monkeypatch.setattr(
-        bootstrap_module, "validate_config", lambda cfg, *, engine_catalog: (["bad config"], ["warn config"])
+        bootstrap_module, "validate_config", lambda cfg, *, engine_catalog, execution: (["bad config"], ["warn config"])
     )
     monkeypatch.setattr(
         bootstrap_module,
@@ -372,8 +375,19 @@ def test_log_strategy_contract_warns_when_risk_thresholds_out_of_order(monkeypat
     ],
 )
 def test_runtime_capabilities_follow_registered_decision_source_and_mode(engine_id, run_mode, supports_dynamic) -> None:
+    if engine_id is not None and run_mode is None:
+        with pytest.raises(ValueError, match="requires resolved execution"):
+            bootstrap_module.RuntimeEnvironment.standard_v1(portfolio_engine=engine_id)
+        return
+    if engine_id == "target_weight" and run_mode == "single":
+        with pytest.raises(DataValidationError, match="does not support single"):
+            resolve_execution(engine_id, run_mode)
+        return
     runtime = bootstrap_module.RuntimeEnvironment.standard_v1(
-        panel_source="parquet", portfolio_engine=engine_id, run_mode=run_mode
+        panel_source="parquet",
+        portfolio_engine=engine_id,
+        run_mode=run_mode,
+        execution=None if engine_id is None else resolve_execution(engine_id, run_mode),
     )
     assert ("target_weight_decision" in runtime.supported_capabilities) is supports_dynamic
     assert ("portfolio_construction" in runtime.supported_capabilities) is supports_dynamic
@@ -403,6 +417,7 @@ def _dynamic_strategy_context(*, engine_id="target_weight", run_mode="curve"):
     ctx.cfg.panel = SimpleNamespace(source="parquet")
     ctx.cfg.portfolio = SimpleNamespace(engine=engine_id)
     ctx.cfg.run.run_mode = run_mode
+    ctx.preparation.execution = resolve_execution(engine_id, run_mode)
     ctx.preparation.strategy_descriptor = descriptor
     return ctx, strategy
 
@@ -429,9 +444,8 @@ def test_bootstrap_accepts_dynamic_strategy_on_registered_target_weight_route():
     ],
 )
 def test_bootstrap_rejects_dynamic_strategy_on_incompatible_route(engine_id, run_mode, message):
-    ctx, strategy = _dynamic_strategy_context(engine_id=engine_id, run_mode=run_mode)
-
-    with pytest.raises(ValueError, match=message):
+    with pytest.raises((ValueError, DataValidationError), match=message):
+        ctx, strategy = _dynamic_strategy_context(engine_id=engine_id, run_mode=run_mode)
         bootstrap_module.RuntimeBootstrapService().log_strategy_contract(ctx, strategy)
 
 
@@ -439,6 +453,7 @@ def test_bootstrap_rejects_signal_strategy_on_dynamic_engine():
     ctx = _make_ctx()
     ctx.cfg.portfolio = SimpleNamespace(engine="target_weight")
     ctx.cfg.run.run_mode = "curve"
+    ctx.preparation.execution = resolve_execution("target_weight", "curve")
     strategy = object()
     ctx.preparation.strategy_descriptor = SimpleNamespace(strategy=strategy, spec=object(), risk_control=object())
 

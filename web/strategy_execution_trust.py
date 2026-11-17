@@ -95,17 +95,22 @@ def strategy_execution_port(cfg):
             raise IsolationExecutionError("strategy_source_changed")
         return
     image = os.environ.get("WEB_CODEX_SANDBOX_IMAGE", "")
+    from backtest.engines.contracts import resolve_execution
     from web.backtest_queue import WebWorkerSettings
     from web.codex_isolation_lifecycle import library_sandbox_ownership
+    from web.strategy_execution_plan import StrategyExecutionPlan
 
     settings = WebWorkerSettings.from_environment()
     limits = SandboxLimits(memory_bytes=settings.memory_bytes, timeout_sec=min(settings.timeout_sec, 600))
-    engine = cfg.portfolio.engine
-    with library_sandbox_ownership(2 if engine == "target_weight" else 1) as names, ExitStack() as stack:
+    execution = resolve_execution(cfg.portfolio.engine, cfg.run.run_mode)
+    plan = StrategyExecutionPlan(execution, isolated=True)
+    if not plan.session_roles:
+        raise IsolationExecutionError("strategy_execution_does_not_accept_source")
+    with library_sandbox_ownership(len(plan.session_roles)) as names, ExitStack() as stack:
         features = stack.enter_context(DockerStrategySession(image=image, limits=limits, container_name=names[0]))
         decisions = (
             stack.enter_context(DockerStrategySession(image=image, limits=limits, container_name=names[1]))
-            if engine == "target_weight"
+            if "decision" in plan.session_roles
             else None
         )
         descriptor = isolated_descriptor(

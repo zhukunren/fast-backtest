@@ -87,6 +87,16 @@ class PanelContract:
             out.append(name)
         return out
 
+    def execution_read_columns(self, columns: Iterable[str] | None, *, cfg, available=()) -> list[str]:
+        """Execution inputs belong to the framework, not strategy declarations."""
+        requested = self.normalize_requested_columns(columns)
+        constraints = getattr(cfg, "trade_constraints", None)
+        if constraints is not None and bool(getattr(constraints, "enable_limit", False)):
+            if bool(getattr(constraints, "require_pre_close", True)):
+                requested.append("pre_close")
+            requested.extend(name for name in ("pre_close", "up_limit", "down_limit") if name in available)
+        return list(dict.fromkeys(requested))
+
     @staticmethod
     def stock_date_keys_are_sorted_unique(df: pd.DataFrame) -> bool:
         """Check stock-major keys without pandas hash/sort overhead."""

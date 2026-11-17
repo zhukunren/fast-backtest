@@ -11,7 +11,7 @@ import subprocess
 from pathlib import Path
 from pprint import pformat
 
-from web.codex_contract import PROFILE_FIELDS, authoring_template, single_template
+from web.codex_contract import PROFILE_FIELDS, authoring_template, request_execution, single_template
 
 
 def read_task_file(path: Path, workspace: Path, limit: int = 500000) -> str:
@@ -77,7 +77,7 @@ def initial_strategy_source(root: Path, source_name: str, request: dict) -> str:
     )
     meta = ast.literal_eval(node.value)
     meta["name"] = Path(source_name).stem
-    if request.get("portfolio_engine") == "target_weight":
+    if request_execution(request).uses_strategy_weights:
         meta["feature_scope"] = "stock"
         meta.pop("validation", None)
         meta["hypothesis"] = "待实现用户要求；当前仅为接口骨架。"

@@ -31,9 +31,9 @@ def strategy_design_guidance() -> dict:
     }
 
 
-def _timing_selection(request: dict) -> dict:
+def _timing_selection(request: dict, *, execution) -> dict:
     engine, mode = (request.get("portfolio_engine"), request.get("run_mode", "curve"))
-    if engine in {"target_weight", "fixed_rebalance"}:
+    if execution.decision_kind == "target_weight":
         index_status = "unsupported"
         index_reason = "当前组合方式不支持独立的指数/板块择时 hook；不能为接入择时而切换固定引擎。"
     elif mode == "single":
@@ -98,18 +98,73 @@ def iteration_prompt(feedback: dict | list, *, native_tools: bool = False) -> st
     return json.dumps(payload, ensure_ascii=False, allow_nan=False)
 
 
-def public_authoring_contract(request: dict, *, data_inventory: dict | None = None) -> dict:
+def _task_brief(request: dict, inventory: dict | None, *, execution) -> dict:
+    """A compact task index; details and runnable wiring remain in this contract."""
+    fixed = {
+        key: request[key]
+        for key in (
+            "start_date",
+            "end_date",
+            "portfolio_engine",
+            "run_mode",
+            "portfolio_num_j",
+            "portfolio_num_i",
+            "target_exposure",
+            "max_positions",
+            "rebalance_frequency",
+            "min_return",
+            "max_drawdown",
+            "min_win_rate",
+        )
+        if key in request
+    }
+    mode = execution.run_mode
+    hooks = ["build_single_signals"] if mode == "single" else ["compute_features", "compute_signals"]
+    if execution.uses_config_weights:
+        hooks = []
+    elif execution.uses_strategy_weights:
+        hooks = ["compute_features"]
+    fields = [
+        {
+            key: field[key]
+            for key in ("name", "availability", "unit", "first_valid_date", "last_valid_date", "requested")
+            if key in field
+        }
+        for field in (inventory or {}).get("fields", [])
+    ]
+    return {
+        "fixed_request": fixed,
+        "input_status": (inventory or {}).get("status", "not_inspected"),
+        "observed_inputs": fields,
+        "required_hooks": hooks,
+        "optional_hooks": ["build_target_weights (custom allocation only)"] if execution.uses_strategy_weights else [],
+        "backtest_action": "run_backtest",
+        **({"local_argv_template": request["_local_backtest_command"]} if "_local_backtest_command" in request else {}),
+        "runnable_wiring": "example in this contract; capability examples are available on demand",
+        "next_action": "Implement the selected causal rules, then run the fixed task backtest and read summary validity first.",
+        "parameter_research": {
+            "when": "Only when parameter scanning or batch research is explicitly requested; ordinary same-file iteration remains the default.",
+            "same_source_reuse": "Keep formulas frozen, declare all feature parameters, and reuse features only for identical source, inputs and feature parameters. Account state remains independent.",
+            "financial_equivalence": "Compare the cached and uncached framework results before interpreting throughput.",
+        },
+    }
+
+
+def public_authoring_contract(request: dict, *, execution, data_inventory: dict | None = None) -> dict:
     from .capabilities import capability_payload
     from .fields import field_catalog_payload
 
     catalog = capability_payload(
-        runtime_id="v1", portfolio_engine=request.get("portfolio_engine"), run_mode=request.get("run_mode", "curve")
+        runtime_id="v1",
+        portfolio_engine=request.get("portfolio_engine"),
+        run_mode=request.get("run_mode", "curve"),
+        execution=execution,
     )
     fields = field_catalog_payload()
-    timing = _timing_selection(request)
+    timing = _timing_selection(request, execution=execution)
     capabilities = []
     for record in sorted(catalog["capabilities"], key=lambda item: item["id"].casefold()):
-        projected = public_capability_record(record, request)
+        projected = public_capability_record(record, request, execution=execution)
         projected["availability"] = record.get("runtime", {}).get("status", "unavailable")
         timing_constraint = timing["request_constraints"]["index_board_timing"]
         if record["id"] in {"index_timing", "board_timing"} and timing_constraint["status"] == "unsupported":
@@ -123,16 +178,16 @@ def public_authoring_contract(request: dict, *, data_inventory: dict | None = No
             summary["availability_reason"] = projected["availability_reason"]
         capabilities.append(summary)
     shared = composition_guidance()
-    engine, mode = (request.get("portfolio_engine"), request.get("run_mode", "curve"))
-    is_panel = mode != "single" and engine != "fixed_rebalance"
+    mode = execution.run_mode
+    is_panel = mode != "single" and not execution.uses_config_weights
     composition = {"metadata_types": shared["metadata_types"]}
     if is_panel:
         composition["panel_input_types"] = shared["panel_input_types"]
     composition["execution_stages"] = (
         shared["target_weight_path"]
-        if engine == "target_weight"
+        if execution.uses_strategy_weights
         else ["data_load", "portfolio_construction"]
-        if engine == "fixed_rebalance"
+        if execution.uses_config_weights
         else ["data_load", "single_signals"]
         if mode == "single"
         else shared["signal_path"]
@@ -161,12 +216,13 @@ def public_authoring_contract(request: dict, *, data_inventory: dict | None = No
         if is_panel
         else None
     )
-    if engine == "target_weight" and is_panel:
+    if execution.uses_strategy_weights and is_panel:
         panel_api.pop("SignalBatch")
         panel_api["frame_helpers"] = ["compute_feature_batch(panel, builder, strategy_meta=meta)"]
     feedback = iteration_guidance()
     return {
         "version": PUBLIC_CONTRACT_VERSION,
+        "task_brief": _task_brief(request, data_inventory, execution=execution),
         "imports": ["numpy", "pandas", "strategies.api"],
         "capabilities": capabilities,
         "composition": composition,
@@ -208,7 +264,7 @@ def public_authoring_contract(request: dict, *, data_inventory: dict | None = No
         "panel_debug": {
             "request_field": "panel_debug_stock",
             "scope": "full_panel_then_stock_projection",
-            "supported": request.get("run_mode") != "single" and request.get("portfolio_engine") != "fixed_rebalance",
+            "supported": is_panel,
             "note": "只在完整股票池计算后提取指定股票的特征和信号，不改变输入股票池、引擎、费用或绩效目标。",
         },
         "rules": [
@@ -230,14 +286,17 @@ def public_authoring_contract(request: dict, *, data_inventory: dict | None = No
             "Market-state features may serve eligibility, ranking, exit intent or supported target weights.",
         ],
         "example": None
-        if request.get("portfolio_engine") == "fixed_rebalance"
+        if execution.uses_config_weights
         else single_example()
         if request.get("run_mode") == "single"
-        else panel_example(request),
+        else panel_example(request, execution=execution),
     }
 
 
-def public_authoring_text(request: dict, *, data_inventory: dict | None = None) -> str:
+def public_authoring_text(request: dict, *, execution, data_inventory: dict | None = None) -> str:
     return json.dumps(
-        public_authoring_contract(request, data_inventory=data_inventory), ensure_ascii=False, indent=2, allow_nan=False
+        public_authoring_contract(request, execution=execution, data_inventory=data_inventory),
+        ensure_ascii=False,
+        indent=2,
+        allow_nan=False,
     )

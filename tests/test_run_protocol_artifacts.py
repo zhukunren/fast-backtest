@@ -51,6 +51,9 @@ def test_dynamic_artifact_manifest_includes_distinct_target_and_actual_position_
 
     ctx = build_run_protocol_context(tmp_path)
     ctx.cfg = replace(ctx.cfg, portfolio=replace(ctx.cfg.portfolio, engine="target_weight"))
+    from backtest.engines.contracts import resolve_execution
+
+    ctx.execution = resolve_execution("target_weight", "curve")
     manifest_path = Path(ctx.run_meta_dir) / "dynamic_artifact_manifest.json"
 
     write_artifact_manifest(ctx, paths={"artifact_manifest": manifest_path})

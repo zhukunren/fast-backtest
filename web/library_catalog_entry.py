@@ -96,7 +96,10 @@ def build_library_entry(directory: Path) -> dict[str, Any]:
     portfolio_num_j = _parse_int_text(description_runtime.get("portfolio_num_j"))
     portfolio_num_i = _parse_int_text(description_runtime.get("portfolio_num_i"))
     portfolio_engine = str(cfg.get("portfolio.engine") or "").strip().casefold()
-    is_dynamic_target_weight = portfolio_engine == "target_weight"
+    from backtest.engines.contracts import ENGINE_DEFINITIONS
+
+    definition = ENGINE_DEFINITIONS.get(portfolio_engine)
+    is_dynamic_target_weight = definition is not None and definition.uses_strategy_weights
     if not is_dynamic_target_weight and top_n is None and portfolio_num_j is not None and portfolio_num_i is not None:
         top_n = portfolio_num_j * portfolio_num_i
     if is_dynamic_target_weight:

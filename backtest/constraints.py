@@ -5,8 +5,9 @@ from collections.abc import Mapping
 from typing import Any
 
 from core.constants import FLOAT_TOLERANCE
+from core.exceptions import DataValidationError
 from trading.lot_rules import normalize_buy_qty, normalize_sell_qty
-from trading.market_rules import infer_limit_pct, limit_price
+from trading.market_rules import infer_execution_limit_pct, limit_price
 
 
 def _finite_number(value: object) -> float | None:
@@ -26,15 +27,22 @@ def is_limit_locked(
     side: str,
     stock_code: str | None = None,
     stock_name: str | None = None,
+    up_limit: object = None,
+    down_limit: object = None,
 ) -> bool:
     """Conservatively reject a limit price at the actual execution phase."""
     if side not in {"buy", "sell"}:
         raise ValueError(f"unsupported trade side: {side!r}")
     previous = _finite_number(prev_close)
     execution = _finite_number(price)
-    if previous is None or previous <= 0 or execution is None:
+    if execution is None:
         return False
-    up, down = infer_limit_pct(
+    supplied = _finite_number(up_limit if side == "buy" else down_limit)
+    if supplied is not None and supplied > 0:
+        return execution >= supplied - FLOAT_TOLERANCE if side == "buy" else execution <= supplied + FLOAT_TOLERANCE
+    if previous is None or previous <= 0:
+        return False
+    up, down = infer_execution_limit_pct(
         stock_code, base_up_pct=limit_up_pct, base_down_pct=limit_down_pct, stock_name=stock_name
     )
     if side == "buy":
@@ -52,6 +60,8 @@ def check_execution_quote(
     stock_code: str | None = None,
     stock_name: str | None = None,
     execution_phase_available: bool | None = None,
+    up_limit: object = None,
+    down_limit: object = None,
 ) -> tuple[bool, str]:
     """One trade-constraint truth table for every execution owner.
 
@@ -77,16 +87,43 @@ def check_execution_quote(
         return not bool(getattr(constraints, "require_next_bar", True)), "missing_price"
     if execution <= 0:
         return False, "invalid_price"
-    if bool(getattr(constraints, "enable_limit", False)) and is_limit_locked(
+    if not bool(getattr(constraints, "enable_limit", False)):
+        return True, "ok"
+    previous = _finite_number(prev_close)
+    if bool(getattr(constraints, "require_pre_close", False)) and (previous is None or previous <= 0):
+        raise DataValidationError(
+            f"execution requires valid pre_close for {stock_code or '<unknown>'}; update market inputs"
+        )
+    if is_limit_locked(
         price=execution,
         prev_close=prev_close,
-        limit_up_pct=float(getattr(constraints, "limit_up_pct", 0.098)),
-        limit_down_pct=float(getattr(constraints, "limit_down_pct", 0.098)),
+        limit_up_pct=float(getattr(constraints, "limit_up_pct", 0.1)),
+        limit_down_pct=float(getattr(constraints, "limit_down_pct", 0.1)),
         side=side,
         stock_code=stock_code,
         stock_name=stock_name,
+        up_limit=up_limit,
+        down_limit=down_limit,
     ):
         return False, "limit_locked"
+    buffer = float(getattr(constraints, "limit_buffer_pct", 0.0))
+    if not math.isfinite(buffer) or not 0 <= buffer < 0.05:
+        raise DataValidationError("trade_constraints.limit_buffer_pct must be finite and in [0,0.05)")
+    if buffer and previous is not None and previous > 0:
+        up, down = infer_execution_limit_pct(
+            stock_code,
+            base_up_pct=float(getattr(constraints, "limit_up_pct", 0.1)),
+            base_down_pct=float(getattr(constraints, "limit_down_pct", 0.1)),
+            stock_name=stock_name,
+        )
+        upper = _finite_number(up_limit)
+        lower = _finite_number(down_limit)
+        upper = upper if upper is not None and upper > 0 else limit_price(previous, up, side="up")
+        lower = lower if lower is not None and lower > 0 else limit_price(previous, down, side="down")
+        if (side == "buy" and execution >= upper - previous * buffer - FLOAT_TOLERANCE) or (
+            side == "sell" and execution <= lower + previous * buffer + FLOAT_TOLERANCE
+        ):
+            return False, "limit_buffer"
     return True, "ok"
 
 
@@ -100,10 +137,14 @@ def _finite_positive_at(values: object, idx: int) -> float:
     return value if value is not None and value > FLOAT_TOLERANCE else math.nan
 
 
-def _execution_previous_close(meta: Mapping[str, Any], *, execution_idx: int, fallback_idx: int) -> float:
+def _execution_previous_close(
+    meta: Mapping[str, Any], *, execution_idx: int, fallback_idx: int, constraints: object = None
+) -> float:
     supplied = _finite_positive_at(meta.get("pre_close"), execution_idx)
     if math.isfinite(supplied):
         return supplied
+    if bool(getattr(constraints, "require_pre_close", False)):
+        return math.nan
     codes = meta.get("stock_codes")
     if codes is not None and fallback_idx >= 0 and codes[execution_idx] != codes[fallback_idx]:
         return math.nan
@@ -127,11 +168,13 @@ def check_execution_quote_at(
     return check_execution_quote(
         price=price,
         volume=volumes[idx] if volumes is not None else None,
-        prev_close=_execution_previous_close(meta, execution_idx=idx, fallback_idx=idx - 1),
+        prev_close=_execution_previous_close(meta, execution_idx=idx, fallback_idx=idx - 1, constraints=constraints),
         constraints=constraints,
         side=side,
         stock_code=str(codes[idx]) if codes is not None else meta.get("stock_code"),
         stock_name=str(names[idx]) if names is not None else None,
+        up_limit=_finite_positive_at(meta.get("up_limit"), idx),
+        down_limit=_finite_positive_at(meta.get("down_limit"), idx),
     )
 
 
@@ -174,11 +217,15 @@ class HardRuleConstraint:
         return check_execution_quote(
             price=prices[execution_idx],
             volume=volumes[execution_idx] if volumes is not None else None,
-            prev_close=_execution_previous_close(meta, execution_idx=execution_idx, fallback_idx=execution_idx - 1),
+            prev_close=_execution_previous_close(
+                meta, execution_idx=execution_idx, fallback_idx=execution_idx - 1, constraints=cons_cfg
+            ),
             constraints=cons_cfg,
             side="buy",
             stock_code=meta.get("stock_code"),
             stock_name=str(names[execution_idx]) if names is not None else None,
+            up_limit=_finite_positive_at(meta.get("up_limit"), execution_idx),
+            down_limit=_finite_positive_at(meta.get("down_limit"), execution_idx),
         )
 
 

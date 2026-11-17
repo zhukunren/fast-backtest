@@ -5,9 +5,9 @@ from __future__ import annotations
 from textwrap import dedent
 
 
-def panel_example(request: dict) -> str:
+def panel_example(request: dict, *, execution) -> str:
     """Return a neutral, executable example using only the public author API."""
-    dynamic = request.get("portfolio_engine") == "target_weight"
+    dynamic = execution.uses_strategy_weights
     meta = {
         "strategy_contract_version": "2.0",
         "execution_mode": "panel",

@@ -22,6 +22,7 @@ from web.codex_contract import (
     fixed_candidate,
     installation_config,
     qualified,
+    request_execution,
     valid_backtest,
     validate_candidate,
 )
@@ -35,6 +36,7 @@ from web.codex_sdk_process import ROOT, CodexBridge, worker_tree_rss
 from web.codex_sdk_process import account_operation as account_operation
 from web.library_worker_process import terminate_worker_tree
 from web.memory_admission import memory_admission
+from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
 from web.task_coordinator import TaskOwnershipError, create_web_progress_state
 
 TERMINAL_STATUSES = frozenset({"qualified", "validated", "unmet", "failed", "cancelled"})
@@ -172,6 +174,10 @@ def _finish(lease, status: str, **values) -> None:
 
 
 def _backtest(source_path: Path, output: Path, request: dict, lease, settings: WebWorkerSettings) -> dict:
+    if not isinstance(settings, CodexWorkerSettings):
+        raise ValueError("backtest worker requires admitted execution settings")
+    plan = settings.execution_plan
+    plan.require_request(request)
     output.mkdir(parents=True, exist_ok=True)
     module = str(source_path)
     args = [
@@ -192,7 +198,7 @@ def _backtest(source_path: Path, output: Path, request: dict, lease, settings: W
     for key in ("min_return", "max_drawdown", "min_win_rate"):
         if request[key] is not None:
             args += ["--" + key.replace("_", "-"), str(request[key])]
-    for key, value in execution_overrides(request).items():
+    for key, value in execution_overrides(request, execution=plan.execution).items():
         args += ["--override", key + "=" + json.dumps(value, ensure_ascii=True)]
     selected_codes = (
         [request["single_stock_code"]]
@@ -313,7 +319,8 @@ def _cleanup_isolated_container(name: str | list[str], lease) -> None:
 
     # Docker's daemon owns the processes; terminating only the CLI is insufficient.
     names = [name] if isinstance(name, str) else name
-    cleaned = all(remove_owned_container("docker", value) for value in names)
+    removals = [remove_owned_container("docker", value) for value in names]
+    cleaned = all(removals)
     lease.update_metadata(
         isolation_cleanup_pending=not cleaned,
         active_sandbox_name=None if cleaned else names[0],
@@ -325,8 +332,14 @@ def _cleanup_isolated_container(name: str | list[str], lease) -> None:
 
 def _worker_command(source_path, output, request, lease, settings, args, selected_codes) -> dict:
     command = {"args": args, "selected_stock_codes": selected_codes}
-    if get_run(lease.task_id).get("execution_backend") == "isolated_preview":
-        if request.get("portfolio_engine") == "fixed_rebalance":
+    if not isinstance(settings, CodexWorkerSettings):
+        raise ValueError("worker creation requires admitted execution settings")
+    plan = settings.execution_plan
+    plan.require_request(request)
+    execution = plan.execution
+    command["execution_plan"] = plan.to_dict()
+    if plan.isolated:
+        if execution.uses_config_weights:
             command["fixed_configuration"] = {
                 "source_path": str(source_path),
                 "output": str(output),
@@ -350,7 +363,7 @@ def _worker_command(source_path, output, request, lease, settings, args, selecte
             "container_name": "jshs-strategy-" + uuid4().hex,
         }
         names = [command["isolated"]["container_name"]]
-        if request.get("portfolio_engine") == "target_weight":
+        if "decision" in plan.session_roles:
             decision_name = "jshs-strategy-" + uuid4().hex
             command["isolated"]["decision_container_name"] = decision_name
             names.append(decision_name)
@@ -358,18 +371,15 @@ def _worker_command(source_path, output, request, lease, settings, args, selecte
     return command
 
 
-def _execution_settings(lease, request, replay_candidate):
-    fixed = request.get("portfolio_engine") == "fixed_rebalance"
+def _execution_settings(lease, request, replay_candidate, *, engine_catalog=None):
+    execution = request_execution(request, engine_catalog=engine_catalog)
+    fixed = execution.uses_config_weights
     configured = fixed or replay_candidate is not None
     settings = WebWorkerSettings.from_environment()
+    plan = StrategyExecutionPlan(execution, get_run(lease.task_id).get("execution_backend") == "isolated_preview")
+    settings = CodexWorkerSettings.bind(settings, plan)
     available = available_memory_bytes()
-    sandbox_budget = (
-        settings.memory_bytes
-        if not fixed and get_run(lease.task_id).get("execution_backend") == "isolated_preview"
-        else 0
-    )
-    if request.get("portfolio_engine") == "target_weight":
-        sandbox_budget *= 2
+    sandbox_budget = plan.sandbox_memory_bytes(settings.memory_bytes)
     required = (1 if configured else 2) * settings.memory_bytes + sandbox_budget + settings.parent_reserve_bytes
     lease.update_metadata(memory_admission={"available_bytes": available, "required_bytes": required})
     if available is None or available < required:
@@ -428,6 +438,7 @@ def execute_run(
     terminal, error = "unmet", ""
     try:
         settings, _fixed, configured = _execution_settings(lease, request, replay_candidate)
+        runtime = replace(runtime, worker_settings=settings)
         if configured:
             candidate = replay_candidate if replay_candidate is not None else fixed_candidate(request)
             terminal = _execute_candidate_once(lease, request, candidate, settings=settings, backtest=runtime.backtest)

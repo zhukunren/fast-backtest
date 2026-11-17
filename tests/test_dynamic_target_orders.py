@@ -37,6 +37,9 @@ def _book(
                 row["__universe_eligible"] = bool(eligibility.get((code, day), True))
             rows.append(row)
     frame = pd.DataFrame(rows)
+    frame.sort_values(["stock_code", "trade_date"], kind="mergesort", inplace=True)
+    # Synthetic no-corporate-action quote references are part of this fixture.
+    frame["pre_close"] = frame.groupby("stock_code", sort=False)["close"].shift(1).fillna(frame["close"])
     panel = PricePanel.from_frame(frame)
     cfg = apply_config_overrides(
         get_config(reload=True),

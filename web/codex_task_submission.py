@@ -4,7 +4,7 @@ import os
 import threading
 from uuid import uuid4
 
-from web.codex_contract import normalize_request
+from web.codex_contract import normalize_request, request_execution
 from web.codex_identity import OPERATOR, CodexPrincipal
 from web.codex_runtime_port import CodexRequestError, CodexRuntimePort, pending_strategy_save
 
@@ -31,7 +31,7 @@ def start_run(
     except (ValueError, TypeError, OverflowError) as exc:
         raise CodexRequestError(str(exc)) from exc
     resumed = _resume_task(resume_from, request, principal, runtime) if resume_from is not None else None
-    if request["portfolio_engine"] != "fixed_rebalance":
+    if not request_execution(request).uses_config_weights:
         if os.environ.get("WEB_CODEX_DEPLOYMENT_MODE", "local") != "local":
             raise CodexRequestError("托管模型认证尚未完成上线验收，不能使用本机操作者登录提供托管策略服务。", 503)
         account = runtime.account_operation("status")

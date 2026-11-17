@@ -121,7 +121,10 @@ def read_price_panel_from_parquet(
         raise DataSourceError(f"Parquet panel 路径不存在: {panel_path}")
 
     validate_sidecar_bundle(cfg=cfg)
-    requested = adjustment_read_columns(PANEL_CONTRACT.normalize_requested_columns(columns), cfg=cfg)
+    manifest = PANEL_CONTRACT.load_manifest(panel_path) or {}
+    requested = adjustment_read_columns(
+        PANEL_CONTRACT.execution_read_columns(columns, cfg=cfg, available=manifest.get("columns", ())), cfg=cfg
+    )
     PANEL_CONTRACT.validate_manifest(panel_path, start_date=start_date, end_date=end_date, required_columns=requested)
     try:
         raw = _read_parquet_with_pyarrow_dataset(

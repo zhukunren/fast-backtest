@@ -45,8 +45,7 @@ def _strategy_source_path(ctx: RuntimeContext) -> Path | None:
 
 
 def _static_strategy_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
-    engine = str(getattr(getattr(ctx.cfg, "portfolio", None), "engine", "") or "").strip().lower()
-    if engine == "fixed_rebalance":
+    if ctx.execution is None or ctx.execution.decision_source != "strategy":
         return None
     source_path = _strategy_source_path(ctx)
     if source_path is None:
@@ -65,8 +64,7 @@ def _static_strategy_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
 
 
 def _strategy_contract_audit(ctx: RuntimeContext) -> dict[str, Any] | None:
-    engine = str(getattr(getattr(ctx.cfg, "portfolio", None), "engine", "") or "").strip().lower()
-    if engine == "fixed_rebalance":
+    if ctx.execution is None or ctx.execution.decision_source != "strategy":
         return None
     strategy_spec = getattr(ctx, "strategy_spec", None)
     if strategy_spec is None:

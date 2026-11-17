@@ -6,7 +6,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol, TypeAlias
+from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol, TypeAlias, cast
 
 import pandas as pd
 
@@ -75,6 +75,7 @@ class CalculationPolicy:
 class ExecutionProfile:
     calculation: CalculationPolicy
     report_kind: ReportKind
+    supports_reentry_rebalance: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.calculation, CalculationPolicy):
@@ -88,6 +89,14 @@ class ExecutionProfile:
         }
         if not allowed.get(self.report_kind, False):
             raise ValueError("report kind is incompatible with calculation policy")
+        if not isinstance(self.supports_reentry_rebalance, bool):
+            raise ValueError("reentry rebalance support must be an explicit boolean")
+        if self.supports_reentry_rebalance and (
+            calculation.account_model != "cash_slots"
+            or calculation.kind not in {"aggregate", "ledger"}
+            or self.report_kind != "curve"
+        ):
+            raise ValueError("reentry rebalance requires a cash-slot curve execution profile")
 
     @property
     def run_mode(self) -> str:
@@ -103,8 +112,13 @@ class ResolvedExecution:
     decision_kind: DecisionKind
     decision_source: DecisionSource
     profile: ExecutionProfile
+    api_version: int = 1
 
     def __post_init__(self) -> None:
+        if not isinstance(self.profile, ExecutionProfile):
+            raise ValueError("resolved execution requires an execution profile")
+        if isinstance(self.api_version, bool) or not isinstance(self.api_version, int) or self.api_version <= 0:
+            raise ValueError("resolved execution requires a positive API version")
         if self.decision_kind not in {"signal", "target_weight"} or self.decision_source not in {"config", "strategy"}:
             raise ValueError("resolved execution has an invalid decision contract")
         if self.data_scope == "single_stock":
@@ -127,6 +141,14 @@ class ResolvedExecution:
     def run_mode(self) -> str:
         return self.profile.run_mode
 
+    @property
+    def uses_config_weights(self) -> bool:
+        return self.decision_kind == "target_weight" and self.decision_source == "config"
+
+    @property
+    def uses_strategy_weights(self) -> bool:
+        return self.decision_kind == "target_weight" and self.decision_source == "strategy"
+
     def to_dict(self) -> dict[str, object]:
         return {
             "engine_id": self.engine_id,
@@ -136,7 +158,54 @@ class ResolvedExecution:
             "account_model": self.calculation.account_model,
             "calculation_kind": self.calculation.kind,
             "report_kind": self.report_kind,
+            "api_version": self.api_version,
+            "supports_reentry_rebalance": self.profile.supports_reentry_rebalance,
         }
+
+    @classmethod
+    def from_dict(cls, payload: Mapping[str, object]) -> ResolvedExecution:
+        """Read a value-only transfer; the receiving composition root must verify it."""
+        expected = {
+            "engine_id",
+            "data_scope",
+            "decision_kind",
+            "decision_source",
+            "account_model",
+            "calculation_kind",
+            "report_kind",
+            "api_version",
+            "supports_reentry_rebalance",
+        }
+        if set(payload) != expected:
+            raise ValueError("resolved execution transfer has an invalid field set")
+        for name in (
+            "data_scope",
+            "decision_kind",
+            "decision_source",
+            "account_model",
+            "calculation_kind",
+            "report_kind",
+        ):
+            if not isinstance(payload[name], str):
+                raise ValueError(f"resolved execution field {name!r} must be text")
+        if payload["engine_id"] is not None and not isinstance(payload["engine_id"], str):
+            raise ValueError("resolved execution engine id must be text or null")
+        if type(payload["api_version"]) is not int or type(payload["supports_reentry_rebalance"]) is not bool:
+            raise ValueError("resolved execution version and operation support have invalid types")
+        return cls(
+            engine_id=payload["engine_id"],
+            data_scope=cast(Literal["single_stock", "universe"], payload["data_scope"]),
+            decision_kind=cast(DecisionKind, payload["decision_kind"]),
+            decision_source=cast(DecisionSource, payload["decision_source"]),
+            profile=ExecutionProfile(
+                CalculationPolicy(
+                    cast(AccountModel, payload["account_model"]), cast(CalculationKind, payload["calculation_kind"])
+                ),
+                cast(ReportKind, payload["report_kind"]),
+                supports_reentry_rebalance=payload["supports_reentry_rebalance"],
+            ),
+            api_version=payload["api_version"],
+        )
 
 
 _SUPPORTED_MODES = frozenset({"curve", "assess"})
@@ -207,6 +276,18 @@ class EngineDefinition:
     def requires_strategy(self) -> bool:
         return self.decision_source == "strategy"
 
+    @property
+    def account_model(self) -> AccountModel:
+        return next(iter(self.profiles.values())).calculation.account_model
+
+    @property
+    def uses_config_weights(self) -> bool:
+        return self.decision_kind == "target_weight" and self.decision_source == "config"
+
+    @property
+    def uses_strategy_weights(self) -> bool:
+        return self.decision_kind == "target_weight" and self.decision_source == "strategy"
+
 
 _DEFINITIONS = (
     EngineDefinition(
@@ -225,7 +306,7 @@ _DEFINITIONS = (
         decision_kind="signal",
         decision_source="strategy",
         profiles={
-            "curve": ExecutionProfile(CASH_AGGREGATE, "curve"),
+            "curve": ExecutionProfile(CASH_AGGREGATE, "curve", supports_reentry_rebalance=True),
             "assess": ExecutionProfile(CalculationPolicy("cash_slots", "segments"), "signal_assessment"),
         },
     ),
@@ -235,7 +316,7 @@ _DEFINITIONS = (
         decision_kind="signal",
         decision_source="strategy",
         profiles={
-            "curve": ExecutionProfile(CASH_LEDGER, "curve"),
+            "curve": ExecutionProfile(CASH_LEDGER, "curve", supports_reentry_rebalance=True),
             "assess": ExecutionProfile(CalculationPolicy("cash_slots", "segments"), "signal_assessment"),
         },
     ),
@@ -273,11 +354,29 @@ ENGINE_DEFINITIONS: Mapping[str, EngineDefinition] = MappingProxyType(
 )
 
 
-def resolve_execution(engine_id: object, run_mode: object) -> ResolvedExecution:
+def engine_definition(
+    engine_id: object, *, definitions: Mapping[str, EngineDefinition] | None = None
+) -> EngineDefinition:
+    """Resolve immutable capabilities without importing execution factories."""
+    normalized = normalize_portfolio_engine(engine_id)
+    definitions = ENGINE_DEFINITIONS if definitions is None else definitions
+    try:
+        return definitions[normalized]
+    except KeyError as exc:
+        raise DataValidationError(
+            f"unsupported portfolio engine {normalized!r}; expected one of {tuple(definitions)}"
+        ) from exc
+
+
+def resolve_execution(
+    engine_id: object, run_mode: object, *, definitions: Mapping[str, EngineDefinition] | None = None
+) -> ResolvedExecution:
     mode = str(run_mode or "curve").strip().casefold()
     normalized = normalize_portfolio_engine(engine_id)
+    definitions = ENGINE_DEFINITIONS if definitions is None else definitions
     if mode == "single":
-        if normalized == EngineId.TARGET_WEIGHT.value:
+        definition = definitions.get(normalized)
+        if definition is not None and definition.uses_strategy_weights:
             raise DataValidationError("target_weight strategy does not support single mode")
         return ResolvedExecution(
             engine_id=None,
@@ -288,12 +387,7 @@ def resolve_execution(engine_id: object, run_mode: object) -> ResolvedExecution:
         )
     if mode not in _SUPPORTED_MODES:
         raise DataValidationError(f"unsupported run mode: {mode!r}")
-    try:
-        definition = ENGINE_DEFINITIONS[normalized]
-    except KeyError as exc:
-        raise DataValidationError(
-            f"unsupported portfolio engine {normalized!r}; expected one of {tuple(ENGINE_DEFINITIONS)}"
-        ) from exc
+    definition = engine_definition(normalized, definitions=definitions)
     if mode not in definition.profiles:
         expected = "/".join(sorted(definition.supported_modes, key=str.casefold))
         raise DataValidationError(f"{normalized} only supports {expected} mode")
@@ -303,6 +397,7 @@ def resolve_execution(engine_id: object, run_mode: object) -> ResolvedExecution:
         decision_kind=definition.decision_kind,
         decision_source=definition.decision_source,
         profile=definition.profiles[mode],
+        api_version=definition.api_version,
     )
 
 
@@ -337,6 +432,7 @@ class EngineSpec:
     calculation: CalculationPolicy
     runtime_config: EngineRuntimeConfig
     strategy_spec: StrategySpec | None
+    supports_reentry_rebalance: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -393,6 +489,30 @@ class PortfolioEngine(Protocol):
     def run(self, request: EngineRequest) -> EngineResult: ...
 
 
+def validate_execution_artifacts(execution: ResolvedExecution, artifacts: ExecutionArtifacts | None) -> None:
+    """A missing or different result cannot weaken the prepared execution contract."""
+    from backtest.result import (
+        LedgerExecutionArtifacts,
+        RebalanceExecutionArtifacts,
+        TargetWeightExecutionArtifacts,
+        VectorizedExecutionArtifacts,
+    )
+
+    if artifacts is None and execution.decision_kind == "signal":
+        return  # Empty selection has no account computation or execution artifacts.
+    expected = (
+        TargetWeightExecutionArtifacts
+        if execution.uses_strategy_weights
+        else RebalanceExecutionArtifacts
+        if execution.uses_config_weights
+        else LedgerExecutionArtifacts
+        if execution.calculation.kind == "ledger"
+        else VectorizedExecutionArtifacts
+    )
+    if type(artifacts) is not expected:
+        raise DataValidationError(f"prepared execution requires {expected.__name__}")
+
+
 __all__ = [
     "AccountModel",
     "AssessmentSource",
@@ -414,5 +534,7 @@ __all__ = [
     "ResolvedExecution",
     "RunSpec",
     "SegmentAssessmentSource",
+    "engine_definition",
     "resolve_execution",
+    "validate_execution_artifacts",
 ]

@@ -117,7 +117,9 @@ def normalize_strategy_slot_fills(df: pd.DataFrame | None) -> dict[pd.Timestamp,
     return grouped
 
 
-def build_slot_snapshot_by_date(df: pd.DataFrame) -> dict[pd.Timestamp, dict[str, dict[str, Any]]]:
+def build_slot_snapshot_by_date(
+    df: pd.DataFrame, *, require_pre_close: bool = False
+) -> dict[pd.Timestamp, dict[str, dict[str, Any]]]:
     """Build valuation snapshots without turning carried marks into quotes."""
     snapshots: dict[pd.Timestamp, dict[str, dict[str, Any]]] = {}
     work = ensure_trade_date_normalized(df.copy(), col=COL_TRADE_DATE)
@@ -146,7 +148,9 @@ def build_slot_snapshot_by_date(df: pd.DataFrame) -> dict[pd.Timestamp, dict[str
         low_price = float(low_value) if pd.notna(low_value) else None
         volume = float(volume_value) if pd.notna(volume_value) else None
         previous_close = float(pre_close_value) if pd.notna(pre_close_value) else None
-        if previous_close is None or not math.isfinite(previous_close) or previous_close <= 0:
+        if not require_pre_close and (
+            previous_close is None or not math.isfinite(previous_close) or previous_close <= 0
+        ):
             previous_close = last_close_by_code.get(stock_code)
         stock_name = str(getattr(row, "stock_name", "") or "").strip() or None if has_stock_name else None
         if stock_code and math.isfinite(close) and close > 0:
@@ -169,6 +173,10 @@ def build_slot_snapshot_by_date(df: pd.DataFrame) -> dict[pd.Timestamp, dict[str
             item["volume"] = volume
         if has_pre_close or previous_close is not None:
             item["pre_close"] = previous_close
+        for column_name in ("up_limit", "down_limit"):
+            if column_name in work.columns:
+                value = pd.to_numeric(getattr(row, column_name, None), errors="coerce")
+                item[column_name] = float(value) if pd.notna(value) else None
         if has_stock_name:
             item["stock_name"] = stock_name
         if has_mark_price:
@@ -215,6 +223,8 @@ def risk_trade_rejection(day: RiskDayContext, *, stock_code: str, side: str, tra
         side=side,
         stock_code=stock_code,
         stock_name=item.get("stock_name"),
+        up_limit=item.get("up_limit"),
+        down_limit=item.get("down_limit"),
     )
     return None if allowed else reason
 
@@ -237,6 +247,8 @@ def overlay_snapshot_execution_quote(
                     "low": quote.low,
                     "volume": quote.volume,
                     "pre_close": quote.previous_close,
+                    "up_limit": getattr(quote, "up_limit", None),
+                    "down_limit": getattr(quote, "down_limit", None),
                     "stock_name": quote.stock_name,
                     "execution_close": quote.close,
                 }

@@ -72,6 +72,10 @@ output/agent_strategy_runs/<module_slug>_<YYYYMMDD_HHMMSS>/
 
 - `request.json`：本轮请求、窗口、panel source、目标约束，以及明确的
   `static_check_profile`、`promotion_check`、`skip_static_check`。
+- `source_snapshot.json` 与 `strategy_source/<sha256>.py`：运行前自动保存的完整原始源码，包含
+  编译或静态检查失败的尝试。内容按 SHA-256 命名；复用输出目录也不会覆盖此前不同内容。
+  `summary.json.source_snapshot` 和 `artifacts.strategy_source_path` 指向本轮版本。
+  参数、实际执行配置和输入事实继续由 request、strategy_spec、run metadata 与 data_inventory 绑定。
 - `precheck.json`：策略路径、是否存在、是否位于 `generated`。
 - `static_check.json`：分层源码检查结果；profile 为 `draft`、`promotion` 或 `skipped`，
   并分别记录 `blocking_ok`、`diagnostics_ok`、`compile`、`security`、`blocking_issues` 和
@@ -102,6 +106,9 @@ output/agent_strategy_runs/<module_slug>_<time>/runtime/
 
 - `ok=true, status=completed`：主链回测完成；有效性看 `run_valid`，目标看 `targets_met`。
 - `status=precheck_failed`：策略文件不存在或默认目录边界不满足。
+- `status=source_snapshot_failed`：尝试源码无法保存或已有快照内容损坏，未启动回测。
+- `status=source_changed_during_run`：运行期间原始源码或快照内容发生变化，本轮无效；保留的尝试源码不能
+  作为这次执行结果的认证。先固定源码再重跑。
 - `status=security_check_failed`：源码含不允许的构造；所有 profile 都会阻断。
 - `status=compile_failed`：Python 编译失败；即使 draft 或 skipped 也不会继续导入。
 - `status=promotion_check_failed`：promotion authoring 门禁失败。

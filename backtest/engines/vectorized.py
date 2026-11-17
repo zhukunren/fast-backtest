@@ -23,6 +23,11 @@ class VectorizedPreset:
         self.engine_id = engine_id
         self.portfolio_policy = portfolio_policy
 
+    @property
+    def supports_reentry_rebalance(self) -> bool:
+        """The cash merge component used by this preset implements slot reentry."""
+        return self.portfolio_policy.account_model == "cash_slots"
+
     def run(self, request: EngineRequest) -> EngineResult:
         if request.engine_spec.engine_id != self.engine_id:
             raise DataValidationError("engine request does not match composed preset")
@@ -37,6 +42,10 @@ class VectorizedPreset:
         strategy_spec = request.engine_spec.strategy_spec
         if strategy_spec is None:
             raise DataValidationError(f"{self.engine_id} requires strategy_spec")
+        if bool(getattr(request.engine_spec.runtime_config.portfolio, "rebalance_on_reentry", False)) and not (
+            self.supports_reentry_rebalance and request.engine_spec.supports_reentry_rebalance
+        ):
+            raise DataValidationError("reentry rebalance was not admitted by the execution profile")
 
         decision = request.decision
         allocation = build_trade_segments(

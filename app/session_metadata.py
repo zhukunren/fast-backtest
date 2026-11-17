@@ -34,6 +34,20 @@ def stage_session_result(ctx: RuntimeContext, result: RunResult) -> RunResult:
     prepared = ctx.prepared
     if prepared is None:
         raise ValueError("session result requires sealed preparation")
+    from backtest.engines.contracts import validate_execution_artifacts
+    from backtest.result import AssessPayload, CurvePayload, SinglePayload
+
+    execution = prepared.execution
+    if result.request.mode != execution.run_mode or result.request.engine_id != execution.engine_id:
+        raise ValueError("session result does not match prepared execution identity")
+    if execution.data_scope == "single_stock":
+        if not isinstance(result.payload, SinglePayload):
+            raise ValueError("single execution requires a single-stock result")
+    else:
+        expected_payload = CurvePayload if execution.report_kind == "curve" else AssessPayload
+        if not isinstance(result.payload, expected_payload) or result.payload.engine_id != execution.engine_id:
+            raise ValueError("session report does not match prepared execution")
+        validate_execution_artifacts(execution, result.payload.execution)
     observed_at = time.perf_counter()
     observations = build_result_observations(result.payload)
     timings = dict(result.timings_sec)
@@ -205,6 +219,9 @@ def write_completed_metadata(
     ctx: RuntimeContext, *, result: object | None, strategy_meta=None, risk_cfg=None
 ) -> dict[str, Any]:
     meta = _ensure_session_metadata(ctx, strategy_meta=strategy_meta, risk_cfg=risk_cfg)
+    execution = getattr(ctx, "execution", None)
+    if execution is not None:
+        meta["execution_profile"] = execution.to_dict()
     extra = dict(meta.get("extra") or {})
     extra["status"] = "completed"
     extra.pop("reason", None)
@@ -245,7 +262,11 @@ def write_completed_metadata(
     write_run_metadata(ctx.run_meta_dir, meta, filename=f"{ctx.run_id}.json")
     if protocol_sources:
         try:
-            write_artifact_manifest(ctx, paths={name: source.path for name, source in protocol_sources.items()})
+            write_artifact_manifest(
+                ctx,
+                paths={name: source.path for name, source in protocol_sources.items()},
+                require_complete=generation_pending,
+            )
         except Exception as exc:
             protocol_error = exc
             _log_metadata_warning(ctx, "artifact_manifest_write_failed run_id=%s error=%s", ctx.run_id, exc)

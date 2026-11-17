@@ -174,6 +174,8 @@ class TradeConstraintConfig:
     enable_volume_limit: bool
     max_participation_rate: float
     require_next_bar: bool
+    limit_buffer_pct: float = 0.0
+    require_pre_close: bool = True
 
 
 @dataclass(frozen=True)

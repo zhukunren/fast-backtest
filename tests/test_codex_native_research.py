@@ -11,6 +11,8 @@ from uuid import uuid4
 
 import pytest
 
+from tests_support.authoring_execution import execution_for_request
+
 pytestmark = pytest.mark.external_evidence
 
 
@@ -202,7 +204,7 @@ def test_native_cancel_reclaims_running_experiment(native_environment, pytestcon
 def _seeded_candidate(request, fault):
     from strategies.authoring.public_examples import panel_example
 
-    source = panel_example(request)
+    source = panel_example(request, execution=execution_for_request(request))
     source = source.replace(
         "buy_raw=np.zeros(panel.row_count, dtype=bool)",
         "buy_raw=panel.column('trade_date').astype('datetime64[D]') == np.datetime64('2025-01-08')",

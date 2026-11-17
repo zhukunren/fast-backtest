@@ -69,7 +69,8 @@ def infer_limit_pct(
     stock_code: str | None, *, base_up_pct: float, base_down_pct: float, stock_name: str | None = None
 ) -> Tuple[float, float]:
     """
-    根据股票板块/标记推断涨跌停幅度（小数形式）。
+    保留历史信号/形态识别阈值（小数形式），不作为实际成交边界。
+    成交使用 infer_execution_limit_pct 和执行日官方限制价格。
     - 创业/科创：19.8%
     - 北交所：29.8%
     - ST：4.9%（若未同时匹配科创/创业/北交所）
@@ -94,6 +95,25 @@ def infer_limit_pct(
         up = LIMIT_UP_PCT_ST
         down = LIMIT_UP_PCT_ST
     return up, down
+
+
+def infer_execution_limit_pct(
+    stock_code: str | None, *, base_up_pct: float = 0.1, base_down_pct: float = 0.1, stock_name: str | None = None
+) -> Tuple[float, float]:
+    """Ordinary-session execution bands; legacy signal thresholds stay separate.
+
+    Official per-session limit prices take precedence at execution. Board
+    inference cannot describe IPO/no-limit sessions or all historical rules.
+    """
+    code = str(stock_code or "").strip().upper()
+    symbol = code.split(".")[0]
+    if symbol.startswith(("300", "301", "688", "689")):
+        return 0.2, 0.2
+    if code.endswith(".BJ") or symbol.startswith("BJ"):
+        return 0.3, 0.3
+    if is_st_name(stock_name):
+        return 0.05, 0.05
+    return base_up_pct, base_down_pct
 
 
 def resolve_main_limit_percent(*, limit_up_pct: float | None = None, cfg=None) -> float:

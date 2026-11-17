@@ -307,7 +307,7 @@ def _run_broker_day(
                     price_meta, codes=tuple(broker.positions), date_np=date_np
                 ),
                 execution_state_by_code=_build_execution_state(
-                    price_meta, codes=tuple(broker.positions), date_np=date_np
+                    price_meta, codes=tuple(broker.positions), date_np=date_np, constraints=run.constraints
                 ),
             ),
         }

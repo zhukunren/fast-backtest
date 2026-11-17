@@ -60,7 +60,9 @@ def build_slot_broker_artifacts(
             str(slot_id): frame.reset_index(drop=True) for slot_id, frame in fills_df.groupby("slot_id", sort=False)
         }
     starting_order_index = len(fills_df) + 1 if isinstance(fills_df, pd.DataFrame) else 1
-    quote_resolver = build_cash_quote_resolver(quote_store)
+    quote_resolver = build_cash_quote_resolver(
+        quote_store, require_pre_close=bool(getattr(cfg.trade_constraints, "require_pre_close", False))
+    )
     common = {
         "raw_processed_dfs": raw_processed,
         "risk_processed_dfs": risk_processed,

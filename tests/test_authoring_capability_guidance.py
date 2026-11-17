@@ -6,10 +6,12 @@ from pathlib import Path
 
 import pytest
 
+from backtest.engines.contracts import resolve_execution
 from strategies.authoring.capabilities import capability_payload, list_capabilities, resolve_capabilities
 from strategies.authoring.capability_details import capability_details, explain_composition
 from strategies.authoring.fields import BASE_INPUT_FIELDS
 from strategies.authoring.public_contract import public_authoring_contract
+from tests_support.authoring_execution import execution_for_request
 
 
 def _request(engine="legacy"):
@@ -34,8 +36,14 @@ def _inventory():
 @pytest.mark.parametrize("name", list_capabilities())
 def test_every_registered_capability_has_task_scoped_public_guidance(name):
     request = _request()
-    detail = capability_details(name, request)
-    raw = capability_payload(name, runtime_id="v1", portfolio_engine="legacy", run_mode="curve")
+    detail = capability_details(name, request, execution=execution_for_request(request))
+    raw = capability_payload(
+        name,
+        runtime_id="v1",
+        portfolio_engine="legacy",
+        run_mode="curve",
+        execution=resolve_execution("legacy", "curve"),
+    )
     assert detail["id"] == name and detail["configuration"] and detail["wiring"] and detail["decision_roles"]
     assert detail["availability"] == raw["runtime"]["status"]
     assert detail["execution_stage"]
@@ -58,25 +66,27 @@ def test_each_capability_has_a_generated_self_contained_loadable_example(name):
     for node in ast.walk(ast.parse(source)):
         if isinstance(node, ast.ImportFrom) and node.module and node.module.startswith("strategies."):
             assert node.module == "strategies.api"
-    detail = capability_details(name, _request())
+    detail = capability_details(name, _request(), execution=execution_for_request(_request()))
     assert ast.dump(ast.parse(detail["example"]["source"])) == ast.dump(ast.parse(source))
 
 
 @pytest.mark.parametrize("name", ["position_policy", "point_in_time_data", "reference_series"])
 def test_schema_examples_do_not_claim_standard_session_execution(name):
-    detail = capability_details(name, _request())
+    detail = capability_details(name, _request(), execution=execution_for_request(_request()))
     assert detail["availability"] == "unavailable"
     assert detail["example"]["kind"] == "schema_only"
 
 
 def test_example_execution_shape_is_explicit_under_other_task_modes():
-    assert not capability_details("panel_features", _request("target_weight"))["example"][
-        "full_example_matches_task_mode"
-    ]
-    assert capability_details("target_weight_decision", _request("target_weight"))["example"][
-        "full_example_matches_task_mode"
-    ]
-    assert not capability_details("target_weight_decision", _request())["example"]["full_example_matches_task_mode"]
+    assert not capability_details(
+        "panel_features", _request("target_weight"), execution=execution_for_request(_request("target_weight"))
+    )["example"]["full_example_matches_task_mode"]
+    assert capability_details(
+        "target_weight_decision", _request("target_weight"), execution=execution_for_request(_request("target_weight"))
+    )["example"]["full_example_matches_task_mode"]
+    assert not capability_details("target_weight_decision", _request(), execution=execution_for_request(_request()))[
+        "example"
+    ]["full_example_matches_task_mode"]
 
 
 def test_autonomous_command_keeps_shell_tools_and_workspace_boundary(tmp_path, monkeypatch):
@@ -153,13 +163,18 @@ def test_autonomous_protected_digest_includes_inputs_and_extra_code(tmp_path):
 def test_dynamic_mode_rejects_actual_incompatible_combinations():
     request = _request("target_weight")
     for name in ("index_timing", "board_timing", "board_membership", "panel_signals"):
-        detail = capability_details(name, request)
+        detail = capability_details(name, request, execution=execution_for_request(request))
         assert detail["availability"] == "unavailable"
-        plan = explain_composition(["target_weight_decision", name], request, data_inventory=_inventory())
+        plan = explain_composition(
+            ["target_weight_decision", name],
+            request,
+            data_inventory=_inventory(),
+            execution=execution_for_request(request),
+        )
         assert plan["status"] == "unsupported" and name in plan["unsupported"]
         with pytest.raises(ValueError):
             resolve_capabilities("panel", ["target_weight_decision", name])
-    detail = capability_details("time_series_rules", request)
+    detail = capability_details("time_series_rules", request, execution=execution_for_request(request))
     assert "sort_spec" not in detail["configuration"]
     assert detail["decision_roles"] == ["feature", "allocation_input"]
 
@@ -167,11 +182,13 @@ def test_dynamic_mode_rejects_actual_incompatible_combinations():
 @pytest.mark.parametrize("name", ["nav_risk", "drawdown_risk"])
 def test_dynamic_mode_exposes_live_account_risk_capabilities(name):
     request = _request("target_weight")
-    assert capability_details(name, request)["availability"] == "available"
-    plan = explain_composition(["target_weight_decision", name], request, data_inventory=_inventory())
+    assert capability_details(name, request, execution=execution_for_request(request))["availability"] == "available"
+    plan = explain_composition(
+        ["target_weight_decision", name], request, data_inventory=_inventory(), execution=execution_for_request(request)
+    )
     assert name not in plan["unsupported"]
     assert name in resolve_capabilities("panel", ["target_weight_decision", name])
-    example = capability_details(name, request)["example"]
+    example = capability_details(name, request, execution=execution_for_request(request))["example"]
     assert example["full_example_matches_task_mode"] is True
     methods = {node.name for node in ast.walk(ast.parse(example["source"])) if isinstance(node, ast.FunctionDef)}
     assert "build_target_weights" in methods and "compute_signals" not in methods
@@ -186,21 +203,35 @@ def test_dynamic_mode_exposes_live_account_risk_capabilities(name):
 def test_supported_composition_is_ordered_but_does_not_invent_input_availability():
     request = _request()
     selected = ["panel_signals", "cross_section", "panel_features", "extra_price_columns"]
-    plan = explain_composition(selected, request, input_fields=["amount"], data_inventory=_inventory())
+    plan = explain_composition(
+        selected,
+        request,
+        input_fields=["amount"],
+        data_inventory=_inventory(),
+        execution=execution_for_request(request),
+    )
     assert plan["status"] == "compatible"
     assert plan["execution_stages"] == ["data_load", "panel_features", "cross_section", "panel_signals"]
-    missing = explain_composition(selected, request, input_fields=["profit"], data_inventory=_inventory())
+    missing = explain_composition(
+        selected,
+        request,
+        input_fields=["profit"],
+        data_inventory=_inventory(),
+        execution=execution_for_request(request),
+    )
     assert missing["status"] == "missing_inputs" and missing["missing_inputs"] == ["profit"]
-    unverified = explain_composition(["index_timing"], request, data_inventory=_inventory())
+    unverified = explain_composition(
+        ["index_timing"], request, data_inventory=_inventory(), execution=execution_for_request(request)
+    )
     assert unverified["status"] == "requires_verification" and unverified["unverified_inputs"] == ["index"]
 
 
 def test_dynamic_configuration_fields_match_the_canonical_parser():
     from strategies.advanced import PortfolioConstructionSpec
 
-    schema = capability_details("target_weight_decision", _request("target_weight"))["configuration"][
-        "portfolio_construction"
-    ]
+    schema = capability_details(
+        "target_weight_decision", _request("target_weight"), execution=execution_for_request(_request("target_weight"))
+    )["configuration"]["portfolio_construction"]
     assert set(schema) == set(PortfolioConstructionSpec.__dataclass_fields__)
     for method in schema["allocation_method"]["enum"]:
         parsed = PortfolioConstructionSpec.from_value(
@@ -220,13 +251,19 @@ def test_web_queries_use_the_same_details_and_reject_foreign_arguments(monkeypat
     inventory = _inventory()
     monkeypatch.setattr(
         "web.codex_contract.task_authoring_contract",
-        lambda request: public_authoring_contract(request, data_inventory=inventory),
+        lambda request, *, execution: public_authoring_contract(request, data_inventory=inventory, execution=execution),
     )
     detail = StrategyTools._capability_read("get_capability", {"id": "cross_section"}, task)
-    assert detail == capability_details("cross_section", task["request"], data_inventory=inventory)
+    assert detail == capability_details(
+        "cross_section", task["request"], data_inventory=inventory, execution=execution_for_request(task["request"])
+    )
     query = {"capability_ids": ["panel_features", "cross_section"], "input_fields": ["amount"]}
     assert StrategyTools._capability_read("explain_composition", query, task) == explain_composition(
-        query["capability_ids"], task["request"], input_fields=["amount"], data_inventory=inventory
+        query["capability_ids"],
+        task["request"],
+        input_fields=["amount"],
+        data_inventory=inventory,
+        execution=execution_for_request(task["request"]),
     )
     with pytest.raises(CodexRequestError):
         StrategyTools._capability_read("get_capability", {"id": "cross_section", "path": "private.py"}, task)
@@ -239,7 +276,7 @@ def test_cli_capability_and_composition_share_web_contract(monkeypatch, capsys):
     args = ["contract", "--portfolio-engine", "legacy", "--run-mode", "curve", "--json"]
     assert main([*args, "--capability", "typed_parameters"]) == 0
     assert json.loads(capsys.readouterr().out) == capability_details(
-        "typed_parameters", _request(), data_inventory=_inventory()
+        "typed_parameters", _request(), data_inventory=_inventory(), execution=execution_for_request(_request())
     )
     assert main([*args, "--compose", "panel_features,cross_section", "--input-field", "amount"]) == 0
     assert json.loads(capsys.readouterr().out)["status"] == "compatible"
@@ -340,7 +377,7 @@ def test_documented_eligibility_wiring_preserves_optional_mask_semantics():
 )
 def test_task_contract_keeps_complete_discovery_and_requests_details_on_demand(engine, mode):
     request = {**_request(engine), "run_mode": mode}
-    contract = public_authoring_contract(request)
+    contract = public_authoring_contract(request, execution=execution_for_request(request))
     assert {record["id"] for record in contract["capabilities"]} == set(list_capabilities())
     summary_fields = {
         "id",
@@ -354,16 +391,18 @@ def test_task_contract_keeps_complete_discovery_and_requests_details_on_demand(e
     for record in contract["capabilities"]:
         assert set(record) <= summary_fields
         assert record["summary"] and record["decision_roles"]
-        detail = capability_details(record["id"], request)
+        detail = capability_details(record["id"], request, execution=execution_for_request(request))
         assert detail["configuration"] and detail["wiring"]
         assert "composition_rules" not in detail
     assert (
         not {"custom_cross_section", "cross_section", "graph_api", "timing_api", "isolation_support"} & contract.keys()
     )
-    features = capability_details("panel_features", request)
+    features = capability_details("panel_features", request, execution=execution_for_request(request))
     assert features["custom_cross_section"]["entry_points"]["requires_builtin_operation"] is False
     assert features["graph_api"]["SharedFeatureGraph"]
-    assert capability_details("cross_section", request)["configuration"]["cross_section_specs"]["schema"]
+    assert capability_details("cross_section", request, execution=execution_for_request(request))["configuration"][
+        "cross_section_specs"
+    ]["schema"]
     assert "panel_features" in contract["capability_lookup"]["when"]
     if mode == "single" or engine == "fixed_rebalance":
         assert contract["panel_api"] is None
@@ -377,10 +416,10 @@ def test_task_contract_keeps_complete_discovery_and_requests_details_on_demand(e
 
 
 def test_capability_queries_do_not_share_mutable_schema_objects():
-    first = capability_details("panel_features", _request())
+    first = capability_details("panel_features", _request(), execution=execution_for_request(_request()))
     first["graph_api"].clear()
     first["custom_cross_section"]["entry_points"].clear()
-    second = capability_details("panel_features", _request())
+    second = capability_details("panel_features", _request(), execution=execution_for_request(_request()))
     assert second["graph_api"]["SharedFeatureGraph"]
     assert second["custom_cross_section"]["entry_points"]["metadata"]["feature_scope"] == "cross_section"
 

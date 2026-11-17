@@ -12,6 +12,30 @@ from tools import codex_strategy
 pytestmark = pytest.mark.unit
 
 
+def test_worker_launch_failure_keeps_the_attempted_full_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
+    source = tmp_path / "strategy_library/generated/attempt.py"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(b"# exact attempted source\n")
+    monkeypatch.setattr(codex_strategy, "_trusted_local_env", lambda output_root: {})
+    monkeypatch.setattr(
+        codex_strategy.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("cannot launch"))
+    )
+    output = tmp_path / "run"
+    assert (
+        codex_strategy._run_worker(
+            entrypoint="backtest",
+            args=["--module", "strategy_library.generated.attempt"],
+            output_root=output,
+            timeout_sec=3,
+        )
+        == 1
+    )
+    summary = json.loads((output / "summary.json").read_text(encoding="utf-8"))
+    assert summary["status"] == "worker_launch_failed"
+    assert Path(summary["source_snapshot"]["path"]).read_bytes() == source.read_bytes()
+
+
 @pytest.mark.parametrize("flag", ["-h", "--help"])
 def test_codex_strategy_top_level_help_lists_all_commands(flag, capsys) -> None:
     rc = codex_strategy.main([flag])
@@ -156,12 +180,15 @@ def test_capabilities_forwards_dynamic_engine_context(monkeypatch, capsys) -> No
 
     assert rc == 0
     assert json.loads(capsys.readouterr().out)["runtime"]["status"] == "available"
+    from backtest.engines.contracts import resolve_execution
+
     assert calls == [
         {
             "capability_id": "target_weight_decision",
             "runtime_id": "v1",
             "portfolio_engine": "target_weight",
             "run_mode": "curve",
+            "execution": resolve_execution("target_weight", "curve"),
         }
     ]
 

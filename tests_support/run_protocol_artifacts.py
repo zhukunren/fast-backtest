@@ -41,6 +41,8 @@ def build_risk_control_spec() -> RiskControlSpec:
 
 
 def build_run_protocol_context(tmp_path: Path, *, strategy_file: Path | None = None) -> SimpleNamespace:
+    from backtest.engines.contracts import resolve_execution
+
     cfg = get_config(reload=True)
     output_root = tmp_path / "run_out"
     strategy_module = str(strategy_file) if strategy_file is not None else "strategy_library.builtin.breakout_20"
@@ -68,6 +70,7 @@ def build_run_protocol_context(tmp_path: Path, *, strategy_file: Path | None = N
     )
     return SimpleNamespace(
         cfg=cfg,
+        execution=resolve_execution(cfg.portfolio.engine, cfg.run.run_mode),
         start_ts=time.time() - 1.0,
         run_id="run_protocol_test",
         output_root=output_root,

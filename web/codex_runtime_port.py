@@ -3,7 +3,10 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from web.strategy_execution_plan import CodexWorkerSettings
 
 
 class CodexRequestError(ValueError):
@@ -40,3 +43,4 @@ class CodexRuntimePort:
     cleanup: Callable[..., None]
     execute_run: Callable[..., None]
     account_operation: Callable[..., dict]
+    worker_settings: "CodexWorkerSettings | None" = None

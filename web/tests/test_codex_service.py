@@ -11,6 +11,7 @@ import pytest
 
 import web.codex_sdk_process as sdk_process
 import web.codex_service as service
+from tests_support.authoring_execution import execution_for_request
 from web.codex_contract import (
     authoring_prompt,
     execution_overrides,
@@ -320,12 +321,16 @@ def test_authoring_prompt_provides_complete_public_contract_without_private_sour
         assert (ROOT / relative).read_text(encoding="utf-8") not in prompt
         assert relative not in prompt
     assert authoring_prompt(tmp_path, request_data, native_tools=native_tools) == prompt
-    contract = public_authoring_contract(request_data, data_inventory=inventory)
+    contract = public_authoring_contract(
+        request_data, data_inventory=inventory, execution=execution_for_request(request_data)
+    )
     fixed, public = prompt.split("固定条件和用户策略要求：", 1)[1].split("\n公开作者合同：\n", 1)
     assert json.loads(fixed) == request_data
     assert json.loads(public) == contract
     assert contract["strategy_design"]["record_in"] == "description.profile.buy_logic"
-    custom = capability_details("panel_features", request_data)["custom_cross_section"]
+    custom = capability_details("panel_features", request_data, execution=execution_for_request(request_data))[
+        "custom_cross_section"
+    ]
     assert custom["builtins_are_exhaustive"] is False
     assert custom["entry_points"]["requires_builtin_operation"] is False
     assert {item["id"] for item in contract["capabilities"]} >= {"cross_section", "panel_features", "panel_signals"}

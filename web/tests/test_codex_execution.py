@@ -28,6 +28,8 @@ candidate = fixtures.candidate
 def test_web_authoring_runner_produces_real_canonical_summary(task, request_data, candidate, monkeypatch, engine, mode):
     from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
     from web.backtest_queue import WebWorkerSettings
+    from web.codex_contract import request_execution
+    from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
 
     lease, temporary = task
     sample = temporary / "prices"
@@ -74,7 +76,10 @@ def test_web_authoring_runner_produces_real_canonical_summary(task, request_data
             .replace("pd.Series(False, index=out.index, dtype=bool)", 'out["close"].lt(out["close"].shift(1))', 1),
             encoding="utf-8",
         )
-    settings = WebWorkerSettings(memory_bytes=512 * 1024**2, timeout_sec=90)
+    settings = CodexWorkerSettings.bind(
+        WebWorkerSettings(memory_bytes=512 * 1024**2, timeout_sec=90),
+        StrategyExecutionPlan(request_execution(request), isolated=False),
+    )
     try:
         with offline_smoke_environment(sample):
             summary = service._backtest(source_path, output, request, lease, settings)

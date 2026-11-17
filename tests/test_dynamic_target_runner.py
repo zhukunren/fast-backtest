@@ -50,7 +50,7 @@ class LedgerFixtureStrategy(BaseStrategy):
 
 
 def _frame(dates, *, opens=None, closes=None, volume=None):
-    return pd.DataFrame(
+    frame = pd.DataFrame(
         [
             {
                 "stock_code": "000001.SZ",
@@ -64,6 +64,10 @@ def _frame(dates, *, opens=None, closes=None, volume=None):
             for day in dates
         ]
     )
+    frame.sort_values("trade_date", kind="mergesort", inplace=True)
+    # The synthetic series has no corporate actions and starts at a known 10.
+    frame["pre_close"] = frame["close"].shift(1).fillna(10.0)
+    return frame
 
 
 def _program(frame, decide, *, frequency="daily", calendar=None):

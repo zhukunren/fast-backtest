@@ -260,10 +260,12 @@ def assess_observed_runs(runs: list[dict], *, fixed: dict, max_backtests: int) -
             spec = summary.get("strategy_spec") or {}
             if (spec.get("portfolio_num_j"), spec.get("portfolio_num_i")) != (1, 3):
                 violations.append(f"run_{index + 1}:slots_changed")
+        from backtest.engines.contracts import resolve_execution
         from strategies.authoring.run_validity import assess_run
 
         validity = assess_run(
             summary,
+            resolved_execution=resolve_execution("legacy", "curve"),
             request={
                 **fixed,
                 "run_mode": "curve",

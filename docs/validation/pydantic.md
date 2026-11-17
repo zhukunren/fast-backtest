@@ -1,5 +1,17 @@
 # Pydantic 数据验证
 
+## 作者尝试源码与任务简报（2026-11-14）
+
+单策略 runner 在编译或执行前保存 `strategy_source/<sha256>.py` 和 `source_snapshot.json`，
+成功及失败尝试均可恢复完整原始字节。相同输出目录中的不同源码快照不会互相覆盖；已有快照
+内容损坏时停止，不以新结果掩盖证据错误。运行期间原始文件或快照内容变化时返回
+`source_changed_during_run`，本轮 `run_valid=false`，不得作为达标结果。
+实际参数、执行配置和输入事实沿用原有 request、strategy_spec、run metadata 与 data_inventory。
+
+同源 `contract.task_brief` 汇总固定请求、实际字段覆盖和模式所需 hooks，本地查询提供命令参数模板；
+收益、回撤、胜率目标可以与查询一起固定。普通迭代不增加强制发现或批次步骤；显式参数扫描
+沿用 Strategy Lab，同源码、输入与特征参数相同才允许特征复用，账户始终独立。
+
 ## 2026-11-14 用户暂停验收的保存断点
 
 用户要求暂停测试并提交推送，已停止完整门禁第 12 轮及本次临时网络/内存辅助进程。
@@ -9,6 +21,34 @@
 定时刷新内存准入，原用例在足额资源下复验通过。第 12 轮尚未完成的全量回归、分组覆盖率、
 后续步骤及 required CI/release 不得由这些分项或历史结果替代。恢复时绑定最终源码和输入重新验收。
 详细原始证据与中止记录保留在 `output/tools/refactor_closeout_20261113/`，不随源码提交生成日志和缓存。
+
+## 对照实验策略入库（2026-11-16）
+
+`ab_old_01_breadth_pullback_3x2_20261116`、`ab_old_02_dual_repair_3x2_20261116`、
+`ab_current_01_impulse_trailing_3x2_20261116`、`ab_current_02_rsi_repair_3x2_20261116`、
+`ab_current_03_trend_pullback_3x2_20261116` 来自原三组独立起步中的五个达标结果，旧版第三组未达标末稿不入库。
+根目录和 Web 各自保存完整独立源码；`provenance.json` 记录原始源码摘要、原实验指标及当前框架复核，
+不能用入库或重跑时间代替生成时间。旧版只转换接口并清理不可达的关闭择时代码，不改金融公式；
+入库时核对金融 AST，并对两份旧版产物比较原适配器与入库源码的全部特征、原始意图和分数。
+
+当前复核使用原冻结 OHLCV 加真实执行参考字段，固定2024-01-01至2026-06-23、费用开启和3×2槽位。
+Web 按自己的目录源码运行正式 `run_library_strategy`，发布新的 immutable generation，不能复制原实验
+绩效缓存冒充新运行。根策略回测指标与 Web catalog 的收益、回撤、实际成交段胜率须一致，描述摘要绑定源码。
+这里只入库研究产物，未升级为样本外或完整公司行动账户认证；本机生成 Web 结果不代表远程服务器部署。
+
+## 执行报价参考价与研究缓冲（2026-11-16）
+
+实际执行优先使用当日 `up_limit/down_limit`，普通日回退由 `infer_execution_limit_pct` 拥有。
+默认要求真实 `pre_close`，缺失作为数据失败而非“跌停拒单”；显式兼容近似和研究缓冲在
+`execution_contract` 中留痕。形态识别的历史阈值保持独立，不据此修改成品策略公式。
+原始价格、主键、行序和冻结历史实验文件不得为改善收益而改写。
+
+`tests/test_execution_reference_prices.py` 覆盖近20%但未达真实下限的卖出、官方限制覆盖普通板块推断、
+除权参考价、严格缺失失败及 Parquet/hot/batch 输入一致性。`tests/test_execution_quote_contract.py`
+覆盖执行 owner 的共同真值表；`tests/test_quote_exhaustion.py` 继续覆盖缺行情保留持仓、待卖重试、
+不能提前释放槽位与期末估值。保留完整 `llm_authoring_gate`、offline、perf/hotpath quick 和 required CI。
+
+这项修正只验证成交报价与数据传递，不等于送转股数量、分红现金、税务和所有公司行动核算均已验收。
 
 ## 动态账户 NAV/DD 与普通 worker 沙箱回收（2026-11-13）
 
@@ -391,6 +431,23 @@ E05 的 `tests/test_execution_profiles.py` 验证六引擎 11 种旧模式映射
 未平仓交易段。信号与账本评估拒绝错误类型的来源，未来数据与未支持风控的拒绝断言保持。
 修改前的 22 组金融对照覆盖全部 11 种引擎/模式及固定调仓和动态订单边界；它们是离线金融行为证据，
 不代表全市场性能或正式发布验收。
+
+`tests/test_engine_composition_capabilities.py` 将六种内置预设分别以新 id 装配，核对模式解析、配置
+安全检查、最低佣金提示、必需产物、作者能力与示例、Web 参数、固定条件有效性及隔离内存预留
+继承相同政策。新 id 未明确加入 Web 产品范围前仍拒绝请求。六引擎的 11 个受支持 curve/assess
+组合使用真实离线行情成对计算，只归一化有意改变的 payload engine id，再逐字段、逐帧 exact 比较
+包含订单、成交、净值、持仓、目标与意图的完整 payload；不将同政策的新名称比较解释为跨引擎 parity。
+准备结果的账户模型即使与 cfg 名称不一致，也必须拒绝将复权合成价格送入现金账户。动态执行覆盖
+拒绝非策略目标权重引擎，保持显式配置冲突检查。完整作者门禁、离线 smoke 和性能 quick 仍须运行。
+
+`tests/test_engine_session_composition.py` 只在装配入口提供含新预设的冻结目录，经标准 SessionRequest、
+作者预检、真实离线回测与 generation 发布验证 curve/assess。各请求只解析一次，显式给定执行值则
+禁止再次解析；必需文件实际存在且 generation hash 可复算。删除必需意图文件或返回不兼容的执行结果
+必须失败，旧 current 与已发布结果仍可读，资源预算归零。现金槽位类别本身不授予再入场能力，缺少
+操作声明及工厂不具备声明能力分别在准备与装配边界拒绝。独立解释器验证作者投影不导入引擎目录。
+`web/tests/test_strategy_execution_plan.py` 使用同语义新预设验证预留与会话创建共用角色计划、成功与异常
+均关闭会话，并在任何会话创建前拒绝版本、模式、角色或会话集合漂移。这里的隔离会话工厂使用测试替身，
+不替代 immutable sandbox image 的真实容器安全验收。跨进程值拒绝布尔型版本号及隐式类型转换。
 
 E06 的 `tests/test_row_space_ownership.py` 覆盖外部 DataFrame 与作者数组的隔离、可写底层视图拒绝、
 只读切片的实际底层字节计数、并发取得同一行空间、真实共享特征执行借用，以及稀疏交易日历目标定位。

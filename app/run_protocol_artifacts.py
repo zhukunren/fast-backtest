@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from backtest.artifacts import ArtifactSource, artifact_source_from_output_path
+from backtest.artifacts import ArtifactGenerationError, ArtifactSource, artifact_source_from_output_path
 from backtest.artifacts.keys import ARTIFACT_MANIFEST, COMPILED_PLAN, EXPERIMENTS, RESEARCH_AUDIT, ROBUSTNESS_REPORT
 from core.artifact_schema import ARTIFACT_MANIFEST_SCHEMA_VERSION, artifact_schema_fields
 
@@ -112,7 +112,7 @@ def _known_artifact_paths(ctx: RuntimeContext, paths: dict[str, Path]) -> dict[s
     }
     if getattr(ctx, "strategy_spec", None) is not None:
         known["strategy_spec"] = signal_dir / "strategy_spec.json"
-    if str(getattr(getattr(ctx.cfg, "portfolio", None), "engine", "")).strip().casefold() == "target_weight":
+    if ctx.execution is not None and ctx.execution.uses_strategy_weights:
         known.update(
             {
                 "target_weight_program": signal_dir / "target_weight_program.json",
@@ -126,15 +126,17 @@ def _known_artifact_paths(ctx: RuntimeContext, paths: dict[str, Path]) -> dict[s
 
 
 def _required_artifacts(ctx: RuntimeContext) -> frozenset[str]:
-    engine = str(getattr(getattr(ctx.cfg, "portfolio", None), "engine", "") or "").strip().casefold()
+    execution = ctx.execution
+    if execution is None:
+        raise ArtifactGenerationError("required artifact protocol needs resolved execution")
     return (
         _REQUIRED_MANIFEST_ARTIFACTS | _DYNAMIC_TARGET_WEIGHT_ARTIFACTS
-        if engine == "target_weight"
+        if execution.uses_strategy_weights
         else _REQUIRED_MANIFEST_ARTIFACTS
     )
 
 
-def write_artifact_manifest(ctx: RuntimeContext, *, paths: dict[str, Path]) -> Path:
+def write_artifact_manifest(ctx: RuntimeContext, *, paths: dict[str, Path], require_complete: bool = False) -> Path:
     manifest_path = paths["artifact_manifest"]
     known = {name: path for name, path in _known_artifact_paths(ctx, paths).items() if name != "artifact_manifest"}
     required_artifacts = _required_artifacts(ctx)
@@ -162,7 +164,10 @@ def write_artifact_manifest(ctx: RuntimeContext, *, paths: dict[str, Path]) -> P
         },
         "artifacts": entries,
     }
-    return _write_json(manifest_path, payload)
+    written = _write_json(manifest_path, payload)
+    if require_complete and missing_required:
+        raise ArtifactGenerationError(f"required execution artifacts are missing: {missing_required}")
+    return written
 
 
 def write_completed_run_protocol_artifacts(

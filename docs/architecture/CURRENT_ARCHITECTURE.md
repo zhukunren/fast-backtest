@@ -232,7 +232,7 @@ main.py
 与输出根，并禁止模块重载。注入实现与装饰器必须接受并转发这些参数，不通过签名探测或异常回退
 省略参数；策略加载归准备阶段直接编排。
 
-`SessionRequest` 只保存一个 `RuntimeRequest` 与冻结的股票范围，配置、产物政策和预加载策略描述符
+`SessionRequest` 保存一个 `RuntimeRequest`、冻结的股票范围与可选的已解析执行值，配置、产物政策和预加载策略描述符
 从该请求读取。适配器先调用 `apply_config_overrides()`，再用 `SessionRequest.from_config()` 构造
 请求；已有完整 RuntimeRequest 的调用方直接使用 `SessionRequest(runtime)`。配置缺失或未解析的
 产物政策会被拒绝，入口不再接收第二份 cfg、策略实例、descriptor、资源、缓存或 overrides。
@@ -428,14 +428,16 @@ helper 做静态阻断。
 `SignalDecisionPipeline` 是唯一调用批量策略与 TopN 信号处理的组合层。engine 接收：
 
 - `RunSpec`：日期范围；
-- `EngineSpec`：engine id、显式 `CalculationPolicy`、受限 runtime config 和可选策略合同；
+- `EngineSpec`：engine id、显式 `CalculationPolicy`、已准入的操作能力、受限 runtime config 和可选策略合同；
 - `Decision`：信号选择或目标权重；信号决策直接携带 `SelectionBatch + QuoteStore`，目标权重决策
   也携带同一种只读 `QuoteStore`；
 - execution/risk policy；
 - run-scoped services。
 
-`PreparedBacktest.execution` 持有一次解析的 `ResolvedExecution`，声明 `data_scope`、decision kind/source、
-account model、calculation kind 和 report kind。准备阶段拒绝未支持的模式/模型组合；执行前继续检查
+会话入口在资源准入前解析 `ResolvedExecution`，经 `SessionRequest.execution` 传入 `RunPreparation`，
+`finish_preparation()` 将同一对象交给 `PreparedBacktest.execution`；显式提供的解析结果先校验配置与声明一致。
+它声明 `data_scope`、decision kind/source、account model、calculation kind、report kind、API version 和操作支持。
+准备阶段拒绝未支持的模式/模型组合；执行前继续检查
 策略计划、时点、风险及能力兼容性。路由读取准备结果，不再次从可变 cfg 的 engine/run_mode 推导。
 旧模式是配置适配入口，内部计算请求不含报告选择；报告需求由 orchestration 消费。
 
@@ -445,6 +447,35 @@ account model、calculation kind 和 report kind。准备阶段拒绝未支持�
 execution kinds 都从政策派生。registry 及 profile 映射构建为
 `MappingProxyType`，不扫描目录、环境、安装包或 entry point，也没有 `register_engine()`。配置组合层
 把同一冻结 registry 元数据传给 `core.config_validator`，发布验证与编排层不维护第二份 ID 白名单。
+
+`EngineCatalog` 在装配入口将同一份不可变定义与匹配的工厂冻结在一起；配置检查、作者预检、执行器
+选择和诊断子会话使用该目录。`run_backtest_session(..., engine_catalog=catalog)` 可显式选择静态目录，
+其默认值仍是内置注册表。目录不提供运行期增删接口，准备过程不实例化具体执行器。
+
+账户类别只说明金融模型。`ExecutionProfile.supports_reentry_rebalance` 默认关闭，当前只在两个现金
+槽位预设的 curve 模式显式开启。准备阶段检查用户请求；装配阶段将声明与执行器公开的实现能力校验，
+实际请求还携带本轮准入值。新现金槽位实现不能仅凭账户类别获得此操作，行为正确性继续由槽位专项验证。
+复权安全检查消费 `ResolvedExecution.calculation`，最低佣金提示使用已声明账户语义。
+
+作者投影是数据消费者：宿主向 `RuntimeEnvironment.standard_v1(execution=...)`、带引擎作用域的
+`capability_payload` / scaffold 及公开作者合同显式传入解析结果，作者模块不再查询引擎定义或工厂。
+裸能力目录仍支持不绑定引擎的查询；提供 engine/mode 标签时必须同时提供一致的 execution。
+CLI、Web 和 Strategy Lab 在各自入口完成解析，策略模块的公开计算接口及 canonical 命令保持。
+
+Web 的 `StrategyExecutionPlan` 由解析结果和部署隔离方式确定 session roles；内存预留、实际会话
+创建及关闭消费同一计划。worker 在创建隔离会话前复验声明版本、模式、角色和会话集合，并将已验证的
+执行值送入标准 session，可信 worker 也通过 canonical 子进程传递并复验冻结政策。展示、登录和产品开放
+范围仍归 Web 所有。新 run_metadata 和 summary 携带 execution_profile，
+有效性检查拒绝它与固定请求政策不一致；旧 summary 的解析只留在工具边界。
+
+产物要求直接来自 `ctx.execution`。执行与发布边界检查结果类型及身份；FULL generation 的必需文件
+缺失时终止发布、清理暂存并保留旧 current。不能根据实际结果缺少字段反向降低必需产物要求。
+动态执行覆盖保留选定的同类 engine id、冻结政策与原有冲突拒绝。
+
+新增复用现有决策/账户合同的预设时，声明新的 engine id、`EngineDefinition` 与 factory 注册，并补充
+该预设的行为测试；公共消费者无需新增名称分支。若向 Web 开放，仍须在 `ENGINE_LABELS` 显式登记
+展示文案与产品范围，参数和模式能力继续来自上述政策。新决策或账户语义需扩展对应合同与实现，
+不能借用已有名称绕过兼容性校验。此扩展方式保留静态装配，不引入目录扫描或运行期插件注册。
 
 `compose_engine()` 保留稳定入口并执行 registry lookup 与 factory identity 校验。`fixed_rebalance`
 只接受 `curve`；非法 mode/engine 组合在准备时失败。`legacy/slot/slot_broker` 使用 vectorized preset，

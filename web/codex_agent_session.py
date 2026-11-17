@@ -11,9 +11,17 @@ from uuid import uuid4
 from web.backtest_queue import WebWorkerSettings
 from web.codex_activity import RunActivity
 from web.codex_agent_workspace import prepare_workspace, read_task_file, write_task_json
-from web.codex_contract import authoring_prompt, installation_config, qualified, valid_backtest, validate_candidate
+from web.codex_contract import (
+    authoring_prompt,
+    installation_config,
+    qualified,
+    request_execution,
+    valid_backtest,
+    validate_candidate,
+)
 from web.codex_memory import memory_budget, memory_repair_feedback, session_memory_guidance
 from web.codex_sdk_process import codex_worker_memory_bytes, worker_tree_rss
+from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
 
 
 def bounded_setting(name: str, default: int, maximum: int) -> int:
@@ -28,7 +36,9 @@ class AgentSession:
         self.runtime_port = runtime
         self.lease, self.request = lease, request
         self.backtest, self.context_provider = backtest, context_provider
-        self.settings = WebWorkerSettings.from_environment()
+        self.settings = CodexWorkerSettings.bind(
+            WebWorkerSettings.from_environment(), StrategyExecutionPlan(request_execution(request), isolated=False)
+        )
         self.source_path, self.run_root = runtime.paths(lease.task_id)
         self.run_root.mkdir(parents=True, exist_ok=True)
         saved = runtime.get_run(lease.task_id)

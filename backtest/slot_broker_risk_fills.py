@@ -337,7 +337,9 @@ def _iter_slot_risk_rows(
     order_state: _SlotShadowState | None = None,
 ) -> Generator[CashReentryPoint, None, None]:
     fills_by_date = _normalize_strategy_slot_fills(strategy_fills_df)
-    snapshots_by_date = _build_slot_snapshot_by_date(raw_df)
+    snapshots_by_date = _build_slot_snapshot_by_date(
+        raw_df, require_pre_close=bool(getattr(trade_constraints, "require_pre_close", False))
+    )
     _overlay_snapshot_execution_quote(snapshots_by_date, quote_resolver=quote_resolver)
     work = risk_df.copy()
     work[COL_TRADE_DATE] = pd.to_datetime(work[COL_TRADE_DATE], errors="coerce").dt.normalize()

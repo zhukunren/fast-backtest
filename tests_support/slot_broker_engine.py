@@ -30,6 +30,7 @@ def make_trading_df() -> pd.DataFrame:
             "high": [10.0, 10.5, 11.0],
             "low": [10.0, 9.5, 9.8],
             "close": [10.0, 10.5, 11.0],
+            "pre_close": [10.0, 10.0, 10.5],
             "direction": ["", "buy", "sell"],
             "volume": [1000.0, 1000.0, 1000.0],
         }

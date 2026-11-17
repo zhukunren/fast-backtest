@@ -151,6 +151,8 @@ def _trade_rejection(
         side=side,
         stock_code=code,
         stock_name=bar["stock_name"],
+        up_limit=bar.get("up_limit"),
+        down_limit=bar.get("down_limit"),
     )
     return None if allowed else reason
 
@@ -287,7 +289,7 @@ def _execute_rebalance_sells(
         price = sell_prices.get(code)
         if price is None or price <= 0:
             continue
-        bar = _quote_bar_for_date(quotes, code=code, date=date)
+        bar = _quote_bar_for_date(quotes, code=code, date=date, constraints=config.trade_constraints)
         if _trade_rejection(bar=bar, code=code, side="sell", config=config) is not None:
             continue
         qty = _constrained_qty(
@@ -308,7 +310,7 @@ def _execute_rebalance_buys(
         price = buy_prices.get(code)
         if price is None or price <= 0:
             continue
-        bar = _quote_bar_for_date(quotes, code=code, date=date)
+        bar = _quote_bar_for_date(quotes, code=code, date=date, constraints=config.trade_constraints)
         if _trade_rejection(bar=bar, code=code, side="buy", config=config) is not None:
             continue
         available_cash = max(float(broker.cash) - plan.cash_reserve, 0.0)

@@ -5,6 +5,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
+from backtest.engines.contracts import resolve_execution
 from backtest.panel_native import ColumnStore, PanelView, PricePanel, apply_cross_section
 from strategies.authoring import (
     capability_payload,
@@ -24,6 +25,8 @@ pytestmark = pytest.mark.unit
 def _scaffold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, **kwargs) -> tuple[dict[str, object], Path]:
     generated = tmp_path / "strategy_library" / "generated"
     monkeypatch.setattr(scaffold_module, "GENERATED_STRATEGY_DIR", generated)
+    if "portfolio_engine" in kwargs or "run_mode" in kwargs:
+        kwargs["execution"] = resolve_execution(kwargs.get("portfolio_engine"), kwargs.get("run_mode", "curve"))
     result = scaffold_strategy(name, **kwargs)
     return result, Path(result["path"])
 
@@ -72,7 +75,11 @@ def test_capability_registry_is_sorted_and_uses_current_panel_surfaces() -> None
     assert records["portfolio_construction"]["runtime"]["missing_capabilities"] == ["portfolio_construction"]
 
     dynamic_payload = capability_payload(
-        "target_weight_decision", runtime_id="v1", portfolio_engine="target_weight", run_mode="curve"
+        "target_weight_decision",
+        runtime_id="v1",
+        portfolio_engine="target_weight",
+        run_mode="curve",
+        execution=resolve_execution("target_weight", "curve"),
     )
     assert dynamic_payload["runtime"]["status"] == "available"
     assert dynamic_payload["runtime"]["missing_capabilities"] == []
@@ -93,7 +100,11 @@ def test_capability_registry_is_sorted_and_uses_current_panel_surfaces() -> None
         "strategies/templates/reference/target_weight.md",
     ]
     assess_payload = capability_payload(
-        "target_weight_decision", runtime_id="v1", portfolio_engine="target_weight", run_mode="assess"
+        "target_weight_decision",
+        runtime_id="v1",
+        portfolio_engine="target_weight",
+        run_mode="assess",
+        execution=resolve_execution("target_weight", "assess"),
     )
     assert assess_payload["runtime"]["status"] == "available"
 

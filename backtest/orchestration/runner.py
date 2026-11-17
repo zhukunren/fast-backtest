@@ -38,8 +38,9 @@ from .signal_pipeline import SignalDecisionPipeline, validate_panel_signal_conte
 
 
 class BacktestOrchestrator:
-    def __init__(self, *, ctx: BacktestContext, start_time: str, end_time: str) -> None:
+    def __init__(self, *, ctx: BacktestContext, start_time: str, end_time: str, engine_catalog=None) -> None:
         self.ctx = ctx
+        self.engine_catalog = engine_catalog
         self.start_time = start_time
         self.end_time = end_time
         self.cfg = ctx.cfg
@@ -181,12 +182,25 @@ class BacktestOrchestrator:
 
     def _run_engine(self, decision: Decision, *, nested_stage: str | None = None) -> EngineResult:
         """Run the statically composed engine with shared timing semantics."""
+        from backtest.engines.contracts import validate_execution_artifacts
+
         self.ctx.check_cancelled()
         with self.timer.measure("engine_run"):
             if nested_stage is None:
-                return compose_engine(self.engine_id).run(self._engine_request(decision))
-            with self.timer.measure(nested_stage):
-                return compose_engine(self.engine_id).run(self._engine_request(decision))
+                result = compose_engine(self.engine_id, catalog=self.engine_catalog, execution=self.ctx.execution).run(
+                    self._engine_request(decision)
+                )
+            else:
+                with self.timer.measure(nested_stage):
+                    result = compose_engine(
+                        self.engine_id, catalog=self.engine_catalog, execution=self.ctx.execution
+                    ).run(self._engine_request(decision))
+            if result.engine_id != self.engine_id:
+                raise DataValidationError("engine result belongs to a different prepared execution")
+            if result.execution is None:
+                raise DataValidationError("an executed engine must provide its execution artifacts")
+            validate_execution_artifacts(self.ctx.execution, result.execution)
+            return result
 
     def _engine_request(self, decision) -> EngineRequest:
         if self.ctx.risk_cfg is None:
@@ -198,6 +212,7 @@ class BacktestOrchestrator:
                 calculation=self.ctx.execution.calculation,
                 runtime_config=EngineRuntimeConfig.from_app_config(self.cfg),
                 strategy_spec=self.ctx.spec,
+                supports_reentry_rebalance=self.ctx.execution.profile.supports_reentry_rebalance,
             ),
             decision=decision,
             execution_policy=self.ctx.execution_policy,
@@ -283,6 +298,7 @@ def run_prepared_backtest(
     run_id: str | None = None,
     board_member_cache=None,
     market_inputs=None,
+    engine_catalog=None,
 ) -> RunResult:
     """Compute with fresh run state; output policy only selects in-memory report detail."""
     if not prepared.start_time or not prepared.end_time:
@@ -297,7 +313,9 @@ def run_prepared_backtest(
         board_member_cache=board_member_cache,
         market_inputs=market_inputs,
     )
-    orchestrator = BacktestOrchestrator(ctx=ctx, start_time=prepared.start_time, end_time=prepared.end_time)
+    orchestrator = BacktestOrchestrator(
+        ctx=ctx, start_time=prepared.start_time, end_time=prepared.end_time, engine_catalog=engine_catalog
+    )
     return orchestrator.run()
 
 

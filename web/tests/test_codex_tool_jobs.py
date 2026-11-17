@@ -25,7 +25,15 @@ def tools(monkeypatch, tmp_path, request_data, candidate):
     lease.update_metadata(
         request=request_data, owner_id="alice", execution_backend="isolated_preview", cancellation_requested=False
     )
-    tools = StrategyTools(task_id=TASK, principal=CodexPrincipal("alice"), lease=lease, runtime=service.runtime_port())
+    from web.codex_contract import request_execution
+    from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
+
+    settings = CodexWorkerSettings.bind(
+        service.WebWorkerSettings.from_environment(),
+        StrategyExecutionPlan(request_execution(request_data), isolated=True),
+    )
+    runtime = replace(service.runtime_port(), worker_settings=settings)
+    tools = StrategyTools(task_id=TASK, principal=CodexPrincipal("alice"), lease=lease, runtime=runtime)
     revision = tools.call("read_candidate", {})["revision"]
     tools.call("patch_candidate", {**candidate, "expected_revision": revision})
     yield tools

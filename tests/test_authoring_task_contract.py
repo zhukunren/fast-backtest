@@ -10,7 +10,71 @@ import pytest
 from app.authoring_inputs import inspect_task_inputs, project_input_inventory
 from strategies.authoring.public_contract import public_authoring_contract
 from strategies.authoring.run_validity import assess_run, attach_run_validity
+from tests_support.authoring_execution import execution_for_request, execution_for_summary
 from web.codex_contract import execution_overrides, normalize_request, qualified, valid_backtest
+
+
+def test_task_brief_binds_targets_input_facts_and_actual_mode():
+    request = {
+        "start_date": "20240101",
+        "end_date": "20240628",
+        "portfolio_engine": "legacy",
+        "run_mode": "curve",
+        "portfolio_num_j": 3,
+        "portfolio_num_i": 2,
+        "min_return": 3.0,
+        "min_win_rate": 0.6,
+    }
+    inventory = {
+        "status": "available",
+        "fields": [
+            {
+                "name": "amount",
+                "availability": "partial",
+                "unit": "CNY_thousand",
+                "last_valid_date": "20240627",
+                "path": "private input path",
+            }
+        ],
+    }
+    brief = public_authoring_contract(request, data_inventory=inventory, execution=execution_for_request(request))[
+        "task_brief"
+    ]
+    assert brief["fixed_request"] == request
+    assert brief["observed_inputs"] == [
+        {"name": "amount", "availability": "partial", "unit": "CNY_thousand", "last_valid_date": "20240627"}
+    ]
+    assert brief["required_hooks"] == ["compute_features", "compute_signals"]
+    assert public_authoring_contract(
+        {**request, "run_mode": "single"}, execution=execution_for_request({**request, "run_mode": "single"})
+    )["task_brief"]["required_hooks"] == ["build_single_signals"]
+    assert (
+        public_authoring_contract(
+            {**request, "portfolio_engine": "fixed_rebalance"},
+            execution=execution_for_request({**request, "portfolio_engine": "fixed_rebalance"}),
+        )["task_brief"]["required_hooks"]
+        == []
+    )
+
+
+def test_cli_contract_includes_the_fixed_performance_targets(monkeypatch, capsys):
+    from tools.codex_strategy import main
+
+    monkeypatch.setattr("app.authoring_inputs.inspect_task_inputs", lambda **kwargs: {"status": "not_inspected"})
+    assert main(["contract", "--min-return", "3", "--min-win-rate", ".6", "--max-drawdown", ".3", "--json"]) == 0
+    brief = json.loads(capsys.readouterr().out)["task_brief"]
+    fixed = brief["fixed_request"]
+    assert fixed["min_return"] == 3
+    assert fixed["min_win_rate"] == 0.6
+    assert fixed["max_drawdown"] == 0.3
+    assert brief["local_argv_template"][:5] == [
+        "python",
+        "tools/codex_strategy.py",
+        "backtest",
+        "--module",
+        "<strategy_module>",
+    ]
+    assert brief["local_argv_template"][brief["local_argv_template"].index("--min-return") + 1] == "3.0"
 
 
 def _request():
@@ -66,7 +130,9 @@ def test_cli_contract_uses_public_contract_with_task_inputs(monkeypatch, capsys)
         == 0
     )
     result = json.loads(capsys.readouterr().out)
-    assert result == public_authoring_contract(seen["request"], data_inventory=inventory)
+    assert result == public_authoring_contract(
+        seen["request"], data_inventory=inventory, execution=execution_for_request(seen["request"])
+    )
     assert seen["request"]["start_date"] == "20250102"
     assert seen["cfg"].portfolio.engine == "legacy"
 
@@ -169,7 +235,7 @@ def test_ordinary_valid_target_pass_stops_without_formal_research(audit, advice)
     summary = _summary(_request())
     summary["audit"] = {"status": audit}
     summary.update(suggested_next_action=advice, promotable=True)
-    attach_run_validity(summary)
+    attach_run_validity(summary, resolved_execution=execution_for_summary(summary))
     assert summary["run_valid"] is True
     assert summary["targets_met"] is True
     assert summary["suggested_decision"] == "stop"
@@ -186,7 +252,7 @@ def test_explicit_promotion_keeps_its_formal_advice(promotion_marker):
     else:
         summary["request"][promotion_marker] = True if promotion_marker == "promotion_check" else "promotion"
     summary["suggested_next_action"] = "promotion_review"
-    attach_run_validity(summary)
+    attach_run_validity(summary, resolved_execution=execution_for_summary(summary))
     assert summary["suggested_next_action"] == "promotion_review"
 
 
@@ -200,7 +266,7 @@ def test_stop_advice_requires_a_valid_requested_target_pass(state):
     else:
         summary["request"]["objective"] = {}
         summary["objective"]["passed"] = None
-    attach_run_validity(summary)
+    attach_run_validity(summary, resolved_execution=execution_for_summary(summary))
     assert summary.get("suggested_next_action") != "stop_and_preserve"
 
 
@@ -217,7 +283,7 @@ def test_local_and_web_share_validity_and_never_trust_a_stored_pass(fault):
         summary["contract_check"] = {"ok": False}
     elif fault == "runtime":
         summary["ok"] = False
-    assessment = assess_run(summary)
+    assessment = assess_run(summary, resolved_execution=execution_for_summary(summary))
     assert assessment["run_valid"] is (fault == "none")
     assert valid_backtest(summary, request) == assessment["run_valid"]
     assert qualified(summary, request) == assessment["qualified"]
@@ -232,7 +298,7 @@ def test_targets_are_rechecked_against_actual_finite_metrics(value):
     summary = _summary(request)
     summary["metrics"]["cum_return"] = value
     assert not qualified(summary, request)
-    assert assess_run(summary)["targets_met"] is False
+    assert assess_run(summary, resolved_execution=execution_for_summary(summary))["targets_met"] is False
 
 
 def test_fixed_request_mismatch_is_invalid_even_when_metrics_pass():
@@ -242,7 +308,12 @@ def test_fixed_request_mismatch_is_invalid_even_when_metrics_pass():
     assert not valid_backtest(summary, request)
     assert (
         "execution_mismatch"
-        in assess_run(summary, request=request, execution_overrides=execution_overrides(request))["invalid_reasons"]
+        in assess_run(
+            summary,
+            request=request,
+            execution_overrides=execution_overrides(request),
+            resolved_execution=execution_for_summary(summary, request),
+        )["invalid_reasons"]
     )
 
 
@@ -330,7 +401,7 @@ def test_graphless_public_hook_uses_same_executor_and_financial_checks(empty):
     from strategies.descriptor import LoadedStrategyDescriptor
     from strategies.isolation.adapter import isolated_descriptor
 
-    source = public_authoring_contract(_request())["example"]
+    source = public_authoring_contract(_request(), execution=execution_for_request(_request()))["example"]
     assert "Strategy.FEATURE_GRAPH =" not in source
     if empty:
         source = source.replace("columns={'score': np.zeros(panel.row_count, dtype='float64')}", "columns={}")
@@ -362,7 +433,7 @@ def test_graphless_isolated_hook_still_rejects_financial_faults(fault):
     from core.panel_native import PricePanel
     from strategies.isolation.adapter import isolated_descriptor
 
-    source = public_authoring_contract(_request())["example"]
+    source = public_authoring_contract(_request(), execution=execution_for_request(_request()))["example"]
     if fault == "future":
         source = source.replace(
             "np.zeros(panel.row_count, dtype='float64')", "np.full(panel.row_count, panel.column('close')[-1])"

@@ -3,7 +3,6 @@ from __future__ import annotations
 import time
 from pathlib import Path
 
-from backtest.engines import ENGINE_REGISTRY, engine_registration
 from config import AppConfig
 from core.config_validator import validate_config
 from core.execution_policy import get_execution_policy
@@ -160,7 +159,9 @@ class RuntimeBootstrapService:
             return None
 
     def validate_and_log_config(self, ctx: RuntimeContext) -> bool:
-        errors, warnings = validate_config(ctx.cfg, engine_catalog=ENGINE_REGISTRY)
+        errors, warnings = validate_config(
+            ctx.cfg, engine_catalog=ctx.engine_catalog.registrations, execution=ctx.execution
+        )
         panel_cfg = getattr(ctx.cfg, "panel", None)
         pit_root = str(getattr(panel_cfg, "pit_snapshot_root", "") or "").strip()
         pit_id = str(getattr(panel_cfg, "pit_snapshot_id", "") or "").strip()
@@ -223,20 +224,19 @@ class RuntimeBootstrapService:
             raise RuntimeError("strategy descriptor is unavailable for the loaded strategy")
         spec = descriptor.spec
         risk_cfg = descriptor.risk_control
-        engine_id = getattr(getattr(ctx.cfg, "portfolio", None), "engine", "legacy")
-        run_mode = str(getattr(ctx.cfg.run, "run_mode", "curve") or "curve").strip().casefold()
-        registration = engine_registration(engine_id)
+        execution = ctx.execution
+        if execution is None:
+            raise ValueError("strategy preflight requires resolved execution")
+        run_mode = execution.run_mode
         dynamic = bool(getattr(getattr(descriptor, "plan", None), "uses_target_weights", False))
-        dynamic_engine = registration.decision_kind == "target_weight" and registration.decision_source == "strategy"
+        dynamic_engine = execution.uses_strategy_weights
         if dynamic and run_mode == "single":
             raise ValueError("target_weight strategy does not support single mode")
         if dynamic != dynamic_engine:
             raise ValueError("strategy decision kind does not match portfolio engine")
         panel = getattr(ctx.cfg, "panel", None)
         runtime_environment = RuntimeEnvironment.standard_v1(
-            panel_source=str(getattr(panel, "source", "parquet") or "parquet").strip().casefold(),
-            portfolio_engine=str(engine_id),
-            run_mode=run_mode,
+            panel_source=str(getattr(panel, "source", "parquet") or "parquet").strip().casefold(), execution=execution
         )
         ctx.preparation.requirements = preflight_strategy_requirements(
             spec=spec, strategy=strategy, advanced_spec=descriptor.advanced, runtime=runtime_environment

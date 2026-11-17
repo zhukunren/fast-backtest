@@ -70,11 +70,13 @@ class BrokerEntryExecutor:
         allowed, reason = check_execution_quote(
             price=price,
             volume=row.get("volume"),
-            prev_close=get_prev_close(meta, idx),
+            prev_close=get_prev_close(meta, idx, constraints=state.constraints),
             constraints=state.constraints,
             side="buy",
             stock_code=plan.stock_code,
             stock_name=row.get("stock_name"),
+            up_limit=row.get("up_limit"),
+            down_limit=row.get("down_limit"),
         )
         return EntryPreparation(row, price, None if allowed else reason)
 

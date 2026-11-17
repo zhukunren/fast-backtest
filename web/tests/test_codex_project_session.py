@@ -112,11 +112,12 @@ def test_actual_task_command_acknowledges_before_host_executes_backtest(task, ca
         def call(self, op, **options):
             deliver_files(options, candidate)
             self.process = subprocess.Popen(
-                [sys.executable, ".codex-task/backtest.py"],
+                [sys.executable, "-X", "utf8", ".codex-task/backtest.py"],
                 cwd=options["workspace"],
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
                 text=True,
+                encoding="utf-8",
             )
             deadline = time.monotonic() + 15
             while self.process.poll() is None:
@@ -439,7 +440,13 @@ def test_backtest_resource_failures_clean_up_owned_worker(task, request_data, mo
     monkeypatch.setattr(service, "terminate_worker_tree", lambda p: killed.append(p))
     monkeypatch.setattr(service, "worker_tree_rss", lambda p: 513 * 1024**2)
     monkeypatch.setattr(service, "_checkpoint", checkpoint)
-    settings = service.WebWorkerSettings(memory_bytes=512 * 1024**2, timeout_sec=-1 if outcome == "timeout" else 5)
+    from web.codex_contract import request_execution
+    from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
+
+    settings = CodexWorkerSettings.bind(
+        service.WebWorkerSettings(memory_bytes=512 * 1024**2, timeout_sec=-1 if outcome == "timeout" else 5),
+        StrategyExecutionPlan(request_execution(request_data), isolated=False),
+    )
     if outcome == "limit":
         result = service._backtest(temporary / "strategy.py", output, request_data, lease, settings)
         assert result["ok"] is False

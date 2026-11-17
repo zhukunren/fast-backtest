@@ -145,6 +145,8 @@ def _build_price_meta(
         "high": quote_store.column("high")[stock_slice],
         "low": quote_store.column("low")[stock_slice],
         "pre_close": (quote_store.column("pre_close")[stock_slice] if "pre_close" in quote_store.columns else None),
+        "up_limit": (quote_store.column("up_limit")[stock_slice] if "up_limit" in quote_store.columns else None),
+        "down_limit": (quote_store.column("down_limit")[stock_slice] if "down_limit" in quote_store.columns else None),
         "dir": dirs,
         "volume": (quote_store.column("volume")[stock_slice] if "volume" in quote_store.columns else None),
         "sell_pos": sell_pos,
@@ -311,6 +313,8 @@ def _prepare_allocation_inputs(
             SIGNAL_COL_DIRECTION,
             "volume",
             "pre_close",
+            "up_limit",
+            "down_limit",
             "stock_name",
         ),
     )

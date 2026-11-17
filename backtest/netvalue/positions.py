@@ -103,6 +103,8 @@ def _execution_quote_meta(df: pd.DataFrame, open_arr: np.ndarray, close_arr: np.
         "stock_codes": _stock_code_array(df),
         "volume": _numeric_quote_array(df, "volume") if "volume" in df.columns else None,
         "pre_close": _numeric_quote_array(df, "pre_close") if "pre_close" in df.columns else None,
+        "up_limit": _numeric_quote_array(df, "up_limit") if "up_limit" in df.columns else None,
+        "down_limit": _numeric_quote_array(df, "down_limit") if "down_limit" in df.columns else None,
         "stock_names": df["stock_name"].fillna("").astype(str).to_numpy() if "stock_name" in df.columns else None,
     }
 
@@ -677,7 +679,9 @@ def iter_position_cash_result(
         portfolio_initial_capital=portfolio_initial_capital,
         max_single_position_pct=max_single_position_pct,
     )
-    quote_resolver = build_cash_quote_resolver(quote_store)
+    quote_resolver = build_cash_quote_resolver(
+        quote_store, require_pre_close=bool(getattr(cfg.trade_constraints, "require_pre_close", False))
+    )
     copy_quotes = quote_resolver is not None
     open_arr = pd.to_numeric(df["open"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
     close_arr = pd.to_numeric(df["close"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
@@ -767,6 +771,8 @@ def iter_position_cash_result(
         max_single_position_ratio=max_single_position_ratio,
         quote_resolver=quote_resolver,
         pre_close_arr=pre_close_arr,
+        up_limit_arr=_numeric_quote_array(df, "up_limit").copy() if "up_limit" in df.columns else None,
+        down_limit_arr=_numeric_quote_array(df, "down_limit").copy() if "down_limit" in df.columns else None,
     )
     # Execution can restore the held security's quotes and suppress displaced
     # signals. The no-cost comparison must start from the same original plan.
@@ -783,6 +789,7 @@ def iter_position_cash_result(
         if vol_arr is not None:
             df["volume"] = vol_arr
         df["pre_close"] = sim["prev_close_arr"]
+        df["up_limit"], df["down_limit"] = sim["up_limit_arr"], sim["down_limit_arr"]
         if stock_code_arr is not None:
             df["stock_code"] = stock_code_arr
         if stock_name_arr is not None:

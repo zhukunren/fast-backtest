@@ -55,6 +55,8 @@ class _CashExecutionContext:
     close_arr: np.ndarray
     vol_arr: np.ndarray | None
     prev_close_arr: np.ndarray
+    up_limit_arr: np.ndarray
+    down_limit_arr: np.ndarray
     trade_date_arr: np.ndarray | None
     stock_code_arr: np.ndarray | None
     stock_name_arr: np.ndarray | None
@@ -225,6 +227,8 @@ def _is_untradable(
         side=side,
         stock_code=stock_code,
         stock_name=stock_name,
+        up_limit=(ctx.up_limit_arr[idx] if hasattr(ctx, "up_limit_arr") else None),
+        down_limit=(ctx.down_limit_arr[idx] if hasattr(ctx, "down_limit_arr") else None),
     )
     return None if allowed else reason
 
@@ -610,6 +614,8 @@ def _build_context(
     fill_events: list[dict[str, object]],
     order_events: list[dict[str, object]],
     pre_close_arr: np.ndarray | None = None,
+    up_limit_arr: np.ndarray | None = None,
+    down_limit_arr: np.ndarray | None = None,
 ) -> _CashExecutionContext:
     prev_close_arr = np.empty(len(close_arr), dtype="float64")
     if len(close_arr) > 0:
@@ -619,12 +625,17 @@ def _build_context(
         if stock_code_arr is not None:
             # A preceding row for another security is not this security's previous close.
             prev_close_arr[1:][stock_code_arr[1:] != stock_code_arr[:-1]] = np.nan
+    if bool(getattr(cons, "require_pre_close", False)):
+        prev_close_arr[:] = np.nan
     if pre_close_arr is not None:
         supplied = np.asarray(pre_close_arr, dtype="float64")
         if len(supplied) != len(close_arr):
             raise ValueError("pre_close_arr and close_arr must have the same length")
         valid_supplied = np.isfinite(supplied) & (supplied > FLOAT_TOLERANCE)
         prev_close_arr[valid_supplied] = supplied[valid_supplied]
+    for name, values in (("up_limit_arr", up_limit_arr), ("down_limit_arr", down_limit_arr)):
+        if values is not None and (np.ndim(values) != 1 or len(values) != len(close_arr)):
+            raise ValueError(f"{name} and close_arr must be aligned one-dimensional arrays")
     return _CashExecutionContext(
         open_arr=open_arr,
         high_arr=high_arr,
@@ -632,6 +643,12 @@ def _build_context(
         close_arr=close_arr,
         vol_arr=vol_arr,
         prev_close_arr=prev_close_arr,
+        up_limit_arr=np.asarray(up_limit_arr, dtype="float64")
+        if up_limit_arr is not None
+        else np.full(len(close_arr), np.nan),
+        down_limit_arr=np.asarray(down_limit_arr, dtype="float64")
+        if down_limit_arr is not None
+        else np.full(len(close_arr), np.nan),
         trade_date_arr=trade_date_arr,
         stock_code_arr=stock_code_arr,
         stock_name_arr=stock_name_arr,

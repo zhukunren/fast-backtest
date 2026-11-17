@@ -78,7 +78,14 @@ class PanelHotStoreBuildMixin:
         build: bool = True,
     ) -> PanelHotLease:
         source_panel, _manifest_path, source_manifest, source = _source_identity(panel_path)
-        requested = adjustment_read_columns(_requested_columns(columns), cfg=cfg)
+        from data.panel_contract import PANEL_CONTRACT
+
+        requested = adjustment_read_columns(
+            PANEL_CONTRACT.execution_read_columns(
+                _requested_columns(columns), cfg=cfg, available=source_manifest.get("columns", ())
+            ),
+            cfg=cfg,
+        )
         adjustment = price_adjustment_mode(cfg)
         if adjustment != "none":
             window_key = {"request": window_key, "price_adjustment": adjustment}

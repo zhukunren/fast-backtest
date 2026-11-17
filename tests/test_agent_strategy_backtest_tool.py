@@ -20,6 +20,96 @@ from tests_support.run_result_factory import assess_result, curve_result, single
 pytestmark = pytest.mark.unit
 
 
+def test_attempt_sources_survive_edits_and_reused_output_directory(tmp_path, monkeypatch):
+    import hashlib
+
+    _patch_roots(monkeypatch, tmp_path)
+    candidate = tmp_path / "strategy_library/generated/preserved.py"
+    candidate.parent.mkdir(parents=True)
+    candidate.write_text(GOOD_STRATEGY_SOURCE, encoding="utf-8")
+    original = candidate.read_bytes()
+    monkeypatch.setattr(
+        agent_strategy_backtest, "_load_runtime_deps", lambda: (_ for _ in ()).throw(RuntimeError("offline"))
+    )
+    arguments = dict(
+        module_or_path="strategy_library.generated.preserved",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+    )
+    first = agent_strategy_backtest.run_agent_strategy_backtest(**arguments)
+    saved = Path(first["source_snapshot"]["path"])
+    assert saved.read_bytes() == original
+    assert first["identity"]["strategy_source_sha256"] == hashlib.sha256(original).hexdigest()
+    candidate.write_text("def invalid(:\n", encoding="utf-8")
+    second = agent_strategy_backtest.run_agent_strategy_backtest(**arguments)
+    assert second["status"] == "compile_failed"
+    assert saved.read_bytes() == original
+    assert Path(second["source_snapshot"]["path"]).read_bytes() == candidate.read_bytes()
+    assert saved != Path(second["source_snapshot"]["path"])
+
+
+def test_source_changed_during_run_cannot_be_a_qualified_result(tmp_path, monkeypatch):
+    _patch_roots(monkeypatch, tmp_path)
+    candidate = tmp_path / "strategy_library/generated/changing.py"
+    candidate.parent.mkdir(parents=True)
+    candidate.write_text(GOOD_STRATEGY_SOURCE, encoding="utf-8")
+    original = candidate.read_bytes()
+
+    def execute(**kwargs):
+        candidate.write_text("# edited while running\n" + GOOD_STRATEGY_SOURCE, encoding="utf-8")
+        return {
+            "ok": True,
+            "status": "completed",
+            "output_dir": str(tmp_path / "run"),
+            "audit": {"status": "pass"},
+            "contract_check": {"ok": True},
+            "objective": {"passed": True},
+        }
+
+    monkeypatch.setattr(agent_strategy_backtest, "_run_agent_strategy_backtest_once", execute)
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.generated.changing",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+    )
+    assert result["status"] == "source_changed_during_run"
+    assert result["stages"]["source_identity"]["status"] == "fail"
+    assert result["run_valid"] is False
+    assert result["targets_met"] is None
+    assert Path(result["source_snapshot"]["path"]).read_bytes() == original
+
+
+def test_corrupted_saved_source_cannot_certify_a_completed_run(tmp_path, monkeypatch):
+    _patch_roots(monkeypatch, tmp_path)
+    candidate = tmp_path / "strategy_library/generated/corrupt.py"
+    candidate.parent.mkdir(parents=True)
+    candidate.write_text(GOOD_STRATEGY_SOURCE, encoding="utf-8")
+
+    def execute(**kwargs):
+        next((tmp_path / "run/strategy_source").glob("*.py")).write_bytes(b"corrupted")
+        return {
+            "ok": True,
+            "status": "completed",
+            "output_dir": str(tmp_path / "run"),
+            "audit": {"status": "pass"},
+            "contract_check": {"ok": True},
+            "objective": {"passed": True},
+        }
+
+    monkeypatch.setattr(agent_strategy_backtest, "_run_agent_strategy_backtest_once", execute)
+    result = agent_strategy_backtest.run_agent_strategy_backtest(
+        module_or_path="strategy_library.generated.corrupt",
+        start_time="20240101",
+        end_time="20240131",
+        output_dir=tmp_path / "run",
+    )
+    assert result["run_valid"] is False
+    assert result["source_snapshot"]["matches_original_after_run"] is True
+    assert result["source_snapshot"]["matches_saved_content_after_run"] is False
+
+
 GOOD_STRATEGY_SOURCE = """
 import numpy as np
 from strategies.api import BaseStrategy, FeatureBatch, SignalBatch
@@ -63,10 +153,19 @@ def _patch_roots(monkeypatch, tmp_path: Path) -> None:
     monkeypatch.setattr(agent_strategy_backtest, "DEFAULT_OUTPUT_ROOT", tmp_path / "output" / "agent_strategy_runs")
 
 
-def test_dynamic_target_weight_requests_full_execution_artifacts() -> None:
-    assert agent_strategy_backtest._dynamic_execution_artifact_policy({"portfolio.engine": "target_weight"}) == "full"
-    assert agent_strategy_backtest._dynamic_execution_artifact_policy({"portfolio.engine": "TARGET_WEIGHT"}) == "full"
-    assert agent_strategy_backtest._dynamic_execution_artifact_policy({"portfolio.engine": "broker"}) is None
+def test_dynamic_target_weight_requests_full_execution_artifacts(monkeypatch) -> None:
+    from backtest.engines.contracts import resolve_execution
+
+    executions = [resolve_execution(engine, "curve") for engine in ("target_weight", "TARGET_WEIGHT", "broker")]
+    monkeypatch.setattr(
+        "backtest.engines.contracts.engine_definition",
+        lambda *_args, **_kwargs: pytest.fail("artifact policy re-queried the catalog"),
+    )
+    assert [agent_strategy_backtest._dynamic_execution_artifact_policy(execution) for execution in executions] == [
+        "full",
+        "full",
+        None,
+    ]
 
 
 def test_iteration_diagnostics_read_only_current_result_and_preserve_missing_values(monkeypatch) -> None:
@@ -88,6 +187,7 @@ def test_fixed_allocation_contract_checks_actual_execution_and_refuses_promotion
     import pandas as pd
 
     from backtest.decisions.contracts import TargetWeightDecisionArtifacts
+    from backtest.engines.contracts import resolve_execution
     from backtest.result import CurvePayload, RebalanceExecutionArtifacts
 
     weights = {"300001.SZ": 1.0}
@@ -102,10 +202,11 @@ def test_fixed_allocation_contract_checks_actual_execution_and_refuses_promotion
     result = SimpleNamespace(
         payload=CurvePayload("fixed_rebalance", TargetWeightDecisionArtifacts(weights), None, None, execution)
     )
-    assert agent_strategy_backtest._fixed_allocation_contract(result, strict=False)["ok"] is True
-    assert agent_strategy_backtest._fixed_allocation_contract(result, strict=True)["ok"] is False
+    policy = resolve_execution("fixed_rebalance", "curve")
+    assert agent_strategy_backtest._fixed_allocation_contract(result, strict=False, execution=policy)["ok"] is True
+    assert agent_strategy_backtest._fixed_allocation_contract(result, strict=True, execution=policy)["ok"] is False
     execution.diagnostics["target_weights"] = {"300002.SZ": 1.0}
-    assert agent_strategy_backtest._fixed_allocation_contract(result, strict=False)["ok"] is False
+    assert agent_strategy_backtest._fixed_allocation_contract(result, strict=False, execution=policy)["ok"] is False
 
 
 def test_single_metrics_come_from_result_curve_and_remain_missing_without_output():

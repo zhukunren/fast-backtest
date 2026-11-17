@@ -245,7 +245,7 @@ class TargetOrderBook:
         code, side = intent.stock_code, intent.side
         if code not in self.program.quote_store.stock_codes:
             return 0, None, "missing_quote"
-        bar = quote_bar_for_date(self.program.quote_store, code=code, date=day)
+        bar = quote_bar_for_date(self.program.quote_store, code=code, date=day, constraints=self.cfg.trade_constraints)
         if bar is None:
             return 0, None, "missing_quote"
         raw_open = bar["open"]
@@ -260,6 +260,8 @@ class TargetOrderBook:
             side=side,
             stock_code=code,
             stock_name=bar["stock_name"],
+            up_limit=bar.get("up_limit"),
+            down_limit=bar.get("down_limit"),
             execution_phase_available=bool(price is not None and math.isfinite(price) and price > 0),
         )
         if not allowed:

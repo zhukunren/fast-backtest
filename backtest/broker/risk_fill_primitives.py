@@ -68,7 +68,17 @@ def positions_by_date(snapshots: list[dict[str, Any]]) -> dict[pd.Timestamp, dic
                 "close": price if math.isfinite(price) and price > 0 else 0.0,
                 "trade_price": price if bool(current_quote_valid) else 0.0,
             }
-            for key in ("open", "high", "low", "volume", "pre_close", "stock_name", "execution_close"):
+            for key in (
+                "open",
+                "high",
+                "low",
+                "volume",
+                "pre_close",
+                "up_limit",
+                "down_limit",
+                "stock_name",
+                "execution_close",
+            ):
                 if key in item:
                     position[key] = item[key]
             if "execution_close" in position:
@@ -199,6 +209,8 @@ def risk_trade_rejection(day: RiskDay, *, code: str, side: str, trade_constraint
         side=side,
         stock_code=code,
         stock_name=item.get("stock_name"),
+        up_limit=item.get("up_limit"),
+        down_limit=item.get("down_limit"),
     )
     return None if allowed else reason
 

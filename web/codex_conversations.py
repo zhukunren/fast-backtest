@@ -9,6 +9,7 @@ import time
 from contextlib import closing
 from uuid import uuid4
 
+from web.codex_contract import request_execution
 from web.codex_project_process import CodexBridge
 from web.codex_sdk_process import account_operation, codex_worker_memory_bytes
 from web.task_coordinator import TaskOwnershipError, create_web_progress_state
@@ -257,7 +258,7 @@ def send_message(conversation_id, data):
         if task.get("running"):
             if task.get("cancellation_requested"):
                 raise _error("任务正在取消，请等待完成后发送", 409)
-            if task["request"].get("portfolio_engine") == "fixed_rebalance":
+            if request_execution(task["request"]).uses_config_weights:
                 raise _error("固定组合正在回测，请等待完成后讨论结果", 409)
 
             def guidance(value):

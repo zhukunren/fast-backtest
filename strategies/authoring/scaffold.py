@@ -431,15 +431,22 @@ def scaffold_strategy(
     allow_unavailable_runtime: bool = False,
     portfolio_engine: str | None = None,
     run_mode: str | None = None,
+    execution=None,
 ) -> dict[str, Any]:
     """Generate one neutral strategy module and return its reproducible manifest."""
     strategy_name = _validate_strategy_name(name)
     normalized_profile = _profile_name(profile)
     resolved_capabilities = resolve_capabilities(normalized_profile, capabilities, excluded_capabilities)
-    runtime_payload = standard_runtime_payload(runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode)
+    runtime_payload = standard_runtime_payload(
+        runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode, execution=execution
+    )
     normalized_runtime_id = str(runtime_payload["id"])
     unavailable = unavailable_runtime_capabilities(
-        resolved_capabilities, runtime_id=normalized_runtime_id, portfolio_engine=portfolio_engine, run_mode=run_mode
+        resolved_capabilities,
+        runtime_id=normalized_runtime_id,
+        portfolio_engine=portfolio_engine,
+        run_mode=run_mode,
+        execution=execution,
     )
     if not isinstance(allow_unavailable_runtime, bool):
         raise TypeError("allow_unavailable_runtime must be a bool")

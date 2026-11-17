@@ -255,6 +255,7 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
     assert request.engine_spec.engine_id == "slot"
     assert request.engine_spec.calculation.account_model == "cash_slots"
     assert request.engine_spec.calculation.kind == "aggregate"
+    assert request.engine_spec.supports_reentry_rebalance is True
     assert not hasattr(request.run_spec, "mode")
     assert request.engine_spec.strategy_spec is spec
     assert request.execution_policy is policy
@@ -270,6 +271,8 @@ def test_curve_mode_builds_explicit_engine_request_and_discriminated_result(tmp_
         "account_model": "cash_slots",
         "calculation_kind": "aggregate",
         "report_kind": "curve",
+        "api_version": 1,
+        "supports_reentry_rebalance": True,
     }
 
 
@@ -295,7 +298,7 @@ def test_execution_consumes_the_prepared_route_after_config_mode_and_engine_chan
         patch("backtest.orchestration.runner.compose_engine", return_value=engine) as compose_mock,
     ):
         result = runtime.run()
-    compose_mock.assert_called_once_with("slot")
+    compose_mock.assert_called_once_with("slot", catalog=None, execution=ctx.execution)
     assert isinstance(result.payload, CurvePayload)
     assert result.request.mode == "curve"
     assert engine.requests[0].engine_spec.calculation is ctx.execution.calculation

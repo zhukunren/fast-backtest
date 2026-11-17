@@ -173,13 +173,13 @@ def {hook}(frame: pd.DataFrame) -> pd.Series:
     return source + "\n\n" + wiring.rstrip() + "\n"
 
 
-def public_capability_example(capability_id: str, request: dict) -> dict:
+def public_capability_example(capability_id: str, request: dict, *, execution) -> dict:
     info = example_info(capability_id)
-    dynamic = request.get("portfolio_engine") == "target_weight"
+    dynamic = execution.uses_strategy_weights
     dynamic_risk = dynamic and capability_id in {"nav_risk", "drawdown_risk"}
     if dynamic_risk:
         info["execution_shape"] = "panel_target_weight"
-    compatible = request.get("run_mode", "curve") != "single" and request.get("portfolio_engine") != "fixed_rebalance"
+    compatible = execution.run_mode != "single" and not execution.uses_config_weights
     compatible &= dynamic == (info["execution_shape"] == "panel_target_weight")
     return {
         **info,

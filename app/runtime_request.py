@@ -22,6 +22,7 @@ from core.run_metadata import create_run_id
 
 if TYPE_CHECKING:
     from backtest.artifacts import ArtifactPolicy
+    from backtest.engines.contracts import ResolvedExecution
     from config import AppConfig
     from strategies.descriptor import LoadedStrategyDescriptor
     from strategies.protocol import StrategyLike
@@ -331,9 +332,12 @@ class SessionRequest:
 
     runtime: RuntimeRequest
     stock_code_list: tuple[str, ...] | None = None
+    execution: ResolvedExecution | None = None
 
     def __post_init__(self) -> None:
         from backtest.artifacts import ArtifactPolicy
+        from backtest.engines.contracts import ResolvedExecution
+        from core.enums import normalize_portfolio_engine
 
         if not isinstance(self.runtime, RuntimeRequest):
             raise TypeError("session request requires a RuntimeRequest")
@@ -341,6 +345,13 @@ class SessionRequest:
             raise ValueError("session request requires a config")
         if not isinstance(self.runtime.output_policy, ArtifactPolicy):
             raise TypeError("session request requires a resolved ArtifactPolicy")
+        if self.execution is not None:
+            if not isinstance(self.execution, ResolvedExecution):
+                raise TypeError("session execution must be a resolved value contract")
+            mode = str(getattr(getattr(self.config, "run", None), "run_mode", "curve") or "curve").strip().casefold()
+            engine = normalize_portfolio_engine(getattr(getattr(self.config, "portfolio", None), "engine", "legacy"))
+            if mode != self.execution.run_mode or mode != "single" and engine != self.execution.engine_id:
+                raise ValueError("session config differs from the supplied execution contract")
         descriptor = self.runtime.descriptor
         if descriptor is not None and getattr(descriptor, "strategy", None) is None:
             raise ValueError("session descriptor must own a strategy")
@@ -378,6 +389,7 @@ class SessionRequest:
         stock_code_list: Sequence[str] | None = None,
         descriptor: LoadedStrategyDescriptor | None = None,
         resource_request: ResourceRequest | None = None,
+        execution: ResolvedExecution | None = None,
     ) -> SessionRequest:
         """Snapshot config once; explicit runtime requests use the constructor."""
         from backtest.artifacts import ArtifactPolicy
@@ -391,7 +403,7 @@ class SessionRequest:
         if isinstance(stock_code_list, (str, bytes)):
             raise TypeError("stock_code_list must be a sequence of stock codes")
         codes = tuple(stock_code_list) if stock_code_list is not None else None
-        return cls(runtime=request, stock_code_list=codes)
+        return cls(runtime=request, stock_code_list=codes, execution=execution)
 
 
 __all__ = [

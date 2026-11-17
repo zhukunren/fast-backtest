@@ -65,6 +65,9 @@ def _apply_resolved_pre_close(
         return
     if np.isfinite(previous_close) and previous_close > FLOAT_TOLERANCE:
         ctx.prev_close_arr[idx] = previous_close
+    elif bool(getattr(ctx.cons, "require_pre_close", False)):
+        ctx.prev_close_arr[idx] = np.nan
+    ctx.up_limit_arr[idx], ctx.down_limit_arr[idx] = quote.up_limit, quote.down_limit
 
 
 def _resolve_execution_row(
@@ -272,6 +275,8 @@ def iter_cash_execution(
     quote_resolver: CashQuoteResolver | None = None,
     collect_arrays: bool = True,
     pre_close_arr: np.ndarray | None = None,
+    up_limit_arr: np.ndarray | None = None,
+    down_limit_arr: np.ndarray | None = None,
     synchronize: bool = False,
     stage: int = 0,
 ) -> Generator[CashReentryPoint, None, dict[str, Any]]:
@@ -334,6 +339,8 @@ def iter_cash_execution(
         fill_events=fill_events,
         order_events=order_events,
         pre_close_arr=pre_close_arr,
+        up_limit_arr=up_limit_arr,
+        down_limit_arr=down_limit_arr,
     )
 
     for idx in range(n):
@@ -409,6 +416,8 @@ def iter_cash_execution(
             "fill_events": fill_events,
             "order_events": order_events,
             "prev_close_arr": ctx.prev_close_arr,
+            "up_limit_arr": ctx.up_limit_arr,
+            "down_limit_arr": ctx.down_limit_arr,
             "suppressed_signal_indices": suppressed_signal_indices,
             **(
                 {

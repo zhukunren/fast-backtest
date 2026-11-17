@@ -2,6 +2,13 @@
 
 高性能 A 股日线回测系统，专注策略原型开发、批量回测和可复现研究。
 
+开启涨跌停检查时，行情默认需要真实执行日 `pre_close`；已有的 `up_limit/down_limit` 由框架
+自动读取。普通日真实边界与默认关闭的研究缓冲分别处理，旧 OHLCV 数据包不会静默冒充完整参考价输入。
+配置和期末持仓估值语义见[项目手册](docs/handbook.md)。
+
+2026-11-16 新旧版本对照实验的五份达标产物已分别加入 `strategy_library/generated/ab_*_20261116.py`
+和独立的 Web owner；原始来源、历史指标和当前复核结果统一保存在对应 Web 目录的 `provenance.json`，日期与收益口径不混用。
+
 Complete daily A-share backtesting workspace for strategy prototyping, batch
 backtests, Web strategy-library review, and reproducible full-source delivery.
 The supported source surface: the complete V1 workspace. Generate its
@@ -176,6 +183,10 @@ python -m web
 服务器仍负责行情、依赖和执行准入，上传不会自动修改可信源码清单。
 
 从 [策略作者入口](strategies/templates/README.md) 开始；接口规则、能力目录及按需参考均在同一目录。
+
+`contract` 查询会返回任务简报、实际输入覆盖及本地回测命令模板，支持同时传入收益、回撤和胜率目标。
+每次目标回测自动在输出目录保存完整源码快照，失败尝试也保留；摘要中的 `source_snapshot` 可恢复该轮
+确切源码。运行期间源码改变会使结果无效。显式参数扫描沿用 Strategy Lab 的同源码特征复用入口。
 该入口统一覆盖本地与 Web 的策略编写、固定条件回测和反馈迭代。
 每项能力有独立参考模板；多能力组合与真实反馈迭代见[完整复杂闭环](strategies/templates/reference/complex_iteration.md)。
 `contract` 与 `backtest` 共用 panel、执行覆盖及动态目标模式参数；普通运行首次有效达标后建议停止并保留。
@@ -849,7 +860,7 @@ v2 库恢复核验完整内容摘要并避免旧前缀重复编译，最终全�
 `run_backtest_session(request, print_summary=True)` 执行。
 
 - 会话、准备/执行、输出提交与取消：见[会话执行合同](docs/architecture/CURRENT_ARCHITECTURE.md#session-execution-contract)。
-- 各 preset 的账户模型和支持模式：见[执行政策](docs/architecture/CURRENT_ARCHITECTURE.md#execution-policies)。
+- 各 preset 的账户模型、支持模式、静态装配与新增同类引擎的接入步骤：见[执行政策](docs/architecture/CURRENT_ARCHITECTURE.md#execution-policies)。会话入口解析并传递同一执行值；程序化宿主可向 `SessionRequest.from_config(..., execution=...)` 提供已解析政策，并向 `run_backtest_session(..., engine_catalog=...)` 提供冻结目录。作者预检显式接收 execution，Web 资源与隔离会话共用执行计划；产品开放范围仍单独登记。
 - 面板、行空间和只读数组的所有权：见[数据与缓存合同](docs/architecture/CURRENT_ARCHITECTURE.md#panel-ownership)。
 - 模块分工见[模块所有权](docs/architecture/MODULE_OWNERSHIP.md)；可选因子 host 的 `authoring=` 注入方式见[手册](docs/handbook.md#主体服务与业务所有权)。
 

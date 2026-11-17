@@ -66,6 +66,7 @@ class BatchPanelInputs:
             raise ValueError("batch panel limits must be positive")
         self.store = PanelHotStore(root)
         self.panel_path = _resolve_panel_path(cfg.panel.path, cfg=cfg)
+        self._source_columns = (PANEL_CONTRACT.load_manifest(self.panel_path) or {}).get("columns", ())
         self.files = market_input_files(cfg)
         self.stamp = market_input_stamp(self.files)
         self.max_bytes = int(max_bytes)
@@ -109,7 +110,9 @@ class BatchPanelInputs:
         self.check_inputs()
         if _resolve_panel_path(cfg.panel.path, cfg=cfg) != self.panel_path:
             raise DataValidationError("batch panel source differs from the pinned input bundle")
-        requested = adjustment_read_columns(PANEL_CONTRACT.normalize_requested_columns(columns), cfg=cfg)
+        requested = adjustment_read_columns(
+            PANEL_CONTRACT.execution_read_columns(columns, cfg=cfg, available=self._source_columns), cfg=cfg
+        )
         if self._mappable_columns is None:
             import pyarrow as pa
             import pyarrow.dataset as ds

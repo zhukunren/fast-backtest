@@ -37,11 +37,18 @@ def descriptor(module, strategy):
 
 
 def preflight(loaded, engine="legacy"):
+    from backtest.engines.contracts import resolve_execution
+
     return preflight_strategy_requirements(
         spec=loaded.spec,
         strategy=loaded.strategy,
         advanced_spec=loaded.advanced,
-        runtime=RuntimeEnvironment.standard_v1(panel_source="parquet", portfolio_engine=engine, run_mode="curve"),
+        runtime=RuntimeEnvironment.standard_v1(
+            panel_source="parquet",
+            portfolio_engine=engine,
+            run_mode="curve",
+            execution=resolve_execution(engine, "curve"),
+        ),
     )
 
 

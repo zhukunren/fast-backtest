@@ -29,6 +29,15 @@ def _snapshot_progress() -> dict:
     return library.get_progress()
 
 
+def test_library_preserves_explicit_reference_and_buffer_execution_policy(tmp_path):
+    overrides = run_config.build_library_run_overrides(
+        {"trade_constraints.require_pre_close": "1", "trade_constraints.limit_buffer_pct": "0.002"},
+        output_root=tmp_path,
+    )
+    assert overrides["trade_constraints.require_pre_close"] == "1"
+    assert overrides["trade_constraints.limit_buffer_pct"] == "0.002"
+
+
 def test_resolve_latest_backtest_end_time_clips_to_latest_panel_data(monkeypatch):
     monkeypatch.setattr(library, "_today_yyyymmdd", lambda: "20260319")
     monkeypatch.setattr(library, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")

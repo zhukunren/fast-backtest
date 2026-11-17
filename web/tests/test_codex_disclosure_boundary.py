@@ -8,9 +8,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from backtest.engines.contracts import resolve_execution
 from strategies.authoring.capabilities import capability_payload
 from strategies.authoring.capability_details import capability_details
 from strategies.authoring.public_contract import public_authoring_contract
+from tests_support.authoring_execution import execution_for_request
 from web.codex_contract import normalize_request
 from web.codex_process_environment import sdk_process_environment
 from web.codex_result_projection import candidate_feedback, public_error, public_run, summary_feedback
@@ -34,7 +36,7 @@ def test_public_examples_compile_with_the_real_descriptor_and_remain_neutral(mod
         request = _request(portfolio_engine="target_weight")
     elif mode == "single":
         request = _request(run_mode="single", min_return=None, single_stock_code="300001.SZ")
-    contract = public_authoring_contract(request)
+    contract = public_authoring_contract(request, execution=execution_for_request(request))
     source = contract["example"]
     validate_strategy_source(source)
     module = ModuleType("reviewed_public_example")
@@ -76,8 +78,13 @@ def test_public_examples_compile_with_the_real_descriptor_and_remain_neutral(mod
 
 def test_public_contract_retains_all_capabilities_but_not_implementation_locations():
     request = _request(portfolio_engine="target_weight")
-    public = public_authoring_contract(request)
-    actual = capability_payload(runtime_id="v1", portfolio_engine="target_weight", run_mode="curve")
+    public = public_authoring_contract(request, execution=execution_for_request(request))
+    actual = capability_payload(
+        runtime_id="v1",
+        portfolio_engine="target_weight",
+        run_mode="curve",
+        execution=resolve_execution("target_weight", "curve"),
+    )
     assert {item["id"] for item in public["capabilities"]} == {item["id"] for item in actual["capabilities"]}
     assert (
         next(item for item in public["capabilities"] if item["id"] == "target_weight_decision")["availability"]
@@ -102,7 +109,7 @@ def test_public_contract_retains_all_capabilities_but_not_implementation_locatio
 def test_timing_guidance_distinguishes_engine_support_from_unverified_inputs(engine, mode):
     request = _request(portfolio_engine=engine, run_mode=mode, min_return=None, min_win_rate=0.5)
     original = json.dumps(request, sort_keys=True)
-    contract = public_authoring_contract(request)
+    contract = public_authoring_contract(request, execution=execution_for_request(request))
     timing = contract["timing_selection"]
     constraints = timing["request_constraints"]
     assert constraints["portfolio_engine"] == engine
@@ -119,14 +126,18 @@ def test_timing_guidance_distinguishes_engine_support_from_unverified_inputs(eng
         )
         if engine == "target_weight":
             assert capabilities[capability_id]["availability_reason"] == constraints["index_board_timing"]["reason"]
-    actual = capability_payload(runtime_id="v1", portfolio_engine=engine, run_mode=mode)
+    actual = capability_payload(
+        runtime_id="v1", portfolio_engine=engine, run_mode=mode, execution=resolve_execution(engine, mode)
+    )
     assert set(capabilities) == {item["id"] for item in actual["capabilities"]}
     # Selection guidance carries no ready-made investment formulas in the default prompt.
     assert "examples" not in timing
     design = contract["strategy_design"]
     assert design["record_in"] == "description.profile.buy_logic"
     assert design["mandatory_comparison_runs"] is False
-    custom = capability_details("panel_features", request)["custom_cross_section"]
+    custom = capability_details("panel_features", request, execution=execution_for_request(request))[
+        "custom_cross_section"
+    ]
     assert custom["availability"] == "requires_inputs"
     assert custom["data_availability"] == "not_inspected"
     assert custom["builtins_are_exhaustive"] is False
@@ -141,12 +152,22 @@ def test_timing_guidance_distinguishes_engine_support_from_unverified_inputs(eng
 
 def test_single_timing_guidance_does_not_advertise_a_full_market_panel():
     request = _request(run_mode="single", min_return=None, single_stock_code="300001.SZ")
-    constraints = public_authoring_contract(request)["timing_selection"]["request_constraints"]
+    constraints = public_authoring_contract(request, execution=execution_for_request(request))["timing_selection"][
+        "request_constraints"
+    ]
     assert constraints["market_scope"] == "stock_history_only"
     assert constraints["data_availability"] == "not_inspected"
     assert constraints["index_board_timing"]["status"] == "requires_path_verification"
-    assert capability_details("panel_features", request)["custom_cross_section"]["availability"] == "unsupported"
-    capabilities = {item["id"]: item for item in public_authoring_contract(request)["capabilities"]}
+    assert (
+        capability_details("panel_features", request, execution=execution_for_request(request))["custom_cross_section"][
+            "availability"
+        ]
+        == "unsupported"
+    )
+    capabilities = {
+        item["id"]: item
+        for item in public_authoring_contract(request, execution=execution_for_request(request))["capabilities"]
+    }
     assert capabilities["cross_section"]["availability"] == "unavailable"
 
 
@@ -154,8 +175,10 @@ def test_fixed_rebalance_does_not_advertise_a_custom_feature_hook():
     # Fixed allocations bypass SDK authoring and do not have a panel example;
     # validate the mode boundary without sending them through that unused path.
     request = _request(portfolio_engine="fixed_rebalance", target_weights={"300001.SZ": 1.0})
-    custom = capability_details("panel_features", request)["custom_cross_section"]
-    assert public_authoring_contract(request)["example"] is None
+    custom = capability_details("panel_features", request, execution=execution_for_request(request))[
+        "custom_cross_section"
+    ]
+    assert public_authoring_contract(request, execution=execution_for_request(request))["example"] is None
     assert custom["availability"] == "unsupported"
     assert custom["data_availability"] == "not_inspected"
 

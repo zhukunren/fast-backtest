@@ -242,7 +242,7 @@ _WIRING = {
 }
 
 
-def public_capability_record(record: dict, request: dict) -> dict:
+def public_capability_record(record: dict, request: dict, *, execution=None) -> dict:
     result = {key: deepcopy(record[key]) for key in PUBLIC_CAPABILITY_FIELDS if key in record}
     result["availability"] = record.get("runtime", {}).get("status", "unavailable")
     result["availability_reason"] = record.get("runtime", {}).get("reason", "")
@@ -251,36 +251,37 @@ def public_capability_record(record: dict, request: dict) -> dict:
         result["execution_stage"] = "authoring_metadata"
     if record["id"] == "time_series_rules":
         result["execution_stage"] = "single_signals" if request.get("run_mode") == "single" else "panel_features"
-        if request.get("portfolio_engine") == "target_weight":
+        if execution is not None and execution.uses_strategy_weights:
             result["decision_roles"] = ["feature", "allocation_input"]
     return result
 
 
-def capability_details(capability_id: str, request: dict, *, data_inventory: dict | None = None) -> dict:
+def capability_details(capability_id: str, request: dict, *, execution, data_inventory: dict | None = None) -> dict:
     record = capability_payload(
         capability_id,
         runtime_id="v1",
         portfolio_engine=request.get("portfolio_engine"),
         run_mode=request.get("run_mode", "curve"),
+        execution=execution,
     )
     name = record["id"]
     configuration = _configuration(name)
-    if request.get("portfolio_engine") == "target_weight":
+    if execution.uses_strategy_weights:
         for key in ("sort_spec", "portfolio_num_j", "portfolio_num_i"):
             configuration.pop(key, None)
     result = {
-        **public_capability_record(record, request),
+        **public_capability_record(record, request, execution=execution),
         "configuration": configuration,
         "wiring": list(_WIRING[name]),
         "input_evidence": "not_inspected" if data_inventory is None else data_inventory.get("status", "not_inspected"),
         "design_freedom": "公式、函数、条件、特征数量和策略结构由假设决定；这些接线说明不限定投资方法，也不要求使用额外能力。",
     }
     if name == "panel_features":
-        result["custom_cross_section"] = _custom_cross_section(request)
+        result["custom_cross_section"] = _custom_cross_section(execution)
         result["graph_api"] = deepcopy(_GRAPH_API)
     from .capability_examples import public_capability_example
 
-    result["example"] = public_capability_example(name, request)
+    result["example"] = public_capability_example(name, request, execution=execution)
     return result
 
 
@@ -333,7 +334,7 @@ def composition_guidance() -> dict:
 
 
 def explain_composition(
-    capability_ids: list[str], request: dict, *, input_fields=(), data_inventory: dict | None = None
+    capability_ids: list[str], request: dict, *, execution, input_fields=(), data_inventory: dict | None = None
 ) -> dict:
     if not isinstance(capability_ids, (list, tuple)) or not all(isinstance(item, str) for item in capability_ids):
         raise ValueError("capability_ids must be a list of identifiers")
@@ -342,7 +343,9 @@ def explain_composition(
         raise ValueError("select one or more known capabilities")
     if not isinstance(input_fields, (list, tuple)) or not all(isinstance(item, str) for item in input_fields):
         raise ValueError("input_fields must be a list of raw source fields")
-    records = [capability_details(name, request, data_inventory=data_inventory) for name in selected]
+    records = [
+        capability_details(name, request, execution=execution, data_inventory=data_inventory) for name in selected
+    ]
     dependencies = sorted({dep for item in records for dep in item["depends_on"]} - set(selected), key=str.casefold)
     unsupported = [item["id"] for item in records if item["availability"] != "available"]
     conflicts = sorted(
@@ -404,11 +407,10 @@ def explain_composition(
     }
 
 
-def _custom_cross_section(request: dict) -> dict:
-    mode, engine = request.get("run_mode", "curve"), request.get("portfolio_engine")
-    if mode == "single":
+def _custom_cross_section(execution) -> dict:
+    if execution.run_mode == "single":
         status, reason = "unsupported", "single 仅提供单股历史，不能计算完整市场截面。"
-    elif engine == "fixed_rebalance":
+    elif execution.uses_config_weights:
         status, reason = "unsupported", "fixed_rebalance 只消费声明式配置，不运行自定义特征 hook。"
     else:
         status, reason = "requires_inputs", "panel 特征入口支持自定义横截面；仍须核实实际字段和完整统计母体。"

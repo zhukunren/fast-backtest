@@ -56,11 +56,18 @@ class PreparedBacktest:
 
     def __post_init__(self) -> None:
         from backtest.trade_calendar import normalize_trade_date_bound
-        from core.config_validator import panel_price_adjustment_errors
+        from core.config_validator import panel_price_adjustment_errors, portfolio_operation_errors
 
         if self.execution_policy is None:
             raise DataValidationError("prepared backtest requires an execution policy")
-        adjustment_errors = panel_price_adjustment_errors(self.cfg)
+        adjustment_errors = panel_price_adjustment_errors(
+            self.cfg, account_model=self.execution.calculation.account_model
+        )
+        adjustment_errors.extend(
+            portfolio_operation_errors(
+                self.cfg, supports_reentry_rebalance=self.execution.profile.supports_reentry_rebalance
+            )
+        )
         if adjustment_errors:
             raise DataValidationError("; ".join(adjustment_errors))
         start = normalize_trade_date_bound(self.start_time, name="prepared.start_time")
@@ -220,6 +227,7 @@ def prepare_backtest(
     cfg: AppConfig,
     spec: StrategySpec | None,
     execution_policy: ExecutionPolicy,
+    execution: ResolvedExecution | None = None,
     risk_cfg: RiskControlSpec | None = None,
     artifact_policy: ArtifactPolicy | str = "none",
     start_time: str | None = None,
@@ -237,7 +245,8 @@ def prepare_backtest(
     from backtest.engines.contracts import resolve_execution
 
     run_mode = str(getattr(getattr(cfg, "run", None), "run_mode", "curve") or "curve")
-    execution = resolve_execution(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"), run_mode)
+    if execution is None:
+        execution = resolve_execution(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"), run_mode)
     strategy_plan = getattr(strategy_descriptor, "plan", None)
     if strategy is not None and strategy_plan is None:
         raise DataValidationError("backtest preparation requires a loaded descriptor-owned strategy plan")

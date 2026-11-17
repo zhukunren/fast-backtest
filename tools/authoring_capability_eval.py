@@ -130,6 +130,7 @@ def task_request(case: str, fixture: dict) -> dict:
 def prepare(root: Path):
     from app.authoring_inputs import inspect_task_inputs
     from app.offline_smoke_service import offline_smoke_environment
+    from backtest.engines.contracts import resolve_execution
     from config import get_config
     from strategies.authoring.public_contract import public_authoring_contract
 
@@ -143,18 +144,21 @@ def prepare(root: Path):
             inventory = inspect_task_inputs(cfg=cfg, request=request)
             inventory["reference_inputs"]["index"] = "available"
             inventory["provided_index_codes"] = ["399006.SZ"]
-            contract = public_authoring_contract(request, data_inventory=inventory)
+            execution = resolve_execution(request.get("portfolio_engine"), request.get("run_mode", "curve"))
+            contract = public_authoring_contract(request, execution=execution, data_inventory=inventory)
             write(root / case / "task.json", {"case": case, "task": task, "request": request, "contract": contract})
             packets.append({"case": case, "task": task, "request": request})
     return packets
 
 
 def generate(root: Path, case: str, attempt: int, *, model: str, effort: str, timeout: int):
+    from backtest.engines.contracts import resolve_execution
     from strategies.authoring.capability_details import capability_details
     from tools._support.authoring_model_probe import request_model
 
     packet = read(root / case / "task.json")
     request, contract = packet["request"], packet["contract"]
+    execution = resolve_execution(request.get("portfolio_engine"), request.get("run_mode", "curve"))
     common = "这是框架作者能力的工程验收，不是收益优化。使用确定性、因果规则，自主选择公式和代码结构。仅使用提供的公开合同与数据说明，返回 JSON，不调用外部工具。不改变固定条件。"
     if attempt == 1:
         selection_schema = {
@@ -176,7 +180,10 @@ def generate(root: Path, case: str, attempt: int, *, model: str, effort: str, ti
         if selection["status"] != "completed":
             return selection
         selected = selection["answer"]["capabilities"]
-        details = [capability_details(name, request, data_inventory=contract["data_inventory"]) for name in selected]
+        details = [
+            capability_details(name, request, execution=execution, data_inventory=contract["data_inventory"])
+            for name in selected
+        ]
         write(root / case / "selected_details.json", details)
     details = read(root / case / "selected_details.json")
     prompt = (

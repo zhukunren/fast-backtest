@@ -40,7 +40,13 @@ def finite_number(value: object) -> bool:
         return False
 
 
-def assess_run(summary: Mapping, *, request: Mapping | None = None, execution_overrides: Mapping | None = None) -> dict:
+def assess_run(
+    summary: Mapping,
+    *,
+    request: Mapping | None = None,
+    execution_overrides: Mapping | None = None,
+    resolved_execution=None,
+) -> dict:
     """Recompute validity from evidence, never trust a stored success flag alone."""
     summary = _mapping(summary)
     reasons: list[str] = []
@@ -77,12 +83,31 @@ def assess_run(summary: Mapping, *, request: Mapping | None = None, execution_ov
     ):
         reasons.append("execution_mismatch")
     mode = expected.get("run_mode", execution.get("run.run_mode", "curve"))
-    engine = expected.get("portfolio_engine", execution.get("portfolio.engine", "legacy"))
-    if mode != "single" and engine not in {"target_weight", "fixed_rebalance"}:
+    if resolved_execution is None and summary.get("status") == "completed":
+        reasons.append("execution_mismatch")
+    recorded_profile = summary.get("execution_profile")
+    if resolved_execution is not None and recorded_profile is not None:
+        profile = resolved_execution.to_dict()
+        if (
+            not isinstance(recorded_profile, Mapping)
+            or set(recorded_profile) != set(profile)
+            or any(
+                type(recorded_profile[key]) is not type(value) or recorded_profile[key] != value
+                for key, value in profile.items()
+            )
+        ):
+            reasons.append("execution_mismatch")
+    declared_engine = expected.get("portfolio_engine", execution.get("portfolio.engine"))
+    if resolved_execution is not None and (
+        mode != resolved_execution.run_mode
+        or (mode != "single" and declared_engine is not None and declared_engine != resolved_execution.engine_id)
+    ):
+        reasons.append("execution_mismatch")
+    if mode != "single" and resolved_execution is not None and resolved_execution.decision_kind == "signal":
         spec = _mapping(summary.get("strategy_spec"))
         if any(key in expected and spec.get(key) != expected[key] for key in ("portfolio_num_j", "portfolio_num_i")):
             reasons.append("portfolio_mismatch")
-    if engine == "target_weight":
+    if resolved_execution is not None and resolved_execution.uses_strategy_weights:
         construction = _mapping(summary.get("portfolio_construction"))
         if any(
             key in expected and construction.get(key) != expected[key]
@@ -136,8 +161,8 @@ def assess_run(summary: Mapping, *, request: Mapping | None = None, execution_ov
     }
 
 
-def attach_run_validity(payload: dict) -> dict:
-    payload.update(assess_run(payload))
+def attach_run_validity(payload: dict, *, resolved_execution=None) -> dict:
+    payload.update(assess_run(payload, resolved_execution=resolved_execution))
     if payload.get("status") == "completed" and not payload["run_valid"]:
         payload.update(
             suggested_decision="reject",

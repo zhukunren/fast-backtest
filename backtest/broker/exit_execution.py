@@ -73,11 +73,13 @@ class BrokerExitExecutor:
         allowed, reason = check_execution_quote(
             price=price,
             volume=row.get("volume"),
-            prev_close=get_prev_close(meta, idx),
+            prev_close=get_prev_close(meta, idx, constraints=constraints),
             constraints=constraints,
             side="sell",
             stock_code=code,
             stock_name=row.get("stock_name"),
+            up_limit=row.get("up_limit"),
+            down_limit=row.get("down_limit"),
         )
         if not allowed:
             record_skipped_execution(

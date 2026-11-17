@@ -8,6 +8,8 @@ Last verified: 2026-11-14
 使用方式见[配置说明](configuration/README.md)与[数据接入说明](full/data_onboarding.md)。
 行情复权开关、因子校验及适用引擎见[复权行情配置](configuration/README.md#复权行情)。
 独立槽位全空仓后重新均分现金的开关、触发时点与审计字段见[槽位资金均分](configuration/README.md#全空仓后的槽位资金均分)。
+执行日参考价、真实价格限制与独立研究缓冲见[项目手册](handbook.md)，回归入口见[执行报价验证](validation/pydantic.md#执行报价参考价与研究缓冲2026-11-16)。
+对照实验产物的根策略库与 Web 入库范围、来源及复核合同见[策略入库验证](validation/pydantic.md#对照实验策略入库2026-11-16)。
 该开关的资金守恒合同与本机 A/B 性能测量摘要见[槽位重分配验证](validation/pydantic.md#全空仓后的槽位现金重分配2026-11-13)。
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护，当前实现以源码和对应合同为准。
@@ -30,7 +32,7 @@ python -m web
 ## 权威文档与维护入口
 
 - [产品边界](PRODUCT_BOUNDARY.md)（`docs/PRODUCT_BOUNDARY.md`）：保留能力、排除能力与执行信任边界。
-- [当前架构](architecture/CURRENT_ARCHITECTURE.md)（`docs/architecture/CURRENT_ARCHITECTURE.md`）：会话、准备、执行、发布、账户政策与数据所有权。
+- [当前架构](architecture/CURRENT_ARCHITECTURE.md)（`docs/architecture/CURRENT_ARCHITECTURE.md`）：会话、准备、执行、发布、冻结引擎目录与执行值传递、按模式声明的操作能力、隔离角色计划、新预设完整会话验收及数据所有权。
 - [架构图与调用图](architecture/DIAGRAMS.md)（`docs/architecture/DIAGRAMS.md`）。
 - [模块所有权](architecture/MODULE_OWNERSHIP.md)：各模块职责、消费者与公共入口；机器清单为 `config/module_inventory.json`。
 - [变更验证路由](CHANGE_RECIPES.md)（`docs/CHANGE_RECIPES.md`）：以 `config/change-impact.json` 和规划器输出为准。
@@ -71,6 +73,8 @@ python -m web
   native-million 提供百万接线参考；v2 原生库绑定候选、装配和拒绝内容，支持有界编译、内存准入与受检恢复。
 
 - [策略作者入口](../strategies/templates/README.md)：默认工作流、停止条件与模板选择。
+  `contract.task_brief` 提供固定目标、输入覆盖、hooks 和本地命令模板；每轮完整源码快照与运行中源码
+  变化的无效语义见[回测反馈](../strategies/templates/reference/feedback.md)。显式参数研究复用既有 Strategy Lab。
 - [完整复杂策略闭环](../strategies/templates/reference/complex_iteration.md)：逐能力参考、复杂信号/目标权重模板、真实反馈修复与显式自主调用验收。
   Windows 符号链接特权复测见[测试环境](TESTING.md#windows-测试环境)，自主子进程的执行设置见[作者验收](../strategies/templates/reference/validation.md)。
 - [唯一作者合同](../strategies/templates/CONTRACT.md)、[完整能力目录](../strategies/templates/CAPABILITIES.md)

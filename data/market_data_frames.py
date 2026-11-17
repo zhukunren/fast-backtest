@@ -47,6 +47,9 @@ def _normalize_ohlcv_output_column_name(column: str) -> str:
 
 def _resolve_ohlcv_base_columns(cfg) -> list[str]:
     base_cols = list(_DEFAULT_OHLCV_BASE_COLS)
+    constraints = getattr(cfg, "trade_constraints", None)
+    if bool(getattr(constraints, "enable_limit", False)) and bool(getattr(constraints, "require_pre_close", True)):
+        base_cols.append("pre_close")
     raw_fields = tuple(getattr(getattr(cfg, "panel", None), "daily_fields", ()) or ())
     for raw_col in _clean_requested_columns(list(raw_fields)):
         col = _normalize_ohlcv_output_column_name(raw_col)
@@ -97,7 +100,7 @@ def _finalize_ths_index_daily_frame(df: pd.DataFrame, columns: Optional[list[str
 
 def _build_ohlcv_keep_columns(df: pd.DataFrame, base_cols: list[str]) -> list[str]:
     keep_cols = [c for c in base_cols if c in df.columns]
-    for name in ("stock_name", "volume", "vol"):
+    for name in ("stock_name", "volume", "vol", "pre_close", "up_limit", "down_limit"):
         if name in df.columns and name not in keep_cols:
             keep_cols.append(name)
     return keep_cols

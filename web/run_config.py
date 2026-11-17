@@ -59,6 +59,8 @@ _LIBRARY_OVERRIDE_KEYS: frozenset[str] = frozenset(
         "trade_constraints.enable_volume_limit",
         "trade_constraints.max_participation_rate",
         "trade_constraints.require_next_bar",
+        "trade_constraints.require_pre_close",
+        "trade_constraints.limit_buffer_pct",
         "fixed_rebalance.target_weights",
         "fixed_rebalance.symbol_type",
         "fixed_rebalance.rebalance_frequency",

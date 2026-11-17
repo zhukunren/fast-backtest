@@ -6,6 +6,7 @@ import math
 import re
 
 from core.iteration_diagnostics import normalize_iteration_metrics, project_iteration_diagnostics
+from web.codex_contract import request_execution
 from web.codex_runtime_port import pending_strategy_save
 
 _STATUS = frozenset(
@@ -64,7 +65,7 @@ def _conversation_actions(payload, request):
 
     conversation = (
         payload.get("public_contract_version") == "web-strategy-authoring-v1"
-        and request.get("portfolio_engine") != "fixed_rebalance"
+        and not request_execution(request).uses_config_weights
     )
     return {
         "can_continue": bool(

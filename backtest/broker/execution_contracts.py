@@ -24,6 +24,8 @@ class PriceMeta(TypedDict):
     low: np.ndarray
     close: np.ndarray
     pre_close: np.ndarray | None
+    up_limit: np.ndarray | None
+    down_limit: np.ndarray | None
     volume: np.ndarray | None
     stock_name: np.ndarray | None
 
@@ -35,6 +37,8 @@ class PriceRow(TypedDict):
     close: float | None
     volume: float | None
     stock_name: str | None
+    up_limit: float | None
+    down_limit: float | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,11 +97,16 @@ def build_price_meta(quotes: QuoteStore, code: str) -> PriceMeta:
         "low": np.asarray(quotes.column("low")[stock_slice], dtype=np.float64),
         "close": np.asarray(quotes.column("close")[stock_slice], dtype=np.float64),
         "pre_close": None,
+        "up_limit": None,
+        "down_limit": None,
         "volume": None,
         "stock_name": None,
     }
     if "pre_close" in quotes.columns:
         meta["pre_close"] = np.asarray(quotes.column("pre_close")[stock_slice], dtype=np.float64)
+    for field in ("up_limit", "down_limit"):
+        if field in quotes.columns:
+            meta[field] = np.asarray(quotes.column(field)[stock_slice], dtype=np.float64)
     if "volume" in quotes.columns:
         meta["volume"] = np.asarray(quotes.column("volume")[stock_slice], dtype=np.float64)
     if "stock_name" in quotes.columns:
@@ -137,10 +146,12 @@ def get_raw_exec_price(meta: PriceMeta, idx: int, price_type: str) -> float | No
     return safe_value(values, idx)
 
 
-def get_prev_close(meta: PriceMeta, idx: int) -> float | None:
+def get_prev_close(meta: PriceMeta, idx: int, *, constraints: object = None) -> float | None:
     supplied = safe_price(meta.get("pre_close"), idx)
     if supplied is not None:
         return supplied
+    if bool(getattr(constraints, "require_pre_close", False)):
+        return None
     if idx <= 0:
         return None
     return safe_price(meta["close"], idx - 1)
@@ -159,6 +170,8 @@ def get_price_row(meta: PriceMeta, idx: int) -> PriceRow | None:
         "low": safe_price(meta["low"], idx),
         "close": safe_price(meta["close"], idx),
         "volume": safe_value(meta.get("volume"), idx),
+        "up_limit": safe_price(meta.get("up_limit"), idx),
+        "down_limit": safe_price(meta.get("down_limit"), idx),
         "stock_name": stock_name,
     }
 

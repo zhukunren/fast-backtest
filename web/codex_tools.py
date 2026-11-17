@@ -60,7 +60,7 @@ class StrategyTools:
     @staticmethod
     def _capability_read(name, arguments, task):
         from strategies.authoring.capability_details import capability_details, explain_composition
-        from web.codex_contract import task_authoring_contract
+        from web.codex_contract import request_execution, task_authoring_contract
 
         expected = {"id"} if name == "get_capability" else {"capability_ids", "input_fields"}
         if set(arguments) != expected:
@@ -72,16 +72,20 @@ class StrategyTools:
             for key, limit in (("capability_ids", 32), ("input_fields", 128))
         ):
             raise CodexRequestError("capability_query_invalid")
-        contract = task_authoring_contract(task["request"])
+        execution = request_execution(task["request"])
+        contract = task_authoring_contract(task["request"], execution=execution)
         inventory = contract["data_inventory"]
         try:
             if name == "get_capability":
                 if not isinstance(arguments["id"], str):
                     raise ValueError("invalid capability")
-                return capability_details(arguments["id"], task["request"], data_inventory=inventory)
+                return capability_details(
+                    arguments["id"], task["request"], execution=execution, data_inventory=inventory
+                )
             return explain_composition(
                 arguments["capability_ids"],
                 task["request"],
+                execution=execution,
                 input_fields=arguments["input_fields"],
                 data_inventory=inventory,
             )

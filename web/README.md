@@ -349,6 +349,11 @@ definition-only 示例发布，不得解读为绩效结论。canonical `/api/str
 
 ## 策略目录
 
+2026-11-16 对照实验入库的 `ab_old_*_20261116` 与 `ab_current_*_20261116` 为五个独立 owner。
+每个目录的 `provenance.json` 区分原实验达标指标与当前执行参考价口径的复核结果；
+目录内源码与根生成库对应版本在本次同步时一致，后续仍按独立 owner 管理。
+页面绩效来自本次正式 Web 回测 generation，未直接使用历史实验缓存。
+
 ```text
 web/strategy_library/
   strategy_name/

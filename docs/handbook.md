@@ -206,13 +206,21 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
 - 交易段的 `window_end_mark=True` 表示窗口末估值，其兼容字段 `卖出日` 是估值截止日，不能当作成交。
   broker 报告使用实际账户的期末持仓标记；只有成交记录且没有期末估值输入时，只报告已平仓周期，
   不再以成本价补出零收益的虚构退出。curve 和 assess 共用同一持仓行情来源。
-- 涨跌停判定优先使用执行日行情的 `pre_close`；仅在该字段缺失或无效时才回退到前一条收盘价，避免除权除息日使用复权前后不一致的价格基准。
+- 启用涨跌停检查时，默认 `trade_constraints.require_pre_close=1`，执行日 `pre_close` 由框架加载，
+  不要求作者额外声明；缺列或实际成交尝试时参考价无效会使回测失败，不再静默使用原始昨收。
+  显式设 `require_pre_close=0` 仅用于兼容研究，报告记录该近似，配置校验提示除权日执行未验证。
+  数据补充必须来自实际源字段，不能按跳空幅度猜参考价或硬编码特定证券/日期。
 - TopN 只排序信号时点的候选，不读取下一交易行的价格、成交量或是否存在来替换排名。
   `run.precheck_tradable_topn` / `PRECHECK_TRADABLE_TOPN` 已删除，配置残留会直接报错。
 - `backtest.constraints.check_execution_quote` 是成交报价约束的唯一实现：开盘订单只用开盘报价，
   收盘订单只用收盘报价。达到对应方向涨跌停价时保守拒绝；开盘封板后盘中打开不能追认开盘成交。
   日线缺量/零量仍按不可交易日处理；日成交量参与率是日线容量近似，不是开盘盘口或排队成交模型。
-- `trading.market_rules.infer_limit_pct` 单一拥有板块与 ST 幅度；创业/科创、北交所规则优先于 ST。
+- 框架自动保留已有 `up_limit/down_limit`，优先使用执行日官方限制价格；缺失时
+  `infer_execution_limit_pct` 按普通交易日推断主板10%、创业/科创20%、北交所30%、主板ST 5%。
+  IPO 无价格限制等特殊日期不能仅依靠板块推断。`infer_limit_pct` 保留历史形态阈值，不能用于实际成交。
+  研究保守缓冲单独由 `limit_buffer_pct` 配置，默认0；0.002表示参考价的0.2个百分点。
+  它返回 `limit_buffer`，与真实边界的保守拒绝 `limit_locked` 分开；两者都是日线撮合假设，不是盘口成交保证。
+  创业/科创、北交所规则优先于 ST。
   名称按成交日传递，不存在进程全局 ST 注册表，也不能把首日名称固定用于整段历史。
   `require_next_bar=0` 只允许分配阶段记录缺报价警告，不能生成无有效价格的成交或绕过停牌、无量、涨跌停。
 - T+1 顺延失败时不再回退为同日卖出；状态机会记录 `shift_fail`，持仓交由窗口末估值或后续扩展行情处理。
@@ -434,7 +442,7 @@ Web 策略，每策略退出 worker。超时、清理、有限重试及状态文
 `WEB_ACCESS_TOKEN` 用于普通策略服务，`WEB_ADMIN_TOKEN` 用于后台；前端分别存储，访问令牌不能执行 `/api/admin/*` 管理操作。
 结果页提供回测、日志与运行配置，不再查看或下载策略代码；配置通过受鉴权的 `/api/codex/runs/<task_id>/config` 读取，旧 `/source` 接口已移除。
 
-全部 28 个 checked-in Web 条目都由各自目录独立拥有 `config.ini` 和 `strategy.py`；其中 27 个是信号策略，1 个是动态目标仓位参考策略。
+活动 Web 条目都由各自目录独立拥有 `config.ini` 和 `strategy.py`；包含信号策略与动态目标仓位参考策略，数量由目录发现。
 `strategy.module` 固定为目录内相对路径 `strategy.py`。catalog、源码 hash、策略描述、缓存身份和
 实际执行都解析到该目录文件，不接受 `strategy_library.*` dotted module。`/admin` 安装策略沿用同一
 目录所有权合同，重命名、覆盖或可恢复删除只作用于目标 Web 目录，不修改根策略库。
@@ -445,7 +453,7 @@ Web 策略，每策略退出 worker。超时、清理、有限重试及状态文
 source 绑定，不存在快照发布器或 publication manifest。源码发生任何变化时，必须在同一变更中刷新
 对应描述的 `source.sha256`；这只是描述合同更新，不得借机修改策略公式、阈值、排序或交易时点。
 
-27 个活动 Web 信号策略使用与前端相同的 `_run_single -> execute_web_backtest -> V1 session` 链验证；动态目标仓位参考策略按其独立的 curve-only 合同验证。
+活动 Web 信号策略使用与前端相同的 `_run_single -> execute_web_backtest -> V1 session` 链验证；动态目标仓位参考策略按其独立的 curve-only 合同验证。
 2026-08-07 在本地 Parquet 有效窗口 `2026-01-01..2026-07-22` 的隔离复测结果为
 `21 completed / 0 failed / 0 config_failed`；`no_signal` 在该检查中是合法执行结果，但本次没有出现。
 

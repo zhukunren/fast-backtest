@@ -147,6 +147,26 @@
     {
       "path": "web/strategy_library/trend_vol_adaptive_v1/strategy.py",
       "sha256": "bceac3defcfd239be5aaddb615bfbc664cc284460c53a9f8d066866551a039f3"
+    },
+    {
+      "path": "web/strategy_library/ab_current_01_impulse_trailing_3x2_20261116/strategy.py",
+      "sha256": "faf2aae27372ac495dddc19a9660a38869572247b6b7e3c1e5151bade5d57302"
+    },
+    {
+      "path": "web/strategy_library/ab_current_02_rsi_repair_3x2_20261116/strategy.py",
+      "sha256": "ce7f0da69e22a123da6df1b760942e01538e0042a87a193f19dee14bec80419a"
+    },
+    {
+      "path": "web/strategy_library/ab_current_03_trend_pullback_3x2_20261116/strategy.py",
+      "sha256": "56d7d45ee0e0a4e3446a0a5329fc4c8fe5fd83cd3b6f5cfdabc4873787d97514"
+    },
+    {
+      "path": "web/strategy_library/ab_old_01_breadth_pullback_3x2_20261116/strategy.py",
+      "sha256": "9331a13d96cdd45a0858b3f34d2f5d4ea9ccc0b4421df4c3da10370114afc1ee"
+    },
+    {
+      "path": "web/strategy_library/ab_old_02_dual_repair_3x2_20261116/strategy.py",
+      "sha256": "9e99eab9c36d72c9c9cac76516478458493647598cb1bf011c710cb92f2cca1a"
     }
   ],
   "version": 1

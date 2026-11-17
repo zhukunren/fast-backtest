@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable
 
 from backtest.artifacts import output_run_lock
-from backtest.engines import engine_registration
+from backtest.engines.registry import EngineCatalog, default_engine_catalog
 from backtest.orchestration import run_prepared_backtest
 from backtest.result import CurvePayload, RunResult
 from config import apply_config_overrides, session_config_scope
@@ -142,7 +143,7 @@ def _session_span(event_logger: Any, name: str):
     return event_logger.span(name) if event_logger is not None else nullcontext()
 
 
-def _run_diagnostic_session(*, cfg, overrides):
+def _run_diagnostic_session(*, cfg, overrides, engine_catalog: EngineCatalog | None = None):
     # Diagnostics can launch a nested session while the caller owns the
     # process singleton host.  Give that explicit nested request an
     # isolated host so the resident host's serial lock is never re-entered.
@@ -150,7 +151,11 @@ def _run_diagnostic_session(*, cfg, overrides):
     try:
         request = SessionRequest.from_config(apply_config_overrides(cfg, overrides))
         return run_backtest_session(
-            request, raw_print=lambda *args, **kwargs: None, print_summary=False, runtime_host=diagnostic_host
+            request,
+            raw_print=lambda *args, **kwargs: None,
+            print_summary=False,
+            runtime_host=diagnostic_host,
+            engine_catalog=engine_catalog,
         )
     finally:
         diagnostic_host.close()
@@ -205,11 +210,13 @@ def _prepare_session_strategy(
     stage: _FailureStage,
 ) -> _SessionPreparation:
     stage.value = "engine_registration"
-    registration = engine_registration(getattr(getattr(ctx.cfg, "portfolio", None), "engine", "legacy"))
-    fixed_rebalance = registration.decision_source == "config"
+    execution = ctx.execution
+    if execution is None:
+        raise ValueError("session strategy preparation requires resolved execution")
+    fixed_rebalance = execution.uses_config_weights
     if fixed_rebalance and bool(getattr(getattr(descriptor, "plan", None), "uses_target_weights", False)):
         raise ValueError("strategy decision kind does not match portfolio engine")
-    if not registration.requires_strategy:
+    if execution.decision_source != "strategy":
         stage.value = "clear_outputs"
         _clear_session_outputs(ctx, bootstrap=bootstrap, event_logger=event_logger)
         ctx.logger.info("strategy_load_skipped engine=fixed_rebalance")
@@ -284,6 +291,7 @@ def _run_session_body(
             control=ctx.control,
             logger=ctx.logger,
             run_id=ctx.run_id,
+            engine_catalog=ctx.engine_catalog,
         )
     ctx.control.check_cancelled()
     stage.value = "artifact_projection"
@@ -312,13 +320,18 @@ def _run_backtest_session_impl(
     bootstrap: RuntimeBootstrapService | None = None,
     summary: RunSummaryService | None = None,
     diagnostics: BacktestDiagnosticsService | None = None,
+    engine_catalog=None,
 ) -> BacktestSessionOutcome:
     cfg = request.config
     artifact_policy = request.artifact_policy
     bootstrap = bootstrap or RuntimeBootstrapService()
     summary = summary or RunSummaryService()
-    diagnostics = diagnostics or BacktestDiagnosticsService(session_runner=_run_diagnostic_session)
+    diagnostics = diagnostics or BacktestDiagnosticsService(
+        session_runner=partial(_run_diagnostic_session, engine_catalog=engine_catalog)
+    )
     ctx = _build_session_context(request, raw_print=raw_print, bootstrap=bootstrap, resources=resources)
+    if engine_catalog is not None:
+        ctx.engine_catalog = engine_catalog
     stage = _FailureStage()
     try:
         with (
@@ -343,6 +356,14 @@ def _run_backtest_session_impl(
             execution_policy = bootstrap.log_execution_policy(ctx)
             ctx.preparation.execution_policy = execution_policy
             stage.value = "config_validation"
+            configured_engine = getattr(getattr(cfg, "portfolio", None), "engine", "legacy")
+            if request.execution is not None:
+                ctx.engine_catalog.validate_execution(request.execution, engine_id=configured_engine)
+                ctx.preparation.execution = request.execution
+            else:
+                ctx.preparation.execution = ctx.engine_catalog.resolve(
+                    configured_engine, getattr(cfg.run, "run_mode", "curve")
+                )
             if not bootstrap.validate_and_log_config(ctx):
                 if event_logger is not None:
                     event_logger.emit("run_failed", stage="config_validation", status="failed")
@@ -390,9 +411,21 @@ def run_backtest_session(
     summary: RunSummaryService | None = None,
     diagnostics: BacktestDiagnosticsService | None = None,
     runtime_host: RuntimeHost | None = None,
+    engine_catalog: EngineCatalog | None = None,
 ) -> BacktestSessionOutcome:
     if not isinstance(request, SessionRequest):
         raise TypeError("run_backtest_session requires a SessionRequest")
+    catalog = default_engine_catalog() if engine_catalog is None else engine_catalog
+    if not isinstance(catalog, EngineCatalog):
+        raise TypeError("session composition requires an immutable EngineCatalog")
+    configured_engine = getattr(getattr(request.config, "portfolio", None), "engine", "legacy")
+    if request.execution is None:
+        execution = catalog.resolve(
+            configured_engine, getattr(getattr(request.config, "run", None), "run_mode", "curve")
+        )
+        request = replace(request, execution=execution)
+    else:
+        catalog.validate_execution(request.execution, engine_id=configured_engine)
     if runtime_host is None:
         runtime_host = get_runtime_host()
 
@@ -405,6 +438,7 @@ def run_backtest_session(
             bootstrap=bootstrap,
             summary=summary,
             diagnostics=diagnostics,
+            engine_catalog=catalog,
         )
 
     return runtime_host.run(request.runtime, runner=_host_runner)

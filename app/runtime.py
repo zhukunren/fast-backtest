@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 from backtest.artifacts import ArtifactPolicy
 from backtest.context import PreparedBacktest, RunControl, prepare_backtest
+from backtest.engines.registry import EngineCatalog, default_engine_catalog
 from config import AppConfig
 from core.execution_policy import ExecutionPolicy
 from core.run_events import JsonlRunEventLogger
@@ -16,6 +17,7 @@ from strategies.spec import RiskControlSpec, StrategySpec
 from .console import WarningCollector
 
 if TYPE_CHECKING:
+    from backtest.engines.contracts import ResolvedExecution
     from core.caching.plan_cache import ExecutionCache
     from data.pit_contract import PitSnapshot
     from strategies.authoring.requirements import StrategyRequirements
@@ -31,6 +33,7 @@ class RunPreparation:
     """Mutable only while bootstrap resolves this run's business inputs."""
 
     cfg: AppConfig
+    execution: ResolvedExecution | None = None
     execution_policy: ExecutionPolicy | None = None
     spec: StrategySpec | None = None
     strategy: StrategyLike | None = None
@@ -59,6 +62,7 @@ class RuntimeContext:
     diagnostic_path: Path | None = None
     event_logger: JsonlRunEventLogger | None = None
     runtime_resources: RuntimeResources | None = None
+    engine_catalog: EngineCatalog = field(default_factory=default_engine_catalog)
     _control: RunControl = field(default_factory=RunControl, init=False, repr=False)
 
     @property
@@ -77,6 +81,7 @@ class RuntimeContext:
             raise ValueError("session preparation requires an execution policy")
         prepared = prepare_backtest(
             cfg=inputs.cfg,
+            execution=inputs.execution,
             spec=inputs.spec,
             execution_policy=inputs.execution_policy,
             risk_cfg=inputs.risk_cfg,
@@ -103,6 +108,10 @@ class RuntimeContext:
     @property
     def cfg(self) -> AppConfig:
         return self._inputs.cfg
+
+    @property
+    def execution(self) -> ResolvedExecution | None:
+        return self._inputs.execution
 
     @property
     def execution_policy(self) -> ExecutionPolicy | None:

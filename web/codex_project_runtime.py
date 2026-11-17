@@ -7,8 +7,16 @@ import json
 
 from web.backtest_queue import WebWorkerSettings
 from web.codex_activity import RunActivity
-from web.codex_contract import fixed_candidate, installation_config, qualified, valid_backtest, validate_candidate
+from web.codex_contract import (
+    fixed_candidate,
+    installation_config,
+    qualified,
+    request_execution,
+    valid_backtest,
+    validate_candidate,
+)
 from web.codex_runtime_port import Cancelled, CodexRequestError
+from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
 from web.task_coordinator import TaskOwnershipError
 
 
@@ -21,8 +29,11 @@ def execute_project(lease, request: dict, *, runtime, bridge_factory=None, backt
     terminal, error = "unmet", ""
     activity = RunActivity(lease)
     try:
-        if request.get("portfolio_engine") == "fixed_rebalance":
-            settings = WebWorkerSettings.from_environment()
+        execution = request_execution(request)
+        if execution.uses_config_weights:
+            settings = CodexWorkerSettings.bind(
+                WebWorkerSettings.from_environment(), StrategyExecutionPlan(execution, isolated=False)
+            )
             source_path, run_root = runtime.paths(lease.task_id)
             run_root.mkdir(parents=True, exist_ok=True)
             source, description = validate_candidate(fixed_candidate(request), request)

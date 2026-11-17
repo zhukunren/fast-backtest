@@ -126,6 +126,10 @@ def offline_smoke_dataset_info() -> dict[str, object]:
 
 def materialize_offline_smoke_data(sample_dir: Path) -> None:
     frame = pd.read_csv(StringIO(_PRICE_CSV), dtype={"stock_code": str})
+    # This deterministic fixture has no corporate actions. Its initial reference
+    # and every subsequent reference are known fixture inputs, not live-data repair.
+    frame.sort_values("trade_date", kind="mergesort", inplace=True)
+    frame["pre_close"] = frame["close"].shift(1).fillna(12.0)
     sample_dir.mkdir(parents=True, exist_ok=True)
     prices_dir = sample_dir / "prices"
     prices_dir.mkdir(parents=True, exist_ok=True)

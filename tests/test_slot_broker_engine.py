@@ -152,6 +152,7 @@ def test_merge_enforces_max_single_position_pct_against_slot_equity_cap():
             "high": [10.0, 10.0, 10.0],
             "low": [10.0, 10.0, 10.0],
             "close": [10.0, 10.0, 10.0],
+            "pre_close": [10.0, 10.0, 10.0],
             "direction": ["", "buy", ""],
             "volume": [100000.0, 100000.0, 100000.0],
         }
@@ -202,6 +203,7 @@ def test_slot_like_merge_rolls_single_position_cap_with_slot_equity(engine: str)
             "high": [10.0, 20.0, 10.0, 10.0],
             "low": [10.0, 10.0, 10.0, 10.0],
             "close": [10.0, 20.0, 10.0, 10.0],
+            "pre_close": [10.0, 10.0, 20.0, 10.0],
             "direction": ["buy", "sell", "buy", ""],
             "volume": [100000.0, 100000.0, 100000.0, 100000.0],
         }

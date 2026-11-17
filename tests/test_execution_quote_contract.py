@@ -17,7 +17,7 @@ from backtest.netvalue.cash_execution import _is_untradable as untradable_reason
 from backtest.slot_broker_risk_primitives import risk_trade_rejection as slot_risk_rejection
 from backtest.static_allocation import _trade_rejection
 from tests_support.panel_native_fixtures import make_panel_selection
-from trading.market_rules import infer_limit_pct, infer_limit_percent_series, limit_price
+from trading.market_rules import infer_execution_limit_pct, limit_price
 
 pytestmark = pytest.mark.unit
 
@@ -44,24 +44,29 @@ def _constraints():
     ("code", "name", "rate"),
     [
         ("600001.SH", "Normal", 0.1),
-        ("600001.SH", "*ST Test", 0.049),
-        ("300001.SZ", "*ST Test", 0.198),
-        ("301001.SZ", "ST Test", 0.198),
-        ("688001.SH", "*ST Test", 0.198),
-        ("689001.SH", "ST Test", 0.198),
-        ("430001.BJ", "*ST Test", 0.298),
+        ("600001.SH", "*ST Test", 0.05),
+        ("300001.SZ", "*ST Test", 0.2),
+        ("301001.SZ", "ST Test", 0.2),
+        ("688001.SH", "*ST Test", 0.2),
+        ("689001.SH", "ST Test", 0.2),
+        ("430001.BJ", "*ST Test", 0.3),
     ],
 )
 @pytest.mark.parametrize("side", ["buy", "sell"])
 @pytest.mark.parametrize("locked", [False, True])
-def test_market_rule_matrix_matches_all_quote_adapters(code, name, rate, side, locked):
+@pytest.mark.parametrize("official", [False, True])
+def test_market_rule_matrix_matches_all_quote_adapters(code, name, rate, side, locked, official):
     constraints = _constraints()
-    price = limit_price(10, rate, side="up" if side == "buy" else "down")
+    upper = limit_price(10, rate, side="up") + 0.2 if official else None
+    lower = limit_price(10, rate, side="down") - 0.2 if official else None
+    price = (
+        (upper if side == "buy" else lower)
+        if official
+        else limit_price(10, rate, side="up" if side == "buy" else "down")
+    )
     if not locked:
         price += -0.01 if side == "buy" else 0.01
-    assert infer_limit_pct(code, base_up_pct=0.1, base_down_pct=0.1, stock_name=name) == (rate, rate)
-    array_rate = infer_limit_percent_series(pd.Series([code]), base_main_pct=10, name_series=pd.Series([name]))
-    assert array_rate.iloc[0] == pytest.approx(rate * 100)
+    assert infer_execution_limit_pct(code, base_up_pct=0.1, base_down_pct=0.1, stock_name=name) == (rate, rate)
     expected = "limit_locked" if locked else None
     item = dict(
         open=price,
@@ -72,12 +77,24 @@ def test_market_rule_matrix_matches_all_quote_adapters(code, name, rate, side, l
         previous_close=10.0,
         volume=1000,
         stock_name=name,
+        up_limit=upper,
+        down_limit=lower,
     )
     day = SimpleNamespace(raw_positions={code: item})
     cfg = SimpleNamespace(trade_constraints=constraints, buy_price_col="open", sell_price_col="close")
-    cash = SimpleNamespace(cons=constraints, vol_arr=[1000], prev_close_arr=[10.0])
+    cash = SimpleNamespace(
+        cons=constraints, vol_arr=[1000], prev_close_arr=[10.0], up_limit_arr=[upper], down_limit_arr=[lower]
+    )
     allowed, reason = check_execution_quote(
-        price=price, volume=1000, prev_close=10, constraints=constraints, side=side, stock_code=code, stock_name=name
+        price=price,
+        volume=1000,
+        prev_close=10,
+        constraints=constraints,
+        side=side,
+        stock_code=code,
+        stock_name=name,
+        up_limit=upper,
+        down_limit=lower,
     )
     results = {
         "quote": None if allowed else reason,
@@ -88,7 +105,15 @@ def test_market_rule_matrix_matches_all_quote_adapters(code, name, rate, side, l
     }
     if side == "buy":
         meta = dict(
-            open=[price], close=[price], pre_close=[10], volume=[1000], stock_code=code, stock_names=[name], last_idx=0
+            open=[price],
+            close=[price],
+            pre_close=[10],
+            volume=[1000],
+            stock_code=code,
+            stock_names=[name],
+            last_idx=0,
+            up_limit=[upper],
+            down_limit=[lower],
         )
         ok, why = HardRuleConstraint("signal_close").check_meta(meta=meta, idx=0, cons_cfg=constraints)
         results["allocator"] = None if ok else why

@@ -23,16 +23,23 @@ def bind_program_config(cfg, program):
     return replace(cfg, strategy=replace(cfg.strategy, module=str(program.path)))
 
 
-def preflight_descriptor(descriptor, cfg=None):
+def preflight_descriptor(descriptor, cfg=None, *, execution=None):
     """Validate actual metadata against the adapter's real runtime contract."""
+    from backtest.engines.contracts import resolve_execution
     from strategies.api import RuntimeEnvironment, preflight_strategy_requirements
 
     if cfg is not None and str(getattr(cfg.panel, "pit_snapshot_root", "") or "").strip():
         raise ValueError("this batch adapter does not bind configured PIT snapshots; use a PIT-capable session adapter")
+    if execution is None:
+        execution = resolve_execution(
+            str(cfg.portfolio.engine) if cfg is not None else "legacy",
+            str(cfg.run.run_mode) if cfg is not None else "curve",
+        )
     environment = RuntimeEnvironment.standard_v1(
         panel_source=str(cfg.panel.source) if cfg is not None else "parquet",
-        portfolio_engine=str(cfg.portfolio.engine) if cfg is not None else "legacy",
-        run_mode=str(cfg.run.run_mode) if cfg is not None else "curve",
+        portfolio_engine=str(cfg.portfolio.engine) if cfg is not None else execution.engine_id,
+        run_mode=str(cfg.run.run_mode) if cfg is not None else execution.run_mode,
+        execution=execution,
     )
     return preflight_strategy_requirements(
         spec=descriptor.spec,
@@ -186,6 +193,7 @@ def framework_capability_ids() -> tuple[str, ...]:
 
 def authoring_catalog(profile: Path | None = None, selected=()) -> dict:
     """Read the full framework catalog without selecting investment formulas."""
+    from backtest.engines.contracts import resolve_execution
     from strategies.authoring.capabilities import list_capabilities
     from strategies.authoring.capability_details import capability_details, composition_guidance, explain_composition
     from strategies.authoring.fields import field_catalog_payload
@@ -203,9 +211,10 @@ def authoring_catalog(profile: Path | None = None, selected=()) -> dict:
             "end_date": cfg.backtest.end_time,
         }
         conditions = safe_config_identity(cfg)
+    execution = resolve_execution(request.get("portfolio_engine"), request.get("run_mode", "curve"))
     records = []
     for name in sorted(list_capabilities(), key=str.casefold):
-        record = capability_details(name, request)
+        record = capability_details(name, request, execution=execution)
         if profile is None:
             record["availability"] = "requires_profile"
             record["availability_reason"] = (
@@ -216,7 +225,9 @@ def authoring_catalog(profile: Path | None = None, selected=()) -> dict:
     unknown = sorted(set(selected) - set(list_capabilities()), key=str.casefold)
     if unknown:
         raise ValueError(f"unknown framework capabilities: {unknown}")
-    composition = explain_composition(list(selected), request) if selected and profile is not None else None
+    composition = (
+        explain_composition(list(selected), request, execution=execution) if selected and profile is not None else None
+    )
     return {
         "profile_bound": profile is not None,
         "request": request,
@@ -243,7 +254,8 @@ def authoring_catalog(profile: Path | None = None, selected=()) -> dict:
     }
 
 
-def capability_report(program, cfg) -> dict:
+def capability_report(program, cfg, *, execution=None) -> dict:
+    from backtest.engines.contracts import resolve_execution
     from strategies.authoring.capabilities import list_capabilities
     from strategies.authoring.capability_details import capability_details, explain_composition
 
@@ -255,9 +267,11 @@ def capability_report(program, cfg) -> dict:
         "portfolio_num_j": program.metadata.get("portfolio_num_j", 1),
         "portfolio_num_i": program.metadata.get("portfolio_num_i", 1),
     }
+    if execution is None:
+        execution = resolve_execution(cfg.portfolio.engine, cfg.run.run_mode)
     records = []
     for name in sorted(list_capabilities(), key=str.casefold):
-        item = capability_details(name, request)
+        item = capability_details(name, request, execution=execution)
         records.append(
             {
                 key: item.get(key)
@@ -273,7 +287,7 @@ def capability_report(program, cfg) -> dict:
             }
         )
     selected = program.spec.get("capabilities", [])
-    composition = explain_composition(selected, request) if selected else None
+    composition = explain_composition(selected, request, execution=execution) if selected else None
     return {
         "request": request,
         "capabilities": records,
@@ -288,10 +302,12 @@ class EngineSession:
     """One serial resident owner; each execution creates a fresh framework context."""
 
     def __init__(self, cfg, program, root: Path, *, feature_cache_bytes: int, raw_cache_bytes: int, use_raw_cache=True):
+        from backtest.engines.contracts import resolve_execution
         from data.batch_panel_inputs import BatchPanelInputs
 
         cfg = bind_program_config(cfg, program)
         self.cfg = cfg
+        self.execution = resolve_execution(cfg.portfolio.engine, cfg.run.run_mode)
         self.program = program
         self.inputs_identity = input_identity(cfg)
         self._input_files = tuple(Path(item[0]) for item in self.inputs_identity["stamps"])
@@ -311,7 +327,7 @@ class EngineSession:
         self.logger = logging.getLogger(f"strategy_lab.{id(self)}")
         self.logger.addHandler(logging.NullHandler())
         self.logger.propagate = False
-        report = capability_report(program, cfg)
+        report = capability_report(program, cfg, execution=self.execution)
         composition = report["composition"] or {}
         if composition.get("unsupported") or composition.get("conflicts"):
             raise ValueError(f"unsupported capability composition: {composition}")
@@ -343,13 +359,14 @@ class EngineSession:
         descriptor = LoadedStrategyDescriptor.build(
             module_path=str(self.program.path), strategy=strategy, module=self.program.module
         )
-        requirements = preflight_descriptor(descriptor, self.cfg)
+        requirements = preflight_descriptor(descriptor, self.cfg, execution=self.execution)
         with config_cache_scope(self.cfg), frozen_reference_inputs(self.inputs_identity["reference_files"]):
             prepared = prepare_backtest(
                 cfg=self.cfg,
                 spec=descriptor.spec,
                 risk_cfg=descriptor.risk_control,
                 execution_policy=get_execution_policy(self.cfg),
+                execution=self.execution,
                 artifact_policy="none",
                 strategy=strategy,
                 strategy_descriptor=descriptor,

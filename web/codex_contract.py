@@ -9,6 +9,10 @@ import math
 import re
 from datetime import datetime
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from backtest.engines.contracts import ResolvedExecution
 
 from web.library_metadata_contract import (
     validate_indicators,
@@ -27,6 +31,15 @@ ENGINE_LABELS = {
     "target_weight": ("动态目标权重", "策略根据实际账户生成绝对目标权重，次日开盘执行。"),
 }
 SYMBOL_PATTERN = re.compile(r"^\d{6}\.(SH|SZ)$")
+
+
+def request_execution(request: dict, *, engine_catalog=None) -> ResolvedExecution:
+    """Use the engine's declared decision policy throughout Web authoring."""
+    from backtest.engines.contracts import resolve_execution
+
+    if engine_catalog is not None:
+        return engine_catalog.resolve(request.get("portfolio_engine", "slot_broker"), request.get("run_mode", "curve"))
+    return resolve_execution(request.get("portfolio_engine", "slot_broker"), request.get("run_mode", "curve"))
 
 
 def authoring_capabilities() -> dict:
@@ -125,7 +138,8 @@ def normalize_request(data: object) -> dict:
         raise ValueError("不支持的组合方式")
     elif mode not in next(item["modes"] for item in authoring_capabilities()["engines"] if item["id"] == engine):
         raise ValueError("所选组合方式不支持此运行模式")
-    requirement = str(data.get("requirement") or ("固定权重组合" if engine == "fixed_rebalance" else "")).strip()
+    execution = request_execution({"portfolio_engine": engine, "run_mode": mode})
+    requirement = str(data.get("requirement") or ("固定权重组合" if execution.uses_config_weights else "")).strip()
     if not 1 <= len(requirement) <= 12000:
         raise ValueError("策略要求需为 1-12000 个字符")
     result = {
@@ -135,14 +149,16 @@ def normalize_request(data: object) -> dict:
         "run_mode": mode,
     }
     _normalize_window(data, result)
-    result["iterations"] = 1 if engine == "fixed_rebalance" else _integer(data.get("iterations", 20), "iterations", 40)
-    if mode != "single" and engine not in {"target_weight", "fixed_rebalance"}:
+    result["iterations"] = (
+        1 if execution.uses_config_weights else _integer(data.get("iterations", 20), "iterations", 40)
+    )
+    if mode != "single" and execution.decision_kind == "signal":
         for key, default in (("portfolio_num_j", 3), ("portfolio_num_i", 2)):
             result[key] = _integer(data.get(key, default), key, 20)
     elif any(data.get(key) is not None for key in ("portfolio_num_j", "portfolio_num_i")):
         raise ValueError("此模式不使用组合槽位参数")
-    _normalize_execution_fields(data, result, mode=mode, engine=engine)
-    _normalize_performance_targets(data, result, mode=mode, engine=engine)
+    _normalize_execution_fields(data, result, execution=execution)
+    _normalize_performance_targets(data, result, execution=execution)
     return result
 
 
@@ -159,10 +175,11 @@ def _normalize_window(data, result):
         raise ValueError("结束日期不能晚于今天")
 
 
-def _normalize_execution_fields(data, result, *, mode, engine):
+def _normalize_execution_fields(data, result, *, execution: ResolvedExecution):
+    mode = execution.run_mode
     debug_symbol = data.get("panel_debug_stock")
     if debug_symbol is not None and debug_symbol != "":
-        if mode == "single" or engine == "fixed_rebalance":
+        if mode == "single" or execution.uses_config_weights:
             raise ValueError("panel 单股查看需要 curve/assess 下的 panel 策略")
         if not isinstance(debug_symbol, str) or not SYMBOL_PATTERN.fullmatch(debug_symbol):
             raise ValueError("panel 单股查看需要有效的 .SH/.SZ 股票代码")
@@ -174,13 +191,13 @@ def _normalize_execution_fields(data, result, *, mode, engine):
         result["single_stock_code"] = symbol
     elif data.get("single_stock_code") is not None:
         raise ValueError("只有单股模式可指定单股代码")
-    if engine == "fixed_rebalance":
+    if execution.uses_config_weights:
         result["target_weights"] = _weights(data.get("target_weights"))
         frequency = data.get("rebalance_frequency", "month_start")
         if frequency not in {"daily", "week_start", "month_start"}:
             raise ValueError("固定组合调仓频率须为 daily、week_start 或 month_start")
         result["rebalance_frequency"] = frequency
-    elif engine == "target_weight":
+    elif execution.uses_strategy_weights:
         exposure = data.get("target_exposure", 1)
         if isinstance(exposure, bool) or not math.isfinite(float(exposure)) or not 0 < float(exposure) <= 1:
             raise ValueError("动态目标总仓位须大于 0 且不超过 100%")
@@ -190,15 +207,18 @@ def _normalize_execution_fields(data, result, *, mode, engine):
         if frequency not in {"daily", "week_end", "month_end"}:
             raise ValueError("动态组合调仓频率须为 daily、week_end 或 month_end")
         result["rebalance_frequency"] = frequency
-    if engine != "fixed_rebalance" and data.get("target_weights") is not None:
+    if not execution.uses_config_weights and data.get("target_weights") is not None:
         raise ValueError("只有固定组合可指定固定权重")
-    if engine != "target_weight" and any(data.get(key) is not None for key in ("target_exposure", "max_positions")):
+    if not execution.uses_strategy_weights and any(
+        data.get(key) is not None for key in ("target_exposure", "max_positions")
+    ):
         raise ValueError("动态仓位参数仅适用于动态目标仓位")
-    if engine not in {"fixed_rebalance", "target_weight"} and data.get("rebalance_frequency") is not None:
+    if execution.decision_kind != "target_weight" and data.get("rebalance_frequency") is not None:
         raise ValueError("所选组合不使用调仓频率参数")
 
 
-def _normalize_performance_targets(data, result, *, mode, engine):
+def _normalize_performance_targets(data, result, *, execution: ResolvedExecution):
+    mode = execution.run_mode
     for key in ("min_return", "max_drawdown", "min_win_rate"):
         raw = data.get(key)
         if raw is None or raw == "":
@@ -210,15 +230,16 @@ def _normalize_performance_targets(data, result, *, mode, engine):
         result[key] = value
     if mode in {"assess", "single"} and any(result[key] is not None for key in ("min_return", "max_drawdown")):
         raise ValueError("此运行模式不接受组合收益或回撤目标")
-    if (mode == "single" or engine == "fixed_rebalance") and result["min_win_rate"] is not None:
+    if (mode == "single" or execution.uses_config_weights) and result["min_win_rate"] is not None:
         raise ValueError("此模式不接受交易胜率目标")
     if mode != "single" and all(result[key] is None for key in ("min_return", "max_drawdown", "min_win_rate")):
         raise ValueError("至少设置一个绩效目标")
 
 
-def execution_overrides(request: dict) -> dict:
+def execution_overrides(request: dict, *, execution: ResolvedExecution | None = None) -> dict:
     mode = request.get("run_mode", "curve")
     engine = request.get("portfolio_engine", "slot_broker")
+    execution = request_execution(request) if execution is None else execution
     overrides = {
         "run.run_mode": mode,
         "portfolio.engine": engine or "legacy",
@@ -230,7 +251,7 @@ def execution_overrides(request: dict) -> dict:
         overrides["backtest.default_stock_code"] = request["single_stock_code"]
     if request.get("panel_debug_stock"):
         overrides["run.panel_debug_stock"] = request["panel_debug_stock"]
-    if engine == "fixed_rebalance":
+    if execution.uses_config_weights:
         overrides.update(
             {
                 "fixed_rebalance.target_weights": json.dumps(request["target_weights"], sort_keys=True),
@@ -243,10 +264,12 @@ def execution_overrides(request: dict) -> dict:
                 "fixed_rebalance.mark_price_col": "close",
             }
         )
-    if engine == "target_weight":
+    if execution.uses_strategy_weights:
         from tools.agent_strategy_backtest import target_weight_execution_overrides
 
-        overrides = target_weight_execution_overrides(run_mode=mode, overrides=overrides)
+        overrides = target_weight_execution_overrides(
+            run_mode=mode, overrides=overrides, engine_id=engine, execution=execution
+        )
         overrides.update(
             {
                 "portfolio.max_positions": request["max_positions"],
@@ -268,11 +291,11 @@ def _source_meta(tree: ast.Module) -> dict:
 
 def _validate_meta(meta: dict, request: dict) -> None:
     mode = request.get("run_mode", "curve")
-    engine = request.get("portfolio_engine", "slot_broker")
-    expected_mode = "single" if mode == "single" else "fixed_rebalance" if engine == "fixed_rebalance" else "panel"
+    execution = request_execution(request)
+    expected_mode = "single" if mode == "single" else "fixed_rebalance" if execution.uses_config_weights else "panel"
     if meta.get("execution_mode") != expected_mode:
         raise ValueError("策略接口与固定运行模式不一致")
-    if engine == "target_weight":
+    if execution.uses_strategy_weights:
         if any(key in meta for key in ("portfolio_num_j", "portfolio_num_i", "top_n", "sort_spec")):
             raise ValueError("动态目标仓位不能声明 TopN 或槽位参数")
         construction = meta.get("portfolio_construction")
@@ -284,7 +307,7 @@ def _validate_meta(meta: dict, request: dict) -> None:
         }
         if not isinstance(construction, dict) or any(construction.get(key) != value for key, value in expected.items()):
             raise ValueError("动态目标仓位条件与用户选择不一致")
-    elif engine != "fixed_rebalance":
+    elif not execution.uses_config_weights:
         if any(
             meta.get(key) != (1 if mode == "single" else request[key]) for key in ("portfolio_num_j", "portfolio_num_i")
         ):
@@ -317,7 +340,7 @@ def validate_candidate(response: object, request: dict) -> tuple[str, dict]:
             errors.append(f"{side} 必须非空")
     if errors:
         raise ValueError("；".join(errors[:8]))
-    method = "user_fixed_allocation" if request.get("portfolio_engine") == "fixed_rebalance" else "llm_source_review"
+    method = "user_fixed_allocation" if request_execution(request).uses_config_weights else "llm_source_review"
     description.update(schema_version=2, authoring={"method": method, "language": "zh-CN"})
     description["source"] = {"file": "strategy.py", "sha256": hashlib.sha256(source.encode("utf-8")).hexdigest()}
     return source, description
@@ -326,7 +349,13 @@ def validate_candidate(response: object, request: dict) -> tuple[str, dict]:
 def run_assessment(summary: dict, request: dict) -> dict:
     from strategies.authoring.run_validity import assess_run
 
-    return assess_run(summary, request=request, execution_overrides=execution_overrides(request))
+    execution = request_execution(request)
+    return assess_run(
+        summary,
+        request=request,
+        execution_overrides=execution_overrides(request, execution=execution),
+        resolved_execution=execution,
+    )
 
 
 def valid_backtest(summary: dict, request: dict) -> bool:
@@ -337,18 +366,19 @@ def qualified(summary: dict, request: dict) -> bool:
     return run_assessment(summary, request)["qualified"]
 
 
-def task_authoring_contract(request: dict) -> dict:
+def task_authoring_contract(request: dict, *, execution: ResolvedExecution | None = None) -> dict:
     from app.authoring_inputs import inspect_task_inputs
     from config import apply_config_overrides, get_config
     from strategies.authoring.public_contract import public_authoring_contract
 
+    execution = request_execution(request) if execution is None else execution
     try:
-        cfg = apply_config_overrides(get_config(), execution_overrides(request))
-        codes = list(request["target_weights"]) if request.get("portfolio_engine") == "fixed_rebalance" else None
+        cfg = apply_config_overrides(get_config(), execution_overrides(request, execution=execution))
+        codes = list(request["target_weights"]) if execution.uses_config_weights else None
         inventory = inspect_task_inputs(cfg=cfg, request=request, stock_codes=codes)
     except Exception:
         inventory = {"status": "unavailable", "reason": "input_inspection_failed"}
-    return public_authoring_contract(request, data_inventory=inventory)
+    return public_authoring_contract(request, execution=execution, data_inventory=inventory)
 
 
 def authoring_prompt(root: Path, request: dict, *, native_tools: bool = False, memory_bytes: int | None = None) -> str:
@@ -451,7 +481,7 @@ def installation_config(request: dict) -> str:
 def authoring_template(request: dict) -> str | None:
     if request.get("run_mode") == "single":
         return None
-    if request.get("portfolio_engine") == "target_weight":
+    if request_execution(request).uses_strategy_weights:
         return "strategy_library/generated/target_weight_reference.py"
     return "strategies/templates/iterative_template.py"
 

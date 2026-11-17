@@ -111,10 +111,18 @@ def _validate_dynamic_target_weight_config(cfg, errors: List[str]) -> None:
 
 
 def _validate_portfolio_config(
-    cfg, errors: List[str], warnings: List[str], *, engine_catalog: Mapping[str, object]
+    cfg,
+    errors: List[str],
+    warnings: List[str],
+    *,
+    engine_catalog: Mapping[str, object],
+    execution_profile=None,
+    execution=None,
 ) -> None:
     try:
         engine = normalize_portfolio_engine(cfg.portfolio.engine)
+        registration = engine_catalog.get(engine)
+        decision_contract = execution if execution is not None else registration
         empty_reentry_mode = (
             str(getattr(cfg.portfolio, "empty_reentry_mode", "fill_all") or "").strip().lower() or "fill_all"
         )
@@ -134,11 +142,11 @@ def _validate_portfolio_config(
             errors.append(f"portfolio.engine invalid: {engine!r} (expected {expected})")
         if empty_reentry_mode not in {"fill_all", "staggered"}:
             errors.append(f"portfolio.empty_reentry_mode invalid: {empty_reentry_mode!r} (expected fill_all/staggered)")
-        if _parse_bool(getattr(cfg.portfolio, "rebalance_on_reentry", False)):
-            if engine not in {"slot", "slot_broker"}:
-                errors.append("portfolio.rebalance_on_reentry requires portfolio.engine=slot/slot_broker.")
-            if str(getattr(cfg.run, "run_mode", "curve")).strip().lower() != "curve":
-                errors.append("portfolio.rebalance_on_reentry requires run.run_mode=curve.")
+        errors.extend(
+            portfolio_operation_errors(
+                cfg, supports_reentry_rebalance=bool(getattr(execution_profile, "supports_reentry_rebalance", False))
+            )
+        )
         if slot_assignment_mode not in {"fixed", "round_robin"}:
             errors.append(
                 f"portfolio.slot_assignment_mode invalid: {slot_assignment_mode!r} (expected fixed/round_robin)"
@@ -175,12 +183,14 @@ def _validate_portfolio_config(
             errors.append("portfolio.max_gross_exposure must be in (0,1].")
         if not (0 < cfg.portfolio.max_single_position_pct <= 1.0):
             errors.append("portfolio.max_single_position_pct must be in (0,1].")
-        if engine == "fixed_rebalance":
-            _validate_fixed_rebalance_config(cfg, errors)
-        registration = engine_catalog.get(engine)
         if (
-            getattr(registration, "decision_kind", None) == "target_weight"
-            and getattr(registration, "decision_source", None) == "strategy"
+            getattr(decision_contract, "decision_kind", None) == "target_weight"
+            and getattr(decision_contract, "decision_source", None) == "config"
+        ):
+            _validate_fixed_rebalance_config(cfg, errors)
+        if (
+            getattr(decision_contract, "decision_kind", None) == "target_weight"
+            and getattr(decision_contract, "decision_source", None) == "strategy"
         ):
             _validate_dynamic_target_weight_config(cfg, errors)
     except Exception as e:
@@ -247,16 +257,17 @@ def _append_runtime_warnings(cfg, errors: List[str], warnings: List[str]) -> Non
         errors.append(f"run.topn_candidate_factor invalid: {e}")
 
 
-def _validate_transaction_cost(cfg, warnings: List[str], errors: List[str]) -> None:
+def _validate_transaction_cost(cfg, warnings: List[str], errors: List[str], *, account_model: object) -> None:
     try:
         tc = cfg.transaction_cost
         if tc.commission_rate < 0 or tc.stamp_duty_rate < 0 or tc.slippage_bps < 0:
             errors.append("transaction_cost rates must be non-negative.")
         if tc.min_commission < 0:
             errors.append("transaction_cost min_commission must be non-negative.")
-        engine = normalize_portfolio_engine(getattr(cfg.portfolio, "engine", "legacy"))
-        if tc.enable and engine == "legacy" and tc.min_commission > 0:
-            warnings.append("transaction_cost enabled with engine=legacy; min_commission will be approximated.")
+        if tc.enable and account_model == "close_returns" and tc.min_commission > 0:
+            warnings.append(
+                "transaction_cost enabled with close_returns accounting; min_commission will be approximated."
+            )
     except Exception as e:
         warnings.append(f"transaction_cost config invalid: {e}")
 
@@ -266,6 +277,12 @@ def _validate_trade_constraints(cfg, warnings: List[str], errors: List[str]) -> 
         constraints = cfg.trade_constraints
         if constraints.limit_up_pct < 0 or constraints.limit_down_pct < 0:
             errors.append("trade_constraints limit pct must be non-negative.")
+        if not 0 <= float(getattr(constraints, "limit_buffer_pct", 0.0)) < 0.05:
+            errors.append("trade_constraints.limit_buffer_pct must be finite and in [0,0.05).")
+        if constraints.enable_limit and not bool(getattr(constraints, "require_pre_close", True)):
+            warnings.append(
+                "trade_constraints.require_pre_close=0 assumes raw previous close; corporate-action execution is unverified."
+            )
         if not 0 <= constraints.max_participation_rate <= 1:
             warnings.append("trade_constraints max_participation_rate should be in [0,1].")
     except Exception as e:
@@ -313,18 +330,27 @@ def _validate_execution_policy(cfg, errors: List[str]) -> None:
         errors.append(f"invalid execution policy: {e}")
 
 
-def panel_price_adjustment_errors(cfg) -> list[str]:
+def portfolio_operation_errors(cfg, *, supports_reentry_rebalance: bool) -> list[str]:
+    if (
+        _parse_bool(getattr(getattr(cfg, "portfolio", None), "rebalance_on_reentry", False))
+        and not supports_reentry_rebalance
+    ):
+        return [
+            "portfolio.rebalance_on_reentry requires explicitly declared support in the selected execution profile."
+        ]
+    return []
+
+
+def panel_price_adjustment_errors(cfg, *, account_model: object) -> list[str]:
     """Reject synthetic prices in share ledgers at every preparation boundary."""
     errors: list[str] = []
     adjustment = getattr(getattr(cfg, "panel", None), "price_adjustment", "none")
     if adjustment not in {"none", "hfq"}:
         errors.append("panel.price_adjustment must be one of: none, hfq.")
     elif adjustment == "hfq":
-        run_mode = str(getattr(cfg.run, "run_mode", "curve")).strip().casefold()
-        engine = normalize_portfolio_engine(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"))
-        if run_mode != "single" and engine != "legacy":
+        if account_model not in {"single_stock", "close_returns"}:
             errors.append(
-                "panel.price_adjustment=hfq requires portfolio.engine=legacy or run.run_mode=single; "
+                "panel.price_adjustment=hfq requires close_returns or single_stock accounting; "
                 "cash/share ledgers require raw execution prices and explicit corporate actions."
             )
         if _parse_bool(getattr(getattr(cfg, "trade_constraints", None), "enable_volume_limit", False)):
@@ -332,15 +358,36 @@ def panel_price_adjustment_errors(cfg) -> list[str]:
     return errors
 
 
-def validate_config(cfg, *, engine_catalog: Mapping[str, object]) -> Tuple[List[str], List[str]]:
+def validate_config(cfg, *, engine_catalog: Mapping[str, object], execution=None) -> Tuple[List[str], List[str]]:
     errors: List[str] = []
     warnings: List[str] = []
+    engine = normalize_portfolio_engine(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"))
+    account_model = getattr(engine_catalog.get(engine), "account_model", None)
+    run_mode = str(getattr(cfg.run, "run_mode", "curve")).strip().casefold()
+    profile = (
+        execution.profile
+        if execution is not None
+        else getattr(engine_catalog.get(engine), "profiles", {}).get(run_mode)
+    )
     _validate_backtest_dates(cfg, errors)
     _append_runtime_warnings(cfg, errors, warnings)
     _validate_parallel_config(cfg, errors)
-    _validate_transaction_cost(cfg, warnings, errors)
-    _validate_portfolio_config(cfg, errors, warnings, engine_catalog=engine_catalog)
+    _validate_transaction_cost(cfg, warnings, errors, account_model=account_model)
+    _validate_portfolio_config(
+        cfg, errors, warnings, engine_catalog=engine_catalog, execution_profile=profile, execution=execution
+    )
     _validate_trade_constraints(cfg, warnings, errors)
     _validate_execution_policy(cfg, errors)
-    errors.extend(panel_price_adjustment_errors(cfg))
+    errors.extend(
+        panel_price_adjustment_errors(
+            cfg,
+            account_model=(
+                execution.calculation.account_model
+                if execution is not None
+                else "single_stock"
+                if run_mode == "single"
+                else account_model
+            ),
+        )
+    )
     return errors, warnings

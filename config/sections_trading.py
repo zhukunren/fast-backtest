@@ -235,10 +235,10 @@ def build_trade_constraints(parser: configparser.ConfigParser) -> TradeConstrain
             parser, "trade_constraints", "enable_limit", env="TC_LIMIT_ENABLE", fallback="1", default=True
         ),
         limit_up_pct=_pick_section_float(
-            parser, "trade_constraints", "limit_up_pct", env="TC_LIMIT_UP_PCT", fallback="0.098", default=0.098
+            parser, "trade_constraints", "limit_up_pct", env="TC_LIMIT_UP_PCT", fallback="0.1", default=0.1
         ),
         limit_down_pct=_pick_section_float(
-            parser, "trade_constraints", "limit_down_pct", env="TC_LIMIT_DOWN_PCT", fallback="0.098", default=0.098
+            parser, "trade_constraints", "limit_down_pct", env="TC_LIMIT_DOWN_PCT", fallback="0.1", default=0.1
         ),
         enable_volume_limit=_pick_section_bool(
             parser, "trade_constraints", "enable_volume_limit", env="TC_VOLUME_LIMIT", fallback="0", default=False
@@ -253,6 +253,12 @@ def build_trade_constraints(parser: configparser.ConfigParser) -> TradeConstrain
         ),
         require_next_bar=_pick_section_bool(
             parser, "trade_constraints", "require_next_bar", env="TC_REQUIRE_NEXT_BAR", fallback="1", default=True
+        ),
+        limit_buffer_pct=_pick_section_float(
+            parser, "trade_constraints", "limit_buffer_pct", env="TC_LIMIT_BUFFER_PCT", fallback="0", default=0.0
+        ),
+        require_pre_close=_pick_section_bool(
+            parser, "trade_constraints", "require_pre_close", env="TC_REQUIRE_PRE_CLOSE", fallback="1", default=True
         ),
     )
 
