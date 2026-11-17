@@ -2,13 +2,17 @@
 import { computed } from 'vue'
 import { ChevronDown, LockKeyhole } from '@lucide/vue'
 import type { Run } from './codexTypes'
+import { runPresentation, type InputPolicy } from './codexPolicies'
 const props = defineProps<{
   request: Run['request']
   modeLabel: string
   engineLabel: string
+  inputPolicy?: InputPolicy
 }>()
 const mode = computed(() => props.request.run_mode || 'curve')
-const fixed = computed(() => props.request.portfolio_engine === 'fixed_rebalance')
+const presentation = computed(() => runPresentation(props.request, props.inputPolicy))
+const fixed = computed(() => presentation.value.kind === 'fixed_weights')
+const dynamic = computed(() => presentation.value.kind === 'target_weights')
 const frequencyLabels: Record<string, string> = {
   daily: '每天',
   week_start: '周初',
@@ -49,7 +53,7 @@ function percent(value?: number | null) {
             <dt>组合方式</dt>
             <dd>{{ engineLabel }}</dd>
           </div>
-          <template v-if="request.portfolio_engine === 'target_weight'">
+          <template v-if="dynamic">
             <div>
               <dt>目标仓位 / 持仓上限</dt>
               <dd>{{ percent(request.target_exposure) }} / {{ request.max_positions ?? '—' }} 只</dd>
@@ -63,11 +67,15 @@ function percent(value?: number | null) {
               >
             </dd>
           </div>
-          <div v-else>
+          <div v-else-if="presentation.kind === 'slots'">
             <dt>组合 / 每组持仓</dt>
             <dd>{{ request.portfolio_num_j ?? '—' }} 组 × {{ request.portfolio_num_i ?? '—' }} 只</dd>
           </div>
-          <div v-if="fixed || request.portfolio_engine === 'target_weight'">
+          <div v-else>
+            <dt>持仓配置</dt>
+            <dd>历史记录未披露</dd>
+          </div>
+          <div v-if="fixed || dynamic">
             <dt>调仓频率</dt>
             <dd>{{ frequencyLabels[request.rebalance_frequency || ''] || '—' }}</dd>
           </div>
@@ -86,7 +94,7 @@ function percent(value?: number | null) {
             <dd>{{ percent(request.max_drawdown) }}</dd>
           </div>
         </template>
-        <div v-if="mode !== 'single' && !fixed && request.min_win_rate != null">
+        <div v-if="presentation.showWinRate && request.min_win_rate != null">
           <dt>实际交易胜率下限</dt>
           <dd>{{ percent(request.min_win_rate) }}</dd>
         </div>

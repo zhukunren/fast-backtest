@@ -1606,3 +1606,7 @@ HTTPS、管理员令牌、行情完整性、运行环境兼容性和执行准入
 Web 输入协议由 `tests/test_codex_input_policy.py` 核对后端与前端共享样本，`CodexPage.test.ts` 验证新名称固定权重和动态权重预设的选择、模型要求及提交字段，缺少协议时拒绝提交。`tests/test_library_owner_patching.py` 验证真实 owner 在异常退出时恢复各自原值，并恢复原先不存在的属性；代理只读，测试通过 `patch_library` 替换真实 owner。组件与请求合同测试不替代真实浏览器、模型或容器验收。
 
 本轮完整运行及修正复验的范围、统计和环境阻断见[六引擎装配扩展收尾记录](ENGINE_COMPOSITION_CLOSEOUT_2026-11-17.md)。原始失败运行与后续复验分开记录，不能合并统计为一次完整门禁通过。
+Windows 符号链接九项已在 UAC 管理员 Python 进程中全部通过，四个完整测试文件为 54 项通过；复验前核对文件与目录符号链接的 reparse tag、目标解析和文件内容。权限仅用于验收进程，未修改生产代码、测试安全断言或永久系统设置；原始 JUnit 与命令见该记录的本地权限复验部分。
+同一进程的完整作者门禁结果为 1,314 项通过、1 项既有跳过，离线回测 smoke 通过，总退出码为 0。原有全仓库运行和本次本地补验分别记录，远端 CI 仍按用户要求暂缓。
+
+任务展示回归由 `CodexBriefPanel.test.ts`、`CodexRunCard.test.ts`、`PortfolioRulesDemo.test.ts` 与 `CodexPage.test.ts` 覆盖：同语义新预设提交后按能力展示固定条件、阶段和适用指标，`demo_kind` 选择已有演示，未知规则无槽位默认回退。历史请求按已保存字段回显，缺少条件时明确未披露。`tests/test_codex_input_policy.py` 同时检查演示语义与共享前端样本；不以组件渲染替代浏览器端到端验证。

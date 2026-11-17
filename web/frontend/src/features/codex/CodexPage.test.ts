@@ -111,6 +111,14 @@ describe('Codex production panel', () => {
       .mock.calls.find(([url, options]) => url === '/api/codex/runs' && options?.method === 'POST')!
     const payload = JSON.parse(call[1]!.body as string)
     expect(payload.portfolio_engine).toBe(id)
+    const brief = wrapper.getComponent({ name: 'CodexBriefPanel' })
+    expect(brief.text()).not.toContain('组 ×')
+    expect(brief.text()).toContain(id === 'preset_a' ? '固定股票权重' : '60% / 4 只')
+    expect(brief.text()).toContain(id === 'preset_a' ? '月初' : '月末决策')
+    expect(wrapper.getComponent({ name: 'CodexRunCard' }).text()).toContain(id === 'preset_a' ? '读取配置' : '策略生成')
+    expect(wrapper.getComponent({ name: 'PortfolioRulesDemo' }).props('demoKind')).toBe(
+      id === 'preset_a' ? 'fixed_weights' : 'target_weights',
+    )
     expect(payload).not.toHaveProperty('portfolio_num_j')
     expect(payload).not.toHaveProperty('portfolio_num_i')
     if (id === 'preset_a')

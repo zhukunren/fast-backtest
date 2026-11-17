@@ -14,6 +14,25 @@ def test_vue_fixture_matches_the_actual_backend_contract():
 
 
 @pytest.mark.parametrize(
+    "engine,demo",
+    [
+        ("preset_a", "fixed_weights"),
+        ("preset_b", "target_weights"),
+        ("slot_broker", "slots"),
+        ("broker", None),
+        ("legacy", None),
+        ("slot", None),
+    ],
+)
+def test_demonstration_is_selected_from_execution_semantics(engine, demo):
+    catalog, labels = extended_catalog()
+    caps = authoring_capabilities(engine_catalog=catalog, engine_labels=labels)
+    entry = next(item for item in caps["engines"] if item["id"] == engine)
+    assert entry["profiles"]["curve"]["demo_kind"] == demo
+    assert caps["modes"][-1]["input_policy"]["demo_kind"] is None
+
+
+@pytest.mark.parametrize(
     "engine,fields,kind,model",
     [
         (

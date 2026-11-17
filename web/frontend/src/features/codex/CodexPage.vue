@@ -34,6 +34,7 @@ import CodexRunCard from './CodexRunCard.vue'
 import CodexBriefPanel from './CodexBriefPanel.vue'
 import PortfolioRulesDemo from './PortfolioRulesDemo.vue'
 import type { Run } from './codexTypes'
+import { policyForRequest, type Capabilities } from './codexPolicies'
 import {
   formatRecordTime,
   groupRunRecords,
@@ -49,26 +50,7 @@ interface Account {
   models: { id: string; name: string; default: boolean }[]
   error?: string
 }
-interface InputPolicy {
-  input_kind: 'single' | 'slots' | 'fixed_weights' | 'target_weights'
-  requires_model: boolean
-  panel_debug: boolean
-  win_rate_target: boolean
-  default_iterations: number
-  max_iterations: number
-  default_frequency: string | null
-  frequencies: { id: string; label: string }[]
-}
-interface Capability {
-  id: string
-  label: string
-  description: string
-  modes?: string[]
-  selectable?: boolean
-  profiles?: Record<string, InputPolicy>
-  input_policy?: InputPolicy
-}
-const capabilities = ref<{ engines: Capability[]; modes: Capability[] }>({ engines: [], modes: [] })
+const capabilities = ref<Capabilities>({ engines: [], modes: [] })
 const capabilitiesReady = ref(false)
 const portfolioEngine = ref('slot_broker')
 const selectableEngines = computed(() => capabilities.value.engines.filter((item) => item.selectable === true))
@@ -379,11 +361,7 @@ async function refresh(includeAccount = true) {
       getJson<{ runs: Run[] }>('/api/codex/runs', controller.signal, 'codex'),
       capabilitiesReady.value
         ? Promise.resolve(capabilities.value)
-        : getJson<{ engines: Capability[]; modes: Capability[] }>(
-            '/api/codex/capabilities',
-            controller.signal,
-            'codex',
-          ),
+        : getJson<Capabilities>('/api/codex/capabilities', controller.signal, 'codex'),
     ])
     if (disposed || generation !== authGeneration) return
     account.value = status
@@ -727,7 +705,14 @@ onBeforeUnmount(() => {
         <p class="codex-subtitle">固定条件 · 持续迭代 · 达标即停</p>
       </div>
       <div class="codex-account">
-        <PortfolioRulesDemo :engine="selected?.request.portfolio_engine || portfolioEngine" />
+        <PortfolioRulesDemo
+          :engine="selected ? selected.request.portfolio_engine || '' : portfolioEngine"
+          :demo-kind="
+            selected
+              ? (policyForRequest(selected.request, capabilities)?.demo_kind ?? null)
+              : (inputPolicy?.demo_kind ?? null)
+          "
+        />
         <span class="connection-state"
           ><i class="account-indicator" :class="{ connected: account?.authenticated }"></i>
           {{ loading ? '连接中' : account?.authenticated ? '策略服务已连接' : '策略服务未连接' }}
@@ -884,6 +869,7 @@ onBeforeUnmount(() => {
           <CodexBriefPanel
             :key="selected.task_id"
             :request="selected.request"
+            :input-policy="policyForRequest(selected.request, capabilities)"
             :mode-label="capabilityLabel(selected.request.run_mode || 'curve', true)"
             :engine-label="
               capabilityLabel(
@@ -894,6 +880,7 @@ onBeforeUnmount(() => {
           <CodexRunCard
             :key="selected.task_id"
             :run="selected"
+            :input-policy="policyForRequest(selected.request, capabilities)"
             :busy="busy"
             :active="active"
             :installed-strategy="installed[selectedId]"
@@ -997,7 +984,7 @@ onBeforeUnmount(() => {
                   <p v-if="usesSlots" id="codex-holdings-help" class="configuration-note">
                     组合数量是持仓分组数，每组持仓是每组最多持有的股票数。当前 {{ slotsJ }} 组 × {{ slotsI }} 只，共
                     {{ slotsJ * slotsI }} 个持仓槽位。
-                    <template v-if="portfolioEngine === 'slot_broker'">
+                    <template v-if="inputPolicy?.demo_kind === 'slots'">
                       初始资金按槽位等分，各槽位独立使用自己的资金，卖出后的余额用于后续补仓。
                     </template>
                   </p>

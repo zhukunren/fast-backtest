@@ -192,6 +192,7 @@ python -m web
 `contract` 与 `backtest` 共用 panel、执行覆盖及动态目标模式参数；普通运行首次有效达标后建议停止并保留。
 显式自主 CLI 验收使用 `tools/authoring_capability_eval.py autonomous`，默认门禁不调用模型。
 Windows 使用已配置的 elevated 沙箱执行自主验收；符号链接测试的进程特权处理见[测试环境](docs/TESTING.md#windows-测试环境)。
+普通 Windows 进程遇到符号链接 `WinError 1314` 时，在经 UAC 授权的管理员进程中复跑原用例和相应门禁；本轮本地九项及四个完整测试文件已按此方式通过，详见[本地复验记录](docs/validation/ENGINE_COMPOSITION_CLOSEOUT_2026-11-17.md#windows-符号链接本地复验)。
 
 **使用 Codex 创建策略**
 
@@ -873,3 +874,4 @@ Web 使用与报告导出见 [Web 文档](web/README.md)。
 服务器升级到当前主线时，项目会话部署显式设置 `WEB_CODEX_EXECUTION_MODE=project`；默认 `native` 使用原生业务工具入口。整合与切换说明见 [服务器集成说明](docs/architecture/SERVER_MAIN_INTEGRATION_2026-11-09.md)。
 
 Web 生产页面通过 `/api/codex/capabilities` 读取产品开放名单及每个模式的输入协议。应用层从执行政策派生输入类型、模型要求和调仓频率；新增同语义预设登记后，前端直接消费该协议。缺少协议时禁止提交，历史任务仍保留原条件。
+任务条件概览和结果卡使用所选任务的能力展示权重、阶段和适用指标；规则演示由能力接口的 `demo_kind` 选择，缺少可用映射时显示“暂无该组合规则演示”。历史预设下线后仍可按已保存的权重或槽位字段查看任务条件。

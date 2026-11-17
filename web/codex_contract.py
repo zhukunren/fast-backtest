@@ -54,6 +54,15 @@ def authoring_input_policy(execution: ResolvedExecution) -> dict:
         "max_iterations": 1 if fixed else 40,
         "default_frequency": "month_start" if fixed else "daily" if dynamic else None,
         "frequencies": [{"id": key, "label": label} for key, label in frequencies],
+        "demo_kind": (
+            "fixed_weights"
+            if fixed
+            else "target_weights"
+            if dynamic
+            else "slots"
+            if execution.calculation.account_model == "cash_slots" and execution.calculation.kind == "ledger"
+            else None
+        ),
     }
 
 

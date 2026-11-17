@@ -33,7 +33,7 @@ python -m web
 
 - [产品边界](PRODUCT_BOUNDARY.md)（`docs/PRODUCT_BOUNDARY.md`）：保留能力、排除能力与执行信任边界。
 - [当前架构](architecture/CURRENT_ARCHITECTURE.md)（`docs/architecture/CURRENT_ARCHITECTURE.md`）：会话、准备、执行、发布、冻结引擎目录与执行值传递、按模式声明的操作能力、隔离角色计划、新预设完整会话验收、Web 输入协议及数据所有权。
-- [六引擎装配扩展收尾记录](validation/ENGINE_COMPOSITION_CLOSEOUT_2026-11-17.md)：前端能力协议、测试合同修正、完整验收结果和未闭合的环境项。
+- [六引擎装配扩展收尾记录](validation/ENGINE_COMPOSITION_CLOSEOUT_2026-11-17.md)：前端能力协议、提交后概览/结果卡/规则演示同步、测试合同修正、完整验收结果及 Windows 符号链接九项、四文件和完整作者门禁本地复验。
 - [架构图与调用图](architecture/DIAGRAMS.md)（`docs/architecture/DIAGRAMS.md`）。
 - [模块所有权](architecture/MODULE_OWNERSHIP.md)：各模块职责、消费者与公共入口；机器清单为 `config/module_inventory.json`。
 - [变更验证路由](CHANGE_RECIPES.md)（`docs/CHANGE_RECIPES.md`）：以 `config/change-impact.json` 和规划器输出为准。
