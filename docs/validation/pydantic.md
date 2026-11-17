@@ -135,7 +135,23 @@ CompositionSignalStrategy，生成 count 为规范化逻辑数，每结构参数
 参考回归检查原生实例编译与 preflight、装配依赖/参数拒绝、独立公式、前缀因果性及输出所有权，
 并通过主框架执行链验证离线数据上的普通信号策略。
 模板中的 module_selection_identity 只绑定原生计划的装配实例，不是结构去重或研究独立性证明。
-原生候选库不能进入既有 BATCH_SPEC 执行器；后续账户执行的 preflight、replay、缓存与资源准入需要另行适配。
+原生冻结库通过公共候选读取/descriptor 构建边界进入既有 run/resume/replay；
+signal panel + curve 的四引擎形状、实际 preflight、输入/运行时冻结、账户隔离及资源保护保持有效。
+native v3 分别统计装配与活跃参数实例，整装配事务提交；v2 保留原字节与 program-v1 身份，
+来源/运行时一致才允许审计或执行，当前生成器不原地升级旧库。协议详见
+[候选执行与筛选](../../projects/strategy_lab/docs/candidate_execution.md)。
+原生纯节点缓存由 `projects/strategy_lab/tests/test_native_node_cache.py` 验证不同装配共享纯计算、
+参数与输入失效、封存存储指纹、特征/信号 exact、前缀因果性，以及四引擎/风控的独立 Pandas
+原实现完整金融 digest。`tests/test_array_ops.py` 覆盖总体/样本标准差与 NaN/Inf/股票边界；
+`tests/test_batch_panel_inputs.py` 覆盖注释预算拒绝、命中和行业映射替换。阶段秒数与计数分开，
+缓存按 task_delta 汇总，不能累加生命周期快照。准入与实机证据范围见
+[原生缓存与测量](../../projects/strategy_lab/docs/native_cache.md)。
+框架结果层按需导出分块日净收益，缺失/失败不补零；独立筛选绑定数据、配置、窗口、算法和内容身份。
+默认关闭近似选择，只有显式选择清单改变新运行候选集合；不复用账户结果，不以开发期筛选冒充样本外证据。
+真实行情实机验收已完成 1000 个 native 去重装配的生成、逐条审计与全量回测，固定条件为
+2024-01-01 至 2026-11-01、300/301/688、3×3 槽位和 legacy/curve；925 条有金融结果、75 条无信号。
+最终无失败或待办，历史 1 次内存失败尝试仍保留；逐候选身份和观察序列摘要核对通过。
+固定数据、资源测量与证据范围见 [Strategy Lab 验证](../../projects/strategy_lab/docs/validation.md)。
 
 原生模板发布经 `scaffold --template native` 与 `scaffold --template native-reference` 进入同一来源检查链。
 专项保证中性模板与文档中的同步副本一致、draft 拒绝，以及实际从发布的规模模板生成并重建 1000 个装配；

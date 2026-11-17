@@ -853,8 +853,14 @@ Codex 先自由编写不同逻辑再展开参数，`coverage --run <目录>` 区
 原生中性 scaffold 为 `--template native`，可改写的千组规模参考为 `--template native-reference`；
 作者先按有效连接设计目标容量，原始 choices 乘积只作为上界，不能用参数变体补数。
 百万接线参考为 `--template native-million`；原生生成与审计支持有界编译进程、整任务内存预算及进程树监测终止，
-v2 库恢复核验完整内容摘要并避免旧前缀重复编译，最终全量重建审计保持。
-原生账户批量执行适配待接入，既有批量运行命令仍使用 BATCH_SPEC。
+v3 库恢复核验完整内容摘要并避免旧前缀重复编译，最终全量重建审计保持；旧 v2 保留原始身份并只读兼容。
+native v3 用 `generate-module --variants-per-assembly K` 分别统计装配与活跃参数实例，
+冻结库共用 `run/resume/replay` 的四引擎 signal panel + curve 账户链。
+`--export-observations` 按需保存日净收益与可用成交事件；独立 `screen --enable` 生成选择清单，
+`replay --selection` 重跑代表。近似选择默认关闭，原候选库保持冻结；协议、旧 v2 兼容和完整示例见
+[候选执行与筛选](projects/strategy_lab/docs/candidate_execution.md)。
+原生显式纯图可复用有完整依赖身份的特征与截面节点；`--raw-cache-mb` 单独配置行情注释预算，
+账户始终独立。合同及固定 1000 候选的实机命令见[原生缓存与测量](projects/strategy_lab/docs/native_cache.md)。
 
 日线 CLI、Web 和因子各自拥有业务公式，共用数据、计算、执行和结果服务。
 程序化会话先应用配置覆盖，再构造 `SessionRequest.from_config(cfg, ...)`，交给

@@ -110,27 +110,72 @@ def parser():
         p.add_argument("--output", type=Path, required=True)
         p.add_argument(
             "--candidate-id",
-            required=command == "replay",
             help="Execute only this frozen candidate, with an independent ledger and account.",
         )
         p.add_argument("--workers", type=int, default=1)
+        p.add_argument(
+            "--selection", type=Path, help="Independent screening directory; execute its retained frozen candidates."
+        )
         p.add_argument("--worker-memory-mb", type=int, default=6144)
         p.add_argument(
             "--memory-budget-mb", type=int, help="Whole-job RSS budget in MiB; includes parent and shared mappings."
         )
         p.add_argument("--feature-cache-mb", type=int, default=256)
+        p.add_argument(
+            "--raw-cache-mb",
+            type=int,
+            help="Explicit immutable price+annotation budget; combined caches leave transient headroom.",
+        )
         p.add_argument("--worker-max-jobs", type=int, default=256)
         p.add_argument("--timeout-sec", type=float, default=1800)
         p.add_argument("--retry-failed", action="store_true")
         p.add_argument("--no-panel-reuse", action="store_true")
         p.add_argument("--max-tasks", type=int)
+        p.add_argument(
+            "--export-observations",
+            action="store_true",
+            help="Persist chunked daily net returns and available actual fill events for independent screening.",
+        )
     p = commands.add_parser("report")
     p.add_argument("--run", type=Path, required=True)
     p.add_argument("--csv", type=Path)
+    p = commands.add_parser(
+        "screen", help="Analyze actual account observations and write an independent, reproducible selection."
+    )
+    p.add_argument("--run", type=Path, required=True)
+    p.add_argument("--output", type=Path, required=True)
+    p.add_argument(
+        "--enable", action="store_true", help="Explicitly allow this selection to exclude redundant candidates."
+    )
+    p.add_argument("--method", choices=("exact", "lsh"), default="exact")
+    p.add_argument("--metric", choices=("returns", "events"), default="returns")
+    p.add_argument("--threshold", type=float, default=0.95)
+    p.add_argument("--start")
+    p.add_argument("--end")
+    p.add_argument("--min-samples", type=int, default=20)
+    p.add_argument("--min-trades", type=int, default=1)
+    p.add_argument("--representative", choices=("first", "hash"), default="first")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--pair-budget", type=int, default=100000)
+    p.add_argument("--retrieval-budget", type=int, default=1000000)
+    p.add_argument("--audit-sample", type=int, default=32)
+    p.add_argument("--audit-pair-budget", type=int, default=10000)
+    p.add_argument(
+        "--observation-row-budget",
+        type=int,
+        default=100000,
+        help="Maximum return+event rows per candidate; oversized candidates remain retained and unassessed.",
+    )
     p = commands.add_parser("generate-module", help="Freeze and compile distinct native MODULE_SPEC assemblies.")
     p.add_argument("--source", type=Path, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--count", type=int, required=True)
+    p.add_argument(
+        "--variants-per-assembly",
+        type=int,
+        default=1,
+        help="Legal parameter instances per assembly; --count still counts assemblies.",
+    )
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--resume", action="store_true")
     p.add_argument("--max-proposals", type=int)
@@ -186,6 +231,7 @@ def main(argv=None) -> int:
                 workers=args.workers,
                 memory_budget_mb=args.memory_budget_mb,
                 min_free_memory_mb=args.min_free_memory_mb,
+                variants_per_assembly=args.variants_per_assembly,
             )
         elif args.command == "audit-module":
             from .native_resources import supervise_native
@@ -216,6 +262,8 @@ def main(argv=None) -> int:
         elif args.command in {"run", "resume", "replay"}:
             from .executor import run_batch
 
+            if args.command == "replay" and args.candidate_id is None and args.selection is None:
+                raise ValueError("replay requires --candidate-id or --selection")
             result = run_batch(
                 args.batch,
                 args.profile,
@@ -223,6 +271,7 @@ def main(argv=None) -> int:
                 workers=args.workers,
                 worker_memory_mb=args.worker_memory_mb,
                 feature_cache_mb=args.feature_cache_mb,
+                raw_cache_mb=args.raw_cache_mb,
                 worker_max_jobs=args.worker_max_jobs,
                 timeout_sec=args.timeout_sec,
                 resume=args.command == "resume",
@@ -231,6 +280,30 @@ def main(argv=None) -> int:
                 max_tasks=args.max_tasks,
                 memory_budget_mb=args.memory_budget_mb,
                 candidate_id=args.candidate_id,
+                export_observations=args.export_observations,
+                selection=args.selection,
+            )
+        elif args.command == "screen":
+            from .similarity import screen_run
+
+            result = screen_run(
+                args.run,
+                args.output,
+                enabled=args.enable,
+                method=args.method,
+                metric=args.metric,
+                threshold=args.threshold,
+                start=args.start,
+                end=args.end,
+                min_samples=args.min_samples,
+                min_trades=args.min_trades,
+                representative=args.representative,
+                seed=args.seed,
+                pair_budget=args.pair_budget,
+                retrieval_budget=args.retrieval_budget,
+                audit_sample=args.audit_sample,
+                audit_pair_budget=args.audit_pair_budget,
+                observation_row_budget=args.observation_row_budget,
             )
         else:
             from .reporting import report_run

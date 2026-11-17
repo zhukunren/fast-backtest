@@ -123,8 +123,10 @@ class _GroupedRollingIndexer(BaseIndexer):
         return self.starts, self.ends
 
 
-def rolling_by_offsets(values: np.ndarray, offsets: np.ndarray, window: int, min_periods: int, mode: int) -> np.ndarray:
-    """Finite-only, Pandas-exact statistics; sample std uses ddof=1.
+def rolling_by_offsets(
+    values: np.ndarray, offsets: np.ndarray, window: int, min_periods: int, mode: int, *, ddof: int = 1
+) -> np.ndarray:
+    """Finite-only, Pandas-exact statistics with explicit std degrees of freedom.
 
     One bounded rolling pass preserves the compensated accumulation used by
     author formulas, including when optional Numba kernels are unavailable.
@@ -137,7 +139,8 @@ def rolling_by_offsets(values: np.ndarray, offsets: np.ndarray, window: int, min
         _GroupedRollingIndexer(np.asarray(offsets, dtype=np.int64), window), min_periods=min_periods
     )
     operations = {0: rolling.mean, 1: rolling.std, 2: rolling.sum, 3: rolling.min, 4: rolling.max}
-    return operations[mode]().to_numpy(dtype=np.float64)
+    operation = operations[mode]
+    return (operation(ddof=ddof) if mode == 1 else operation()).to_numpy(dtype=np.float64)
 
 
 def topological_order(dependencies: Mapping[str, set[str]]) -> tuple[str, ...]:

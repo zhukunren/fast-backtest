@@ -4,11 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import asdict, is_dataclass
+from typing import TypedDict
 
 import numpy as np
 import pandas as pd
 
 from backtest.panel_native import PricePanel
+
+
+class _NodeCacheIdentity(TypedDict):
+    snapshot_identity: dict[str, object]
+    row_space_identity: str
+    window: dict[str, str]
 
 
 def _cache_payload(value: object) -> object:
@@ -59,7 +66,7 @@ def _row_space_hash(panel: PricePanel) -> str:
 
 def _node_cache_identity_from_snapshot(
     identity: Mapping[str, object], *, panel: PricePanel, start_date: str, end_date: str, sidecar_hash: str
-) -> Mapping[str, object] | None:
+) -> _NodeCacheIdentity | None:
     from core.research_identity import stable_hash
 
     row_space_hash = _row_space_hash(panel)
@@ -85,7 +92,7 @@ def _node_cache_identity_from_snapshot(
 
 def build_node_cache_identity(
     ctx, *, panel: PricePanel, start_date: str, end_date: str, sidecar_payload=None
-) -> Mapping[str, object] | None:
+) -> _NodeCacheIdentity | None:
     """Identify immutable panel content, row layout, universe, sidecars and window."""
 
     cache = getattr(ctx, "execution_cache", None)
@@ -99,8 +106,17 @@ def build_node_cache_identity(
         identity = panel_data_identity(ctx.cfg, verify_content=False)
     except Exception:
         return None
-    if identity.get("manifest_consistent") is not True or identity.get("immutable_snapshot") is not True:
+    if identity.get("manifest_consistent") is not True:
         return None
+    if identity.get("immutable_snapshot") is not True:
+        from core.caching.source_node_cache import BoundSourceNodeCache
+
+        # A trusted source-scoped binding fingerprints the actual arrays on
+        # every lookup (memoized only for fully sealed storage). This is an
+        # explicit content-verified mode, not an immutable-snapshot assertion.
+        if type(cache) is not BoundSourceNodeCache:
+            return None
+        identity = {**identity, "cache_input_mode": "actual_input_fingerprints_v1"}
     sidecar_hash = stable_hash(
         {
             "stock_industry_map": (
@@ -112,9 +128,12 @@ def build_node_cache_identity(
             "price_adjustment": getattr(getattr(ctx.cfg, "panel", None), "price_adjustment", "none"),
         }
     )
-    return _node_cache_identity_from_snapshot(
+    built = _node_cache_identity_from_snapshot(
         identity, panel=panel, start_date=start_date, end_date=end_date, sidecar_hash=sidecar_hash
     )
+    if built is not None and identity.get("cache_input_mode"):
+        built["snapshot_identity"]["cache_input_mode"] = identity["cache_input_mode"]
+    return built
 
 
 __all__ = ["build_node_cache_identity"]

@@ -141,7 +141,8 @@ signal engines 执行。动态目标权重有独立引擎且拒绝若干择时�
 编译通过不等于回测有效，也不证明收益或经济独立性。
 
 使用 `generate-module` 生成原生装配，`audit-module` 逐条冻结重建与编译审计；
-它们保留独立协议，不能交给既有 `strategy_lab run/resume/replay`。
-账户执行适配后再验证固定输入、preflight、独立 replay、缓存与资源预算；
+它们保留独立生成协议；完成的 v2/v3 冻结库通过公共 `strategy_lab run/resume/replay` 执行。
+v3 的 --variants-per-assembly 独立展开活跃参数，数量、摘要及恢复条件见
+[候选执行合同](../../docs/candidate_execution.md)。固定输入、preflight、独立 replay、缓存与资源预算继续核验；
 作者门禁与本地检查按仓库 AGENTS 和变更规划器执行。
 仅用户明确要求时进入 promotion / sealed validation。

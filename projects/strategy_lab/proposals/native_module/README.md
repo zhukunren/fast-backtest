@@ -1,6 +1,7 @@
 # Codex 自包含可组合模块方案
 
-状态：原生模块生成与逐条编译审计已接入；批量账户执行适配尚未接入。
+状态：原生模块生成、逐实例编译审计及公共 signal panel + curve 账户执行已接入。
+新 native v3、多参数、旧 v2 兼容、证据导出和相似性筛选见 [候选执行合同](../../docs/candidate_execution.md)。
 
 百万装配路线使用 `scaffold --template native-million`。该自包含工程模块提供 20 个入场条件、
 8 个退出、8 个评分及 2 种原生政策，参数固定，原始空间 1,585,920；这些是参考模块自身的设计，
@@ -12,9 +13,9 @@ Codex 在一份 Python 模块中编写自定义特征、指标、条件、评分
 
 本目录提供原生模块作者材料。`generate-module` 消费 `MODULE_SPEC`，
 `audit-module` 从冻结源码逐条重建并重新编译。
-既有 `strategy_lab check/generate/run` 消费 `BATCH_SPEC`，不能混用协议。
+`check/generate` 继续拥有 BATCH_SPEC 作者入口；完成的两类冻结库共用 `run/resume/replay`。
 `authoring_status="ready"` 表示作者已完成源码、允许送入装配检查；容量目标、编译与运行检查的实际结果另行记录，
-该标志不代表账户执行适配已接通或策略研究有效。
+该标志不代表策略研究有效。
 
 ## 文件与阅读顺序
 
@@ -124,12 +125,13 @@ python -m strategy_lab audit-module --batch output/strategy_lab/million_example/
 该工作负载的自定义计算全部自包含，采用固定参数；它用于验证模块装配与规模，
 公式和有限选择范围可自由替换。`count` 表示按源码支持的有效连接声明及实际原生合同形状去重的装配数。
 按目标设计与核验容量的步骤见 [作者指南](authoring_guide.md#按目标数量设计容量)。
-每个装配保留一个参数实例；有参数域时按固定 seed 选择首个静态兼容实例，
+默认每装配一个实例，`--variants-per-assembly K` 指定多个合法实例；只展开 describe_selection
+声明的实际活跃参数，并提前校验类型和约束。合法实例不足 K 时整装配不接纳并保存 shortfalls。
 参数变体不补足装配数量。数值参数、仅改名和声明为未使用的选择不应成为新结构。
 
 `module_source.py` 冻结源码；SQLite 保存方案、解析后的参数、结构、描述、合同与计划 hash；
 manifest 同时绑定协议、seed、数量、运行时代码/依赖及内容顺序摘要。
-新候选库采用 `native-module-catalog-v2`，同时绑定候选行、装配源码说明和拒绝记录的有序摘要。
+新候选库采用 `native-module-catalog-v3`，逐实例存储参数/描述，并绑定候选、装配、拒绝和不足记录的摘要。
 旧库保留其原始版本和运行时证据，不改写身份升级或拼接结果。
 `--max-proposals` 可做可复现中断，随后使用相同命令加 `--resume`。
 恢复仍验证完整旧前缀的候选、装配及拒绝内容摘要，并检查来源/运行时身份；
@@ -170,13 +172,14 @@ manifest 同时绑定协议、seed、数量、运行时代码/依赖及内容顺
 数据可见时点和固定上下文，且输出无别名、只读、有界；依赖实际账户的决策逐候选执行。
 未经新增适配与 exact 验证，不能把本方案声明当作跨候选缓存授权。
 
-## 后续账户执行适配
+## 账户执行与后续扩展
 
 生成侧已有源码冻结与 draft 拒绝、方案枚举、静态兼容检查、实际实例编译、
 源码支持的连接身份、SQLite 候选与恢复绑定及完整审计。
-后续执行工作须接入固定输入上的 runtime preflight、独立 replay、逐候选账户和资源准入。
+当前公共入口已接入固定输入上的 runtime preflight、独立 replay、逐候选账户和资源准入，
+限于 signal panel + curve 的 legacy/slot/slot_broker/broker；命令见 [候选执行合同](../../docs/candidate_execution.md)。
 不同原生执行形状按各自合同接入；目标权重等不能经普通信号适配器隐式执行。
 
 新增缓存或调度优化前，固定同一输入、候选与配置，对照独立重建路径逐项检查特征、
 横截面、原始意图及完整金融 digest exact。真实数据可用性、资源峰值和百万规模吞吐另行验收。
-本目录的模板与参考回归不替代这些接入工作。
+模板、编译和合成 fixture 回归不替代真实行情与目标设备性能验收。

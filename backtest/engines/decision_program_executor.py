@@ -335,6 +335,8 @@ class DecisionProgramExecutor:
                 plan=shared.cross_section_plan,
                 parallel_executor=self._signal_executor,
                 parallel_workers=self._signal_workers,
+                node_cache=self.execution_cache,
+                node_cache_identity=self._strategy_node_cache_identity(),
             )
             self._record_stage(enabled=self.profile_timing, name="batch_panel_cross_section", started=started)
         self._check_cancelled()

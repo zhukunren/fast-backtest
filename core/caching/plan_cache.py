@@ -13,10 +13,12 @@ from typing import Any, TypedDict
 
 from core.research_identity import stable_hash
 
+from .array_identity import ArrayFingerprintMemo
 from .plan_cache_keys import (
     DEFAULT_NODE_CACHE_BYTES,
     NODE_CACHE_KEY_SCHEMA_VERSION,
     NodeCacheKey,
+    SourceNodeCacheKey,
     _freeze_node_value,
     _node_value_bytes,
     _NodeFlight,
@@ -67,13 +69,14 @@ class ExecutionCache:
             raise ValueError("cache entry limits must be >= 1")
         self.max_node_entries = int(max_node_entries)
         self.max_node_bytes = int(max_node_bytes)
-        self._nodes: dict[NodeCacheKey, Any] = {}
+        self._nodes: dict[NodeCacheKey | SourceNodeCacheKey, Any] = {}
         self._node_bytes = 0
         self._node_generations: dict[str, int] = {}
         self._node_inflight: dict[tuple[str, int], _NodeFlight] = {}
         self._lock = threading.RLock()
         self._memory_bytes = 0
         self._memory_accountant: Callable[[int], None] | None = None
+        self._input_fingerprints = ArrayFingerprintMemo(256)
         self._node_stats: _NodeStats = {
             "hits": 0,
             "misses": 0,
@@ -124,13 +127,21 @@ class ExecutionCache:
         with self._lock:
             self._node_stats["computations"] += 1
 
+    def fingerprint_inputs(self, inputs, row_space):
+        values = dict(inputs)
+        for name in ("asset_id_by_row", "date_id_by_row", "eligibility_mask", "universe_mask"):
+            array = getattr(row_space, name, None)
+            if array is not None:
+                values["__row_space_" + name] = array
+        return self._input_fingerprints.fingerprint(values)
+
     @staticmethod
-    def _require_node_key(key: object) -> NodeCacheKey:
-        if not isinstance(key, NodeCacheKey):
+    def _require_node_key(key: object) -> NodeCacheKey | SourceNodeCacheKey:
+        if not isinstance(key, (NodeCacheKey, SourceNodeCacheKey)):
             raise TypeError("node cache requires the complete NodeCacheKey contract")
         return key
 
-    def get_node(self, key: NodeCacheKey) -> Any | None:
+    def get_node(self, key: NodeCacheKey | SourceNodeCacheKey) -> Any | None:
         node_key = self._require_node_key(key)
         with self._lock:
             value = self._nodes.get(node_key)
@@ -144,7 +155,7 @@ class ExecutionCache:
             self._nodes[node_key] = value
             return value
 
-    def _remove_node_locked(self, key: NodeCacheKey) -> bool:
+    def _remove_node_locked(self, key: NodeCacheKey | SourceNodeCacheKey) -> bool:
         value = self._nodes.pop(key, None)
         if value is None:
             return False
@@ -155,7 +166,7 @@ class ExecutionCache:
         self._account_memory_locked()
         return True
 
-    def _publish_node_locked(self, key: NodeCacheKey, value: Any, size: int) -> None:
+    def _publish_node_locked(self, key: NodeCacheKey | SourceNodeCacheKey, value: Any, size: int) -> None:
         if size > self.max_node_bytes:
             self._node_stats["oversize"] += 1
             return
@@ -179,7 +190,7 @@ class ExecutionCache:
         self._node_stats["reclaims"] += len(removed)
         self._node_stats["reclaimed_bytes"] += sum(_node_value_bytes(item) for item in removed)
 
-    def get_or_compute_node(self, key: NodeCacheKey, factory) -> Any:
+    def get_or_compute_node(self, key: NodeCacheKey | SourceNodeCacheKey, factory) -> Any:
         """Return a node result, computing one result per key generation."""
         node_key = self._require_node_key(key)
         if not callable(factory):
@@ -248,14 +259,14 @@ class ExecutionCache:
 
     def invalidate_nodes(self, keys) -> tuple[str, ...]:
         """Invalidate node generations and remove any published matching result."""
-        if isinstance(keys, (NodeCacheKey, str)):
+        if isinstance(keys, (NodeCacheKey, SourceNodeCacheKey, str)):
             requested = (keys,)
         else:
             requested = tuple(keys)
         digests: list[str] = []
         with self._lock:
             for raw_key in requested:
-                if isinstance(raw_key, NodeCacheKey):
+                if isinstance(raw_key, (NodeCacheKey, SourceNodeCacheKey)):
                     digest = raw_key.digest
                 elif isinstance(raw_key, str) and raw_key.strip():
                     digest = raw_key.strip()
@@ -295,6 +306,7 @@ class ExecutionCache:
 
     def clear(self) -> None:
         with self._lock:
+            self._input_fingerprints.clear()
             self._account_memory_locked(nodes={})
             for digest in {
                 *self._node_generations,

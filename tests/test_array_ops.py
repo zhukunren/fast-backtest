@@ -27,6 +27,22 @@ def test_group_index_preserves_interleaved_row_order_and_empty_layout() -> None:
     np.testing.assert_array_equal(empty_offsets, [0])
 
 
+@pytest.mark.parametrize("ddof", [0, 1, 2])
+def test_population_and_sample_rolling_std_preserve_pandas_nan_and_group_semantics(ddof):
+    from strategies.native_feature_runtime import stock_rolling
+
+    values = np.array([1e12, 1e12 + 0.125, np.nan, 1e12 + 0.25, 4.0, np.inf, 4.0, 4.0, -np.inf])
+    ids = np.array([0] * 4 + [1] * 5)
+    expected = np.concatenate(
+        [
+            pd.Series(values[left:right]).rolling(3, min_periods=2).std(ddof=ddof).to_numpy()
+            for left, right in ((0, 4), (4, 9))
+        ]
+    )
+    np.testing.assert_array_equal(rolling_by_offsets(values, [0, 4, 9], 3, 2, 1, ddof=ddof), expected)
+    np.testing.assert_array_equal(stock_rolling(values, ids, window=3, min_periods=2, mode="std", ddof=ddof), expected)
+
+
 @pytest.mark.parametrize("ascending", [True, False])
 @pytest.mark.parametrize("as_percent", [True, False])
 def test_average_ties_match_pandas_and_sort_is_stable(ascending: bool, as_percent: bool) -> None:

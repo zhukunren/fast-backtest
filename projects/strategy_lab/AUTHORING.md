@@ -11,10 +11,15 @@
 原生模块使用 `generate-module` 生成有效装配，`audit-module` 逐条冻结重建与编译核验；
 中性起点为 `scaffold --template native`，规模接线参考为 `--template native-reference`。
 百万接线参考为 `--template native-million`；原生编译池采用确定性顺序、单写者，CLI 有整任务内存准入及进程树监测终止。
-v2 原生库恢复核对完整候选/装配/拒绝内容摘要，不重复编译旧前缀，最终 audit 仍逐条重建全部候选。
+v3 原生库恢复核对完整候选/装配/拒绝/不足内容摘要，不重复编译旧前缀，最终 audit 仍逐条重建全部候选。
+旧 v2 保留原始字节与身份，生成恢复使用原工具/运行时，不原地升级。
 先按目标设计足够的真实有效连接；小型参考的 12 种接线不支撑千组任务，参数变体不能补数。
-count 按源码支持的连接与原生合同形状去重，参数变体另计。既有 check/generate/run 不识别此协议。
-账户执行适配、固定输入 preflight 与独立 replay 仍待接入，不能把生成条数记为已完成回测。
+count 按源码支持的连接与原生合同形状去重，参数变体以 --variants-per-assembly 独立指定，默认 1。
+生成/审计保留 generate-module/audit-module，完成冻结库共用 run/resume/replay 的真实账户链。
+固定输入 preflight、完整实例身份及恢复继续有效，生成条数不能记为已完成回测。
+新 native v3、旧 v2 只读兼容、活跃参数和独立筛选合同见 [候选执行](docs/candidate_execution.md)。
+原生纯图的跨候选缓存沿用主框架 FeatureGraph 合同；普通 Python hook 保持逐候选计算。
+输入身份、时序标准差自由度、行情预算与固定同候选测量见[原生缓存与测量](docs/native_cache.md)。
 
 ## 接收任务
 
@@ -112,12 +117,13 @@ SignalBatch 中的 buy_raw/sell_raw 是原始意图，不是实际成交。
 不能改变用户指定引擎来消除错误。
 
 原始行情复用和特征复用分开计数。特征复用仅限同一冻结源码 owner、相同输入、
-相同特征参数和固定上下文；信号、账户及框架横截面阶段不冒充已缓存。
+相同特征参数和固定上下文。信号和账户逐候选执行；显式纯图及框架截面节点仅在完整缓存合同
+成立时复用，实际命中单独记录，不能由编译模板命中推断。
 
 ## 工具流程
 
-以下为既有 BATCH_SPEC 流程。原生自包含模块按前述 native scaffold → 容量设计 →
-generate-module → audit-module 执行，不能交给下述旧协议命令。
+以下 BATCH_SPEC 生成入口保持兼容。原生自包含模块按 native scaffold → 容量设计 →
+generate-module → audit-module 生成冻结库，之后共用步骤 4–6 的账户、恢复及报告入口。
 
 1. 先 brief，再默认 scaffold 建立中性源码；panel/cross_section 仅为可选参考。
 2. check --source ... --profile ...：直接源码诊断、样本参数编译、能力兼容性检查。
@@ -125,6 +131,9 @@ generate-module → audit-module 执行，不能交给下述旧协议命令。
 4. run --batch ... --profile ... --output ...，中断后用 resume。
 5. report --run ... --csv ...：读取账本并流式导出摘要。
 6. coverage --run ...：查看源码/公式分组、配置能力、实际阶段与横截面方法证据；可反馈到下一轮 brief。
+7. 如需独立相似性选择，在 run 时显式 --export-observations，再 screen --run ... --output ...；
+   只有 screen --enable 会剔除近似冗余。replay --selection ... 在新账本独立执行保留代表。
+   不带 selection 的原运行继续枚举全部候选；开发期选择数据不作为样本外证据。
 
 check 没有执行所有参数的真实回测，也没有证明全部自定义公式的前缀因果性。
 显式未来调用、schema、行序、信号归属或 OHLCV 不变量错误必须修复；

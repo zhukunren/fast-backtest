@@ -3,6 +3,7 @@ from __future__ import annotations
 import csv
 import json
 import sqlite3
+from collections import Counter
 from pathlib import Path
 
 from .behavior import Diversity
@@ -17,6 +18,12 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
     try:
         counts = dict(connection.execute("SELECT state,COUNT(*) FROM tasks GROUP BY state"))
         result = {"counts": counts, "total": sum(counts.values()), "best_final_net_value": None}
+        timings = Counter()
+        diagnostics = Counter()
+        node_counters = Counter()
+        raw_counters = Counter()
+        workers = set()
+        observation_rows = 0
         if export_csv is not None:
             target = Path(export_csv).resolve()
             if target.suffix.casefold() != ".csv":
@@ -44,6 +51,25 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
             "SELECT task_id,candidate_id,result_json FROM tasks WHERE result_json IS NOT NULL ORDER BY seq"
         ):
             payload = json.loads(encoded)
+            observation_rows += bool(payload.get("observations"))
+            for name, value in payload.get("timings_sec", {}).items():
+                if name == "batch_shared_feature_node_count" or (
+                    name.startswith("batch_shared_parallel_") and not name.endswith("_sec")
+                ):
+                    diagnostics[name] += value
+                else:
+                    timings[name] += value
+            if payload.get("worker_instance_id"):
+                workers.add(payload["worker_instance_id"])
+            node_delta = (payload.get("node_cache") or {}).get("task_delta", {})
+            node_counters.update(
+                {
+                    key: value
+                    for key, value in node_delta.items()
+                    if key not in {"node_entries", "node_bytes", "memory_bytes", "node_inflight"}
+                }
+            )
+            raw_counters.update(payload.get("market_inputs_task_delta", {}))
             metrics = payload.get("metrics") or {}
             evidence = payload.get("strategy_evidence") or {}
             if not isinstance(evidence, dict):
@@ -75,6 +101,18 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
             result["summary_csv"] = str(Path(export_csv).resolve())
         result["scope"] = "execution results; no profitability certification or promotion"
         result["diversity"] = diversity.report()
+        result["timing_totals_sec"] = dict(sorted(timings.items()))
+        result["diagnostic_totals"] = dict(sorted(diagnostics.items()))
+        result["cache_task_delta_totals"] = {
+            "pure_nodes": dict(sorted(node_counters.items())),
+            "market_inputs": dict(sorted(raw_counters.items())),
+            "observed_worker_instances": len(workers),
+            "scope": "sum of per-task counter deltas; lifetime cache snapshots are never summed",
+        }
+        result["rows_with_account_observations"] = observation_rows
+        result["timing_scope"] = (
+            "sum of submitted per-task framework stages, possibly overlapping; not batch wall time or cumulative cache-counter sums"
+        )
         return result
     finally:
         if stream:

@@ -77,7 +77,10 @@ class Diversity:
             ("fill_path", "fill_fingerprint"),
         ):
             value = evidence.get(key)
-            if kind == "logic" and evidence.get("count_unit") != "normalized_logic_structures":
+            if kind == "logic" and evidence.get("count_unit") not in {
+                "normalized_logic_structures",
+                "source_backed_native_assemblies",
+            }:
                 value = None
             scope = evidence.get("source_owner") if kind == "logic" else context
             if scope is None:

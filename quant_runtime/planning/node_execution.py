@@ -65,6 +65,7 @@ def _node_cache_key(
     upstream_key_digests: tuple[str, ...],
     upstream_keys_complete: bool,
     identity: Mapping[str, Any] | None,
+    input_content_sha256: str | None = None,
 ):
     """Build a complete pure-node identity, or disable caching conservatively."""
 
@@ -101,6 +102,7 @@ def _node_cache_key(
         source_closure_sha256=source_closure,
         upstream_key_digests=upstream_key_digests,
         numeric_semantics={
+            **({"input_content_sha256": input_content_sha256} if input_content_sha256 else {}),
             "inputs": tuple(
                 {
                     "type": type(ref).__name__,
@@ -116,6 +118,8 @@ def _node_cache_key(
             "reduction": node.reduction,
             "observation_time": node.observation_time,
             "row_space": node.row_space,
+            "scope": node.scope,
+            "observation_semantics": node.observation_semantics,
         },
         output_schema={
             "node_id": node.node_id,
@@ -152,13 +156,25 @@ class FeatureNodeExecutor:
         return self.parallel.execute(node, inputs, self.row_space)
 
     def evaluate(self, node, inputs, upstream_digests, complete):
+        from core.caching.array_identity import InputFingerprintUnavailable
+
+        fingerprint = getattr(self.node_cache, "fingerprint_inputs", None)
+        eligible = _node_cache_skip_reason(node, identity=self.identity, upstream_keys_complete=complete) is None
+        unavailable = False
+        try:
+            input_content = fingerprint(inputs, self.row_space) if callable(fingerprint) and eligible else None
+        except InputFingerprintUnavailable:
+            input_content, unavailable = None, True
         key = _node_cache_key(
             node,
             parameters=node.params,
             upstream_key_digests=upstream_digests,
             upstream_keys_complete=complete,
             identity=self.identity,
+            input_content_sha256=input_content,
         )
+        if unavailable:
+            key = None
         cache_method = getattr(self.node_cache, "get_or_compute_node", None)
         owned = False
 
@@ -169,11 +185,17 @@ class FeatureNodeExecutor:
 
         if key is not None and callable(cache_method):
             from core.caching.plan_cache import ExecutionCache
+            from core.caching.source_node_cache import BoundSourceNodeCache
 
-            return cache_method(key, compute), key.digest, type(self.node_cache) is ExecutionCache
+            digest_method = getattr(self.node_cache, "node_digest", None)
+            digest = digest_method(key) if callable(digest_method) else key.digest
+            return cache_method(key, compute), digest, type(self.node_cache) in (ExecutionCache, BoundSourceNodeCache)
         if self.node_cache is not None:
             reason = _node_cache_skip_reason(node, identity=self.identity, upstream_keys_complete=complete)
-            _record_node_cache_miss(self.node_cache, reason or "cache_contract_unavailable")
+            _record_node_cache_miss(
+                self.node_cache,
+                reason or ("input_content_unavailable" if unavailable else "cache_contract_unavailable"),
+            )
         result = compute()
         return result, None, owned
 

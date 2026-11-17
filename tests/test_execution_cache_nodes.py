@@ -145,6 +145,25 @@ def test_execution_cache_rejects_bare_digest_keys() -> None:
         cache.get_node(SimpleNamespace(digest="a" * 64))
 
 
+def test_unfingerprintable_inputs_bypass_cache_and_still_execute_exactly() -> None:
+    from core.caching.array_identity import InputFingerprintUnavailable
+
+    class UnavailableFingerprint(ExecutionCache):
+        def fingerprint_inputs(self, inputs, row_space):
+            raise InputFingerprintUnavailable("object has mutable payload")
+
+    plan, refs = _parameterized_plan()
+    base = _feature_base_store()
+    parameters = {"window": 2, "threshold": 2.5, "unrelated": 1.0}
+    cache = UnavailableFingerprint()
+    actual = plan.execute(base, parameters=parameters, node_cache=cache, node_cache_identity=_node_cache_identity())
+    expected = plan.execute(base, parameters=parameters)
+    for ref in refs:
+        np.testing.assert_array_equal(actual.get(ref), expected.get(ref))
+    assert cache.stats()["node_entries"] == 0
+    assert cache.stats()["node_miss_reasons"]["input_content_unavailable"] >= 1
+
+
 def test_execution_cache_does_not_publish_a_result_invalidated_in_flight() -> None:
     cache = ExecutionCache(max_node_entries=2)
     key = _node_key()

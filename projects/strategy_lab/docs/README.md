@@ -2,7 +2,9 @@
 
 - [使用入口](../README.md)：安装、中性 scaffold、完整能力 brief、执行 coverage 和最小闭环。
 - [批量作者合同](../AUTHORING.md)：Codex 模板接口、参数、特征复用和金融边界。
-- [自包含可组合模块](../proposals/native_module/README.md)：native 中性 scaffold、native-reference 千组规模参考、容量设计、generate-module 冻结生成与 audit-module 逐条编译审计；账户执行适配待接入。
+- [自包含可组合模块](../proposals/native_module/README.md)：native 中性 scaffold、规模参考、装配与多参数生成、逐条编译审计及公共账户执行。
+- [冻结候选与独立筛选](candidate_execution.md)：公共接入、native v2/v3 兼容、活跃参数、日净收益证据、精确/LSH 筛选和代表复跑。
+- [原生缓存与测量](native_cache.md)：既有纯图/截面节点复用、完整依赖身份、行情注释预算、任务增量计数及固定 1000 候选实机复现。
 - [百万原生模块参考](../src/strategy_lab/templates/native_million.py)：自包含条件、特征、退出和评分；配合 v2 内容摘要、有界并行编译和内存预算，不限定其他模块的算法。
 - [百万模块公式与验证边界](native_million_reference.md)：13 类计算块、20 条件、8 种退出与 8 种评分的具体口径。
 - [架构](architecture.md)：仓库内子项目的职责、身份和执行生命周期。

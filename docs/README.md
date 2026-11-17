@@ -68,8 +68,14 @@ python -m web
   [结构策略生成](../projects/strategy_lab/docs/composition.md) 支持按去重逻辑结构计数的类型化表达式组合、
   同源节点复用、单候选 replay，以及结构/信号/净值/成交输出分别统计。
   参考语法的百万结构生成及逐条身份复核记录见 [子项目验证](../projects/strategy_lab/docs/validation.md)。
+  其中记录了用户固定 2024-01-01 至 2026-11-01、科创板/创业板、3×3 槽位的 1000 条真实行情实机回测：
+  925 条金融结果、75 条无信号，最终失败/待办为 0，保留内存失败重试与恢复证据。
   [自包含可组合模块方案](../projects/strategy_lab/proposals/native_module/README.md) 提供中性模板、
-  原生装配参考和 Codex 作者说明；generate-module/audit-module 已接入冻结生成与逐条编译，账户批量执行待适配。
+  原生装配参考和 Codex 作者说明；generate-module/audit-module 已接入冻结生成与逐条编译，公共 run/resume/replay 执行账户。
+  [冻结候选与独立筛选](../projects/strategy_lab/docs/candidate_execution.md) 说明 native v3 多实例、旧 v2 兼容、
+  按需日净收益证据、精确/LSH 选择及独立代表复跑。
+  [原生缓存与测量](../projects/strategy_lab/docs/native_cache.md) 说明纯图/截面复用、实际输入身份、
+  行情注释预算、增量计数和固定 1000 候选的实机复现。
   提供 native 中性与 native-reference 千组参考 scaffold，作者指南明确原始容量、有效去重容量和目标耗尽的处理。
   native-million 提供百万接线参考；v2 原生库绑定候选、装配和拒绝内容，支持有界编译、内存准入与受检恢复。
 

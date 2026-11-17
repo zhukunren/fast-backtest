@@ -13,9 +13,8 @@ from pathlib import Path
 
 import psutil
 
-from .candidate_catalog import candidate_binding
+from .candidates import open_candidates
 from .engine import bind_program_config, input_identity, load_profile, safe_config_identity
-from .generation import read_batch
 from .identity import digest
 from .ledger import RunLedger
 from .runtime_guard import FrozenRuntimeChanged, RuntimeGuard
@@ -34,8 +33,16 @@ def private_bytes(pid: int) -> int:
     amount = 0
     for process in processes:
         try:
-            memory = process.memory_full_info()
-            amount += int(getattr(memory, "uss", memory.rss))
+            memory = process.memory_info()
+            committed = getattr(memory, "private", None)
+            if committed is not None:
+                # Windows PrivateUsage includes paged-out private commitments.
+                # It is a stronger limit than resident USS and avoids the
+                # expensive QueryWorkingSetEx scan in memory_full_info().
+                amount += int(committed)
+            else:
+                full = process.memory_full_info()
+                amount += int(getattr(full, "uss", full.rss))
         except psutil.NoSuchProcess:
             pass
     return amount
@@ -174,7 +181,22 @@ class Worker:
             self.log.close()
 
 
-def run_batch(
+def run_batch(batch, profile, output, **options):
+    from .identity import write_json
+    from .measurement import directory_bytes, resource_measurement
+
+    with resource_measurement() as measured:
+        result = _run_batch(batch, profile, output, **options)
+    result["measurement"] = {
+        **measured,
+        "output_bytes": directory_bytes(Path(output).resolve()),
+        "scope": "this invocation including validation, worker startup and account tasks; no equal-workload speedup claim",
+    }
+    write_json(Path(output) / "measurement.json", result["measurement"])
+    return result
+
+
+def _run_batch(
     batch: Path,
     profile: Path,
     output: Path,
@@ -190,15 +212,24 @@ def run_batch(
     max_tasks: int | None = None,
     memory_budget_mb: int | None = None,
     candidate_id: str | None = None,
+    export_observations=False,
+    selection: Path | None = None,
+    raw_cache_mb: int | None = None,
 ):
     if workers < 1 or worker_memory_mb < 256 or feature_cache_mb < 0 or worker_max_jobs < 1 or timeout_sec <= 0:
         raise ValueError("invalid workers, memory budget, cache budget, recycling or timeout")
     if feature_cache_mb * 2 > worker_memory_mb:
         raise ValueError("feature cache budget may not exceed half the worker budget")
+    if raw_cache_mb is not None and (raw_cache_mb < 1 or raw_cache_mb + feature_cache_mb > worker_memory_mb * 3 // 4):
+        raise ValueError(
+            "raw + feature cache budgets must leave at least one quarter of the worker budget for transient computation"
+        )
     if max_tasks is not None and max_tasks < 1:
         raise ValueError("max_tasks must be positive")
     if memory_budget_mb is not None and memory_budget_mb < 256:
         raise ValueError("whole-job memory budget must be at least 256 MiB")
+    if candidate_id is not None and selection is not None:
+        raise ValueError("choose either candidate_id or selection")
     requested_workers = workers
     if memory_budget_mb is not None:
         workers = min(workers, max(0, (memory_budget_mb - 1024) // worker_memory_mb))
@@ -209,10 +240,11 @@ def run_batch(
         "memory_budget_mb": memory_budget_mb,
         "parent_reserve_mb": 1024,
         "accounting": "host availability and optional conservative process-tree RSS; shared pages may be counted more than once",
+        "worker_private_accounting": "Windows private committed bytes; USS elsewhere when available, otherwise RSS",
     }
     batch = Path(batch).resolve()
     output = Path(output).resolve()
-    if output == batch:
+    if output == batch or batch in output.parents or output in batch.parents:
         raise ValueError("execution output must be separate from generation output")
     if (
         output.exists()
@@ -226,14 +258,21 @@ def run_batch(
 
     output.mkdir(parents=True, exist_ok=True)
     with output_run_lock(output, purpose="strategy_lab_run"):
-        manifest, program = read_batch(batch)
+        catalog = open_candidates(batch)
+        manifest, program = catalog.manifest, catalog.program
+        selected_candidates = None
+        selection_manifest = None
+        if selection is not None:
+            from .similarity import read_selection
+
+            selected_candidates, selection_manifest = read_selection(selection, catalog)
         cfg, data_environment = load_profile(profile, output_root=output / "runtime", workers=workers)
         cfg = bind_program_config(cfg, program)
         runtime_guard = RuntimeGuard.capture()
         binding = {
             "schema": 1,
             "generation": manifest["fingerprint"],
-            "candidate_catalog": candidate_binding(manifest),
+            "candidate_catalog": catalog.binding,
             "source": program.source_sha256,
             "config": safe_config_identity(cfg),
             "input_identity": input_identity(cfg),
@@ -241,14 +280,29 @@ def run_batch(
             "feature_cache_mb": feature_cache_mb,
             "raw_cache": use_raw_cache,
         }
+        if export_observations:
+            binding["account_observations"] = "account-observations-v1"
+        if raw_cache_mb is not None:
+            binding["raw_cache_mb"] = raw_cache_mb
+        if selection_manifest is not None:
+            binding["selection"] = {
+                "identity": selection_manifest["identity"],
+                "content": selection_manifest["selection_digest"],
+            }
         ledger = RunLedger(
             output,
             identity=binding,
             candidates=batch / "candidates.sqlite",
-            expected_count=manifest["counts"]["accepted"] if candidate_id is None else 1,
+            expected_count=1
+            if candidate_id is not None
+            else len(selected_candidates)
+            if selected_candidates is not None
+            else manifest["counts"]["accepted"],
             resume=resume,
             candidate_manifest=manifest,
             selected_candidate_id=candidate_id,
+            catalog_source=catalog,
+            selected_candidates=selected_candidates,
         )
         pool = []
         memory_bytes = worker_memory_mb * 1024**2
@@ -264,12 +318,16 @@ def run_batch(
             setup = {
                 "source": str(program.path),
                 "source_sha256": program.source_sha256,
+                "author_protocol": catalog.adapter.kind,
+                "program_protocol": getattr(program, "protocol", None),
                 "config": base64.b64encode(pickle.dumps(cfg)).decode("ascii"),
                 "data_environment": data_environment,
                 "output": str(output),
                 "feature_cache_bytes": feature_cache_mb * 1024**2,
-                "raw_cache_bytes": min(512, worker_memory_mb // 4) * 1024**2,
+                "raw_cache_bytes": (min(512, worker_memory_mb // 4) if raw_cache_mb is None else raw_cache_mb)
+                * 1024**2,
                 "use_raw_cache": use_raw_cache,
+                "export_observations": export_observations,
                 "parent_pid": os.getpid(),
                 "input_identity": binding["input_identity"],
                 "runtime_snapshot": runtime_guard.snapshot,

@@ -148,6 +148,7 @@ def supervise_native(
     workers=1,
     memory_budget_mb=8192,
     min_free_memory_mb=512,
+    variants_per_assembly=1,
 ):
     from core.output_lock import output_run_lock
 
@@ -207,6 +208,7 @@ def supervise_native(
             "seed": seed,
             "resume": resume,
             "max_proposals": max_proposals,
+            "variants_per_assembly": variants_per_assembly,
             "workers": admitted,
             "memory_budget_mb": memory_budget_mb,
             "min_free_memory_mb": min_free_memory_mb,

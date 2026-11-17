@@ -10,6 +10,7 @@ import os
 import platform
 import sys
 import time
+import uuid
 from dataclasses import asdict, replace
 from pathlib import Path
 
@@ -35,6 +36,13 @@ def preflight_descriptor(descriptor, cfg=None, *, execution=None):
             str(cfg.portfolio.engine) if cfg is not None else "legacy",
             str(cfg.run.run_mode) if cfg is not None else "curve",
         )
+    if (
+        descriptor.plan.execution_mode != "panel"
+        or descriptor.advanced.portfolio_construction.mode == "target_weight"
+        or execution.run_mode != "curve"
+        or execution.engine_id not in {"legacy", "slot", "slot_broker", "broker"}
+    ):
+        raise ValueError("candidate adapter supports only signal panel + curve with legacy/slot/slot_broker/broker")
     environment = RuntimeEnvironment.standard_v1(
         panel_source=str(cfg.panel.source) if cfg is not None else "parquet",
         portfolio_engine=str(cfg.portfolio.engine) if cfg is not None else execution.engine_id,
@@ -259,6 +267,9 @@ def capability_report(program, cfg, *, execution=None) -> dict:
     from strategies.authoring.capabilities import list_capabilities
     from strategies.authoring.capability_details import capability_details, explain_composition
 
+    from .candidates import execution_adapter
+
+    program = execution_adapter(program)
     request = {
         "portfolio_engine": str(cfg.portfolio.engine),
         "run_mode": str(cfg.run.run_mode),
@@ -294,14 +305,26 @@ def capability_report(program, cfg, *, execution=None) -> dict:
         "composition": composition,
         "input_evidence": "not_inspected; registry availability is not proof of physical inputs",
         "adapter": "panel_signal_curve",
-        "feature_reuse": "same source owner + declared feature parameters; cross_section_specs execute in the framework",
+        "feature_reuse": "same source owner + complete pure dependencies"
+        if program.feature_reuse
+        else "explicit pure FeatureGraph and cross-section nodes only; opaque native hooks remain uncached",
     }
 
 
 class EngineSession:
     """One serial resident owner; each execution creates a fresh framework context."""
 
-    def __init__(self, cfg, program, root: Path, *, feature_cache_bytes: int, raw_cache_bytes: int, use_raw_cache=True):
+    def __init__(
+        self,
+        cfg,
+        program,
+        root: Path,
+        *,
+        feature_cache_bytes: int,
+        raw_cache_bytes: int,
+        use_raw_cache=True,
+        export_observations=False,
+    ):
         from backtest.engines.contracts import resolve_execution
         from data.batch_panel_inputs import BatchPanelInputs
 
@@ -309,16 +332,27 @@ class EngineSession:
         self.cfg = cfg
         self.execution = resolve_execution(cfg.portfolio.engine, cfg.run.run_mode)
         self.program = program
+        self.root = Path(root)
+        self.instance_id = uuid.uuid4().hex
+        self.export_observations = export_observations
+        from .candidates import execution_adapter
+
+        self.adapter = execution_adapter(program)
         self.inputs_identity = input_identity(cfg)
         self._input_files = tuple(Path(item[0]) for item in self.inputs_identity["stamps"])
         self.context_identity = digest({"config": safe_config_identity(cfg), "inputs": self.inputs_identity})
-        self.behavior_context = None
-        if program.composition is not None:
-            behavior_config = safe_config_identity(cfg)
-            behavior_config.pop("paths", None)
-            behavior_config.get("strategy", {}).pop("module", None)
-            self.behavior_context = digest({"inputs": self.inputs_identity, "config": behavior_config})
-        self.features = FeatureBank(feature_cache_bytes)
+        behavior_config = safe_config_identity(cfg)
+        behavior_config.pop("paths", None)
+        behavior_config.get("strategy", {}).pop("module", None)
+        self.behavior_context = digest({"inputs": self.inputs_identity, "config": behavior_config})
+        self.features = FeatureBank(feature_cache_bytes) if self.adapter.feature_reuse else None
+        self.node_backend = None
+        if self.adapter.kind == "native" and feature_cache_bytes:
+            from core.caching.source_node_cache import SourceNodeCache
+
+            self.node_backend = SourceNodeCache(
+                feature_cache_bytes, owner=program.owner, source_sha256=program.source_sha256
+            )
         self.raw = (
             BatchPanelInputs(root / "market_inputs", cfg=cfg, max_bytes=max(1, raw_cache_bytes))
             if use_raw_cache
@@ -347,18 +381,18 @@ class EngineSession:
         from config.app_config import config_cache_scope
         from core.execution_policy import get_execution_policy
         from data.timing_readers import frozen_reference_inputs
-        from strategies.api import LoadedStrategyDescriptor
 
+        input_guard_started = time.perf_counter()
         self.check_inputs()
+        input_guard_sec = time.perf_counter() - input_guard_started
+        raw_before = self.raw.stats() if self.raw is not None else {}
         parameters = candidate["parameters"]
-        if self.program.candidate_id(parameters) != candidate["candidate_id"]:
-            raise ValueError("candidate identity does not match its parameter payload")
-        strategy = self.program.make_strategy(parameters)
-        strategy.bind_feature_bank(self.features, context_identity=self.context_identity)
         started = time.perf_counter()
-        descriptor = LoadedStrategyDescriptor.build(
-            module_path=str(self.program.path), strategy=strategy, module=self.program.module
-        )
+        descriptor = self.adapter.build(candidate, features=self.features, context_identity=self.context_identity)
+        compile_sec = time.perf_counter() - started
+        strategy = descriptor.strategy
+        nodes = self.node_backend.bind(descriptor) if self.node_backend is not None else None
+        node_before = self.node_backend.stats() if self.node_backend is not None else None
         requirements = preflight_descriptor(descriptor, self.cfg, execution=self.execution)
         with config_cache_scope(self.cfg), frozen_reference_inputs(self.inputs_identity["reference_files"]):
             prepared = prepare_backtest(
@@ -379,29 +413,36 @@ class EngineSession:
                     logger=self.logger,
                     run_id=candidate.get("task_id", candidate["candidate_id"]),
                     market_inputs=self.raw,
+                    execution_cache=nodes,
                 )
+        input_guard_started = time.perf_counter()
         self.check_inputs()
+        input_guard_sec += time.perf_counter() - input_guard_started
         payload = result.payload
         if not isinstance(payload, CurvePayload):
             raise TypeError("signal curve adapter received a non-curve result")
         metrics = payload.metrics
         from .behavior import execution_evidence
 
-        observation = execution_evidence(payload) if self.program.composition is not None else {}
+        observation = execution_evidence(payload)
         summary = {
+            "worker_instance_id": self.instance_id,
             "candidate_id": candidate["candidate_id"],
             "status": "completed" if metrics is not None else "no_signal",
             "duration_sec": time.perf_counter() - started,
             "metrics": asdict(metrics) if metrics is not None else None,
-            "timings_sec": dict(result.timings_sec),
+            "timings_sec": {
+                **result.timings_sec,
+                "candidate_validation_compile": compile_sec,
+                "input_identity_guard": input_guard_sec,
+            },
             "provenance": asdict(result.provenance),
-            "feature_cache": self.features.stats(),
+            "feature_cache": self.features.stats()
+            if self.features is not None
+            else {"disabled": True, "reason": "no native cross-candidate pure feature contract"},
             "market_inputs": self.raw.stats() if self.raw is not None else {"disabled": True},
             "strategy_evidence": {
-                "source_owner": self.program.source_sha256,
-                "formula_shape_id": self.program.formula_shape_id,
-                "logic_id": self.program.logic_id(parameters),
-                "count_unit": self.program.count_unit,
+                **self.adapter.evidence(parameters),
                 "signal_fingerprint": getattr(strategy, "_composition_signal_fingerprint", None),
                 "signal_fingerprint_scope": "aligned raw buy/sell and numeric priority on this input; not trade equivalence",
                 "behavior_context": self.behavior_context,
@@ -416,12 +457,64 @@ class EngineSession:
             },
             "validity_scope": "framework execution; formal research validation is not implied",
         }
+        if self.raw is not None:
+            summary["market_inputs_task_delta"] = {
+                key: value - raw_before[key]
+                for key, value in self.raw.stats().items()
+                if key
+                in {
+                    "hits",
+                    "misses",
+                    "uncached_views",
+                    "annotation_hits",
+                    "annotation_misses",
+                    "annotation_admission_rejections",
+                    "annotation_map_sec",
+                    "annotation_size_sec",
+                    "annotation_panel_sec",
+                }
+            }
+        if self.node_backend is not None:
+            node_after = self.node_backend.stats()
+            graph_enabled = hasattr(descriptor.plan.shared_plan.feature_plan, "nodes")
+            summary["node_cache"] = {
+                "kind": "pure_source_nodes",
+                "lifecycle_totals": node_after,
+                "task_delta": {
+                    key: value - node_before[key]
+                    for key, value in node_after.items()
+                    if isinstance(value, (int, float))
+                },
+                "feature_graph_enabled": graph_enabled,
+                "cross_section_enabled": bool(descriptor.advanced.cross_section_specs),
+            }
+            summary["feature_cache"] = {
+                "disabled": not graph_enabled,
+                "kind": "pure_source_graph" if graph_enabled else "opaque_hook_uncached",
+                "node_lifecycle_totals": node_after,
+            }
         json_value(summary)  # Do not publish non-finite summary values as successful evidence.
+        if self.export_observations:
+            from .observations import save_observations
+
+            export_started = time.perf_counter()
+            summary["observations"] = save_observations(
+                self.root,
+                payload,
+                candidate_id=candidate["candidate_id"],
+                task_id=candidate.get("task_id", candidate["candidate_id"]),
+                context=self.behavior_context,
+            )
+            summary["timings_sec"]["observation_export"] = time.perf_counter() - export_started
+            summary["duration_sec"] = time.perf_counter() - started
         if include_result:
             summary["_run_result"] = result
         return summary
 
     def close(self) -> None:
-        self.features.clear()
+        if self.features is not None:
+            self.features.clear()
+        if self.node_backend is not None:
+            self.node_backend.clear()
         if self.raw is not None:
             self.raw.close()

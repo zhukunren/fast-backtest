@@ -4,13 +4,13 @@ from __future__ import annotations
 
 import copy
 import hashlib
-import math
 from types import MappingProxyType
 
 from .composition_runtime import CompositionSignalStrategy
 from .expressions import ExpressionSpace, expression_key, parameter_names
-from .identity import canonical, digest
+from .identity import digest
 from .operators import BUILTIN_OPERATORS, Operator
+from .parameters import active_variants, normalize_grid
 
 
 class CompositionProgram:
@@ -53,19 +53,7 @@ class CompositionProgram:
         self.grid = copy.deepcopy(self.spec.get("parameter_grid", {}))
         if not isinstance(self.grid, dict) or set(self.grid) - set(self.defaults):
             raise ValueError("composition parameter_grid must use declared parameters")
-        for name, choices in self.grid.items():
-            if not isinstance(choices, list) or not choices:
-                raise ValueError(f"{name}: parameter grid must be a nonempty list")
-            normalized = []
-            for value in choices:
-                canonical(value)
-                resolved = resolve_declared_parameters(
-                    {**self.metadata, "runtime_parameters": {**self.defaults, name: value}}
-                )
-                normalized.append(resolved[name])
-            if len({canonical(value) for value in normalized}) != len(normalized):
-                raise ValueError(f"{name}: duplicate normalized parameter choices")
-            self.grid[name] = normalized
+        self.grid = normalize_grid(self.metadata, self.grid)
         self.operators = dict(BUILTIN_OPERATORS)
         custom = getattr(owner.module, "OPERATORS", {})
         if not isinstance(custom, dict) or set(custom) & set(self.operators):
@@ -120,14 +108,8 @@ class CompositionProgram:
         return next(self.variants(logic, seed=seed), None)
 
     def variants(self, logic, *, seed, logic_id=None):
-        from .program import _decode, _permuted
-
-        names = tuple(sorted(parameter_names(logic), key=str.casefold))
-        grid = {name: self.grid.get(name, [self.defaults[name]]) for name in names}
-        capacity = math.prod(len(grid[name]) for name in names)
         key = f"{seed}:parameters:{logic_id or self.space.logic_id(logic)}"
-        for index in range(capacity):
-            values = _decode(_permuted(index, capacity, key), names, grid)
+        for values in active_variants(self.grid, self.defaults, parameter_names(logic), key=key):
             yield {"logic": logic, "values": values}
 
     def validate(self, payload):

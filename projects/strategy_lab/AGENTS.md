@@ -11,7 +11,9 @@
   和自有 build_strategy；generate-module → audit-module 生成并逐条重建编译。
   native-reference 是已验证千组容量的可改写参考；小型 reference_module.py 只有 12 种接线。
   百万接线参考为 native-million。并行编译按确定性顺序单写者提交，保留内存准入、内容摘要恢复和最终逐条审计。
-  先按目标设计有效容量，参数/改名/未使用选择不能补数，原生账户批量执行尚待适配。
+  先按目标设计有效容量，参数/改名/未使用选择不能补装配数。native v3 用 variants-per-assembly
+  分开指定活跃参数实例数；冻结候选通过公共 run/resume/replay 执行 signal panel + curve。
+  版本兼容与独立筛选见 docs/candidate_execution.md；近似筛选默认关闭，不能用选择清单替代全量 exact 验收。
 - 既有批次使用 BATCH_SPEC、类型化参数和 BatchSignalStrategy。
   特征函数只能读取传入的特征参数；信号函数读取完整的只读参数。
   多逻辑结构搜索使用 BATCH_SPEC schema 2 与 CompositionSignalStrategy；由同一冻结来源的

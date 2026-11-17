@@ -31,6 +31,7 @@ def main():
                 seed=request["seed"],
                 resume=request["resume"],
                 max_proposals=request["max_proposals"],
+                variants_per_assembly=request.get("variants_per_assembly", 1),
                 **options,
             )
         elif request["operation"] == "audit":

@@ -166,7 +166,13 @@ def stock_shift(values: object, stock_ids: np.ndarray, periods: int = 1) -> np.n
 
 
 def stock_rolling(
-    values: object, stock_ids: np.ndarray, window: int, *, min_periods: int | None = None, mode: str = "mean"
+    values: object,
+    stock_ids: np.ndarray,
+    window: int,
+    *,
+    min_periods: int | None = None,
+    mode: str = "mean",
+    ddof: int = 1,
 ) -> np.ndarray:
     numeric = _array(values)
     window_int = int(window)
@@ -176,6 +182,12 @@ def stock_rolling(
     mode_code = {"mean": 0, "std": 1, "sum": 2, "min": 3, "max": 4}.get(str(mode).casefold())
     if mode_code is None:
         raise ValueError(f"unsupported rolling mode: {mode!r}")
+    if type(ddof) is not int or ddof < 0:
+        raise ValueError("rolling ddof must be a nonnegative integer")
+    if mode_code == 1 and ddof != 1:
+        # Keep the exact Pandas accumulation for population/custom std. The
+        # existing optional numerical kernel retains its sample-std ABI.
+        return rolling_by_offsets(numeric, group_offsets(stock_ids), window_int, minimum, mode_code, ddof=ddof)
     functions = _numba_ops()
     if functions is not None:
         return np.asarray(functions[1](numeric, stock_ids, window_int, minimum, mode_code), dtype=np.float64)

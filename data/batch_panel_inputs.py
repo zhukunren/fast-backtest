@@ -7,6 +7,7 @@ store and must discard each run's result before starting the next run.
 
 from __future__ import annotations
 
+import time
 from collections import OrderedDict
 from contextlib import contextmanager
 from pathlib import Path
@@ -78,10 +79,13 @@ class BatchPanelInputs:
         self._closed = False
         self._stock_basic = None
         self._mappable_columns: set[str] | None = None
-        self._annotations: dict[int, tuple[str, PricePanel]] = {}
+        self._annotations: dict[int, tuple[str, PricePanel, int]] = {}
         self.hits = 0
         self.misses = 0
         self.uncached_views = 0
+        self.annotation_hits = self.annotation_misses = self.annotation_admission_rejections = 0
+        self.annotation_bytes = 0
+        self.annotation_map_sec = self.annotation_size_sec = self.annotation_panel_sec = 0.0
 
     def check_inputs(self) -> None:
         if self._closed:
@@ -210,10 +214,14 @@ class BatchPanelInputs:
 
     def annotate(self, panel, *, cfg, industry_map):
         """Reuse source-catalog annotations; never retain strategy-derived columns."""
+        self.check_inputs()
         identity = stable_hash(industry_map)
         cached = self._annotations.get(id(panel))
         if cached is not None and cached[0] == identity:
+            self.annotation_hits += 1
             return cached[1]
+        self.annotation_misses += 1
+        started = time.perf_counter()
         columns = dict(panel.columns)
         codes = pd.Series(panel.stock_code_by_row)
         if "stock_name" not in columns:
@@ -224,21 +232,31 @@ class BatchPanelInputs:
                 columns["stock_name"] = codes.map(lookup).to_numpy()
         if industry_map is not None and "industry" not in columns:
             columns["industry"] = codes.map(industry_map).to_numpy()
+        self.annotation_map_sec += time.perf_counter() - started
+        started = time.perf_counter()
         annotation_bytes = sum(
             int(pd.Series(columns[name]).memory_usage(deep=True)) for name in set(columns).difference(panel.columns)
         )
+        self.annotation_size_sec += time.perf_counter() - started
+        self.annotation_bytes = annotation_bytes
+        started = time.perf_counter()
         for name in set(columns).difference(panel.columns):
             columns[name].setflags(write=False)
         result = PricePanel(
             index=panel.index, stock_code_by_row=panel.stock_code_by_row, columns=MappingProxyType(columns)
         )
+        self.annotation_panel_sec += time.perf_counter() - started
         # Retain at most one annotation variant per retained raw view. Include
         # object payloads in admission rather than counting only pointer arrays.
         for key, (lease, size) in self._leases.items():
             if lease.panel is panel:
-                if sum(amount for _, amount in self._leases.values()) + annotation_bytes <= self.max_bytes:
-                    self._leases[key] = (lease, size + annotation_bytes)
-                    self._annotations[id(panel)] = (identity, result)
+                previous_bytes = cached[2] if cached is not None else 0
+                retained_bytes = sum(amount for _, amount in self._leases.values()) - previous_bytes
+                if retained_bytes + annotation_bytes <= self.max_bytes:
+                    self._leases[key] = (lease, size - previous_bytes + annotation_bytes)
+                    self._annotations[id(panel)] = (identity, result, annotation_bytes)
+                else:
+                    self.annotation_admission_rejections += 1
                 break
         return result
 
@@ -247,13 +265,21 @@ class BatchPanelInputs:
         """Detach only when this strategy needs data alignment or annotations."""
         return _panel_to_frame(panel, list(panel.columns)).copy(deep=True)
 
-    def stats(self) -> dict[str, int]:
+    def stats(self) -> dict[str, int | float]:
         return {
             "hits": self.hits,
             "misses": self.misses,
             "views": len(self._leases),
             "mapped_bytes": sum(size for _, size in self._leases.values()),
             "uncached_views": self.uncached_views,
+            "annotation_hits": self.annotation_hits,
+            "annotation_misses": self.annotation_misses,
+            "annotation_admission_rejections": self.annotation_admission_rejections,
+            "annotation_bytes": self.annotation_bytes,
+            "annotation_retained_bytes": sum(item[2] for item in self._annotations.values()),
+            "annotation_map_sec": self.annotation_map_sec,
+            "annotation_size_sec": self.annotation_size_sec,
+            "annotation_panel_sec": self.annotation_panel_sec,
         }
 
     def close(self) -> None:

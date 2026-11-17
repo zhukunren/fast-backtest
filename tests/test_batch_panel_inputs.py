@@ -110,6 +110,37 @@ def test_oversize_views_are_released_after_each_run(batch_inputs_config, tmp_pat
         inputs.close()
 
 
+def test_annotation_budget_hits_rejections_and_industry_identity(batch_inputs_config, tmp_path):
+    cfg = batch_inputs_config
+    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg)
+    try:
+        with inputs.run_scope():
+            panel = inputs.load(
+                cfg=cfg,
+                stock_codes=["300001.SZ"],
+                start_date=cfg.backtest.start_time,
+                end_date=cfg.backtest.end_time,
+                columns=None,
+            )
+            raw_size = inputs.stats()["mapped_bytes"]
+            inputs.max_bytes = raw_size
+            first = inputs.annotate(panel, cfg=cfg, industry_map={"300001.SZ": "A"})
+            assert inputs.stats()["annotation_admission_rejections"] == 1
+            assert id(panel) not in inputs._annotations
+            inputs.max_bytes = raw_size + inputs.stats()["annotation_bytes"] + 1024
+            second = inputs.annotate(panel, cfg=cfg, industry_map={"300001.SZ": "A"})
+            assert inputs.annotate(panel, cfg=cfg, industry_map={"300001.SZ": "A"}) is second
+            np.testing.assert_array_equal(first.columns["stock_name"], second.columns["stock_name"])
+            other = inputs.annotate(panel, cfg=cfg, industry_map={"300001.SZ": "B"})
+            assert other is not second
+            assert set(other.columns["industry"]) == {"B"}
+            assert set(second.columns["industry"]) == {"A"}
+            assert "industry" not in panel.columns
+            assert inputs.stats()["mapped_bytes"] <= inputs.max_bytes
+    finally:
+        inputs.close()
+
+
 def test_disk_view_limit_uses_canonical_reader_for_new_shapes(batch_inputs_config, tmp_path):
     cfg = batch_inputs_config
     inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg, max_disk_views=1)

@@ -11,7 +11,8 @@ Codex 自由编写函数、再由组合器装配为原生策略的新路线，�
 百万接线参考为 `--template native-million`；generate-module/audit-module 支持 `--workers` 和 `--memory-budget-mb`，
 以资源准入后的有界进程池编译、确定性单写者存储及完整内容摘要恢复执行，最终仍全量逐条审计。
 原始选择容量只是上界，须按目标设计、去重并实际审计；小型 12 接线示例不能直接承担千组任务。
-账户批量执行适配待接入；以下常规命令仍描述既有 BATCH_SPEC 路径。
+native 冻结库现已通过同一 run/resume/replay 执行账户；新库 v3 支持 `--variants-per-assembly K`，
+count 保持装配数。公共候选接入、版本兼容和独立筛选见 [候选执行合同](docs/candidate_execution.md)。
 
 需要百万级不同逻辑时，使用 [结构策略生成](docs/composition.md)：Codex 编写可扩展的算子/公式，
 统一生成器组合类型正确的指标表达式、买卖条件和评分结构；结构去重后计数，参数实例另计。
@@ -155,8 +156,31 @@ worker 启动时核对父进程冻结的代码和依赖身份，任务前后检�
 - 指纹备忘只持有弱引用，不延长原始行情生命周期；只读视图仍必须具有完整封存的底层存储。
 - 连续数值列直接通过缓冲区参与输入哈希，避免整列 bytes 临时复制；只有底层存储完整封存时复用指纹。
   `identity_hits`、`identity_hashed_bytes` 和 `identity_sec` 用于分开观察身份校验成本，不能当作回测加速证明。
-- 框架的 cross_section_specs 仍由框架执行；当前特征缓存不宣称消除这一阶段。
+- 框架的 cross_section_specs 仍由框架执行；原生显式纯图按完整依赖复用特征及截面节点，
+  普通 Python hook 继续逐候选计算，见[原生缓存与测量](docs/native_cache.md)。
 - 一份源码一个 batch owner；本工具不是任意外部 Python 的安全沙箱。
 - 源码直查与样本编译不是完整因果性证明；实际回测继续保留框架不变量校验。
 
 验证命令与具体证据边界见 [docs/validation.md](docs/validation.md)。
+
+## 原生多实例、筛选与代表复跑
+
+下面完整使用离线合成 fixture，生成 4 个装配、每装配 3 个活跃参数实例，真实执行 12 个独立账户。
+示例预算按小型 fixture 指定，不能直接作为完整市场工作负载的预算。宿主内存不足保留 blocked_memory。
+
+~~~powershell
+python -m strategy_lab fixture --output output/strategy_lab/native_demo/data
+python -m strategy_lab generate-module --source projects/strategy_lab/workloads/native_account_demo/module.py --count 4 --variants-per-assembly 3 --seed 42 --output output/strategy_lab/native_demo/candidates
+python -m strategy_lab audit-module --batch output/strategy_lab/native_demo/candidates
+python -m strategy_lab run --batch output/strategy_lab/native_demo/candidates --profile output/strategy_lab/native_demo/data/profile.json --output output/strategy_lab/native_demo/run --worker-memory-mb 512 --feature-cache-mb 0 --export-observations --max-tasks 2
+python -m strategy_lab resume --batch output/strategy_lab/native_demo/candidates --profile output/strategy_lab/native_demo/data/profile.json --output output/strategy_lab/native_demo/run --worker-memory-mb 512 --feature-cache-mb 0 --export-observations
+python -m strategy_lab screen --run output/strategy_lab/native_demo/run --output output/strategy_lab/native_demo/selection --enable --method exact --threshold 0.95 --min-trades 0
+python -m strategy_lab replay --batch output/strategy_lab/native_demo/candidates --selection output/strategy_lab/native_demo/selection --profile output/strategy_lab/native_demo/data/profile.json --output output/strategy_lab/native_demo/representatives --worker-memory-mb 512 --feature-cache-mb 0 --export-observations
+python -m strategy_lab report --run output/strategy_lab/native_demo/representatives
+~~~
+
+screen 不带 --enable 时全保留；只有显式传 --selection 才改变新运行的候选集合。
+收益相关性来自真实日净收益，事件重叠包含日期/股票/方向，缺失和失败保持未知。
+大规模使用 --method lsh 的磁盘召回及精算，检查 index_audit 和未完成对数；没有全库无漏检保证。
+选择是开发期证据，不能作为样本外验证。原候选库不改写，完整枚举和 exact 验收直接运行原库。
+可重复的一键示例与固定同候选金融对照为 [native_account_workflow.py](examples/native_account_workflow.py)。

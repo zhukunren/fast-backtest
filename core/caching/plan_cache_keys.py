@@ -169,6 +169,65 @@ class NodeCacheKey:
         return hash(self.digest)
 
 
+@dataclass(frozen=True, slots=True)
+class SourceNodeCacheKey:
+    """Explicit source-library scope for a complete pure-node contract.
+
+    Candidate contract/plan identities are still validated by the bound cache
+    provider, but are not the identity of a shared pure subcomputation.
+    Every actual node dependency remains in ``node_identity``.
+    """
+
+    owner: str
+    source_sha256: str
+    node_identity: Mapping[str, Any]
+    schema_version: str = "source-node-cache-v1"
+    _digest: str = field(init=False, repr=False, compare=False)
+
+    @classmethod
+    def from_execution_key(cls, key: NodeCacheKey):
+        values = key.to_dict()
+        strategy = values.pop("strategy_identity")
+        return cls(str(strategy["owner"]), str(strategy["source_sha256"]), values)
+
+    def __post_init__(self):
+        object.__setattr__(self, "owner", _required_text(self.owner, name="source owner"))
+        object.__setattr__(self, "source_sha256", _required_text(self.source_sha256, name="source sha256"))
+        node = _require_identity_mapping(
+            self.node_identity,
+            name="source node identity",
+            required_keys=(
+                "snapshot_identity",
+                "row_space_identity",
+                "window",
+                "operation_id",
+                "operation_version",
+                "parameter_digest",
+                "source_closure_sha256",
+                "upstream_key_digests",
+                "numeric_semantics",
+                "output_schema",
+            ),
+        )
+        object.__setattr__(self, "node_identity", node)
+        object.__setattr__(self, "_digest", stable_hash(self.to_dict()))
+
+    def to_dict(self):
+        return {
+            "schema_version": self.schema_version,
+            "owner": self.owner,
+            "source_sha256": self.source_sha256,
+            "node_identity": _thaw_identity(self.node_identity),
+        }
+
+    @property
+    def digest(self):
+        return self._digest
+
+    def __hash__(self):
+        return hash(self.digest)
+
+
 @dataclass(slots=True)
 class _NodeFlight:
     generation: int
@@ -214,7 +273,8 @@ def _node_value_bytes(value: Any, *, _seen: set[int] | None = None) -> int:
         return 0
     seen.add(identity)
     if isinstance(value, np.ndarray):
-        return int(value.nbytes) + sys.getsizeof(value)
+        # getsizeof(owned ndarray) already includes its data buffer.
+        return sys.getsizeof(value) + (0 if value.flags.owndata else int(value.nbytes))
     if isinstance(value, Mapping):
         return sys.getsizeof(value) + sum(
             _node_value_bytes(key, _seen=seen) + _node_value_bytes(item, _seen=seen) for key, item in value.items()

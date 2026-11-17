@@ -11,6 +11,9 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from .identity import canonical, digest, file_sha256
+from .parameters import decode as _decode
+from .parameters import normalize_grid
+from .parameters import permuted as _permuted
 
 PROGRAM_SCHEMA = 1
 
@@ -35,25 +38,6 @@ def formula_shape(path: Path, *, code: str | None = None) -> str:
             if isinstance(node, ast.Constant) and type(node.value) in {int, float, complex}:
                 node.value = "<number>"
     return digest([ast.dump(node, include_attributes=False) for node in functions])
-
-
-def _permuted(index: int, size: int, seed: str) -> int:
-    if size <= 1:
-        return 0
-    key = int(digest(seed), 16)
-    multiplier = key % size or 1
-    while math.gcd(multiplier, size) != 1:
-        multiplier = (multiplier + 1) % size or 1
-    return (multiplier * index + (key // size) % size) % size
-
-
-def _decode(index: int, names: tuple[str, ...], grid: Mapping) -> dict:
-    output = {}
-    for name in reversed(names):
-        choices = grid[name]
-        index, choice = divmod(index, len(choices))
-        output[name] = choices[choice]
-    return output
 
 
 def load_source_owner(path: Path):
@@ -180,16 +164,9 @@ class BatchProgram:
             raise ValueError("every grid parameter needs a strategy_parameter_specs declaration")
         defaults = dict(resolve_declared_parameters(self.metadata))
         self.defaults = defaults
-        for name, choices in self.grid.items():
-            normalized = []
-            for choice in choices:
-                resolved = resolve_declared_parameters(
-                    {**self.metadata, "runtime_parameters": {**defaults, name: choice}}
-                )
-                normalized.append(resolved[name])
-            if len({canonical(value) for value in normalized}) != len(normalized):
-                raise ValueError(f"{name}: duplicate choices after declared-type normalization")
-            self.grid[name] = normalized
+        self.grid = normalize_grid(self.metadata, self.grid)
+        # schema-1 identity historically binds the normalized grid in BATCH_SPEC.
+        self.spec["parameter_grid"] = self.grid
         capabilities = self.spec.get("capabilities", [])
         if not isinstance(capabilities, list) or any(not isinstance(name, str) for name in capabilities):
             raise ValueError("capabilities must be a list of framework capability IDs")

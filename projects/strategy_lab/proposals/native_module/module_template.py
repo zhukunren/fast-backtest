@@ -114,7 +114,7 @@ def describe_selection(selection, parameters):
         "assembly": {},  # Describe effective wiring; {"function": "local_name"} binds source-backed references.
         "execution_shape": "panel_signals",
         "effective_functions": [],
-        "active_parameters": [],
+        "active_parameters": [],  # Include actual feature, decision and enabled policy dependencies.
         "unused_selection_dimensions": [],
         "input_fields": [],
         "native_declarations": [],

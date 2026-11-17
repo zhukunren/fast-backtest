@@ -95,6 +95,8 @@ def apply_cross_section(
     plan=None,
     parallel_executor=None,
     parallel_workers: int = 1,
+    node_cache=None,
+    node_cache_identity=None,
 ) -> dict:
     parsed = parse_cross_section_specs(specs)
     if not parsed:
@@ -111,7 +113,12 @@ def apply_cross_section(
         raise DataValidationError(f"cross-section outputs overwrite existing columns: {conflicts}")
     base = BaseColumnStore.borrowed(RowSpace.from_panel(panel), ((ref, available[name]) for name, ref in raw.items()))
     result = compiled.execute(
-        base, requested_outputs=outputs, parallel_executor=parallel_executor, parallel_workers=parallel_workers
+        base,
+        requested_outputs=outputs,
+        parallel_executor=parallel_executor,
+        parallel_workers=parallel_workers,
+        node_cache=node_cache,
+        node_cache_identity=node_cache_identity,
     )
     refs = {node.output.name: node.output for node in compiled.nodes}
     refs.update({ref.name: ref for ref in compiled.aliases})

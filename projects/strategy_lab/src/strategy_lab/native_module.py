@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import copy
 import math
+import weakref
 from pathlib import Path
 from types import MappingProxyType
 
 from .identity import canonical, digest, json_value
 from .native_identity import FunctionShapes, native_contract_shape
+from .parameters import active_variants, normalize_grid
 from .program import _decode, _permuted, load_source_owner
 
-NATIVE_PROGRAM_SCHEMA = "native-module-program-v1"
+LEGACY_PROGRAM_SCHEMA = "native-module-program-v1"
+NATIVE_PROGRAM_SCHEMA = "native-module-program-v2"
 COUNT_UNIT = "source_backed_native_assemblies"
 
 
@@ -20,10 +23,14 @@ class SelectionRejected(ValueError):
 
 
 class NativeModuleProgram:
-    def __init__(self, path, *, compile_cache=True):
+    def __init__(self, path, *, compile_cache=True, protocol=NATIVE_PROGRAM_SCHEMA):
         from strategies.api import LoadedStrategyDescriptor, StrategyCompilationContext
 
         self.path = Path(path).resolve()
+        if protocol not in {LEGACY_PROGRAM_SCHEMA, NATIVE_PROGRAM_SCHEMA}:
+            raise ValueError("unknown native program identity protocol")
+        self.protocol = protocol
+        self._live_instances = weakref.WeakValueDictionary()
         self.module, self.source_bytes, self.source_text, self.source_sha256 = load_source_owner(self.path)
         self.spec = copy.deepcopy(getattr(self.module, "MODULE_SPEC", None))
         if (
@@ -61,7 +68,12 @@ class NativeModuleProgram:
         self.defaults = {
             name: value for name, value in default.parameters.items() if name != "module_selection_identity"
         }
-        self.identity = digest({"schema": NATIVE_PROGRAM_SCHEMA, "source": self.source_sha256, "spec": self.spec})
+        self.metadata = copy.deepcopy(default.strategy.STRATEGY_META)
+        self.metadata.get("strategy_parameter_specs", {}).pop("module_selection_identity", None)
+        self.metadata["runtime_parameters"] = dict(self.defaults)
+        if protocol != LEGACY_PROGRAM_SCHEMA:
+            self.grid = normalize_grid(self.metadata, self.grid)
+        self.identity = digest({"schema": protocol, "source": self.source_sha256, "spec": self.spec})
 
     @staticmethod
     def _domains(value, *, scalars):
@@ -84,12 +96,45 @@ class NativeModuleProgram:
         return copy.deepcopy(_decode(index, self.choice_names, self.choices))
 
     def parameter_options(self, selection, seed):
+        if self.protocol != LEGACY_PROGRAM_SCHEMA:
+            yield from active_variants(
+                self.grid,
+                self.defaults,
+                self.active_parameters(selection),
+                key=f"{seed}:native_parameters:{canonical(selection)}",
+            )
+            return
         for index in range(self.parameter_capacity):
             permuted = _permuted(index, self.parameter_capacity, f"{seed}:native_parameters:{canonical(selection)}")
             yield copy.deepcopy(_decode(permuted, self.parameter_names, self.grid))
 
+    def active_parameters(self, selection, parameters=None):
+        description = self.module.describe_selection(
+            copy.deepcopy(selection), MappingProxyType(dict(self.defaults if parameters is None else parameters))
+        )
+        names = description.get("active_parameters") if isinstance(description, dict) else None
+        if not isinstance(names, list) or any(not isinstance(name, str) for name in names):
+            raise ValueError("describe_selection must declare active_parameters for native v3 catalogs")
+        if len(set(names)) != len(names) or set(names) - set(self.defaults):
+            raise ValueError(
+                "active_parameters must be unique declared parameters, including enabled policy parameters"
+            )
+        return tuple(sorted(names, key=str.casefold))
+
+    def feature_group(self, payload):
+        """Scheduling derives from the actual compiled graph, never prototype id."""
+        from core.research_identity import stable_hash
+        from quant_runtime.features.graph import node_to_dict
+
+        compiled = self.compile(payload["selection"], payload["values"])
+        plan = compiled["descriptor"].plan.shared_plan.feature_plan
+        nodes = getattr(plan, "nodes", None)
+        if nodes is None:
+            return digest({"uncached_native": compiled["candidate_id"]})
+        return stable_hash({"source": self.source_sha256, "feature_nodes": [node_to_dict(node) for node in nodes]})
+
     def compile(self, selection, overrides):
-        from strategies.api import LoadedStrategyDescriptor
+        from strategies.api import LoadedStrategyDescriptor, resolve_declared_parameters
 
         if set(selection) != set(self.choices) or any(
             canonical(value) not in self.choice_keys[name] for name, value in selection.items()
@@ -97,6 +142,14 @@ class NativeModuleProgram:
             raise ValueError("selection does not match native module domains")
         if set(overrides) - set(self.defaults) - set(self.grid) or "module_selection_identity" in overrides:
             raise ValueError("unknown or reserved parameter overrides")
+        if self.protocol != LEGACY_PROGRAM_SCHEMA:
+            resolved = dict(
+                resolve_declared_parameters({**self.metadata, "runtime_parameters": {**self.defaults, **overrides}})
+            )
+            active = self.active_parameters(selection)
+            if any(resolved[name] != self.defaults[name] for name in set(resolved) - set(active)):
+                raise ValueError("inactive parameters cannot vary in native v3 candidates")
+            overrides = resolved
         accepted = self.module.accept_selection(
             copy.deepcopy(selection), MappingProxyType({**self.defaults, **overrides})
         )
@@ -106,12 +159,20 @@ class NativeModuleProgram:
             raise SelectionRejected("module rejected static selection/parameter compatibility")
         # Factory, metadata or compiler failures are errors, not candidates to silently skip.
         strategy = self.module.build_strategy(copy.deepcopy(selection), copy.deepcopy(overrides))
+        if id(strategy) in self._live_instances:
+            raise ValueError("native factory reused a live strategy instance; each candidate requires a new instance")
+        self._live_instances[id(strategy)] = strategy
         descriptor = LoadedStrategyDescriptor.build(
             module_path=self.owner, strategy=strategy, module=self.module, compilation_context=self.compilation_context
         )
         parameters = {
             name: value for name, value in descriptor.parameters.items() if name != "module_selection_identity"
         }
+        if self.protocol != LEGACY_PROGRAM_SCHEMA:
+            if canonical(parameters) != canonical(overrides):
+                raise ValueError("native factory changed resolved parameter values")
+            if self.active_parameters(selection, parameters) != active:
+                raise ValueError("active parameter dependencies must be fixed by assembly selection")
         description = json_value(self.module.describe_selection(copy.deepcopy(selection), MappingProxyType(parameters)))
         if (
             not isinstance(description, dict)
@@ -125,10 +186,10 @@ class NativeModuleProgram:
             "assembly": self.functions.bind(description["assembly"], tuple(parameters)),
             "native": native_contract_shape(descriptor),
         }
-        assembly_id = digest({"schema": NATIVE_PROGRAM_SCHEMA, "source": self.source_sha256, "structure": structure})
+        assembly_id = digest({"schema": self.protocol, "source": self.source_sha256, "structure": structure})
         candidate_id = digest(
             {
-                "schema": NATIVE_PROGRAM_SCHEMA,
+                "schema": self.protocol,
                 "source": self.source_sha256,
                 "assembly": assembly_id,
                 "parameters": parameters,

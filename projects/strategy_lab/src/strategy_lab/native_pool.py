@@ -6,6 +6,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import time
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 
@@ -16,7 +17,7 @@ from .native_module import NativeModuleProgram, SelectionRejected
 _PROGRAM = None
 
 
-def _initialize(source, source_hash, expected_runtime):
+def _initialize(source, source_hash, expected_runtime, protocol):
     global _PROGRAM
     for name in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMBA_NUM_THREADS"):
         os.environ[name] = "1"
@@ -24,28 +25,37 @@ def _initialize(source, source_hash, expected_runtime):
     # runtime_identity binds semantic numeric settings, not these worker limits.
     if runtime_identity() != expected_runtime:
         raise ValueError("native compilation worker runtime differs from frozen parent")
-    _PROGRAM = NativeModuleProgram(source)
+    _PROGRAM = NativeModuleProgram(source, protocol=protocol)
     if _PROGRAM.source_sha256 != source_hash:
         raise ValueError("native compilation worker source differs from frozen parent")
 
 
-def compile_proposal(program, cursor, seed):
+def compile_proposal(program, cursor, seed, variants=1):
+    started = time.perf_counter()
     selection = program.selection(cursor, seed)
     rejected = []
-    candidate = None
+    candidates = []
+    seen = set()
     for parameter_index, parameters in enumerate(program.parameter_options(selection, seed)):
         try:
             candidate = program.compile(selection, parameters)
             candidate.pop("descriptor")
-            break
+            if candidate["candidate_id"] in seen:
+                continue
+            if candidates and candidate["assembly_id"] != candidates[0]["assembly_id"]:
+                raise ValueError("parameter variants changed the assembly structure; use explicit selection choices")
+            seen.add(candidate["candidate_id"])
+            candidates.append(candidate)
+            if len(candidates) == variants:
+                break
         except SelectionRejected as error:
             rejected.append((parameter_index, str(error)))
-    return cursor, candidate, rejected
+    return cursor, candidates, rejected, time.perf_counter() - started
 
 
 def _compile_batch(request):
-    start, stop, seed = request
-    return [compile_proposal(_PROGRAM, cursor, seed) for cursor in range(start, stop)]
+    start, stop, seed, variants = request
+    return [compile_proposal(_PROGRAM, cursor, seed, variants) for cursor in range(start, stop)]
 
 
 def audit_candidate(program, row):
@@ -75,7 +85,7 @@ class NativeCompilationPool:
                 max_workers=workers,
                 mp_context=multiprocessing.get_context("spawn"),
                 initializer=_initialize,
-                initargs=(str(program.path), program.source_sha256, runtime),
+                initargs=(str(program.path), program.source_sha256, runtime, program.protocol),
             )
 
     def __enter__(self):
@@ -85,13 +95,14 @@ class NativeCompilationPool:
         if self.executor is not None:
             self.executor.shutdown(wait=True, cancel_futures=True)
 
-    def proposals(self, start, stop, seed):
+    def proposals(self, start, stop, seed, variants=1):
         if self.executor is None:
             for cursor in range(start, stop):
-                yield compile_proposal(self.program, cursor, seed)
+                yield compile_proposal(self.program, cursor, seed, variants)
             return
         requests = (
-            (position, min(position + self.batch_size, stop), seed) for position in range(start, stop, self.batch_size)
+            (position, min(position + self.batch_size, stop), seed, variants)
+            for position in range(start, stop, self.batch_size)
         )
         pending = deque()
         exhausted = False

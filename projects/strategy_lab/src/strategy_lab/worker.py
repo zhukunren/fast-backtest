@@ -59,12 +59,20 @@ def main() -> int:
             with contextlib.redirect_stdout(quiet):
                 from .engine import EngineSession
                 from .identity import digest
+                from .native_module import NativeModuleProgram
                 from .program import BatchProgram
                 from .runtime_guard import RuntimeGuard
 
                 runtime_guard = RuntimeGuard.verify_worker(setup["runtime_snapshot"])
                 runtime_id = digest(runtime_guard.snapshot["identity"])
-                program = BatchProgram(Path(setup["source"]))
+                author_protocol = setup.get("author_protocol", "batch")
+                if author_protocol not in {"batch", "native"}:
+                    raise ValueError("unknown worker author protocol")
+                program = (
+                    BatchProgram(Path(setup["source"]))
+                    if author_protocol == "batch"
+                    else NativeModuleProgram(Path(setup["source"]), protocol=setup["program_protocol"])
+                )
                 if program.source_sha256 != setup["source_sha256"]:
                     raise ValueError("worker source differs from the frozen batch")
                 session = EngineSession(
@@ -74,6 +82,7 @@ def main() -> int:
                     feature_cache_bytes=setup["feature_cache_bytes"],
                     raw_cache_bytes=setup["raw_cache_bytes"],
                     use_raw_cache=setup["use_raw_cache"],
+                    export_observations=setup.get("export_observations", False),
                 )
                 if digest(session.inputs_identity) != digest(setup["input_identity"]):
                     raise ValueError("worker market input identity differs from the frozen run")
