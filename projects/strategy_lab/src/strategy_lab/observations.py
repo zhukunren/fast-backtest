@@ -62,7 +62,7 @@ class ObservationResourceLimit(ValueError):
     pass
 
 
-def read_observations(db, reference, *, start=None, end=None, max_rows=None):
+def read_observations(db, reference, *, start=None, end=None, max_rows=None, validate_only=False):
     from backtest.result.observations import OBSERVATION_SCHEMA
 
     row = db.execute(
@@ -94,10 +94,12 @@ def read_observations(db, reference, *, start=None, end=None, max_rows=None):
             content.update(raw)
             chunk = json.loads(raw)
             count += len(chunk)
-            output.extend(
-                item for item in chunk if (start is None or item[0] >= start) and (end is None or item[0] <= end)
-            )
+            if not validate_only:
+                output.extend(
+                    item for item in chunk if (start is None or item[0] >= start) and (end is None or item[0] <= end)
+                )
         if content.hexdigest() != metadata[kind + "_digest"] or count != metadata[kind + "_count"]:
             raise ValueError("account observation content digest/count differs")
-        result[kind] = output
+        if not validate_only:
+            result[kind] = output
     return result

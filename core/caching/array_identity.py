@@ -13,6 +13,8 @@ from collections.abc import Mapping
 
 import numpy as np
 
+_IMMUTABLE_SCALAR_TYPES = frozenset((type(None), str, bytes, bool, int, float))
+
 
 class InputFingerprintUnavailable(TypeError):
     """A Python object has no safe immutable scalar-content contract."""
@@ -20,25 +22,50 @@ class InputFingerprintUnavailable(TypeError):
 
 def _object_content(array, result):
     amount = 0
+    encoded, encoded_bytes = {}, 0
+    buffered = bytearray()
     for item in array.flat:
         kind = type(item)
-        if kind is type(None):
-            payload = b"none"
-        elif kind is str:
-            payload = b"str:" + item.encode("utf-8")
-        elif kind is bytes:
-            payload = b"bytes:" + item
-        elif kind is bool:
-            payload = b"bool:1" if item else b"bool:0"
-        elif kind is int:
-            payload = b"int:" + str(item).encode("ascii")
-        elif kind is float:
-            payload = b"float:" + struct.pack("!d", item)
-        else:
+        if kind not in _IMMUTABLE_SCALAR_TYPES:
             raise InputFingerprintUnavailable(f"unsupported object scalar: {kind.__module__}.{kind.__name__}")
-        result.update(struct.pack("!Q", len(payload)))
-        result.update(payload)
-        amount += len(payload) + 8
+        # Python equates +/-0 and bool/int/float values. Cache encoded immutable
+        # scalars by exact type and float bits, preserving the original stream.
+        key = (kind, struct.pack("!d", item) if kind is float else item)
+        entry = encoded.get(key)
+        if entry is None:
+            if kind is type(None):
+                payload = b"none"
+            elif kind is str:
+                payload = b"str:" + item.encode("utf-8")
+            elif kind is bytes:
+                payload = b"bytes:" + item
+            elif kind is bool:
+                payload = b"bool:1" if item else b"bool:0"
+            elif kind is int:
+                try:
+                    payload = b"int:" + str(item).encode("ascii")
+                except ValueError as exc:
+                    raise InputFingerprintUnavailable("integer scalar encoding unavailable") from exc
+            else:
+                payload = b"float:" + key[1]
+            entry = struct.pack("!Q", len(payload)) + payload
+            if len(entry) <= 65536:
+                if len(encoded) >= 4096 or encoded_bytes + len(entry) > 1024**2:
+                    encoded.clear()
+                    encoded_bytes = 0
+                encoded[key] = entry
+                encoded_bytes += len(entry)
+        if len(entry) > 65536:
+            result.update(buffered)
+            buffered.clear()
+            result.update(entry)
+        else:
+            buffered.extend(entry)
+            if len(buffered) >= 65536:
+                result.update(buffered)
+                buffered.clear()
+        amount += len(entry)
+    result.update(buffered)
     return amount
 
 
@@ -78,10 +105,13 @@ class ArrayFingerprintMemo:
 
     def fingerprint(self, arrays: Mapping[str, object]) -> str:
         with self._lock:
-            return self._fingerprint(arrays)
+            started = time.perf_counter()
+            try:
+                return self._fingerprint(arrays)
+            finally:
+                self.seconds += time.perf_counter() - started
 
     def _fingerprint(self, arrays):
-        started = time.perf_counter()
         output = hashlib.sha256()
         for name in sorted(arrays, key=str.casefold):
             array = np.asarray(arrays[name])
@@ -110,7 +140,6 @@ class ArrayFingerprintMemo:
                         self._entries.popitem(last=False)
             output.update(json.dumps(name, ensure_ascii=False).encode())
             output.update(bytes.fromhex(value))
-        self.seconds += time.perf_counter() - started
         return output.hexdigest()
 
     def clear(self):

@@ -1,4 +1,6 @@
-# Codex 自包含可组合模块方案
+# 原生可组合模块：实现与历史设计
+
+当前作者入口为 [原生作者指南](../../docs/native_authoring.md)；本目录保留设计背景、参考源码与旧链接。
 
 状态：原生模块生成、逐实例编译审计及公共 signal panel + curve 账户执行已接入。
 新 native v3、多参数、旧 v2 兼容、证据导出和相似性筛选见 [候选执行合同](../../docs/candidate_execution.md)。
@@ -13,7 +15,7 @@ Codex 在一份 Python 模块中编写自定义特征、指标、条件、评分
 
 本目录提供原生模块作者材料。`generate-module` 消费 `MODULE_SPEC`，
 `audit-module` 从冻结源码逐条重建并重新编译。
-`check/generate` 继续拥有 BATCH_SPEC 作者入口；完成的两类冻结库共用 `run/resume/replay`。
+`check/contract` 按 BATCH_SPEC 或 MODULE_SPEC 实际分派；`generate` 和 `generate-module` 保留不同生成语义，冻结库共用 `run/resume/replay`。
 `authoring_status="ready"` 表示作者已完成源码、允许送入装配检查；容量目标、编译与运行检查的实际结果另行记录，
 该标志不代表策略研究有效。
 

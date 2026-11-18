@@ -137,8 +137,14 @@ def parser():
             help="Persist chunked daily net returns and available actual fill events for independent screening.",
         )
     p = commands.add_parser("report")
-    p.add_argument("--run", type=Path, required=True)
+    report_input = p.add_mutually_exclusive_group(required=True)
+    report_input.add_argument("--run", type=Path)
+    report_input.add_argument("--verify-receipt", type=Path)
     p.add_argument("--csv", type=Path)
+    p.add_argument("--receipt", type=Path)
+    p.add_argument("--artifact-root", type=Path)
+    p.add_argument("--receipt-extra", type=Path, action="append", default=[])
+    p.add_argument("--bundle", type=Path)
     p = commands.add_parser(
         "screen", help="Analyze actual account observations and write an independent, reproducible selection."
     )
@@ -213,10 +219,10 @@ def main(argv=None) -> int:
             result = check_program(args.source, profile=args.profile, samples=args.samples)
         elif args.command == "contract":
             from .engine import capability_report, load_profile
-            from .program import BatchProgram
+            from .program import load_program
 
             cfg, _ = load_profile(args.profile, output_root=args.source.resolve().parent / "output" / "contract")
-            result = capability_report(BatchProgram(args.source), cfg)
+            result = capability_report(load_program(args.source), cfg)
         elif args.command == "generate-module":
             from .native_resources import supervise_native
 
@@ -306,9 +312,27 @@ def main(argv=None) -> int:
                 observation_row_budget=args.observation_row_budget,
             )
         else:
+            from .receipts import verify_receipt, write_receipt
             from .reporting import report_run
 
-            result = report_run(args.run, export_csv=args.csv)
+            if args.verify_receipt is not None:
+                if args.artifact_root is None or args.receipt or args.csv or args.bundle or args.receipt_extra:
+                    raise ValueError("verify-receipt requires artifact-root and cannot produce another export")
+                result = verify_receipt(args.verify_receipt, artifact_root=args.artifact_root)
+            else:
+                result = report_run(args.run, export_csv=args.csv)
+                if args.receipt is not None:
+                    if args.artifact_root is None:
+                        raise ValueError("receipt export requires an explicit artifact-root")
+                    result["receipt"] = write_receipt(
+                        args.run,
+                        args.receipt,
+                        artifact_root=args.artifact_root,
+                        extras=args.receipt_extra,
+                        bundle=args.bundle,
+                    )
+                elif args.bundle or args.receipt_extra:
+                    raise ValueError("bundle and receipt-extra require receipt")
         print(json.dumps(json_value(result), ensure_ascii=False, indent=2, allow_nan=False))
         if result.get("ok") is False or result.get("counts", {}).get("failed", 0):
             return 1

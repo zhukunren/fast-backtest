@@ -861,6 +861,12 @@ native v3 用 `generate-module --variants-per-assembly K` 分别统计装配与�
 [候选执行与筛选](projects/strategy_lab/docs/candidate_execution.md)。
 原生显式纯图可复用有完整依赖身份的特征与截面节点；`--raw-cache-mb` 单独配置行情注释预算，
 账户始终独立。合同及固定 1000 候选的实机命令见[原生缓存与测量](projects/strategy_lab/docs/native_cache.md)。
+三类作者来源共用 check/contract 预检；native 的当前作者指南位于
+[native_authoring.md](projects/strategy_lab/docs/native_authoring.md)。report 可显式导出及验证
+相对路径 receipt 和可搬移工件包，保留旧运行身份，命令见候选执行合同。
+候选在账户执行前比较两个完整交易日前缀。有效性通过的结果可进入收益排名和相似性计算。
+新回执核验完整任务范围与已声明的账户观察。续跑可调整 worker 数量和内存预算，
+并沿用 profile 绑定的数值执行配置。
 
 日线 CLI、Web 和因子各自拥有业务公式，共用数据、计算、执行和结果服务。
 程序化会话先应用配置覆盖，再构造 `SessionRequest.from_config(cfg, ...)`，交给

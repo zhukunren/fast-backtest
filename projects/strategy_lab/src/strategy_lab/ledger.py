@@ -1,11 +1,38 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sqlite3
 from pathlib import Path
 
-from .candidates import open_candidates
+from .candidates import CandidateSource, open_candidates
 from .identity import canonical, digest, write_json
+from .selection_source import SelectionSource
+
+TASK_SET = "task-set-v1"
+RUN_MANIFEST_SCHEMA = 3
+
+
+def expected_task_count(binding: dict) -> int:
+    if "selected_candidate_id" in binding:
+        count = 1
+    elif "selected_source" in binding:
+        count = binding["selected_source"]["count"]
+    elif "selected_candidates" in binding:
+        count = len(binding["selected_candidates"])
+    else:
+        count = binding["candidate_catalog"]["count"]
+    if type(count) is not int or count < 0:
+        raise ValueError("invalid run task selection count")
+    return count
+
+
+def hash_task(hasher, row) -> None:
+    hasher.update(canonical(tuple(row)).encode("utf-8") + b"\n")
+
+
+def task_set_record(count: int, hasher) -> dict:
+    return {"schema": TASK_SET, "count": count, "digest": hasher.hexdigest()}
 
 
 class RunLedger:
@@ -19,7 +46,7 @@ class RunLedger:
         resume: bool = False,
         candidate_manifest: dict | None = None,
         selected_candidate_id: str | None = None,
-        catalog_source=None,
+        catalog_source: CandidateSource | None = None,
         selected_candidates=None,
     ):
         catalog_source = catalog_source or open_candidates(Path(candidates).parent)
@@ -43,7 +70,12 @@ class RunLedger:
         if selected_candidate_id is not None:
             identity["selected_candidate_id"] = selected_candidate_id
         if selected_candidates is not None:
-            identity["selected_candidates"] = sorted(selected_candidates)
+            if isinstance(selected_candidates, SelectionSource):
+                identity["selected_source"] = selected_candidates.binding
+            else:
+                # Preserve the public in-memory selection API; new screening
+                # imports always use a digest-bound read-only snapshot.
+                identity["selected_candidates"] = sorted(selected_candidates)
         self.root = Path(root).resolve()
         self.path = self.root / "run.sqlite"
         if self.path.exists() and not resume:
@@ -77,48 +109,47 @@ class RunLedger:
             self.connection.execute("INSERT OR IGNORE INTO metadata VALUES ('identity',?)", (fingerprint,))
         initialized = self.connection.execute("SELECT value FROM metadata WHERE key='initialized'").fetchone()
         try:
-            with catalog_source.snapshot() as source:
-                if not initialized:
-                    with self.connection:
-                        self.connection.execute("DELETE FROM tasks")
-                        rows = catalog_source.records(
-                            source, candidate_id=selected_candidate_id, selected=selected_candidates
-                        )
-                        total = 0
-                        for record in rows:
-                            task_id = digest({"run": fingerprint, "candidate": record.candidate_id})
-                            self.connection.execute(
-                                "INSERT INTO tasks(task_id,seq,candidate_id,feature_group,parameters_json) VALUES (?,?,?,?,?)",
-                                (
-                                    task_id,
-                                    record.seq,
-                                    record.candidate_id,
-                                    record.feature_group,
-                                    canonical(record.payload),
-                                ),
-                            )
-                            total += 1
-                        if total != expected_count:
-                            raise ValueError("candidate count does not match completed generation manifest")
-                        self.connection.execute("INSERT INTO metadata VALUES ('initialized','1')")
-                else:
+            with catalog_source.snapshot() as source, self.connection:
+                if initialized:
                     existing = iter(
                         self.connection.execute(
-                            "SELECT seq,candidate_id,feature_group,parameters_json FROM tasks ORDER BY seq"
+                            "SELECT task_id,seq,candidate_id,feature_group,parameters_json FROM tasks ORDER BY seq"
                         )
                     )
-                    for record in catalog_source.records(
-                        source, candidate_id=selected_candidate_id, selected=selected_candidates
-                    ):
-                        row = next(existing, None)
-                        if (
-                            row is None
-                            or tuple(row[:3]) != (record.seq, record.candidate_id, record.feature_group)
-                            or canonical(json.loads(row[3])) != canonical(record.payload)
-                        ):
-                            raise ValueError("execution ledger task differs from the frozen candidate")
-                    if next(existing, None) is not None:
-                        raise ValueError("execution ledger contains an unknown candidate")
+                else:
+                    self.connection.execute("DELETE FROM tasks")
+                    existing = None
+                content = hashlib.sha256()
+                total = 0
+                for record in catalog_source.records(
+                    source, candidate_id=selected_candidate_id, selected=selected_candidates
+                ):
+                    row = (
+                        digest({"run": fingerprint, "candidate": record.candidate_id}),
+                        record.seq,
+                        record.candidate_id,
+                        record.feature_group,
+                        canonical(record.payload),
+                    )
+                    if existing is None:
+                        self.connection.execute(
+                            "INSERT INTO tasks(task_id,seq,candidate_id,feature_group,parameters_json) VALUES (?,?,?,?,?)",
+                            row,
+                        )
+                    elif tuple(next(existing, ())) != row:
+                        raise ValueError("execution ledger task differs from the frozen candidate")
+                    hash_task(content, row)
+                    total += 1
+                if existing is not None and next(existing, None) is not None:
+                    raise ValueError("execution ledger contains an unknown candidate")
+                if total != expected_count:
+                    raise ValueError("candidate count does not match completed generation manifest")
+                task_set = task_set_record(total, content)
+                stored_set = self.connection.execute("SELECT value FROM metadata WHERE key='task_set'").fetchone()
+                if stored_set and json.loads(stored_set[0]) != task_set:
+                    raise ValueError("execution ledger task set differs from the frozen candidates")
+                self.connection.execute("INSERT OR IGNORE INTO metadata VALUES ('task_set',?)", (canonical(task_set),))
+                self.connection.execute("INSERT OR IGNORE INTO metadata VALUES ('initialized','1')")
         except BaseException:
             self.close()
             raise
@@ -134,10 +165,11 @@ class RunLedger:
         write_json(
             self.root / "run_manifest.json",
             {
-                "schema_version": 2,
+                "schema_version": RUN_MANIFEST_SCHEMA,
                 "identity": fingerprint,
                 "binding": identity,
                 "candidate_directory": str(catalog_source.directory),
+                "task_set": task_set,
             },
         )
 

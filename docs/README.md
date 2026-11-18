@@ -36,7 +36,7 @@ python -m web
 - [六引擎装配扩展收尾记录](validation/ENGINE_COMPOSITION_CLOSEOUT_2026-11-17.md)：前端能力协议、提交后概览/结果卡/规则演示同步、测试合同修正、完整验收结果及 Windows 符号链接九项、四文件和完整作者门禁本地复验。
 - [架构图与调用图](architecture/DIAGRAMS.md)（`docs/architecture/DIAGRAMS.md`）。
 - [模块所有权](architecture/MODULE_OWNERSHIP.md)：各模块职责、消费者与公共入口；机器清单为 `config/module_inventory.json`。
-- [变更验证路由](CHANGE_RECIPES.md)（`docs/CHANGE_RECIPES.md`）：以 `config/change-impact.json` 和规划器输出为准。
+- [变更验证路由](CHANGE_RECIPES.md)（`docs/CHANGE_RECIPES.md`）：以 `config/change-impact.json` 和规划器输出为准；覆盖拆分后的 panel、执行与批量热路径及公共作者性能诊断。
 - [工具说明](../tools/README.md)（`tools/README.md`）与[工具索引](../tools/INDEX.md)：常用 CLI、真实内部调用与研究复算入口；一次性及无消费者工具按 Git 历史取回。
 - [架构目录](architecture/README.md)：当前事实、实施中的计划、未完成验收与长期证据合同。
 - [维护性债务登记](architecture/MAINTAINABILITY_DEBT_REGISTER.md)：现行红线、告警和重开规则。
@@ -64,6 +64,8 @@ python -m web
 - [Strategy Lab 批量研究子项目](../projects/strategy_lab/README.md)：仓库内复用的生成、校验、
   中性起点、完整能力简报、执行覆盖、常驻批测、特征组复用与恢复；[批量作者合同](../projects/strategy_lab/AUTHORING.md)
   和 [Codex 任务提示](../projects/strategy_lab/docs/codex_task_template.md) 是批量任务入口。
+  [批量账户有效性与回执](../projects/strategy_lab/docs/candidate_execution.md)
+  说明交易日前缀检查、任务范围校验、排名与筛选准入，以及可调整的续跑资源。
   审查修复后的绑定协议包括实际策略 preflight、本地参考输入冻结、worker 版本核对及 schema 2 候选摘要。
   [结构策略生成](../projects/strategy_lab/docs/composition.md) 支持按去重逻辑结构计数的类型化表达式组合、
   同源节点复用、单候选 replay，以及结构/信号/净值/成交输出分别统计。
@@ -76,6 +78,8 @@ python -m web
   按需日净收益证据、精确/LSH 选择及独立代表复跑。
   [原生缓存与测量](../projects/strategy_lab/docs/native_cache.md) 说明纯图/截面复用、实际输入身份、
   行情注释预算、增量计数和固定 1000 候选的实机复现。
+  [原生当前作者指南](../projects/strategy_lab/docs/native_authoring.md) 提供统一 check/contract 与完整生成路线；
+  候选合同同时说明有界编译传输、磁盘选择快照和 report 的可移植 receipt/工件包验证。
   提供 native 中性与 native-reference 千组参考 scaffold，作者指南明确原始容量、有效去重容量和目标耗尽的处理。
   native-million 提供百万接线参考；v2 原生库绑定候选、装配和拒绝内容，支持有界编译、内存准入与受检恢复。
 

@@ -7,17 +7,14 @@ import copy
 import json
 import logging
 import os
-import platform
-import sys
 import time
 import uuid
 from dataclasses import asdict, replace
 from pathlib import Path
 
-from .feature_cache import FeatureBank
-from .identity import digest, file_sha256, json_value, tree_identity
-
-BRIDGE_SCHEMA = 2
+from .identity import digest, file_sha256, json_value
+from .runtime_guard import BRIDGE_SCHEMA as BRIDGE_SCHEMA
+from .runtime_guard import runtime_identity as runtime_identity
 
 
 def bind_program_config(cfg, program):
@@ -57,7 +54,7 @@ def preflight_descriptor(descriptor, cfg=None, *, execution=None):
     )
 
 
-def load_profile(path: Path, *, output_root: Path, workers: int = 1, validate_adapter: bool = True):
+def load_profile(path: Path, *, output_root: Path, validate_adapter: bool = True):
     from config import apply_config_overrides, get_config
 
     path = Path(path).resolve()
@@ -101,8 +98,7 @@ def load_profile(path: Path, *, output_root: Path, workers: int = 1, validate_ad
             "performance.outer_workers": 1,
         }
     )
-    if workers > 1:
-        overrides["performance.kernel_threads"] = 1
+    overrides.setdefault("performance.kernel_threads", 1)
     cfg = apply_config_overrides(get_config(reload=True), overrides)
     compatible = str(cfg.run.run_mode) == "curve" and str(cfg.portfolio.engine) in {
         "legacy",
@@ -123,40 +119,6 @@ def load_profile(path: Path, *, output_root: Path, workers: int = 1, validate_ad
     if errors:
         raise ValueError("; ".join(errors))
     return cfg, {"LOCAL_DATA_DIR": str(data_directory)}
-
-
-def runtime_identity() -> dict:
-    import config
-
-    import strategy_lab
-
-    from .runtime_guard import FRAMEWORK_DIRECTORIES, runtime_packages
-
-    root = Path(config.__file__).resolve().parents[1]
-    package_root = Path(strategy_lab.__file__).resolve().parent
-    packages = runtime_packages()
-    return {
-        "bridge_schema": BRIDGE_SCHEMA,
-        "python": sys.version,
-        "platform": platform.platform(),
-        "numeric_environment": {
-            name: os.environ.get(name)
-            for name in (
-                "NUMBA_DISABLE_JIT",
-                "NUMBA_CPU_NAME",
-                "NUMBA_CPU_FEATURES",
-                "PANDAS_COPY_ON_WRITE",
-                "PYTHONHASHSEED",
-            )
-        },
-        "worker_numeric_threads": 1,
-        "packages": packages,
-        "framework_sources": tree_identity(
-            root,
-            FRAMEWORK_DIRECTORIES,
-        ),
-        "lab_sources": tree_identity(package_root.parent, (package_root.name,)),
-    }
 
 
 def input_identity(cfg):
@@ -305,6 +267,8 @@ def capability_report(program, cfg, *, execution=None) -> dict:
         "composition": composition,
         "input_evidence": "not_inspected; registry availability is not proof of physical inputs",
         "adapter": "panel_signal_curve",
+        "author_protocol": program.kind,
+        "count_unit": program.count_unit,
         "feature_reuse": "same source owner + complete pure dependencies"
         if program.feature_reuse
         else "explicit pure FeatureGraph and cross-section nodes only; opaque native hooks remain uncached",
@@ -345,14 +309,8 @@ class EngineSession:
         behavior_config.pop("paths", None)
         behavior_config.get("strategy", {}).pop("module", None)
         self.behavior_context = digest({"inputs": self.inputs_identity, "config": behavior_config})
-        self.features = FeatureBank(feature_cache_bytes) if self.adapter.feature_reuse else None
-        self.node_backend = None
-        if self.adapter.kind == "native" and feature_cache_bytes:
-            from core.caching.source_node_cache import SourceNodeCache
-
-            self.node_backend = SourceNodeCache(
-                feature_cache_bytes, owner=program.owner, source_sha256=program.source_sha256
-            )
+        caches = self.adapter.create_caches(feature_cache_bytes)
+        self.features, self.node_backend = caches.features, caches.nodes
         self.raw = (
             BatchPanelInputs(root / "market_inputs", cfg=cfg, max_bytes=max(1, raw_cache_bytes))
             if use_raw_cache
@@ -382,6 +340,9 @@ class EngineSession:
         from core.execution_policy import get_execution_policy
         from data.timing_readers import frozen_reference_inputs
 
+        from .feature_cache import FeatureBank
+        from .validity import PanelPrefixAudit, PrefixViolation
+
         input_guard_started = time.perf_counter()
         self.check_inputs()
         input_guard_sec = time.perf_counter() - input_guard_started
@@ -394,6 +355,14 @@ class EngineSession:
         nodes = self.node_backend.bind(descriptor) if self.node_backend is not None else None
         node_before = self.node_backend.stats() if self.node_backend is not None else None
         requirements = preflight_descriptor(descriptor, self.cfg, execution=self.execution)
+        probe_features = FeatureBank(0) if self.features is not None else None
+        audit = PanelPrefixAudit(
+            candidate_id=candidate["candidate_id"],
+            context=self.behavior_context,
+            descriptor_factory=lambda: self.adapter.build(
+                candidate, features=probe_features, context_identity=self.context_identity
+            ),
+        )
         with config_cache_scope(self.cfg), frozen_reference_inputs(self.inputs_identity["reference_files"]):
             prepared = prepare_backtest(
                 cfg=self.cfg,
@@ -407,14 +376,29 @@ class EngineSession:
                 requirements=requirements,
             )
             with self.raw.run_scope() if self.raw is not None else contextlib.nullcontext():
-                result = run_prepared_backtest(
-                    prepared,
-                    control=RunControl(),
-                    logger=self.logger,
-                    run_id=candidate.get("task_id", candidate["candidate_id"]),
-                    market_inputs=self.raw,
-                    execution_cache=nodes,
-                )
+                try:
+                    result = run_prepared_backtest(
+                        prepared,
+                        control=RunControl(),
+                        logger=self.logger,
+                        run_id=candidate.get("task_id", candidate["candidate_id"]),
+                        market_inputs=self.raw,
+                        execution_cache=nodes,
+                        panel_signal_check=audit,
+                    )
+                except PrefixViolation as exc:
+                    self.check_inputs()
+                    return {
+                        "candidate_id": candidate["candidate_id"],
+                        "worker_instance_id": self.instance_id,
+                        "status": "invalid",
+                        "error": str(exc),
+                        "duration_sec": time.perf_counter() - started,
+                        "metrics": None,
+                        "timings_sec": {"panel_prefix_audit": audit.seconds},
+                        "strategy_evidence": {"behavior_context": self.behavior_context},
+                        "validity": audit.evidence,
+                    }
         input_guard_started = time.perf_counter()
         self.check_inputs()
         input_guard_sec += time.perf_counter() - input_guard_started
@@ -435,6 +419,7 @@ class EngineSession:
                 **result.timings_sec,
                 "candidate_validation_compile": compile_sec,
                 "input_identity_guard": input_guard_sec,
+                "panel_prefix_audit": audit.seconds,
             },
             "provenance": asdict(result.provenance),
             "feature_cache": self.features.stats()
@@ -455,7 +440,7 @@ class EngineSession:
                 "feature_scope": descriptor.spec.feature_scope,
                 "scope": "configured requirements and observed framework timings; no independent-alpha certification",
             },
-            "validity_scope": "framework execution; formal research validation is not implied",
+            "validity": audit.evidence,
         }
         if self.raw is not None:
             summary["market_inputs_task_delta"] = {

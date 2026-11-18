@@ -2,6 +2,8 @@
 
 - [使用入口](../README.md)：安装、中性 scaffold、完整能力 brief、执行 coverage 和最小闭环。
 - [批量作者合同](../AUTHORING.md)：Codex 模板接口、参数、特征复用和金融边界。
+- [账户有效性与回执](candidate_execution.md#运行有效性与按需账户证据)：交易日前缀、结果排名准入、任务范围校验与续跑资源策略。
+- [原生当前作者指南](native_authoring.md)：统一预检、自由 Python 工厂、容量与活跃参数。
 - [自包含可组合模块](../proposals/native_module/README.md)：native 中性 scaffold、规模参考、装配与多参数生成、逐条编译审计及公共账户执行。
 - [冻结候选与独立筛选](candidate_execution.md)：公共接入、native v2/v3 兼容、活跃参数、日净收益证据、精确/LSH 筛选和代表复跑。
 - [原生缓存与测量](native_cache.md)：既有纯图/截面节点复用、完整依赖身份、行情注释预算、任务增量计数及固定 1000 候选实机复现。

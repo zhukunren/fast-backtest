@@ -135,6 +135,81 @@ def test_unknown_paths_fail_closed_to_local_full_gate() -> None:
     assert plan_payload(plan)["status"] == "unmapped"
 
 
+@pytest.mark.parametrize(
+    "path",
+    (
+        "core/panel_native.py",
+        "core/panel_contracts.py",
+        "core/panel_storage.py",
+        "core/panel_storage_validation.py",
+        "core/panel_views.py",
+        "backtest/constraints.py",
+        "backtest/decisions/contracts.py",
+        "backtest/engines/contracts.py",
+        "backtest/engines/registry.py",
+        "backtest/engines/decision_program_executor.py",
+        "backtest/engines/vectorized.py",
+        "backtest/engines/broker.py",
+        "backtest/engines/rebalance.py",
+        "backtest/engines/target_weight.py",
+        "backtest/ledger_contracts.py",
+        "backtest/portfolio_quotes.py",
+        "backtest/engine_batch.py",
+        "backtest/engine_batch_cache.py",
+        "backtest/engine_batch_support.py",
+        "backtest/engine_batch_parallel_support.py",
+        "backtest/engine_batch_parallel_common.py",
+        "data/market_data.py",
+        "data/market_data_frames.py",
+        "data/market_data_l2.py",
+        "tools/multi_strategy_backtest.py",
+        "tools/_support/strategy_batch_runner.py",
+        "tools/_support/strategy_batch_worker.py",
+        "tools/_support/strategy_batch_ledger.py",
+    ),
+)
+def test_panel_execution_and_batch_owners_keep_hotpath_validation_after_module_splits(path: str) -> None:
+    assert (MANIFEST_PATH.parent.parent / path).is_file(), f"update the routing regression for moved owner: {path}"
+    plan = build_plan([path])
+
+    assert not plan.unknown_paths
+    assert "hotpath_runtime" in plan.matched_rules[path]
+    assert {"offline_smoke", "perf", "hotpath", "topn"} <= set(plan.local_gates)
+    assert plan.requires_full_ci
+
+
+@pytest.mark.parametrize(
+    "path",
+    (
+        "strategies/templates/iterative_template.py",
+        "strategies/templates/native_feature_graph_template.py",
+        "strategies/authoring/scaffold.py",
+        "strategies/authoring/capabilities.py",
+        "strategies/api.py",
+        "strategies/static_check.py",
+        "tools/codex_strategy.py",
+        "tools/_support/strategy_batch_runner.py",
+    ),
+)
+def test_public_authoring_implementations_require_authoring_and_performance_validation(path: str) -> None:
+    assert (MANIFEST_PATH.parent.parent / path).is_file(), f"update the routing regression for moved owner: {path}"
+    plan = build_plan([path])
+
+    assert not plan.unknown_paths
+    assert "authoring_surface" in plan.matched_rules[path]
+    assert {"authoring", "perf"} <= set(plan.local_gates)
+    assert plan.requires_full_ci
+
+
+@pytest.mark.parametrize("path", ("strategy_library/generated/example.py", "web/strategy_library/example/strategy.py"))
+def test_generated_strategy_iteration_keeps_target_backtest_without_performance_smoke(path: str) -> None:
+    plan = build_plan([path])
+
+    assert "strategy_backtest" in plan.local_gates
+    assert {"authoring", "perf", "hotpath"}.isdisjoint(plan.local_gates)
+    assert plan.requires_full_ci
+
+
 def test_strategy_lab_is_mapped_to_its_regression_and_existing_financial_gates() -> None:
     path = "projects/strategy_lab/src/strategy_lab/engine.py"
     plan = build_plan([path])
@@ -202,7 +277,8 @@ def test_new_author_tool_gets_required_gates_from_its_single_registration(tool_r
     plan = build_plan(["tools/new_author.py"], manifest_path=manifest)
     assert plan.unknown_paths == ()
     assert "authoring_surface" in plan.matched_rules["tools/new_author.py"]
-    assert "authoring" in plan.local_gates and plan.requires_full_ci
+    assert {"authoring", "perf"} <= set(plan.local_gates)
+    assert plan.requires_full_ci
 
 
 def test_plan_payload_reports_change_surface_metrics() -> None:

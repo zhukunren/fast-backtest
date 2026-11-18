@@ -1,32 +1,14 @@
 from __future__ import annotations
 
-import hashlib
 import time
 import weakref
 from collections import OrderedDict
 from types import MappingProxyType
 
 import numpy as np
+from core.caching.array_identity import ArrayFingerprintMemo, InputFingerprintUnavailable, sealed_storage
 
-from .identity import canonical, digest
-
-
-def _sealed_storage(array: np.ndarray) -> bool:
-    current = array
-    while isinstance(current, np.ndarray):
-        if current.flags.writeable:
-            return False
-        if isinstance(current, np.memmap):
-            return current.mode == "r"
-        parent = current.base
-        if parent is None:
-            return True
-        if not isinstance(parent, np.ndarray):
-            return isinstance(parent, bytes) or (
-                isinstance(parent, memoryview) and parent.readonly and isinstance(parent.obj, bytes)
-            )
-        current = parent
-    return False
+from .identity import digest
 
 
 class FeatureBank:
@@ -46,6 +28,7 @@ class FeatureBank:
         self.max_entries = max_entries
         self._entries = OrderedDict()
         self._fingerprints = OrderedDict()
+        self._input_identity = ArrayFingerprintMemo(128)
         self.bytes = 0
         self.hits = 0
         self.misses = 0
@@ -55,8 +38,9 @@ class FeatureBank:
         self.identity_sec = 0.0
         self.identity_hits = 0
         self.identity_hashed_bytes = 0
+        self.identity_unavailable = 0
 
-    def _panel_key(self, panel) -> str:
+    def _panel_key(self, panel) -> str | None:
         started = time.perf_counter()
         arrays = [(name, np.asarray(panel.column(name))) for name in sorted(set(panel.column_names), key=str.casefold)]
         for name in ("stock_id_by_row", "date_id_by_row"):
@@ -67,7 +51,7 @@ class FeatureBank:
         if eligibility is not None:
             arrays.append(("__batch_eligibility__", np.asarray(eligibility)))
         signature = tuple((name, id(value), value.dtype.str, value.shape, value.strides) for name, value in arrays)
-        immutable = all(_sealed_storage(value) for _, value in arrays)
+        immutable = all(sealed_storage(value) for _, value in arrays)
         if immutable and signature in self._fingerprints:
             key, references = self._fingerprints[signature]
             if len(references) == len(arrays) and all(
@@ -78,22 +62,15 @@ class FeatureBank:
                 self.identity_sec += time.perf_counter() - started
                 return key
             self._fingerprints.pop(signature)
-        result = hashlib.sha256()
-        for name, value in arrays:
-            result.update(canonical({"name": name, "dtype": value.dtype.str, "shape": value.shape}).encode("utf-8"))
-            if value.dtype.hasobject or value.dtype.kind in "US":
-                import pandas as pd
-
-                hashed = pd.util.hash_pandas_object(pd.Series(value, copy=False), index=False, categorize=True)
-                raw = hashed.to_numpy()
-            else:
-                raw = np.ascontiguousarray(value)
-            # Hash sealed contiguous columns directly; do not allocate a full
-            # bytes copy of each large price/index column before every digest.
-            view = raw.view(np.uint8)
-            result.update(memoryview(view))
-            self.identity_hashed_bytes += int(view.nbytes)
-        key = result.hexdigest()
+        before = self._input_identity.hashed_bytes
+        try:
+            key = self._input_identity.fingerprint(dict(arrays))
+        except InputFingerprintUnavailable:
+            self.identity_unavailable += 1
+            self.identity_hashed_bytes += self._input_identity.hashed_bytes - before
+            self.identity_sec += time.perf_counter() - started
+            return None
+        self.identity_hashed_bytes += self._input_identity.hashed_bytes - before
         if immutable:
             # Weak references neither extend input leases nor hide raw arrays
             # outside the feature budget. Identity reuse also requires object
@@ -109,16 +86,21 @@ class FeatureBank:
 
         key = None
         if self.max_bytes:
-            key = digest(
-                {
-                    "schema": 1,
-                    "context": context_identity,
-                    "source": source_identity,
-                    "parameters": parameters,
-                    "panel": self._panel_key(panel),
-                }
+            panel_key = self._panel_key(panel)
+            key = (
+                digest(
+                    {
+                        "schema": 1,
+                        "context": context_identity,
+                        "source": source_identity,
+                        "parameters": parameters,
+                        "panel": panel_key,
+                    }
+                )
+                if panel_key is not None
+                else None
             )
-            if key in self._entries:
+            if key is not None and key in self._entries:
                 self.hits += 1
                 self._entries.move_to_end(key)
                 return FeatureBatch(columns=self._entries[key][0])
@@ -163,6 +145,7 @@ class FeatureBank:
             "identity_sec": self.identity_sec,
             "identity_hits": self.identity_hits,
             "identity_hashed_bytes": self.identity_hashed_bytes,
+            "identity_unavailable": self.identity_unavailable,
         }
 
     def get_node(self, *, context, source, panel_key, node, row_count, output_type, compute):
@@ -177,7 +160,7 @@ class FeatureBank:
                     "node": node,
                 }
             )
-            if self.max_bytes
+            if self.max_bytes and panel_key is not None
             else None
         )
         if key is not None and key in self._entries:
@@ -212,4 +195,5 @@ class FeatureBank:
     def clear(self) -> None:
         self._entries.clear()
         self._fingerprints.clear()
+        self._input_identity.clear()
         self.bytes = 0

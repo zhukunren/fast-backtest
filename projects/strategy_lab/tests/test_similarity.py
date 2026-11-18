@@ -18,7 +18,9 @@ from strategy_lab.generation import generate
 from strategy_lab.identity import file_sha256
 from strategy_lab.ledger import RunLedger
 from strategy_lab.observations import read_observations, save_observations
+from strategy_lab.reporting import report_run
 from strategy_lab.similarity import event_overlap, index_keys, read_selection, return_correlation, screen_run
+from strategy_lab.validity import PREFIX_AUDIT
 
 
 def curve(returns, *, dates=None, trades=5, events=None):
@@ -36,7 +38,7 @@ def curve(returns, *, dates=None, trades=5, events=None):
     )
 
 
-def make_run(tmp_path, series, *, trades=None, dates=None, missing=(), failed=()):
+def make_run(tmp_path, series, *, trades=None, dates=None, missing=(), failed=(), invalid=(), unchecked=()):
     source = tmp_path / "batch.py"
     scaffold("panel", source)
     batch = tmp_path / "batch"
@@ -57,9 +59,17 @@ def make_run(tmp_path, series, *, trades=None, dates=None, missing=(), failed=()
         index = index_by_id[task["candidate_id"]]
         result = {
             "candidate_id": task["candidate_id"],
-            "status": "failed" if index in failed else "completed",
+            "status": "failed" if index in failed else "invalid" if index in invalid else "completed",
             "strategy_evidence": {"behavior_context": "explicit_synthetic_oracle"},
         }
+        if index not in unchecked and index not in failed:
+            result["validity"] = {
+                "schema": PREFIX_AUDIT,
+                "candidate_id": task["candidate_id"],
+                "context": "explicit_synthetic_oracle",
+                "status": "failed" if index in invalid else "passed",
+                "prefixes": [{"through": "2025-01-02", "rows": 1}, {"through": "2025-01-03", "rows": 2}],
+            }
         if index not in missing and index not in failed:
             actual_dates = dates[index] if dates else pd.bdate_range("2025-01-02", periods=len(series[index]))
             events = [
@@ -67,6 +77,7 @@ def make_run(tmp_path, series, *, trades=None, dates=None, missing=(), failed=()
                 for i in range(min(trades[index] if trades else 5, len(actual_dates)))
             ]
             payload = curve(series[index], dates=actual_dates, trades=trades[index] if trades else 5, events=events)
+            result["metrics"] = {"final_net_value": payload.metrics.final_net_value}
             result["observations"] = save_observations(
                 run,
                 payload,
@@ -77,6 +88,25 @@ def make_run(tmp_path, series, *, trades=None, dates=None, missing=(), failed=()
         ledger.complete(task, result)
     ledger.close()
     return run, batch, ids
+
+
+def test_invalid_and_unknown_results_cannot_rank_or_screen_other_candidates(tmp_path):
+    values = np.tile([0.01, -0.005], 20)
+    run, batch, ids = make_run(tmp_path, [values, values * 2, values * 3], invalid=(1,), unchecked=(2,))
+    report = report_run(run, export_csv=tmp_path / "summary.csv")
+    assert report["best_final_net_value"]["candidate_id"] == ids[0]
+    assert report["validity_counts"] == {"failed": 1, "passed": 1, "unknown": 1}
+    summary = pd.read_csv(tmp_path / "summary.csv").set_index("candidate_id")
+    assert pd.isna(summary.loc[ids[1], "final_net_value"]) and pd.isna(summary.loc[ids[2], "final_net_value"])
+
+    selection = screen_run(run, tmp_path / "selected", enabled=True)
+    assert selection["stats"]["exact_comparisons"] == 0
+    assert selection["stats"]["observed_exact_duplicates"] == 0
+    with read_selection(tmp_path / "selected", open_candidates(batch))[0] as retained:
+        assert set(retained) == {ids[0], ids[2]}
+    selected_rows = {item[0]: item[3] for item in rows(tmp_path / "selected")}
+    assert selected_rows[ids[1]]["screen_type"] == "invalid_result"
+    assert selected_rows[ids[2]]["flags"] == ["validity_unknown"]
 
 
 def rows(directory):

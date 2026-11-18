@@ -6,6 +6,7 @@ import json
 import os
 import subprocess
 import sys
+import tempfile
 import time
 import uuid
 from pathlib import Path
@@ -157,7 +158,10 @@ def supervise_native(
         raise ValueError("native workers must be between 1 and 64")
     output = Path(output).resolve()
     controller = output.parent / ".native-control" / output.name
-    with output_run_lock(controller, purpose="native_compile_controller"):
+    with (
+        output_run_lock(controller, purpose="native_compile_controller"),
+        tempfile.TemporaryDirectory(prefix="compile-spool-", dir=controller) as scratch,
+    ):
         attempt = uuid.uuid4().hex
         snapshot = memory_snapshot(os.getpid())
         headroom = min(
@@ -212,6 +216,7 @@ def supervise_native(
             "workers": admitted,
             "memory_budget_mb": memory_budget_mb,
             "min_free_memory_mb": min_free_memory_mb,
+            "compile_scratch": scratch,
         }
         request_path, result_path = controller / f"{attempt}.request.json", controller / f"{attempt}.result.json"
         write_json(request_path, request)

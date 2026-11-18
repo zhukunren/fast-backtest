@@ -21,7 +21,7 @@ PROJECT = Path(__file__).resolve().parents[1]
 def fixed_runtime(monkeypatch):
     # Runtime drift is tested explicitly below; production/CLI measurements use
     # the complete framework/package identity rather than this test fixture.
-    monkeypatch.setattr("strategy_lab.native_generation.runtime_identity", lambda: {"test_runtime": 1})
+    monkeypatch.setattr("strategy_lab.runtime_guard.runtime_identity", lambda: {"test_runtime": 1})
 
 
 def authored(tmp_path, *, reference=False):
@@ -145,7 +145,7 @@ def test_native_draft_nonfinite_domains_and_runtime_drift_fail_closed(tmp_path, 
         NativeModuleProgram(PROJECT / "proposals/native_module/module_template.py")
     source = authored(tmp_path)
     generate_native(source, tmp_path / "batch", count=2)
-    monkeypatch.setattr("strategy_lab.native_generation.runtime_identity", lambda: {"test_runtime": 2})
+    monkeypatch.setattr("strategy_lab.runtime_guard.runtime_identity", lambda: {"test_runtime": 2})
     with pytest.raises(ValueError, match="runtime"):
         audit_native(tmp_path / "batch")
     with pytest.raises(ValueError, match="changed"):

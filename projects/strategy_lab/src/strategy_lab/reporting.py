@@ -7,6 +7,7 @@ from collections import Counter
 from pathlib import Path
 
 from .behavior import Diversity
+from .validity import validity_status
 
 
 def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
@@ -23,6 +24,7 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
         node_counters = Counter()
         raw_counters = Counter()
         workers = set()
+        validity_counts = Counter()
         observation_rows = 0
         if export_csv is not None:
             target = Path(export_csv).resolve()
@@ -36,6 +38,7 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
                     "task_id",
                     "candidate_id",
                     "status",
+                    "validity_status",
                     "duration_sec",
                     "final_net_value",
                     "max_drawdown",
@@ -51,6 +54,8 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
             "SELECT task_id,candidate_id,result_json FROM tasks WHERE result_json IS NOT NULL ORDER BY seq"
         ):
             payload = json.loads(encoded)
+            validity = validity_status(payload, candidate_id)
+            validity_counts[validity] += 1
             observation_rows += bool(payload.get("observations"))
             for name, value in payload.get("timings_sec", {}).items():
                 if name == "batch_shared_feature_node_count" or (
@@ -76,7 +81,7 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
                 evidence = {}
             if payload.get("status") in {"completed", "no_signal"}:
                 diversity.add(evidence)
-            value = metrics.get("final_net_value")
+            value = metrics.get("final_net_value") if validity == "passed" else None
             if payload.get("status") == "completed" and value is not None:
                 best = result["best_final_net_value"]
                 if best is None or value > best["value"]:
@@ -87,9 +92,10 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
                         "task_id": task_id,
                         "candidate_id": candidate_id,
                         "status": payload.get("status"),
+                        "validity_status": validity,
                         "duration_sec": payload.get("duration_sec"),
                         "final_net_value": value,
-                        "max_drawdown": metrics.get("max_drawdown"),
+                        "max_drawdown": metrics.get("max_drawdown") if validity == "passed" else None,
                         "error": payload.get("error"),
                         **{
                             key: evidence.get(key)
@@ -100,6 +106,7 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
         if export_csv is not None:
             result["summary_csv"] = str(Path(export_csv).resolve())
         result["scope"] = "execution results; no profitability certification or promotion"
+        result["validity_counts"] = dict(sorted(validity_counts.items()))
         result["diversity"] = diversity.report()
         result["timing_totals_sec"] = dict(sorted(timings.items()))
         result["diagnostic_totals"] = dict(sorted(diagnostics.items()))

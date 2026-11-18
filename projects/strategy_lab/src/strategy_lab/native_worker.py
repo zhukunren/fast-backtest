@@ -23,6 +23,7 @@ def main():
     request = json.loads(args.request.read_text(encoding="utf-8"))
     try:
         options = {name: request[name] for name in ("workers", "memory_budget_mb", "min_free_memory_mb")}
+        options["compile_scratch"] = request.get("compile_scratch")
         if request["operation"] == "generate":
             result = generate_native(
                 request["source"],

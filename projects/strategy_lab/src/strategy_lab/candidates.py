@@ -8,11 +8,15 @@ from __future__ import annotations
 
 import json
 import sqlite3
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
+from typing import ContextManager, Protocol
 
-from .identity import canonical
+from .execution_adapters import BatchExecutionAdapter as BatchExecutionAdapter
+from .execution_adapters import NativeExecutionAdapter as NativeExecutionAdapter
+from .execution_adapters import execution_adapter
 
 
 @dataclass(frozen=True)
@@ -24,89 +28,15 @@ class CandidateRecord:
     parent_id: str | None
 
 
-class BatchExecutionAdapter:
-    kind = "batch"
-    feature_reuse = True
+class CandidateSource(Protocol):
+    directory: Path
+    manifest: dict
+    binding: dict
 
-    def __init__(self, program):
-        self.program = program
-        self.path, self.source_sha256, self.module = program.path, program.source_sha256, program.module
-        self.metadata, self.spec = program.metadata, program.spec
-
-    def build(self, candidate, *, features, context_identity):
-        from strategies.api import LoadedStrategyDescriptor
-
-        payload = candidate["parameters"]
-        if self.program.candidate_id(payload) != candidate["candidate_id"]:
-            raise ValueError("candidate identity does not match its parameter payload")
-        if not self.program.accepts(payload):
-            raise ValueError("frozen candidate no longer satisfies parameter constraints")
-        strategy = self.program.make_strategy(payload)
-        strategy.bind_feature_bank(features, context_identity=context_identity)
-        return LoadedStrategyDescriptor.build(module_path=str(self.path), strategy=strategy, module=self.module)
-
-    def evidence(self, payload):
-        return {
-            "source_owner": self.source_sha256,
-            "formula_shape_id": self.program.formula_shape_id,
-            "logic_id": self.program.logic_id(payload),
-            "count_unit": self.program.count_unit,
-        }
-
-
-class NativeExecutionAdapter:
-    kind = "native"
-    # Compilation reuse is deliberately separate from market feature reuse.
-    feature_reuse = False
-
-    def __init__(self, program):
-        self.program = program
-        self.path, self.source_sha256, self.module = program.path, program.source_sha256, program.module
-        self.metadata, self.spec = program.metadata, program.spec
-
-    def build(self, candidate, *, features, context_identity):
-        payload = candidate["parameters"]
-        if not isinstance(payload, dict) or set(payload) != {
-            "selection",
-            "values",
-            "assembly_id",
-            "contract_hash",
-            "plan_hash",
-        }:
-            raise ValueError("native candidate requires selection, values and full compiled identity")
-        compiled = self.program.compile(payload["selection"], payload["values"])
-        for name in ("assembly_id", "contract_hash", "plan_hash"):
-            if compiled[name] != payload[name]:
-                raise ValueError(f"native candidate {name} differs on reconstruction")
-        if compiled["candidate_id"] != candidate["candidate_id"] or canonical(compiled["parameters"]) != canonical(
-            payload["values"]
-        ):
-            raise ValueError("native candidate identity/parameters differ on reconstruction")
-        return compiled["descriptor"]
-
-    def evidence(self, payload):
-        from .native_module import COUNT_UNIT
-
-        return {
-            "source_owner": self.source_sha256,
-            "formula_shape_id": self.program.identity,
-            "logic_id": payload["assembly_id"],
-            "assembly_id": payload["assembly_id"],
-            "count_unit": COUNT_UNIT,
-        }
-
-
-def execution_adapter(program):
-    from .native_module import NativeModuleProgram
-    from .program import BatchProgram
-
-    if isinstance(program, (BatchExecutionAdapter, NativeExecutionAdapter)):
-        return program
-    if isinstance(program, BatchProgram):
-        return BatchExecutionAdapter(program)
-    if isinstance(program, NativeModuleProgram):
-        return NativeExecutionAdapter(program)
-    raise TypeError("no candidate execution adapter for this authoring protocol")
+    def snapshot(self) -> ContextManager[sqlite3.Connection]: ...
+    def records(
+        self, db: sqlite3.Connection, *, candidate_id: str | None = None, selected: Collection[str] | None = None
+    ) -> Iterator[CandidateRecord]: ...
 
 
 def catalog_binding(manifest):
@@ -137,13 +67,13 @@ class FrozenCandidates:
         self.directory = Path(directory).resolve()
         preview = json.loads((self.directory / "manifest.json").read_text(encoding="utf-8"))
         if preview.get("kind") == "native_module_candidates":
-            from .native_generation import read_native
+            from .native_catalog import read_native
 
             self.manifest, self.program = read_native(
                 self.directory, verify=False, require_current_runtime=require_current_runtime
             )
         else:
-            from .generation import read_batch
+            from .candidate_catalog import read_batch
 
             self.manifest, self.program = read_batch(self.directory)
         self.adapter = execution_adapter(self.program)
@@ -151,7 +81,7 @@ class FrozenCandidates:
 
     def verify(self, connection):
         if self.adapter.kind == "native":
-            from .native_generation import verify_native_snapshot
+            from .native_catalog import verify_native_snapshot
 
             verify_native_snapshot(connection, self.manifest, self.program)
         else:
@@ -164,7 +94,7 @@ class FrozenCandidates:
                 expected_digest=self.binding["digest"],
             )
             if self.program.composition is not None:
-                from .composition_generation import verify_logic_catalog
+                from .candidate_catalog import verify_logic_catalog
 
                 verify_logic_catalog(connection, self.manifest)
 

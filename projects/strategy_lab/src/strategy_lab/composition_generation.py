@@ -2,46 +2,19 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import sqlite3
 
-from .candidate_catalog import INITIAL_CANDIDATE_DIGEST, extend_candidate_digest, verify_candidate_catalog
+from .candidate_catalog import (
+    INITIAL_CANDIDATE_DIGEST,
+    _extend_logic,
+    extend_candidate_digest,
+    verify_candidate_catalog,
+    verify_logic_catalog,
+)
 from .expressions import expression_key
 from .identity import canonical, file_sha256, write_json
 from .program import _permuted
-
-
-def _extend_logic(previous, row):
-    return hashlib.sha256(bytes.fromhex(previous) + canonical(list(row)).encode("utf-8")).hexdigest()
-
-
-def verify_logic_catalog(connection, manifest):
-    # Membership checks join random SHA keys. The default 2 MiB reader cache
-    # thrashes on a million-row catalog even when generation used a bounded
-    # larger cache. Keep the same explicit limit for readers and writers.
-    connection.execute("PRAGMA cache_size=-131072")
-    state = manifest["counts"]
-    content = INITIAL_CANDIDATE_DIGEST
-    count = 0
-    for row in connection.execute("SELECT logic_id,structure_json,proposal_index FROM logics ORDER BY proposal_index"):
-        content = _extend_logic(content, row)
-        count += 1
-    if content != state["logic_digest"] or count != state["logic_accepted"]:
-        raise ValueError("logic structure catalog digest/count mismatch")
-    variants = manifest["variants_per_logic"]
-    if state["accepted"] != count * variants:
-        raise ValueError("logic and parameter instance counts are inconsistent")
-    invalid = connection.execute(
-        "SELECT 1 FROM candidates c LEFT JOIN logics l ON c.logic_id=l.logic_id "
-        "WHERE l.logic_id IS NULL OR json_extract(c.parameters_json,'$.logic') != "
-        "json(l.structure_json) LIMIT 1"
-    ).fetchone()
-    bad_count = connection.execute(
-        "SELECT logic_id FROM candidates GROUP BY logic_id HAVING COUNT(*) != ? LIMIT 1", (variants,)
-    ).fetchone()
-    if invalid or bad_count:
-        raise ValueError("logic/candidate membership or parameter variant count mismatch")
 
 
 def generate_compositions(program, output, *, count, seed, resume, max_proposals, variants_per_logic, fingerprint):

@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import sqlite3
+from pathlib import Path
 
-from .identity import canonical, digest
-from .native_pool import audit_candidate
+from . import runtime_guard
+from .identity import canonical, digest, file_sha256
+from .native_module import COUNT_UNIT, LEGACY_PROGRAM_SCHEMA, NativeModuleProgram, audit_candidate
 
 LEGACY_CATALOG_SCHEMA = "native-module-catalog-v2"
 CATALOG_SCHEMA = "native-module-catalog-v3"
@@ -124,3 +128,65 @@ def verify_database(db, state, program, *, reconstruct=True, pool=None, progress
     if progress is not None:
         progress(count)
     return count
+
+
+def generation_fingerprint(program, count, seed, runtime, *, schema=CATALOG_SCHEMA, variants=1):
+    payload = {"schema": schema, "program": program.identity, "count": count, "seed": seed, "runtime": runtime}
+    if schema == CATALOG_SCHEMA:
+        payload["variants_per_assembly"] = variants
+    return digest(payload)
+
+
+def read_native(directory, *, verify=True, require_current_runtime=True):
+    """Read v2/v3 without rewriting their sources, metadata or identities."""
+    directory = Path(directory).resolve()
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+    schema = manifest.get("schema")
+    if schema not in {LEGACY_CATALOG_SCHEMA, CATALOG_SCHEMA} or manifest.get("status") != "completed":
+        raise ValueError("requires a completed native-module v2/v3 catalog")
+    if manifest.get("kind") != "native_module_candidates" or manifest.get("source_file") != "module_source.py":
+        raise ValueError("unexpected native catalog source/protocol")
+    source = directory / "module_source.py"
+    if file_sha256(source) != manifest["source_sha256"]:
+        raise ValueError("frozen native source identity mismatch")
+    options = {"protocol": LEGACY_PROGRAM_SCHEMA} if schema == LEGACY_CATALOG_SCHEMA else {}
+    program = NativeModuleProgram(source, **options)
+    expected = generation_fingerprint(
+        program,
+        manifest["requested_count"],
+        manifest["seed"],
+        manifest["runtime"],
+        schema=schema,
+        variants=manifest.get("parameter_instances_per_assembly", 1),
+    )
+    if manifest["program"] != program.identity or manifest["fingerprint"] != expected:
+        raise ValueError("native program/generation identity mismatch")
+    if require_current_runtime and manifest["runtime"] != runtime_guard.runtime_identity():
+        raise ValueError("native runtime changed; keep the old catalog and generate a new batch")
+    if verify:
+        with sqlite3.connect((directory / "candidates.sqlite").as_uri() + "?mode=ro", uri=True) as db:
+            db.execute("BEGIN")
+            verify_native_snapshot(db, manifest, program)
+    return manifest, program
+
+
+def verify_native_snapshot(db, manifest, program, *, reconstruct=False, pool=None, progress=None):
+    stored = db.execute("SELECT value FROM metadata WHERE key='generation'").fetchone()
+    expected_count = manifest.get("requested_instance_count", manifest["requested_count"])
+    if (
+        stored is None
+        or json.loads(stored[0]) != manifest["counts"]
+        or manifest["counts"]["accepted"] != expected_count
+        or manifest["candidate_digest"] != manifest["counts"]["candidate_digest"]
+        or manifest.get("assembly_digest") != manifest["counts"]["assembly_digest"]
+        or manifest.get("count_unit") != COUNT_UNIT
+    ):
+        raise ValueError("native manifest and database checkpoint differ")
+    if manifest["schema"] == CATALOG_SCHEMA and (
+        manifest["counts"].get("catalog_schema") != CATALOG_SCHEMA
+        or manifest["counts"].get("assembly_accepted") != manifest["requested_count"]
+        or manifest["counts"].get("variants_per_assembly") != manifest["parameter_instances_per_assembly"]
+        or expected_count != manifest["requested_count"] * manifest["parameter_instances_per_assembly"]
+    ):
+        raise ValueError("native assembly/instance manifest counts differ")
+    return verify_database(db, manifest["counts"], program, reconstruct=reconstruct, pool=pool, progress=progress)

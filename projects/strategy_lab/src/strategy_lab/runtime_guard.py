@@ -4,10 +4,14 @@ from __future__ import annotations
 
 import importlib.metadata
 import os
+import platform
 import re
+import sys
 from pathlib import Path
 
-from .identity import digest
+from .identity import digest, tree_identity
+
+BRIDGE_SCHEMA = 2
 
 FRAMEWORK_DIRECTORIES = (
     "app",
@@ -160,8 +164,6 @@ class RuntimeGuard:
 
     @classmethod
     def capture(cls):
-        from .engine import runtime_identity
-
         watch = capture_runtime_watch()
         identity = runtime_identity()
         guard = cls({"schema_version": 1, "identity": identity, "watch": watch})
@@ -170,8 +172,6 @@ class RuntimeGuard:
 
     @classmethod
     def verify_worker(cls, snapshot: dict):
-        from .engine import runtime_identity
-
         guard = cls(snapshot)
         guard.check()
         if digest(runtime_identity()) != digest(snapshot["identity"]):
@@ -202,3 +202,35 @@ class RuntimeGuard:
         for name, expected in self.snapshot["identity"].get("numeric_environment", {}).items():
             if os.environ.get(name) != expected:
                 raise FrozenRuntimeChanged(f"runtime numerical environment changed: {name}")
+
+
+def runtime_identity() -> dict:
+    import config
+
+    import strategy_lab
+
+    root = Path(config.__file__).resolve().parents[1]
+    package_root = Path(strategy_lab.__file__).resolve().parent
+    packages = runtime_packages()
+    return {
+        "bridge_schema": BRIDGE_SCHEMA,
+        "python": sys.version,
+        "platform": platform.platform(),
+        "numeric_environment": {
+            name: os.environ.get(name)
+            for name in (
+                "NUMBA_DISABLE_JIT",
+                "NUMBA_CPU_NAME",
+                "NUMBA_CPU_FEATURES",
+                "PANDAS_COPY_ON_WRITE",
+                "PYTHONHASHSEED",
+            )
+        },
+        "worker_numeric_threads": 1,
+        "packages": packages,
+        "framework_sources": tree_identity(
+            root,
+            FRAMEWORK_DIRECTORIES,
+        ),
+        "lab_sources": tree_identity(package_root.parent, (package_root.name,)),
+    }

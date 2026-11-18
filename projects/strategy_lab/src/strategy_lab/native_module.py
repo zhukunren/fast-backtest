@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import copy
+import hashlib
+import json
 import math
 import weakref
 from pathlib import Path
@@ -11,7 +13,9 @@ from types import MappingProxyType
 from .identity import canonical, digest, json_value
 from .native_identity import FunctionShapes, native_contract_shape
 from .parameters import active_variants, normalize_grid
-from .program import _decode, _permuted, load_source_owner
+from .parameters import decode as _decode
+from .parameters import permuted as _permuted
+from .source_owner import load_source_owner
 
 LEGACY_PROGRAM_SCHEMA = "native-module-program-v1"
 NATIVE_PROGRAM_SCHEMA = "native-module-program-v2"
@@ -24,6 +28,15 @@ class SelectionRejected(ValueError):
 
 class NativeModuleProgram:
     def __init__(self, path, *, compile_cache=True, protocol=NATIVE_PROGRAM_SCHEMA):
+        self._initialize(path, load_source_owner(path), compile_cache=compile_cache, protocol=protocol)
+
+    @classmethod
+    def _from_source_owner(cls, path, loaded):
+        instance = cls.__new__(cls)
+        instance._initialize(path, loaded)
+        return instance
+
+    def _initialize(self, path, loaded, *, compile_cache=True, protocol=NATIVE_PROGRAM_SCHEMA):
         from strategies.api import LoadedStrategyDescriptor, StrategyCompilationContext
 
         self.path = Path(path).resolve()
@@ -31,7 +44,7 @@ class NativeModuleProgram:
             raise ValueError("unknown native program identity protocol")
         self.protocol = protocol
         self._live_instances = weakref.WeakValueDictionary()
-        self.module, self.source_bytes, self.source_text, self.source_sha256 = load_source_owner(self.path)
+        self.module, self.source_bytes, self.source_text, self.source_sha256 = loaded
         self.spec = copy.deepcopy(getattr(self.module, "MODULE_SPEC", None))
         if (
             not isinstance(self.spec, dict)
@@ -122,16 +135,18 @@ class NativeModuleProgram:
         return tuple(sorted(names, key=str.casefold))
 
     def feature_group(self, payload):
-        """Scheduling derives from the actual compiled graph, never prototype id."""
-        from core.research_identity import stable_hash
-        from quant_runtime.features.graph import node_to_dict
+        """Cheap conservative locality hint, never a computation/result identity.
 
-        compiled = self.compile(payload["selection"], payload["values"])
-        plan = compiled["descriptor"].plan.shared_plan.feature_plan
-        nodes = getattr(plan, "nodes", None)
-        if nodes is None:
-            return digest({"uncached_native": compiled["candidate_id"]})
-        return stable_hash({"source": self.source_sha256, "feature_nodes": [node_to_dict(node) for node in nodes]})
+        All actual cache lookups still require the compiled descriptor and full
+        input/dependency key. Grouping different assemblies authorizes no reuse.
+        """
+        return digest(
+            {
+                "policy": "native-source-effective-parameters-v1",
+                "source": self.source_sha256,
+                "parameters": payload["values"],
+            }
+        )
 
     def compile(self, selection, overrides):
         from strategies.api import LoadedStrategyDescriptor, resolve_declared_parameters
@@ -206,3 +221,15 @@ class NativeModuleProgram:
             "plan_hash": descriptor.plan.plan_hash,
             "descriptor": descriptor,
         }
+
+
+def audit_candidate(program, row):
+    candidate = program.compile(json.loads(row[3]), json.loads(row[4]))
+    return (
+        candidate["candidate_id"],
+        candidate["assembly_id"],
+        candidate["contract_hash"],
+        candidate["plan_hash"],
+        hashlib.sha256(canonical(candidate["structure"]).encode("utf-8")).hexdigest(),
+        hashlib.sha256(canonical(candidate["description"]).encode("utf-8")).hexdigest(),
+    )

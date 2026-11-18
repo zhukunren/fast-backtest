@@ -88,7 +88,7 @@ def test_every_new_feature_and_decision_family_preserves_prefix_and_inputs():
 
 
 def test_resume_verifies_all_payloads_without_recompiling_the_prefix(tmp_path, monkeypatch):
-    monkeypatch.setattr("strategy_lab.native_generation.runtime_identity", lambda: {"fixture": 1})
+    monkeypatch.setattr("strategy_lab.runtime_guard.runtime_identity", lambda: {"fixture": 1})
     source = tmp_path / "module.py"
     source.write_bytes(MILLION.read_bytes())
     batch = tmp_path / "batch"
@@ -116,7 +116,7 @@ def test_resume_verifies_all_payloads_without_recompiling_the_prefix(tmp_path, m
 
 
 def test_resource_denial_preserves_an_existing_checkpoint(tmp_path, monkeypatch):
-    monkeypatch.setattr("strategy_lab.native_generation.runtime_identity", lambda: {"fixture": 1})
+    monkeypatch.setattr("strategy_lab.runtime_guard.runtime_identity", lambda: {"fixture": 1})
     source = tmp_path / "module.py"
     source.write_bytes(MILLION.read_bytes())
     batch = tmp_path / "batch"

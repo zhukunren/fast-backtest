@@ -2,17 +2,17 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import closing
 from pathlib import Path
 
 from .candidate_catalog import (
     GENERATION_SCHEMA,
     INITIAL_CANDIDATE_DIGEST,
     extend_candidate_digest,
+    generation_fingerprint,
     verify_candidate_catalog,
-    verify_candidate_file,
 )
-from .identity import canonical, digest, file_sha256, write_json
+from .candidate_catalog import read_batch as read_batch
+from .identity import canonical, file_sha256, write_json
 from .program import BatchProgram
 
 
@@ -190,56 +190,3 @@ def _generate(
         return manifest
     finally:
         db.close()
-
-
-def generation_fingerprint(program, count, seed, *, logic_count=None, variants_per_logic=1):
-    values = {
-        "schema": GENERATION_SCHEMA,
-        "program": program.identity,
-        "count": count,
-        "seed": seed,
-        "enumerator": program.enumerator,
-    }
-    if program.composition is not None:
-        values.update(logic_count=logic_count, variants_per_logic=variants_per_logic)
-    return digest(values)
-
-
-def read_batch(directory: Path) -> tuple[dict, BatchProgram]:
-    directory = Path(directory).resolve()
-    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-    if manifest.get("schema_version") != GENERATION_SCHEMA or manifest.get("status") != "completed":
-        raise ValueError(
-            "batch generation must be complete and use schema 2; regenerate older batches in a new directory"
-        )
-    if manifest.get("source_file") != "batch_source.py":
-        raise ValueError("unexpected batch source path")
-    if file_sha256(directory / manifest["source_file"]) != manifest["source_sha256"]:
-        raise ValueError("batch source identity mismatch")
-    program = BatchProgram(directory / manifest["source_file"])
-    if program.source_sha256 != manifest["source_sha256"] or program.identity != manifest["program"]:
-        raise ValueError("batch source identity mismatch")
-    expected = generation_fingerprint(
-        program,
-        manifest["requested_count"],
-        manifest["seed"],
-        logic_count=manifest.get("requested_logic_count"),
-        variants_per_logic=manifest.get("variants_per_logic", 1),
-    )
-    if expected != manifest["fingerprint"] or manifest["counts"]["accepted"] != manifest["requested_count"]:
-        raise ValueError("generation manifest identity/count mismatch")
-    verify_candidate_file(directory / "candidates.sqlite", manifest)
-    if program.composition is not None:
-        from .composition_generation import verify_logic_catalog
-
-        if (
-            manifest.get("count_unit") != program.count_unit
-            or manifest["counts"]["logic_accepted"] != manifest["requested_logic_count"]
-        ):
-            raise ValueError("structure count does not match completed generation manifest")
-        with closing(
-            sqlite3.connect((directory / "candidates.sqlite").resolve().as_uri() + "?mode=ro", uri=True)
-        ) as connection:
-            connection.execute("BEGIN")
-            verify_logic_catalog(connection, manifest)
-    return manifest, program

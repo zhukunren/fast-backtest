@@ -80,7 +80,7 @@ def freeze_v2(directory, runtime):
 
 
 def test_v2_read_audit_and_runtime_rejection_preserve_original_bytes(tmp_path, monkeypatch):
-    monkeypatch.setattr("strategy_lab.native_generation.runtime_identity", lambda: {"fixture": 1})
+    monkeypatch.setattr("strategy_lab.runtime_guard.runtime_identity", lambda: {"fixture": 1})
     batch = tmp_path / "legacy"
     original = freeze_v2(batch, {"fixture": 1})
     before = {name: file_sha256(batch / name) for name in ("module_source.py", "candidates.sqlite", "manifest.json")}
@@ -99,7 +99,7 @@ def test_v2_read_audit_and_runtime_rejection_preserve_original_bytes(tmp_path, m
     with pytest.raises(ValueError, match="legacy native catalog"):
         generate_native(SOURCE, batch, count=1, resume=True)
     assert before == {name: file_sha256(batch / name) for name in before}
-    monkeypatch.setattr("strategy_lab.native_generation.runtime_identity", lambda: {"fixture": 2})
+    monkeypatch.setattr("strategy_lab.runtime_guard.runtime_identity", lambda: {"fixture": 2})
     with pytest.raises(ValueError, match="runtime changed"):
         read_native(batch)
     assert read_native(batch, require_current_runtime=False)[0]["schema"] == LEGACY_CATALOG_SCHEMA

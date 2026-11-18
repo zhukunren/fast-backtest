@@ -45,8 +45,9 @@ Windows 私有内存使用 `memory_info().private` 的提交字节，包含换�
 `annotation_admission_rejections` 说明重新计算原因。同一行空间更换行业映射时替换一个
 已计费的版本，不重复计费，不把注释写回原行情。
 
-原生 feature_group 来自实际编译图和有效参数，同组优先给已有 worker；没有纯图的候选
-保留独立组。分组不改变候选身份、生成顺序、账户状态或执行数量。
+原生 feature_group 使用版本化的同来源/全部有效参数调度提示，不在读取候选时重新编译。
+它允许不同装配落入同组，只控制任务局部性；实际计算复用仍由 descriptor 和完整依赖键决定。
+分组不改变候选身份、生成顺序、账户状态或执行数量，不授予账户或特征结果复用资格。
 
 `node_cache.lifecycle_totals` 是 worker 生命周期快照，不能逐候选相加。
 `node_cache.task_delta`、`market_inputs_task_delta` 是本候选增量，`worker_instance_id`

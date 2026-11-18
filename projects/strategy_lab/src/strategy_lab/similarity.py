@@ -20,6 +20,7 @@ import numpy as np
 
 from .identity import canonical, digest, write_json
 from .observations import ObservationResourceLimit, read_observations
+from .validity import validity_status
 
 ALGORITHM = "anchored-greedy-account-similarity-v1"
 SELECTION_SCHEMA = "strategy-lab-selection-v1"
@@ -305,15 +306,18 @@ def _screen(run, output, options):
                 result = json.loads(encoded) if encoded else {}
                 reference = result.get("observations")
                 status = result.get("status", state)
+                validity = validity_status(result, candidate_id)
                 flags = []
                 timeline = context = exact_key = None
                 observation = None
                 trades, trade_basis = None, "unknown"
                 if state != "done" or status not in {"completed", "no_signal"}:
                     flags.append("not_executed_successfully")
-                elif not reference or evidence is None:
+                if validity != "passed":
+                    flags.append(f"validity_{validity}")
+                if not flags and (not reference or evidence is None):
                     flags.append("missing_account_evidence")
-                else:
+                if not flags:
                     if reference.get("candidate_id") != candidate_id or reference.get("context") != result.get(
                         "strategy_evidence", {}
                     ).get("behavior_context"):
@@ -372,6 +376,7 @@ def _screen(run, output, options):
                     "candidate_id": candidate_id,
                     "parent_id": record.parent_id,
                     "execution_status": status,
+                    "validity_status": validity,
                     "screen_type": "unassessed",
                     "score": None,
                     "score_metric": None,
@@ -407,7 +412,7 @@ def _screen(run, output, options):
                         canonical(details),
                     ),
                 )
-                source_digest = _chain(source_digest, [seq, candidate_id, state, status, reference])
+                source_digest = _chain(source_digest, [seq, candidate_id, state, status, validity, reference])
         db.commit()
         # Only a bounded cursor and eight series are resident; candidates/indexes live on disk.
         for row in db.execute("SELECT * FROM selection ORDER BY rank_key,seq"):
@@ -479,7 +484,10 @@ def _screen(run, output, options):
                             reason="directly measured similarity to retained representative",
                         )
                         break
-            keep = representative_id is None or not options["enabled"]
+            invalid = details["validity_status"] == "failed"
+            if invalid:
+                details.update(screen_type="invalid_result", reason="candidate failed the panel prefix check")
+            keep = not options["enabled"] or (representative_id is None and not invalid)
             if keep:
                 representative_id = candidate_id
                 if row["exact_key"]:
@@ -551,6 +559,8 @@ def _screen(run, output, options):
 
 
 def read_selection(directory, catalog):
+    from .selection_source import SelectionSource
+
     directory = Path(directory).resolve()
     manifest = json.loads((directory / "selection_manifest.json").read_text(encoding="utf-8"))
     if (
@@ -560,7 +570,10 @@ def read_selection(directory, catalog):
         or manifest["selection_digest"] != manifest["binding"]["selection_digest"]
     ):
         raise ValueError("selection identity/source differs from the frozen catalog")
-    with sqlite3.connect((directory / "selection.sqlite").as_uri() + "?mode=ro", uri=True) as db:
+    db = sqlite3.connect((directory / "selection.sqlite").as_uri() + "?mode=ro", uri=True)
+    try:
+        db.execute("PRAGMA cache_size=-2048")
+        db.execute("PRAGMA query_only=ON")
         db.execute("BEGIN")
         if selection_digest(db) != manifest["selection_digest"]:
             raise ValueError("selection content digest differs")
@@ -569,7 +582,10 @@ def read_selection(directory, catalog):
             or manifest.get("comparisons_digest") != manifest["binding"]["comparisons_digest"]
         ):
             raise ValueError("selection measured-pair digest differs")
-        selected = {row[0] for row in db.execute("SELECT candidate_id FROM selection WHERE keep=1")}
-        if len(selected) != manifest["retained"]:
+        count = db.execute("SELECT COUNT(*) FROM selection WHERE keep=1").fetchone()[0]
+        if count != manifest["retained"]:
             raise ValueError("selection retained count differs")
-    return selected, manifest
+        return SelectionSource(db, manifest, count), manifest
+    except BaseException:
+        db.close()
+        raise

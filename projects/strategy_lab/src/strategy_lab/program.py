@@ -2,20 +2,32 @@ from __future__ import annotations
 
 import ast
 import copy
-import hashlib
-import importlib.util
-import linecache
 import math
-import sys
 from collections.abc import Mapping
 from pathlib import Path
 
-from .identity import canonical, digest, file_sha256
+from .identity import canonical, digest
 from .parameters import decode as _decode
 from .parameters import normalize_grid
 from .parameters import permuted as _permuted
+from .source_owner import load_source_owner as load_source_owner
 
 PROGRAM_SCHEMA = 1
+
+
+def load_program(path: Path):
+    """Inspect the actual checked module once, supporting computed metadata."""
+    loaded = load_source_owner(path)
+    module = loaded[0]
+    batch = getattr(module, "BATCH_SPEC", None) is not None
+    native = getattr(module, "MODULE_SPEC", None) is not None
+    if batch and native:
+        raise ValueError("source declares both BATCH_SPEC and MODULE_SPEC; choose one author protocol")
+    if native:
+        from .native_module import NativeModuleProgram
+
+        return NativeModuleProgram._from_source_owner(path, loaded)
+    return BatchProgram._from_source_owner(path, loaded)
 
 
 def formula_shape(path: Path, *, code: str | None = None) -> str:
@@ -40,45 +52,24 @@ def formula_shape(path: Path, *, code: str | None = None) -> str:
     return digest([ast.dump(node, include_attributes=False) for node in functions])
 
 
-def load_source_owner(path: Path):
-    """Screen, hash and load the same source bytes for either authoring protocol."""
-    from .checks import source_checks
-
-    path = Path(path).resolve()
-    source_bytes = path.read_bytes()
-    source_text = source_bytes.decode("utf-8-sig")
-    issues = source_checks(path, code=source_text)
-    if issues:
-        raise ValueError(f"source checks failed: {issues}")
-    source_hash = hashlib.sha256(source_bytes).hexdigest()
-    module_name = f"_strategy_lab_source_{source_hash}"
-    specification = importlib.util.spec_from_file_location(module_name, path)
-    if specification is None or specification.loader is None:
-        raise ValueError(f"cannot load batch source: {path}")
-    module = importlib.util.module_from_spec(specification)
-    sys.modules[module_name] = module
-    try:
-        linecache.cache[str(path)] = (len(source_bytes), None, source_text.splitlines(keepends=True), str(path))
-        exec(compile(source_text, str(path), "exec"), module.__dict__)
-        module.__strategy_source_sha256__ = source_hash
-        module.__strategy_source_path__ = str(path)
-        if file_sha256(path) != source_hash:
-            raise ValueError("source changed during loading")
-    except BaseException:
-        sys.modules.pop(module_name, None)
-        raise
-    return module, source_bytes, source_text, source_hash
-
-
 class BatchProgram:
     """One self-contained trusted source owner, with parameters as task data."""
 
     def __init__(self, path: Path):
+        self._initialize(path, load_source_owner(path))
+
+    @classmethod
+    def _from_source_owner(cls, path, loaded):
+        instance = cls.__new__(cls)
+        instance._initialize(path, loaded)
+        return instance
+
+    def _initialize(self, path, loaded):
         self.composition = None
         self.enumerator = "affine-round-robin-v1"
         self.count_unit = "parameter_instances"
         self.path = Path(path).resolve()
-        module, self.source_bytes, source_text, self.source_sha256 = load_source_owner(self.path)
+        module, self.source_bytes, source_text, self.source_sha256 = loaded
         self.module = module
         self.spec = copy.deepcopy(getattr(module, "BATCH_SPEC", None))
         if isinstance(self.spec, dict) and self.spec.get("schema_version") == 2:

@@ -8,10 +8,9 @@ Source of truth: `config/change-impact.json`
 `python tools/verify_changed.py` 读取 `config/change-impact.json`，并合并 `config/module_inventory.json` 中工具登记的验证归属后计算；如果本页与脚本输出不一致，
 以脚本输出和 manifest 为准。
 
-本次常驻增量运行时重构另有用户授权的**执行时机**：见
-[`Luna 执行方案`](architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md) 的 G0–G3。
-先保留规划器输出，不默认 `--execute`；开发期执行本任务定向验证和分批 Web exact，集成时核对 27 策略真实性能非回退，
-完整作者/质量/发布门禁集中到 L21。路由、未知路径 fail-closed 和 required CI 不变，不把延期记作通过；本轮结束恢复默认流程。
+2026-09-09 常驻增量运行时重构的临时执行节奏已经结束；历史授权保留在
+[`Luna 执行方案`](architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md)。
+当前变更使用下述日常路由与 `AGENTS.md`，不再沿用开发期延期规则。
 
 ## 默认流程
 
@@ -103,9 +102,17 @@ Web cache 使用 immutable generation。新运行始终从当前 `RunResult` 发
 
 ## 规则维护
 
-`core/array_ops.py`、`core/panel_native.py`、策略 native 计算、`quant_runtime/**`、
+`core/array_ops.py`、`core/panel_native.py` 及拆分后的 `panel_contracts`、`panel_storage*`、
+`panel_views`、策略 native 计算、`quant_runtime/**`、
 风险执行/费用和 Web 特征公式同属热路径。共享数值变化须比对两侧输出；引擎风险变化须覆盖
 五种 preset 中各自受支持的模式及费用/风险组合。完整作者门禁不由这些定向检查替代。
+
+决策/引擎装配、成交约束/账本/持仓报价、`engine_batch*`、`market_data*` 和常驻批量
+调度/worker/账本也按热路径选择 offline、perf/hotpath quick 和 TopN 验证，不能因模块拆分后
+只命中通用框架或作者规则而遗漏。公共作者实现、模板和单点登记的作者工具同时选择完整
+authoring 与 perf quick；generated 策略普通迭代仍以本轮真实目标回测为验证。
+`tests/test_verify_changed.py` 按这些实际职责逐路径检查必要门禁，并保留未知路径、工具登记和
+generated 策略不额外触发性能 smoke 的回归。
 
 `core/factor_authoring.py`、因子 authoring 实现和可选 Web 模板/组合工厂属于公共作者能力，
 规划器必须选择完整 `llm_authoring_gate`；Web 工厂同时执行 Web 回归。完整作者门禁与

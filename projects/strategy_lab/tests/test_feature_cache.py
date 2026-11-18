@@ -143,3 +143,94 @@ def test_sealed_input_reuses_its_digest_without_hashing_the_columns_again():
     assert hashed == sum(value.nbytes for value in panel.values.values())
     assert bank.stats()["identity_hashed_bytes"] == hashed
     assert bank.stats()["identity_hits"] == 1 and bank.stats()["hits"] == 1
+
+
+def _object_panel(value):
+    import pandas as pd
+    from backtest.panel_native import ColumnStore, PanelView, PricePanel
+
+    frame = pd.DataFrame(
+        {
+            "stock_code": ["300001.SZ"] * 3,
+            "trade_date": pd.date_range("2025-01-02", periods=3),
+            "open": [10.0, 11.0, 12.0],
+            "high": [11.0, 12.0, 13.0],
+            "low": [9.0, 10.0, 11.0],
+            "close": [10.0, 11.0, 12.0],
+            "volume": [100.0] * 3,
+        }
+    )
+    labels = np.empty(3, dtype=object)
+    labels[:] = value
+    frame["label"] = labels
+    base = PricePanel.from_frame(frame)
+    return PanelView(base, ColumnStore(base))
+
+
+def test_real_panel_object_missing_types_never_reuse_another_value():
+    bank = FeatureBank(1024**2)
+
+    def builder(panel, _):
+        return FeatureBatch(columns={"is_none": np.array([v is None for v in panel.column("label")])})
+
+    def compute(bank, panel):
+        return bank.get_or_compute(
+            panel=panel, context_identity="same", source_identity="same", parameters={}, builder=builder
+        ).columns["is_none"]
+
+    a, b = _object_panel(None), _object_panel(float("nan"))
+    np.testing.assert_array_equal(compute(bank, a), [True] * 3)
+    np.testing.assert_array_equal(compute(bank, b), compute(FeatureBank(0), b))
+    assert bank.stats()["misses"] == 2
+    assert bank._panel_key(a) != bank._panel_key(b)
+
+
+def test_mutable_object_payload_bypasses_feature_and_composition_node_caches():
+    panel = Panel(close=(1.0,))
+    payload = [1]
+    objects = np.empty(1, dtype=object)
+    objects[0] = payload
+    objects.flags.writeable = False
+    panel.values["label"] = objects
+    panel.column_names = tuple(panel.values)
+    bank = FeatureBank(1024)
+
+    def compute():
+        return bank.get_or_compute(
+            panel=panel,
+            context_identity="same",
+            source_identity="same",
+            parameters={},
+            builder=lambda p, _: FeatureBatch(columns={"length": np.array([len(p.column("label")[0])])}),
+        )
+
+    assert compute().columns["length"][0] == 1
+    payload.append(2)
+    assert compute().columns["length"][0] == 2
+    assert bank.stats()["entries"] == 0 and bank.stats()["identity_unavailable"] == 2
+    calls = []
+    for _ in range(2):
+        bank.get_node(
+            context="same",
+            source="same",
+            panel_key=None,
+            node="x",
+            row_count=1,
+            output_type="number",
+            compute=lambda: (calls.append(1), np.ones(1))[1],
+        )
+    assert len(calls) == 2 and bank.stats()["entries"] == 0
+
+
+def test_object_encoding_optimizations_preserve_float_bits_and_late_values():
+    from core.caching.array_identity import ArrayFingerprintMemo
+
+    memo = ArrayFingerprintMemo()
+    positive, negative = _object_panel(0.0), _object_panel(-0.0)
+    bank = FeatureBank(1024)
+    assert bank._panel_key(positive) != bank._panel_key(negative)
+    values = np.array([str(n) for n in range(6000)] + [None, float("nan"), 1, True, 1.0], dtype=object)
+    first = memo.fingerprint({"v": values})
+    assert first == memo.fingerprint({"v": values.copy()})
+    values[5000] = "changed after bounded encoding cache rollover"
+    assert first != memo.fingerprint({"v": values})

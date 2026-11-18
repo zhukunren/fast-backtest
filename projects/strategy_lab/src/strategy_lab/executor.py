@@ -9,43 +9,24 @@ import subprocess
 import sys
 import threading
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 import psutil
+from core.process_resources import private_tree_bytes as private_bytes
 
 from .candidates import open_candidates
 from .engine import bind_program_config, input_identity, load_profile, safe_config_identity
 from .identity import digest
 from .ledger import RunLedger
 from .runtime_guard import FrozenRuntimeChanged, RuntimeGuard
+from .validity import PREFIX_AUDIT
+
+STARTUP_MEMORY_REJECTION_LIMIT = 3
 
 
 class FrozenInputChanged(RuntimeError):
     pass
-
-
-def private_bytes(pid: int) -> int:
-    try:
-        parent = psutil.Process(pid)
-        processes = [parent, *parent.children(recursive=True)]
-    except psutil.NoSuchProcess:
-        return 0
-    amount = 0
-    for process in processes:
-        try:
-            memory = process.memory_info()
-            committed = getattr(memory, "private", None)
-            if committed is not None:
-                # Windows PrivateUsage includes paged-out private commitments.
-                # It is a stronger limit than resident USS and avoids the
-                # expensive QueryWorkingSetEx scan in memory_full_info().
-                amount += int(committed)
-            else:
-                full = process.memory_full_info()
-                amount += int(getattr(full, "uss", full.rss))
-        except psutil.NoSuchProcess:
-            pass
-    return amount
 
 
 def available_memory(pool, memory_budget_mb: int | None) -> int:
@@ -233,15 +214,6 @@ def _run_batch(
     requested_workers = workers
     if memory_budget_mb is not None:
         workers = min(workers, max(0, (memory_budget_mb - 1024) // worker_memory_mb))
-    resource_policy = {
-        "requested_workers": requested_workers,
-        "worker_limit": workers,
-        "worker_private_budget_mb": worker_memory_mb,
-        "memory_budget_mb": memory_budget_mb,
-        "parent_reserve_mb": 1024,
-        "accounting": "host availability and optional conservative process-tree RSS; shared pages may be counted more than once",
-        "worker_private_accounting": "Windows private committed bytes; USS elsewhere when available, otherwise RSS",
-    }
     batch = Path(batch).resolve()
     output = Path(output).resolve()
     if output == batch or batch in output.parents or output in batch.parents:
@@ -257,7 +229,7 @@ def _run_batch(
     from core.output_lock import output_run_lock
 
     output.mkdir(parents=True, exist_ok=True)
-    with output_run_lock(output, purpose="strategy_lab_run"):
+    with output_run_lock(output, purpose="strategy_lab_run"), ExitStack() as sources:
         catalog = open_candidates(batch)
         manifest, program = catalog.manifest, catalog.program
         selected_candidates = None
@@ -266,8 +238,23 @@ def _run_batch(
             from .similarity import read_selection
 
             selected_candidates, selection_manifest = read_selection(selection, catalog)
-        cfg, data_environment = load_profile(profile, output_root=output / "runtime", workers=workers)
+            sources.enter_context(selected_candidates)
+        cfg, data_environment = load_profile(profile, output_root=output / "runtime")
         cfg = bind_program_config(cfg, program)
+        # Explicit inner parallelism owns the parallel axis for this profile.
+        if cfg.performance.kernel_threads != 1:
+            workers = min(workers, 1)
+        resource_policy = {
+            "requested_workers": requested_workers,
+            "worker_limit": workers,
+            "kernel_threads": cfg.performance.kernel_threads,
+            "worker_private_budget_mb": worker_memory_mb,
+            "memory_budget_mb": memory_budget_mb,
+            "parent_reserve_mb": 1024,
+            "startup_memory_rejection_limit": STARTUP_MEMORY_REJECTION_LIMIT,
+            "accounting": "host availability and optional conservative process-tree RSS; shared pages may be counted more than once",
+            "worker_private_accounting": "Windows private committed bytes; USS elsewhere when available, otherwise RSS",
+        }
         runtime_guard = RuntimeGuard.capture()
         binding = {
             "schema": 1,
@@ -279,6 +266,8 @@ def _run_batch(
             "runtime": runtime_guard.snapshot["identity"],
             "feature_cache_mb": feature_cache_mb,
             "raw_cache": use_raw_cache,
+            "scheduling_policy": catalog.adapter.scheduling_policy,
+            "validity_policy": PREFIX_AUDIT,
         }
         if export_observations:
             binding["account_observations"] = "account-observations-v1"
@@ -336,8 +325,10 @@ def _run_batch(
             last_memory = last_checkpoint = last_report = 0.0
             finished_this_call = 0
             submitted = 0
+            startup_memory_rejections = 0
             while ledger.counts["pending"] or ledger.counts["running"]:
                 now = time.monotonic()
+                memory_check_due = now - last_memory >= 0.5
                 for worker in list(pool):
                     result = None
                     while not worker.messages.empty():
@@ -346,6 +337,7 @@ def _run_batch(
                             if message.get("runtime_identity") != digest(runtime_guard.snapshot["identity"]):
                                 raise FrozenRuntimeChanged("worker did not acknowledge the frozen runtime")
                             worker.ready = True
+                            memory_check_due = True
                         elif message["type"] == "result":
                             if worker.task is None or message["task_id"] != worker.task["task_id"]:
                                 raise ValueError("worker returned an unowned task")
@@ -380,7 +372,7 @@ def _run_batch(
                         if result["status"] not in {"completed", "no_signal"} or worker.jobs >= worker_max_jobs:
                             worker.close()
                             pool.remove(worker)
-                if now - last_memory >= 0.5:
+                if memory_check_due:
                     available = available_memory(pool, memory_budget_mb)
                     for worker in list(pool):
                         if private_bytes(worker.process.pid) > memory_bytes or available < 128 * 1024**2:
@@ -391,6 +383,8 @@ def _run_batch(
                                 )
                                 worker.task = None
                                 finished_this_call += 1
+                            elif worker.jobs == 0:
+                                startup_memory_rejections += 1
                             worker.close()
                             pool.remove(worker)
                     last_memory = now
@@ -415,7 +409,20 @@ def _run_batch(
                     )
                 if not ledger.counts["pending"] and not ledger.counts["running"]:
                     break
-                if len(pool) < workers and ledger.counts["pending"] and (max_tasks is None or submitted < max_tasks):
+                if startup_memory_rejections >= STARTUP_MEMORY_REJECTION_LIMIT and not pool:
+                    return ledger.checkpoint(
+                        "blocked_memory",
+                        reason="worker startup repeatedly exceeded the private-memory budget or host memory floor",
+                        startup_memory_rejections=startup_memory_rejections,
+                        finished_this_call=finished_this_call,
+                        resource_policy=resource_policy,
+                    )
+                if (
+                    startup_memory_rejections < STARTUP_MEMORY_REJECTION_LIMIT
+                    and len(pool) < workers
+                    and ledger.counts["pending"]
+                    and (max_tasks is None or submitted < max_tasks)
+                ):
                     headroom = sum(max(0, memory_bytes - private_bytes(worker.process.pid)) for worker in pool)
                     required = 1024**3 + memory_bytes + headroom
                     available = available_memory(pool, memory_budget_mb)

@@ -4,6 +4,18 @@
 通用工具负责生成、分组、常驻 worker、原始行情复用、同源码特征复用、断点续跑和摘要导出。
 金融执行继续使用主项目 V1 引擎。
 
+## 先选择作者入口
+
+- 固定公式的参数扫描：BATCH schema 1，`scaffold --template neutral`，count 为参数实例。
+- 类型化结构搜索：BATCH schema 2，`--template composition`，count 为逻辑结构，实例用 variants-per-logic。
+- 自由 Python 原生装配：MODULE_SPEC，`--template native`，count 为装配，实例用 variants-per-assembly。
+
+三类来源都可使用 `check --source ... --profile ...` 和 `contract --source ... --profile ...`。
+BATCH 使用 generate；native 使用 generate-module，再 audit-module。完成冻结后共用
+run/resume、report、可选 screen 和独立 replay。原生当前作者入口见 [native_authoring.md](docs/native_authoring.md)。
+已有独立策略目录仍使用 tools/multi_strategy_backtest.py；两条运行器只共享稳定资源测量机制，
+各自保留装载、准入政策、账本和恢复语义。
+
 Codex 自由编写函数、再由组合器装配为原生策略的新路线，配套材料见
 [自包含可组合模块方案](proposals/native_module/README.md)：中性模板、原生装配参考、
 作者指南与任务提示。MODULE_SPEC 已支持 `generate-module` 与 `audit-module` 的冻结生成和逐条原生编译，

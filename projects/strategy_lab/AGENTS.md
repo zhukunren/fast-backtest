@@ -7,7 +7,7 @@
   明确使用既有 BATCH_SPEC 时，在 workloads/<研究名>/batch.py 创建批次定义。
   不为每个参数组合创建 Python 模块，不重写执行器、账户、费用或净值代码。
 - 固定用户的日期、股票池、引擎、交易时点、费用和组合约束；运行配置放在独立 profile 中。
-- 原生模块先读 proposals/native_module/authoring_guide.md，使用 scaffold --template native、MODULE_SPEC
+- 原生模块先读 docs/native_authoring.md，使用 scaffold --template native、MODULE_SPEC
   和自有 build_strategy；generate-module → audit-module 生成并逐条重建编译。
   native-reference 是已验证千组容量的可改写参考；小型 reference_module.py 只有 12 种接线。
   百万接线参考为 native-million。并行编译按确定性顺序单写者提交，保留内存准入、内容摘要恢复和最终逐条审计。

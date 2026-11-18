@@ -237,3 +237,34 @@ status=completed 表示本次引擎执行完成，不能自动标记为研究达
 成功整批后的公共 resume 未重复执行任务，独立 replay 的指标/净值/日收益 exact。
 记录目录为 `output/strategy_lab/native_perf_optimization_20261117/`；完整 CI、类型、coverage
 及 canonical 性能回归保持正式流程要求。
+
+## 批量流程债务修复（2026-11-18）
+
+FeatureBank 与节点缓存已共享精确的低层输入指纹。真实 PanelView 的 object None/NaN
+误命中已加入回归；可变对象绕过缓存，正负零及编码缓冲边界保留精确语义。
+当前作者预检按已检查的实际模块分派，来源代码只加载一次，参数采样预算不足标为
+sample_budget，不冒充搜索耗尽。目录读取/校验与生成器、编译池解耦；源码装载与运行时身份
+也有独立所有者。两条监督器共用私有内存查询，账本和准入政策仍各自拥有。
+
+最终 Strategy Lab 全量为 204 passed；旧模块批量工具专项 35 passed；新接口类型检查
+4 文件、既有 contracts 19 文件、progressive 67 文件均零错误。规划器选择的样式、文档、
+离线、perf/hotpath quick、TopN 和 governance 检查通过。维护性与复杂度审计无硬性失败，
+全仓存量 advisory 警告仍列为未清零，不提高预算或缩小范围。
+
+固定真实输入下，修复前提交 51aa6aaf 的独立源码归档与修复版对照 16 个候选，
+完整 financial digest、状态及指标全部 exact。该对照不是新一轮 1000 账户性能测量。
+读取诊断中，1000 条冻结记录的逐条 compile 调用为 0；单纯遍历约 0.010 秒。
+此前 3.21 秒测量的初始化条件不同，只比较遍历阶段，不外推百万账户吞吐。
+10 万合成保留 ID 的选择读取 Python 跟踪峰值分配为约 26 KB，旧 set 路径约 14.7 MB；
+SQLite 页缓存与整进程 RSS 不包含在这个 Python 分配指标中，样本没有生成或执行账户。
+
+公共示例实际完成 4 个装配、每装配 3 个实例、12 个账户任务、中断恢复、精确/LSH 选择
+和 5 个代表复跑；缓存/非缓存完整金融对照通过。实际 report receipt 搬移后验证 17 个工件。
+receipt 只证明字节和账本绑定，不代替运行时匹配、因果性、绩效或 promotion 验收。
+
+普通 Windows 进程仍缺少 SeCreateSymbolicLinkPrivilege：完整作者门禁 1310 passed、
+1 skipped、4 failed；额外 Web 全量为 1192 passed、4 skipped、6 failed，失败均为同一
+符号链接权限问题。两者有重叠用例，不能相加。full_local 因作者门禁失败未全绿；
+后续独立检查按同一规范命令补跑，不合并成一次完整门禁通过。管理员测试需获得明确授权，
+不通过修改系统设置、跳过测试或放宽安全断言处理。原始记录位于
+`output/strategy_lab/structure_debt_fix_20261117/`（任务开始于 11 月 17 日，修复跨日完成）。

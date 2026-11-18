@@ -119,7 +119,7 @@ def test_parameter_variants_cannot_pad_duplicate_logic_count(tmp_path):
     source.write_text(source.read_text(encoding="utf-8") + "\nBATCH_SPEC = " + repr(spec), encoding="utf-8")
     with pytest.raises(ValueError, match="structure space exhausted at 1/2"):
         generate(source, tmp_path / "out", count=2, variants_per_logic=2)
-    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text())
+    manifest = json.loads((tmp_path / "out" / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["counts"]["logic_accepted"] == 1 and manifest["counts"]["accepted"] == 2
 
 
@@ -138,7 +138,7 @@ def test_composed_strategy_cached_execution_is_financially_exact(tmp_path, engin
     logic = {role: normalize(node) for role, node in fixed_logic().items()}
     parameters = {"logic": logic, "values": {"window": 10, "periods": 5, "threshold": 0.0}}
     profile = Path(fixture(tmp_path / "data")["profile"])
-    profile_json = json.loads(profile.read_text())
+    profile_json = json.loads(profile.read_text(encoding="utf-8"))
     profile_json["config_overrides"]["portfolio.engine"] = engine
     profile.write_text(json.dumps(profile_json))
     cfg, _ = load_profile(profile, output_root=tmp_path / "runtime")
@@ -264,7 +264,7 @@ class Strategy(BatchSignalStrategy):
     )
     oracle = BatchProgram(oracle_source)
     profile = Path(fixture(tmp_path / "data")["profile"])
-    raw = json.loads(profile.read_text())
+    raw = json.loads(profile.read_text(encoding="utf-8"))
     raw["config_overrides"]["portfolio.engine"] = engine
     profile.write_text(json.dumps(raw))
     cfg, _ = load_profile(profile, output_root=tmp_path / "runtime")
@@ -343,7 +343,7 @@ def test_replay_selection_ledger_keeps_complete_catalog_binding(tmp_path):
         task = ledger.claim()
         assert task["candidate_id"] == selected and ledger.claim() is None
         ledger.complete(task, {"candidate_id": selected, "status": "completed"})
-        binding = json.loads((tmp_path / "replay" / "run_manifest.json").read_text())["binding"]
+        binding = json.loads((tmp_path / "replay" / "run_manifest.json").read_text(encoding="utf-8"))["binding"]
         assert binding["candidate_catalog"]["count"] == 3
         assert binding["selected_candidate_id"] == selected
     finally:

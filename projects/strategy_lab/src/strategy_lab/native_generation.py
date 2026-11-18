@@ -10,10 +10,18 @@ from pathlib import Path
 
 import psutil
 
-from .engine import runtime_identity
-from .identity import canonical, digest, file_sha256, write_json
-from .native_catalog import CATALOG_SCHEMA, INITIAL_DIGEST, LEGACY_CATALOG_SCHEMA, extend_digest, verify_database
-from .native_module import COUNT_UNIT, LEGACY_PROGRAM_SCHEMA, NativeModuleProgram
+from . import runtime_guard
+from .identity import canonical, file_sha256, write_json
+from .native_catalog import (
+    CATALOG_SCHEMA,
+    INITIAL_DIGEST,
+    extend_digest,
+    generation_fingerprint,
+    read_native,
+    verify_database,
+    verify_native_snapshot,
+)
+from .native_module import COUNT_UNIT, NativeModuleProgram
 from .native_pool import NativeCompilationPool
 from .native_resources import NativeMemoryBudget
 
@@ -30,6 +38,7 @@ def generate_native(
     memory_budget_mb=8192,
     min_free_memory_mb=512,
     variants_per_assembly=1,
+    compile_scratch=None,
 ):
     from core.output_lock import output_run_lock
 
@@ -67,6 +76,7 @@ def generate_native(
                 workers=workers,
                 budget=budget,
                 variants_per_assembly=variants_per_assembly,
+                compile_scratch=compile_scratch,
             )
         finally:
             stopped.set()
@@ -85,14 +95,9 @@ def generate_native(
         return result
 
 
-def generation_fingerprint(program, count, seed, runtime, *, schema=CATALOG_SCHEMA, variants=1):
-    payload = {"schema": schema, "program": program.identity, "count": count, "seed": seed, "runtime": runtime}
-    if schema == CATALOG_SCHEMA:
-        payload["variants_per_assembly"] = variants
-    return digest(payload)
-
-
-def _generate(source, output, *, count, seed, resume, max_proposals, workers, budget, variants_per_assembly):
+def _generate(
+    source, output, *, count, seed, resume, max_proposals, workers, budget, variants_per_assembly, compile_scratch=None
+):
     members = [
         path
         for path in sorted(output.iterdir(), key=lambda p: p.name.casefold())
@@ -119,7 +124,7 @@ def _generate(source, output, *, count, seed, resume, max_proposals, workers, bu
     budget.check(force=True)
     if count > program.capacity:
         raise ValueError(f"target {count} exceeds raw native assembly capacity {program.capacity}")
-    runtime = runtime_identity()
+    runtime = runtime_guard.runtime_identity()
     fingerprint = generation_fingerprint(program, count, seed, runtime, variants=variants_per_assembly)
     snapshot = output / "module_source.py"
     if snapshot.exists():
@@ -190,7 +195,7 @@ def _generate(source, output, *, count, seed, resume, max_proposals, workers, bu
         # All workers read the exact frozen snapshot, not a mutable author path.
         frozen_program = NativeModuleProgram(snapshot)
         proposal_compile_sec = 0.0
-        with NativeCompilationPool(frozen_program, runtime, workers) as pool:
+        with NativeCompilationPool(frozen_program, runtime, workers, scratch_parent=compile_scratch) as pool:
             proposals = iter(pool.proposals(state["cursor"], stop, seed, variants_per_assembly))
             finished = False
             while state["assembly_accepted"] < count and not finished:
@@ -258,7 +263,7 @@ def _generate(source, output, *, count, seed, resume, max_proposals, workers, bu
                     db.execute("INSERT OR REPLACE INTO metadata VALUES ('generation',?)", (canonical(state),))
                 write_json(output / "generation_progress.json", state)
         budget.check(force=True)
-        if file_sha256(program.path) != program.source_sha256 or runtime_identity() != runtime:
+        if file_sha256(program.path) != program.source_sha256 or runtime_guard.runtime_identity() != runtime:
             raise ValueError("source or runtime changed during native generation")
         completed = state["assembly_accepted"] == count
         status = "completed" if completed else "exhausted" if state["cursor"] == program.capacity else "interrupted"
@@ -292,6 +297,12 @@ def _generate(source, output, *, count, seed, resume, max_proposals, workers, bu
             },
             "timing_scope": "this invocation; proposal compilation includes validation and overlaps across compilation workers; not batch wall time",
             "native_compilations_accepted": state["accepted"],
+            "compiler_transport": {
+                "schema": "bounded-record-spool-v1",
+                "memory_records": 64,
+                "serialized_memory_bytes": 1024**2,
+                "sampled_spool_peak_bytes": pool.spool_peak_bytes,
+            },
             "parameter_instances_per_assembly": variants_per_assembly,
             "backtests_executed": 0,
             "batch_execution_adapter_integrated": True,
@@ -310,62 +321,7 @@ def _generate(source, output, *, count, seed, resume, max_proposals, workers, bu
         db.close()
 
 
-def read_native(directory, *, verify=True, require_current_runtime=True):
-    """Read v2/v3 without rewriting their sources, metadata or identities."""
-    directory = Path(directory).resolve()
-    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
-    schema = manifest.get("schema")
-    if schema not in {LEGACY_CATALOG_SCHEMA, CATALOG_SCHEMA} or manifest.get("status") != "completed":
-        raise ValueError("requires a completed native-module v2/v3 catalog")
-    if manifest.get("kind") != "native_module_candidates" or manifest.get("source_file") != "module_source.py":
-        raise ValueError("unexpected native catalog source/protocol")
-    source = directory / "module_source.py"
-    if file_sha256(source) != manifest["source_sha256"]:
-        raise ValueError("frozen native source identity mismatch")
-    options = {"protocol": LEGACY_PROGRAM_SCHEMA} if schema == LEGACY_CATALOG_SCHEMA else {}
-    program = NativeModuleProgram(source, **options)
-    expected = generation_fingerprint(
-        program,
-        manifest["requested_count"],
-        manifest["seed"],
-        manifest["runtime"],
-        schema=schema,
-        variants=manifest.get("parameter_instances_per_assembly", 1),
-    )
-    if manifest["program"] != program.identity or manifest["fingerprint"] != expected:
-        raise ValueError("native program/generation identity mismatch")
-    if require_current_runtime and manifest["runtime"] != runtime_identity():
-        raise ValueError("native runtime changed; keep the old catalog and generate a new batch")
-    if verify:
-        with sqlite3.connect((directory / "candidates.sqlite").as_uri() + "?mode=ro", uri=True) as db:
-            db.execute("BEGIN")
-            verify_native_snapshot(db, manifest, program)
-    return manifest, program
-
-
-def verify_native_snapshot(db, manifest, program, *, reconstruct=False, pool=None, progress=None):
-    stored = db.execute("SELECT value FROM metadata WHERE key='generation'").fetchone()
-    expected_count = manifest.get("requested_instance_count", manifest["requested_count"])
-    if (
-        stored is None
-        or json.loads(stored[0]) != manifest["counts"]
-        or manifest["counts"]["accepted"] != expected_count
-        or manifest["candidate_digest"] != manifest["counts"]["candidate_digest"]
-        or manifest.get("assembly_digest") != manifest["counts"]["assembly_digest"]
-        or manifest.get("count_unit") != COUNT_UNIT
-    ):
-        raise ValueError("native manifest and database checkpoint differ")
-    if manifest["schema"] == CATALOG_SCHEMA and (
-        manifest["counts"].get("catalog_schema") != CATALOG_SCHEMA
-        or manifest["counts"].get("assembly_accepted") != manifest["requested_count"]
-        or manifest["counts"].get("variants_per_assembly") != manifest["parameter_instances_per_assembly"]
-        or expected_count != manifest["requested_count"] * manifest["parameter_instances_per_assembly"]
-    ):
-        raise ValueError("native assembly/instance manifest counts differ")
-    return verify_database(db, manifest["counts"], program, reconstruct=reconstruct, pool=pool, progress=progress)
-
-
-def audit_native(directory, *, workers=1, memory_budget_mb=8192, min_free_memory_mb=512):
+def audit_native(directory, *, workers=1, memory_budget_mb=8192, min_free_memory_mb=512, compile_scratch=None):
     from core.output_lock import output_run_lock
 
     directory = Path(directory).resolve()
@@ -374,7 +330,7 @@ def audit_native(directory, *, workers=1, memory_budget_mb=8192, min_free_memory
     with output_run_lock(directory, purpose="native_module_audit"):
         manifest, program = read_native(directory, verify=False)
         source = directory / "module_source.py"
-        runtime = runtime_identity()
+        runtime = runtime_guard.runtime_identity()
         started = time.perf_counter()
         db = sqlite3.connect((directory / "candidates.sqlite").as_uri() + "?mode=ro", uri=True)
         try:
@@ -392,14 +348,14 @@ def audit_native(directory, *, workers=1, memory_budget_mb=8192, min_free_memory
                     },
                 )
 
-            with NativeCompilationPool(program, runtime, workers) as pool:
+            with NativeCompilationPool(program, runtime, workers, scratch_parent=compile_scratch) as pool:
                 count = verify_native_snapshot(db, manifest, program, reconstruct=True, pool=pool, progress=progress)
             unique = db.execute(
                 "SELECT COUNT(DISTINCT assembly_id),COUNT(DISTINCT candidate_id) FROM candidates"
             ).fetchone()
         finally:
             db.close()
-        if file_sha256(source) != program.source_sha256 or runtime_identity() != runtime:
+        if file_sha256(source) != program.source_sha256 or runtime_guard.runtime_identity() != runtime:
             raise ValueError("source or runtime changed during native audit")
         result = {
             "ok": True,

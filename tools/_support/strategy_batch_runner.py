@@ -17,6 +17,7 @@ from typing import Any
 from uuid import uuid4
 
 from core.output_lock import output_run_lock
+from core.process_resources import private_tree_bytes
 from core.research_identity import stable_hash
 from tools._support.strategy_batch_ledger import BatchLedger
 
@@ -70,24 +71,6 @@ def available_bytes() -> int:
     import psutil
 
     return int(psutil.virtual_memory().available)
-
-
-def private_tree_bytes(pid: int) -> int:
-    import psutil
-
-    try:
-        parent = psutil.Process(pid)
-        processes = [parent, *parent.children(recursive=True)]
-    except psutil.NoSuchProcess:
-        return 0
-    total = 0
-    for process in processes:
-        try:
-            memory = process.memory_full_info()
-            total += int(getattr(memory, "uss", memory.rss))
-        except psutil.NoSuchProcess:
-            continue
-    return total
 
 
 class BatchWorker:

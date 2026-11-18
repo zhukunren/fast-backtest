@@ -1,5 +1,16 @@
 # Pydantic 数据验证
 
+## 验证路由的职责回归（2026-11-18）
+
+`config/change-impact.json` 为拆分后的 panel 存储、视图和合同、决策/引擎、成交约束/账本/报价、
+批量调度/缓存及行情读取 helper 保留 offline、perf/hotpath quick 和 TopN 门禁；不能仅因命中
+通用框架或作者规则而漏掉热路径验证。公共作者实现、模板与通过模块清单登记的作者工具保留
+完整 `llm_authoring_gate`，并选择 perf quick。generated 策略普通迭代不追加性能 smoke。
+
+`tests/test_verify_changed.py` 逐个实际 owner 断言必要门禁，核对新登记作者工具继承相同要求，
+并保持未知路径 fail closed 及 generated 策略目标回测合同。`--quick` 仅验证测量链；required CI
+及 canonical 性能协议保持原要求。路由说明见 [变更验证路由](../CHANGE_RECIPES.md)。
+
 ## 作者尝试源码与任务简报（2026-11-14）
 
 单策略 runner 在编译或执行前保存 `strategy_source/<sha256>.py` 和 `source_snapshot.json`，
@@ -146,6 +157,16 @@ native v3 分别统计装配与活跃参数实例，整装配事务提交；v2 �
 `tests/test_batch_panel_inputs.py` 覆盖注释预算拒绝、命中和行业映射替换。阶段秒数与计数分开，
 缓存按 task_delta 汇总，不能累加生命周期快照。准入与实机证据范围见
 [原生缓存与测量](../../projects/strategy_lab/docs/native_cache.md)。
+缓存指纹回归还覆盖真实 PanelView 的 object None/NaN 区分及可变对象绕过，FeatureBank
+与节点缓存共用低层内容语义。批量债务专项验证 native check/contract、冻结读取零逐条编译、
+两条监督器共用私有内存查询、拒绝/候选落盘传输和只读选择事务。账户执行前对实际编译计划
+重算两个完整交易日前缀，比较派生列、买卖信号和评分。已知失败时记录无效诊断，
+有效性未知时保留已观测事实。排名和相似性计算只使用通过项。
+回执专项验证任务数量、同数量下的任务替换、最新尝试、账户观察分块绑定，
+以及搬移后的字节、输入变化和路径边界。原运行身份仍用于判定恢复。
+续跑资源回归验证调整外层并发时保留数值执行配置、冷启动多次超限时有界退出并保留待办。
+现行原生作者入口见[原生作者指南](../../projects/strategy_lab/docs/native_authoring.md)；
+已结束的 L00–L21 临时门禁节奏不再作为当前豁免。
 框架结果层按需导出分块日净收益，缺失/失败不补零；独立筛选绑定数据、配置、窗口、算法和内容身份。
 默认关闭近似选择，只有显式选择清单改变新运行候选集合；不复用账户结果，不以开发期筛选冒充样本外证据。
 真实行情实机验收已完成 1000 个 native 去重装配的生成、逐条审计与全量回测，固定条件为

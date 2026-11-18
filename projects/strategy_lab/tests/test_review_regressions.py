@@ -229,11 +229,9 @@ def _runtime_snapshot(path: Path):
 
 
 def test_runtime_guard_rejects_version_drift_new_modules_and_changed_code(tmp_path, monkeypatch):
-    from strategy_lab import engine
-
     source = tmp_path / "runtime.py"
     snapshot = _runtime_snapshot(source)
-    monkeypatch.setattr(engine, "runtime_identity", lambda: {"version": "changed"})
+    monkeypatch.setattr("strategy_lab.runtime_guard.runtime_identity", lambda: {"version": "changed"})
     with pytest.raises(FrozenRuntimeChanged, match="runtime identity differs"):
         RuntimeGuard.verify_worker(snapshot)
     guard = RuntimeGuard(snapshot)
@@ -250,10 +248,10 @@ def test_runtime_guard_rejects_version_drift_new_modules_and_changed_code(tmp_pa
 
 
 def test_worker_rejects_runtime_drift_before_loading_a_strategy(tmp_path, monkeypatch, capsys):
-    from strategy_lab import engine, worker
+    from strategy_lab import worker
 
     snapshot = _runtime_snapshot(tmp_path / "runtime.py")
-    monkeypatch.setattr(engine, "runtime_identity", lambda: {"version": "changed"})
+    monkeypatch.setattr("strategy_lab.runtime_guard.runtime_identity", lambda: {"version": "changed"})
     monkeypatch.setattr(worker, "_watch_parent", lambda *_: None)
     monkeypatch.setattr(worker, "_reap_children", lambda: None)
     setup = {
@@ -312,7 +310,7 @@ def test_worker_discards_success_when_runtime_changes_during_the_task(tmp_path, 
     }
     task = {"task_id": "task", "candidate_id": "candidate"}
     packets = "".join(json.dumps(packet) + "\n" for packet in (setup, task))
-    monkeypatch.setattr(engine, "runtime_identity", lambda: snapshot["identity"])
+    monkeypatch.setattr("strategy_lab.runtime_guard.runtime_identity", lambda: snapshot["identity"])
     monkeypatch.setattr(engine, "EngineSession", FakeSession)
     monkeypatch.setattr(worker, "_watch_parent", lambda *_: None)
     monkeypatch.setattr(worker, "_reap_children", lambda: None)

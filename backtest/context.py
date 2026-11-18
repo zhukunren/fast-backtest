@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from backtest.artifacts import ArtifactPolicy
     from backtest.engines.contracts import ResolvedExecution
     from backtest.netvalue.positions import NetValueRuntime
+    from backtest.pipeline_result import BatchBacktestResult
     from backtest.signal.board_cache import BoardTimeCache
     from backtest.trade_state_machine import TradeStateRuntime
     from config.models import AppConfig
@@ -124,6 +125,7 @@ class BacktestContext:
     control: RunControl = field(default_factory=RunControl)
     logger: logging.Logger | None = None
     run_id: str | None = None
+    panel_signal_check: Callable[[BatchBacktestResult], None] | None = None
 
     @property
     def cfg(self) -> AppConfig:
@@ -289,6 +291,7 @@ def create_prepared_context(
     control: RunControl | None = None,
     logger: logging.Logger | None = None,
     run_id: str | None = None,
+    panel_signal_check: Callable[[BatchBacktestResult], None] | None = None,
 ) -> BacktestContext:
     """Allocate one run's state without resolving or recompiling its inputs."""
     from backtest.netvalue.positions import create_net_value_runtime
@@ -314,4 +317,5 @@ def create_prepared_context(
         control=control if control is not None else RunControl.from_runtime_resources(runtime_resources),
         logger=logger,
         run_id=str(run_id or "").strip() or create_run_id(),
+        panel_signal_check=panel_signal_check,
     )

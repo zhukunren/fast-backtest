@@ -152,7 +152,7 @@ def run_backtest_all_stocks(
     """Build every stock signal from one normalized market panel."""
     inputs, resolved_window = _prepare_panel_batch(start_time, end_time, ctx=ctx, requires_signals=True)
     column_store, buy_raw, sell_raw, feature_names = _execute_panel_plan(**inputs)
-    return BatchBacktestResult(
+    result = BatchBacktestResult(
         summaries=[],
         price_panel=inputs["panel"],
         column_store=column_store,
@@ -162,6 +162,10 @@ def run_backtest_all_stocks(
         summary_df=None,
         stage_timings_sec=inputs["timings"] or None,
     )
+    check = getattr(ctx, "panel_signal_check", None)
+    if check is not None:
+        check(result)
+    return result
 
 
 def run_target_weight_features(start_time: str, end_time: str, *, ctx):
