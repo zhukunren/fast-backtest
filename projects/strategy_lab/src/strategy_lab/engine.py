@@ -292,6 +292,8 @@ class EngineSession:
         from backtest.engines.contracts import resolve_execution
         from data.batch_panel_inputs import BatchPanelInputs
 
+        from .validity import PrefixIndexCache
+
         cfg = bind_program_config(cfg, program)
         self.cfg = cfg
         self.execution = resolve_execution(cfg.portfolio.engine, cfg.run.run_mode)
@@ -311,8 +313,14 @@ class EngineSession:
         self.behavior_context = digest({"inputs": self.inputs_identity, "config": behavior_config})
         caches = self.adapter.create_caches(feature_cache_bytes)
         self.features, self.node_backend = caches.features, caches.nodes
+        self.prefix_indexes = PrefixIndexCache()
         self.raw = (
-            BatchPanelInputs(root / "market_inputs", cfg=cfg, max_bytes=max(1, raw_cache_bytes))
+            BatchPanelInputs(
+                root / "market_inputs",
+                cfg=cfg,
+                max_bytes=max(1, raw_cache_bytes),
+                before_retention_change=self.prefix_indexes.clear,
+            )
             if use_raw_cache
             else None
         )
@@ -362,6 +370,8 @@ class EngineSession:
             descriptor_factory=lambda: self.adapter.build(
                 candidate, features=probe_features, context_identity=self.context_identity
             ),
+            prefix_indexes=self.prefix_indexes,
+            retention_headroom=self.raw.retention_headroom if self.raw is not None else None,
         )
         with config_cache_scope(self.cfg), frozen_reference_inputs(self.inputs_identity["reference_files"]):
             prepared = prepare_backtest(
@@ -395,7 +405,9 @@ class EngineSession:
                         "error": str(exc),
                         "duration_sec": time.perf_counter() - started,
                         "metrics": None,
-                        "timings_sec": {"panel_prefix_audit": audit.seconds},
+                        "timings_sec": audit.timer.snapshot(),
+                        "prefix_index_task_delta": audit.index_delta,
+                        "prefix_index_retained_bytes": self.prefix_indexes.retained_bytes,
                         "strategy_evidence": {"behavior_context": self.behavior_context},
                         "validity": audit.evidence,
                     }
@@ -419,7 +431,7 @@ class EngineSession:
                 **result.timings_sec,
                 "candidate_validation_compile": compile_sec,
                 "input_identity_guard": input_guard_sec,
-                "panel_prefix_audit": audit.seconds,
+                **audit.timer.snapshot(),
             },
             "provenance": asdict(result.provenance),
             "feature_cache": self.features.stats()
@@ -441,6 +453,8 @@ class EngineSession:
                 "scope": "configured requirements and observed framework timings; no independent-alpha certification",
             },
             "validity": audit.evidence,
+            "prefix_index_task_delta": audit.index_delta,
+            "prefix_index_retained_bytes": self.prefix_indexes.retained_bytes,
         }
         if self.raw is not None:
             summary["market_inputs_task_delta"] = {

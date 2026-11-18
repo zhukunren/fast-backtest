@@ -66,6 +66,8 @@ python -m web
   和 [Codex 任务提示](../projects/strategy_lab/docs/codex_task_template.md) 是批量任务入口。
   [批量账户有效性与回执](../projects/strategy_lab/docs/candidate_execution.md)
   说明交易日前缀检查、任务范围校验、排名与筛选准入，以及可调整的续跑资源。
+  [前缀索引和阶段计时](../projects/strategy_lab/docs/native_cache.md#前缀因果性检查)
+  记录只读索引复用、预算及同候选性能对照。
   审查修复后的绑定协议包括实际策略 preflight、本地参考输入冻结、worker 版本核对及 schema 2 候选摘要。
   [结构策略生成](../projects/strategy_lab/docs/composition.md) 支持按去重逻辑结构计数的类型化表达式组合、
   同源节点复用、单候选 replay，以及结构/信号/净值/成交输出分别统计。

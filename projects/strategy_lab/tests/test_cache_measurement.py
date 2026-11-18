@@ -38,6 +38,8 @@ def test_report_sums_task_deltas_and_keeps_counts_out_of_seconds(tmp_path):
                             },
                             "market_inputs": {"annotation_hits": n},
                             "market_inputs_task_delta": {"annotation_hits": 1},
+                            "prefix_index_task_delta": {"hits": 2},
+                            "prefix_index_retained_bytes": 1234,
                         }
                     ),
                 ),
@@ -48,6 +50,7 @@ def test_report_sums_task_deltas_and_keeps_counts_out_of_seconds(tmp_path):
     totals = report["cache_task_delta_totals"]
     assert totals["pure_nodes"] == {"node_hits": 6}
     assert totals["market_inputs"] == {"annotation_hits": 2}
+    assert totals["prefix_indexes"] == {"hits": 4}
     assert totals["observed_worker_instances"] == 1
 
 

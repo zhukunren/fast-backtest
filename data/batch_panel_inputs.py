@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import time
 from collections import OrderedDict
+from collections.abc import Callable
 from contextlib import contextmanager
 from pathlib import Path
 from types import MappingProxyType
@@ -61,7 +62,14 @@ class BatchPanelInputs:
     """Run-scoped borrowed market arrays with a bounded set of retained leases."""
 
     def __init__(
-        self, root: Path, *, cfg, max_bytes: int = 512 * 1024**2, max_views: int = 4, max_disk_views: int = 16
+        self,
+        root: Path,
+        *,
+        cfg,
+        max_bytes: int = 512 * 1024**2,
+        max_views: int = 4,
+        max_disk_views: int = 16,
+        before_retention_change: Callable[[], None] | None = None,
     ):
         if max_bytes < 1 or max_views < 1 or max_disk_views < 1:
             raise ValueError("batch panel limits must be positive")
@@ -73,6 +81,7 @@ class BatchPanelInputs:
         self.max_bytes = int(max_bytes)
         self.max_views = int(max_views)
         self.max_disk_views = int(max_disk_views)
+        self._before_retention_change = before_retention_change
         self._leases: OrderedDict[str, tuple[Any, int]] = OrderedDict()
         self._temporary: list[Any] = []
         self._active = False
@@ -86,6 +95,15 @@ class BatchPanelInputs:
         self.annotation_hits = self.annotation_misses = self.annotation_admission_rejections = 0
         self.annotation_bytes = 0
         self.annotation_map_sec = self.annotation_size_sec = self.annotation_panel_sec = 0.0
+
+    def _retained_bytes(self) -> int:
+        return sum(size for _, size in self._leases.values())
+
+    def retention_headroom(self, panel: PricePanel) -> int:
+        """Budget available to indexes that borrow a retained row space."""
+        if not any(lease.panel.index is panel.index for lease, _ in self._leases.values()):
+            return 0
+        return max(0, self.max_bytes - self._retained_bytes())
 
     def check_inputs(self) -> None:
         if self._closed:
@@ -186,10 +204,9 @@ class BatchPanelInputs:
         if size > self.max_bytes:
             self._temporary.append(lease)
             return lease.panel
-        while self._leases and (
-            len(self._leases) >= self.max_views
-            or sum(size_ for _, size_ in self._leases.values()) + size > self.max_bytes
-        ):
+        if self._before_retention_change is not None:
+            self._before_retention_change()
+        while self._leases and (len(self._leases) >= self.max_views or self._retained_bytes() + size > self.max_bytes):
             _, (old, _) = self._leases.popitem(last=False)
             self._annotations.pop(id(old.panel), None)
             old.close()
@@ -251,8 +268,10 @@ class BatchPanelInputs:
         for key, (lease, size) in self._leases.items():
             if lease.panel is panel:
                 previous_bytes = cached[2] if cached is not None else 0
-                retained_bytes = sum(amount for _, amount in self._leases.values()) - previous_bytes
+                retained_bytes = self._retained_bytes() - previous_bytes
                 if retained_bytes + annotation_bytes <= self.max_bytes:
+                    if self._before_retention_change is not None:
+                        self._before_retention_change()
                     self._leases[key] = (lease, size - previous_bytes + annotation_bytes)
                     self._annotations[id(panel)] = (identity, result, annotation_bytes)
                 else:
@@ -270,7 +289,7 @@ class BatchPanelInputs:
             "hits": self.hits,
             "misses": self.misses,
             "views": len(self._leases),
-            "mapped_bytes": sum(size for _, size in self._leases.values()),
+            "mapped_bytes": self._retained_bytes(),
             "uncached_views": self.uncached_views,
             "annotation_hits": self.annotation_hits,
             "annotation_misses": self.annotation_misses,
@@ -285,6 +304,8 @@ class BatchPanelInputs:
     def close(self) -> None:
         if self._active:
             raise RuntimeError("cannot close batch panel inputs during a run")
+        if self._before_retention_change is not None:
+            self._before_retention_change()
         for lease, _ in self._leases.values():
             lease.close()
         self._leases.clear()

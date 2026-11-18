@@ -23,6 +23,7 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
         diagnostics = Counter()
         node_counters = Counter()
         raw_counters = Counter()
+        prefix_index_counters = Counter()
         workers = set()
         validity_counts = Counter()
         observation_rows = 0
@@ -75,6 +76,7 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
                 }
             )
             raw_counters.update(payload.get("market_inputs_task_delta", {}))
+            prefix_index_counters.update(payload.get("prefix_index_task_delta", {}))
             metrics = payload.get("metrics") or {}
             evidence = payload.get("strategy_evidence") or {}
             if not isinstance(evidence, dict):
@@ -113,6 +115,7 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
         result["cache_task_delta_totals"] = {
             "pure_nodes": dict(sorted(node_counters.items())),
             "market_inputs": dict(sorted(raw_counters.items())),
+            "prefix_indexes": dict(sorted(prefix_index_counters.items())),
             "observed_worker_instances": len(workers),
             "scope": "sum of per-task counter deltas; lifetime cache snapshots are never summed",
         }

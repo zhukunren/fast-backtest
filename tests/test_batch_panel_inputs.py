@@ -95,7 +95,7 @@ def test_oversize_views_are_released_after_each_run(batch_inputs_config, tmp_pat
     inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg, max_bytes=1)
     try:
         with inputs.run_scope():
-            inputs.load(
+            panel = inputs.load(
                 cfg=cfg,
                 stock_codes=["300001.SZ"],
                 start_date=cfg.backtest.start_time,
@@ -103,6 +103,7 @@ def test_oversize_views_are_released_after_each_run(batch_inputs_config, tmp_pat
                 columns=None,
             )
             assert inputs.stats()["views"] == 0
+            assert inputs.retention_headroom(panel) == 0
             assert inputs._temporary
         assert not inputs._temporary
         assert not inputs.store._mapped
@@ -112,7 +113,8 @@ def test_oversize_views_are_released_after_each_run(batch_inputs_config, tmp_pat
 
 def test_annotation_budget_hits_rejections_and_industry_identity(batch_inputs_config, tmp_path):
     cfg = batch_inputs_config
-    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg)
+    retention_changes = []
+    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg, before_retention_change=lambda: retention_changes.append(1))
     try:
         with inputs.run_scope():
             panel = inputs.load(
@@ -127,9 +129,11 @@ def test_annotation_budget_hits_rejections_and_industry_identity(batch_inputs_co
             first = inputs.annotate(panel, cfg=cfg, industry_map={"300001.SZ": "A"})
             assert inputs.stats()["annotation_admission_rejections"] == 1
             assert id(panel) not in inputs._annotations
+            assert len(retention_changes) == 1
             inputs.max_bytes = raw_size + inputs.stats()["annotation_bytes"] + 1024
             second = inputs.annotate(panel, cfg=cfg, industry_map={"300001.SZ": "A"})
             assert inputs.annotate(panel, cfg=cfg, industry_map={"300001.SZ": "A"}) is second
+            assert len(retention_changes) == 2
             np.testing.assert_array_equal(first.columns["stock_name"], second.columns["stock_name"])
             other = inputs.annotate(panel, cfg=cfg, industry_map={"300001.SZ": "B"})
             assert other is not second
@@ -137,8 +141,11 @@ def test_annotation_budget_hits_rejections_and_industry_identity(batch_inputs_co
             assert set(second.columns["industry"]) == {"A"}
             assert "industry" not in panel.columns
             assert inputs.stats()["mapped_bytes"] <= inputs.max_bytes
+            assert inputs.retention_headroom(other) == inputs.max_bytes - inputs.stats()["mapped_bytes"]
+            assert len(retention_changes) == 3
     finally:
         inputs.close()
+    assert len(retention_changes) == 4
 
 
 def test_disk_view_limit_uses_canonical_reader_for_new_shapes(batch_inputs_config, tmp_path):
