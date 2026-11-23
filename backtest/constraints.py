@@ -299,3 +299,28 @@ def max_trade_qty(
             stock_code, qty, position_qty=int(position_qty if position_qty is not None else qty), lot_size=lot_size
         )
     return normalize_buy_qty(stock_code, qty, lot_size=lot_size)
+
+
+def volume_limited_qty(
+    requested_qty: int,
+    *,
+    volume: float | None,
+    constraints: object | None,
+    stock_code: str | None,
+    side: str,
+    lot_size: int,
+    position_qty: int | None = None,
+) -> int:
+    """Apply the configured participation cap to an already sized order."""
+    requested_qty = max(int(requested_qty), 0)
+    if not requested_qty or not getattr(constraints, "enable_volume_limit", False):
+        return requested_qty
+    capacity = max_trade_qty(
+        volume=volume,
+        participation_rate=float(getattr(constraints, "max_participation_rate", 0.0)),
+        stock_code=stock_code,
+        side=side,
+        lot_size=lot_size,
+        position_qty=position_qty,
+    )
+    return min(requested_qty, capacity)

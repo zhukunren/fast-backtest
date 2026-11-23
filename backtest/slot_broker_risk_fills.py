@@ -18,7 +18,7 @@ from .broker.shadow_costs import build_shadow_strategy_rejections_frame as _stra
 from .constraints import RiskQuotePolicy
 from .ledger_contracts import validate_risk_event_links
 from .netvalue.slot_rebalance import CashReentryPoint, finish_cash_steps, run_rebalanced_slots
-from .risk_execution import desired_risk_quantities, strategy_buy_rejection
+from .risk_execution import constrained_risk_qty, desired_risk_quantities, strategy_buy_rejection
 from .risk_fill_metadata import append_risk_event as _append_risk_event
 from .risk_lot_rules import normalize_risk_sell_qty as _normalize_risk_sell_qty
 from .slot_broker_risk_accounting import record_daily_accounting as _record_daily_accounting
@@ -28,7 +28,6 @@ from .slot_broker_risk_primitives import RiskDayContext as _RiskDayContext
 from .slot_broker_risk_primitives import SlotShadowState as _SlotShadowState
 from .slot_broker_risk_primitives import build_risk_day_context as _build_risk_day_context
 from .slot_broker_risk_primitives import build_slot_snapshot_by_date as _build_slot_snapshot_by_date
-from .slot_broker_risk_primitives import constrained_risk_qty as _constrained_risk_qty
 from .slot_broker_risk_primitives import normalize_strategy_slot_fills as _normalize_strategy_slot_fills
 from .slot_broker_risk_primitives import overlay_snapshot_execution_quote as _overlay_snapshot_execution_quote
 from .slot_broker_risk_primitives import trade_price as _trade_price
@@ -210,15 +209,6 @@ def _apply_risk_delta(
         return
     if delta < 0:
         qty = _normalize_risk_sell_qty(stock_code, -delta, position_qty=current_qty, lot_size=lot_size)
-        qty = _constrained_risk_qty(
-            day,
-            stock_code=stock_code,
-            side=side,
-            qty=qty,
-            position_qty=current_qty,
-            lot_size=lot_size,
-            trade_constraints=quote_policy.trade_constraints,
-        )
     else:
         qty = _affordable_risk_buy_qty(
             day,
@@ -230,15 +220,6 @@ def _apply_risk_delta(
             allow_partial_fill=allow_partial_fill,
             cost_cfg=cost_cfg,
         )
-        qty = _constrained_risk_qty(
-            day,
-            stock_code=stock_code,
-            side=side,
-            qty=qty,
-            position_qty=None,
-            lot_size=lot_size,
-            trade_constraints=quote_policy.trade_constraints,
-        )
     if qty <= 0:
         _append_risk_event(
             state.risk_events,
@@ -249,6 +230,19 @@ def _apply_risk_delta(
             requested_qty=abs(delta),
             reason="qty<=0",
         )
+        return
+    qty = constrained_risk_qty(
+        day,
+        stock_code=stock_code,
+        side=side,
+        qty=qty,
+        position_qty=current_qty if delta < 0 else None,
+        lot_size=lot_size,
+        trade_constraints=quote_policy.trade_constraints,
+        events=state.risk_events,
+        event_prefix=state.event_prefix,
+    )
+    if qty == 0:
         return
     risk_row = _build_risk_fill_row(
         day, state, stock_code=stock_code, side=side, qty=qty, raw_price=price, cost_cfg=cost_cfg

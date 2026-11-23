@@ -11,7 +11,8 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 
-from ..constraints import RiskQuotePolicy, has_execution_state, max_trade_qty
+from ..constraints import RiskQuotePolicy, has_execution_state
+from ..risk_execution import constrained_risk_qty as _constrained_risk_qty
 from ..risk_fill_metadata import resolve_risk_reason as _resolve_risk_reason
 
 
@@ -199,21 +200,14 @@ def risk_trade_rejection(day: RiskDay, *, code: str, side: str, trade_constraint
 def constrained_risk_qty(
     day: RiskDay, *, code: str, side: str, qty: int, position_qty: int | None, lot_size: int, trade_constraints: Any
 ) -> int:
-    if qty <= 0 or trade_constraints is None or not bool(getattr(trade_constraints, "enable_volume_limit", False)):
-        return max(int(qty), 0)
-    volume = day.raw_positions.get(code, {}).get("volume")
-    if volume is None:
-        return max(int(qty), 0)
-    return min(
-        max(int(qty), 0),
-        max_trade_qty(
-            volume=volume,
-            participation_rate=float(getattr(trade_constraints, "max_participation_rate", 0.0)),
-            lot_size=lot_size,
-            stock_code=code,
-            side=side,
-            position_qty=position_qty,
-        ),
+    return _constrained_risk_qty(
+        day,
+        stock_code=code,
+        side=side,
+        qty=qty,
+        position_qty=position_qty,
+        lot_size=lot_size,
+        trade_constraints=trade_constraints,
     )
 
 

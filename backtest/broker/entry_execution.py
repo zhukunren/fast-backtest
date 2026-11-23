@@ -9,7 +9,7 @@ import pandas as pd
 
 from trading.lot_rules import normalize_buy_qty
 
-from ..constraints import check_execution_quote, max_trade_qty
+from ..constraints import check_execution_quote, volume_limited_qty
 from .engine import _finite_positive_price
 from .execution_contracts import (
     BrokerExecutionState,
@@ -96,19 +96,16 @@ class BrokerEntryExecutor:
         requested_qty = normalize_buy_qty(plan.stock_code, int(valid_budget // valid_price), lot_size=state.lot_size)
         if requested_qty <= 0:
             return QuantityPreparation(0, "below_lot_size")
-        qty = requested_qty
-        constraints = state.constraints
-        if constraints.enable_volume_limit and row.get("volume") is not None:
-            max_qty = max_trade_qty(
-                volume=row["volume"],
-                participation_rate=constraints.max_participation_rate,
-                lot_size=state.lot_size,
-                stock_code=plan.stock_code,
-                side="buy",
-            )
-            qty = min(qty, max_qty) if max_qty > 0 else 0
+        qty = volume_limited_qty(
+            requested_qty,
+            volume=row.get("volume"),
+            constraints=state.constraints,
+            lot_size=state.lot_size,
+            stock_code=plan.stock_code,
+            side="buy",
+        )
         if qty <= 0:
-            return QuantityPreparation(0, "volume_limit" if constraints.enable_volume_limit else "qty<=0")
+            return QuantityPreparation(0, "volume_limit")
         return QuantityPreparation(qty, None)
 
     @staticmethod

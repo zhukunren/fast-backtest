@@ -12,7 +12,8 @@ import pandas as pd
 from core.constants import COL_TRADE_DATE
 from core.invariants import ensure_trade_date_normalized
 
-from .constraints import RiskQuotePolicy, max_trade_qty
+from .constraints import RiskQuotePolicy
+from .risk_execution import constrained_risk_qty
 from .risk_fill_metadata import resolve_risk_reason as _resolve_risk_reason
 
 
@@ -246,32 +247,6 @@ def overlay_snapshot_execution_quote(
                 item["trade_price"] = float(quote.close)
             else:
                 item["trade_price"] = 0.0
-
-
-def constrained_risk_qty(
-    day: RiskDayContext,
-    *,
-    stock_code: str,
-    side: str,
-    qty: int,
-    position_qty: int | None,
-    lot_size: int,
-    trade_constraints: Any,
-) -> int:
-    if qty <= 0 or trade_constraints is None or not bool(getattr(trade_constraints, "enable_volume_limit", False)):
-        return max(int(qty), 0)
-    volume = day.raw_positions.get(stock_code, {}).get("volume")
-    if volume is None:
-        return max(int(qty), 0)
-    max_qty = max_trade_qty(
-        volume=volume,
-        participation_rate=float(getattr(trade_constraints, "max_participation_rate", 0.0)),
-        lot_size=lot_size,
-        stock_code=stock_code,
-        side=side,
-        position_qty=position_qty,
-    )
-    return min(max(int(qty), 0), max_qty)
 
 
 __all__ = [

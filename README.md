@@ -52,6 +52,9 @@ Web 模型策略默认使用原生工具研究，固定配置和已保存候选�
 - Schema-v2 不可变结果：带原子发布的版本化 artifact generations
 - A 股语义：T+1、涨跌停、停牌、成交量限制
 
+支持成交量参与率的现金账户启用 `enable_volume_limit=1` 时，成交量缺失或非正值的当日可成交股数为零。
+这一限制同时适用于策略订单与风控订单，独立于停牌检查。
+
 TopN 仅使用信号时点数据，成交约束由执行层统一处理。旧的
 `precheck_tradable_topn` / `PRECHECK_TRADABLE_TOPN` 配置已删除，使用前须移除。
 普通组合回测启用 `exclude_st` 时，使用 panel 每个交易日的 `stock_name` 生成买入资格。

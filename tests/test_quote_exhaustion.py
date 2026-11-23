@@ -111,6 +111,44 @@ def _run(engine, prices, *, timing="next_open", jit=False, replacement_days=(4,)
     return result, cfg, policy
 
 
+@pytest.mark.parametrize("engine", ["broker", "slot_broker"])
+def test_missing_volume_defers_strategy_sell_to_next_tradable_open(engine):
+    frame = _frame(A, len(DAYS), 10.0)
+    frame.loc[0, "direction"] = "buy"
+    frame.loc[2, "direction"] = "sell"
+    frame.loc[3, "volume"] = np.nan
+    cfg = _cfg(engine)
+    cfg = replace(
+        cfg, trade_constraints=replace(cfg.trade_constraints, enable_no_trade_day=False, enable_volume_limit=True)
+    )
+    result, _, _ = _run(engine, {A: frame}, cfg=cfg, replacement_days=())
+    execution = result.execution
+    fills = execution.fills_df
+    assert fills.side.tolist() == ["buy", "sell"]
+    assert pd.to_datetime(fills.trade_date).tolist() == [DAYS[1], DAYS[4]]
+    assert fills.qty.iloc[0] == fills.qty.iloc[1]
+    skipped = execution.orders_df.loc[execution.orders_df.reason.eq("volume_limit")]
+    assert pd.to_datetime(skipped.trade_date).tolist() == [DAYS[3]]
+
+
+@pytest.mark.parametrize("engine", ["broker", "slot_broker"])
+@pytest.mark.parametrize("enabled", [False, True])
+def test_absent_volume_column_blocks_only_a_volume_limited_order(engine, enabled):
+    frame = _frame(A, len(DAYS), 10.0).drop(columns="volume")
+    frame.loc[0, "direction"] = "buy"
+    cfg = _cfg(engine)
+    cfg = replace(
+        cfg, trade_constraints=replace(cfg.trade_constraints, enable_no_trade_day=False, enable_volume_limit=enabled)
+    )
+    result, _, _ = _run(engine, {A: frame}, cfg=cfg, replacement_days=())
+    execution = result.execution
+    assert execution.fills_df.empty == enabled
+    if enabled:
+        assert execution.orders_df.reason.tolist() == ["volume_limit"]
+    else:
+        assert execution.fills_df.side.tolist() == ["buy"]
+
+
 @pytest.mark.parametrize("engine,jit", [("legacy", False), ("legacy", True), ("slot", False), ("slot_broker", False)])
 @pytest.mark.parametrize("timing", ["signal_close", "next_open"])
 def test_exhausted_quote_keeps_slot_owner_without_sale_or_replacement(engine, jit, timing):

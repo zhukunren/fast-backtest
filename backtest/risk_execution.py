@@ -11,13 +11,49 @@ import pandas as pd
 from core.exceptions import DataValidationError
 from trading.lot_rules import buy_qty_step, normalize_buy_qty
 
+from .constraints import volume_limited_qty
 from .costs import calculate_execution_cost, is_cost_enabled, max_affordable_execution
+from .risk_fill_metadata import append_risk_event
 from .risk_lot_rules import feasible_risk_target_quantity as _feasible_target_quantity
 from .risk_lot_rules import normalize_risk_sell_qty as _normalize_risk_sell_qty
 
 _ValuationPrice = Callable[[Any, Any, str], float]
 _TradePrice = Callable[[Any, str], float]
 _SellProjection = Callable[[str, int, float], Mapping[str, Any] | None]
+
+
+def constrained_risk_qty(
+    day: Any,
+    *,
+    stock_code: str,
+    side: str,
+    qty: int,
+    position_qty: int | None,
+    lot_size: int,
+    trade_constraints: object | None,
+    events: list[dict[str, Any]] | None = None,
+    event_prefix: str = "",
+) -> int:
+    filled_qty = volume_limited_qty(
+        qty,
+        volume=day.raw_positions.get(stock_code, {}).get("volume"),
+        constraints=trade_constraints,
+        stock_code=stock_code,
+        side=side,
+        lot_size=lot_size,
+        position_qty=position_qty,
+    )
+    if filled_qty == 0 and qty > 0 and events is not None:
+        append_risk_event(
+            events,
+            day,
+            event_type="reject",
+            event_prefix=event_prefix,
+            stock_code=stock_code,
+            requested_qty=qty,
+            reason="volume_limit",
+        )
+    return filled_qty
 
 
 def strategy_buy_rejection(

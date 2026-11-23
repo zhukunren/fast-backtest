@@ -10,7 +10,7 @@ import numpy as np
 from core.constants import FLOAT_TOLERANCE
 from trading.lot_rules import normalize_buy_qty
 
-from ..constraints import check_execution_quote, max_trade_qty
+from ..constraints import check_execution_quote, volume_limited_qty
 from ..costs import apply_slippage
 from ..ledger_contracts import FillEvent, OrderIntent
 from .cost_helpers import _calc_order_costs, _max_affordable_buy_qty, _require_portfolio_fraction
@@ -307,17 +307,15 @@ def _execute_buy(
         )
         return cash, shares, cycle_buy_cash, cycle_sell_cash, active_stock_code, False
 
-    qty = requested_qty
-    if ctx.cons.enable_volume_limit and ctx.vol_arr is not None:
-        max_qty = max_trade_qty(
-            volume=ctx.vol_arr[idx],
-            participation_rate=float(ctx.cons.max_participation_rate),
-            lot_size=ctx.lot_size,
-            stock_code=stock_code,
-            side="buy",
-        )
-        qty = min(qty, max_qty) if max_qty > 0 else 0
-    if requested_qty > 0 and qty <= 0 and ctx.cons.enable_volume_limit and ctx.vol_arr is not None:
+    qty = volume_limited_qty(
+        requested_qty,
+        volume=ctx.vol_arr[idx] if ctx.vol_arr is not None else None,
+        constraints=ctx.cons,
+        lot_size=ctx.lot_size,
+        stock_code=stock_code,
+        side="buy",
+    )
+    if requested_qty > 0 and qty <= 0:
         _skip_order(
             ctx,
             idx=idx,
@@ -497,17 +495,15 @@ def _execute_sell(
         return cash, shares, True, "open", active_stock_code, cycle_buy_cash, cycle_sell_cash
 
     requested_qty = int(shares)
-    qty = shares
-    if ctx.cons.enable_volume_limit and ctx.vol_arr is not None:
-        max_qty = max_trade_qty(
-            volume=ctx.vol_arr[idx],
-            participation_rate=float(ctx.cons.max_participation_rate),
-            lot_size=ctx.lot_size,
-            stock_code=stock_code,
-            side="sell",
-            position_qty=shares,
-        )
-        qty = min(qty, max_qty) if max_qty > 0 else 0
+    qty = volume_limited_qty(
+        requested_qty,
+        volume=ctx.vol_arr[idx] if ctx.vol_arr is not None else None,
+        constraints=ctx.cons,
+        lot_size=ctx.lot_size,
+        stock_code=stock_code,
+        side="sell",
+        position_qty=shares,
+    )
     if qty <= 0:
         _skip_order(
             ctx,

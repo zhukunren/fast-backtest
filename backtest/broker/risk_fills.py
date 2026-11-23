@@ -16,6 +16,7 @@ from ..ledger_contracts import validate_risk_event_links
 from ..risk_execution import (
     affordable_risk_quantity,
     build_risk_fill_row,
+    constrained_risk_qty,
     desired_risk_quantities,
     new_risk_row,
     risk_buy_preserves_constraints,
@@ -27,7 +28,6 @@ from .risk_fill_primitives import (
     RiskDay,
     RiskLedger,
     build_risk_day,
-    constrained_risk_qty,
     group_fills_by_date,
     normalize_strategy_fills,
     positions_by_date,
@@ -141,12 +141,13 @@ def _apply_risk_sell(
     sell_qty = normalize_risk_sell_qty(code, current_qty - target_qty, position_qty=current_qty, lot_size=lot_size)
     sell_qty = constrained_risk_qty(
         day,
-        code=code,
+        stock_code=code,
         side="sell",
         qty=sell_qty,
         position_qty=current_qty,
         lot_size=lot_size,
         trade_constraints=trade_constraints,
+        events=ledger.risk_events,
     )
     row = new_risk_row(ledger, day, code=code, side="sell", qty=sell_qty, price=price, cost_cfg=cost_cfg)
     if row is None:
@@ -195,7 +196,14 @@ def _apply_risk_buy(
         day=day,
     )
     qty = constrained_risk_qty(
-        day, code=code, side="buy", qty=qty, position_qty=None, lot_size=lot_size, trade_constraints=trade_constraints
+        day,
+        stock_code=code,
+        side="buy",
+        qty=qty,
+        position_qty=None,
+        lot_size=lot_size,
+        trade_constraints=trade_constraints,
+        events=ledger.risk_events,
     )
     if qty <= 0:
         return

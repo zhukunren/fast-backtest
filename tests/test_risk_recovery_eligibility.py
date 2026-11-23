@@ -23,7 +23,7 @@ DATES = pd.bdate_range("2024-01-02", periods=7)
 CODE = "600001.SH"
 
 
-def _run_recovery(engine, recovery_name, *, filter_st=True):
+def _run_recovery(engine, recovery_name, *, filter_st=True, volume=1_000_000.0, volume_limit=False, no_trade_day=True):
     closes = [10.0, 10.0, 9.8, 9.8, 10.1, 10.1, 10.1]
     opens = [10.0, *closes[:-1]]
     prices = pd.DataFrame(
@@ -36,7 +36,7 @@ def _run_recovery(engine, recovery_name, *, filter_st=True):
             "low": [min(o, c) for o, c in zip(opens, closes)],
             "close": closes,
             "pre_close": opens,
-            "volume": 1_000_000.0,
+            "volume": volume,
             "direction": ["buy", "", "", "", "", "", ""],
         }
     )
@@ -57,9 +57,10 @@ def _run_recovery(engine, recovery_name, *, filter_st=True):
             "portfolio.cash_buffer_pct": 0.0,
             "portfolio.rebalance_on_reentry": False,
             "transaction_cost.enable": False,
-            "trade_constraints.enable_no_trade_day": True,
+            "trade_constraints.enable_no_trade_day": no_trade_day,
             "trade_constraints.enable_limit": True,
-            "trade_constraints.enable_volume_limit": False,
+            "trade_constraints.enable_volume_limit": volume_limit,
+            "trade_constraints.max_participation_rate": 0.1,
         },
     )
     strategy = DummyStrategy()
@@ -85,6 +86,34 @@ def _run_recovery(engine, recovery_name, *, filter_st=True):
         EngineServices(),
     )
     return catalog.compose(engine, execution=execution).run(request).execution
+
+
+@pytest.mark.parametrize("engine", ["broker", "slot_broker"])
+@pytest.mark.parametrize("missing_day", [1, 2, 4])
+@pytest.mark.parametrize("volume_limit", [False, True])
+def test_volume_capacity_is_independent_of_no_trade_day_filter(engine, missing_day, volume_limit):
+    volumes = np.full(len(DATES), 1_000_000.0)
+    volumes[missing_day] = np.nan
+    execution = _run_recovery(engine, "Normal", volume=volumes, volume_limit=volume_limit, no_trade_day=False)
+    if missing_day == 1 and volume_limit:
+        assert execution.fills_df.empty
+        assert execution.risk_fills_df.empty
+        skipped = execution.orders_df.loc[execution.orders_df.reason.eq("volume_limit")]
+        assert pd.to_datetime(skipped.trade_date).tolist() == [DATES[1]]
+        assert execution.equity_curve.sum_net_value.eq(1.0).all()
+        return
+
+    assert execution.fills_df.qty.tolist() == [10000]
+    risk_fills = execution.risk_fills_df
+    expected_sell = DATES[3] if missing_day == 2 and volume_limit else DATES[2]
+    expected_buy = DATES[5] if missing_day == 4 and volume_limit else DATES[4]
+    assert pd.to_datetime(risk_fills.trade_date).tolist() == [expected_sell, expected_buy]
+    assert risk_fills.side.tolist() == ["sell", "buy"]
+    assert risk_fills.qty.tolist() == [5000, 4800]
+    assert risk_fills.cash_after.tolist() == pytest.approx([49000.0, 520.0])
+    events = execution.risk_control_events_df
+    limited = events.loc[events.reason.eq("volume_limit")]
+    assert pd.to_datetime(limited.trade_date).tolist() == ([DATES[missing_day]] if volume_limit else [])
 
 
 @pytest.mark.parametrize("engine", ["broker", "slot_broker"])

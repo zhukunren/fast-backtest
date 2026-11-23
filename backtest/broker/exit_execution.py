@@ -7,7 +7,7 @@ from collections.abc import Sequence
 import numpy as np
 import pandas as pd
 
-from ..constraints import check_execution_quote, max_trade_qty
+from ..constraints import check_execution_quote, volume_limited_qty
 from .execution_contracts import (
     BrokerExecutionState,
     find_date_idx,
@@ -88,17 +88,15 @@ class BrokerExitExecutor:
             state.pending_exits[code] = "open"
             return
 
-        qty = requested_qty
-        if constraints.enable_volume_limit and row.get("volume") is not None:
-            max_qty = max_trade_qty(
-                volume=row["volume"],
-                participation_rate=constraints.max_participation_rate,
-                lot_size=state.lot_size,
-                stock_code=code,
-                side="sell",
-                position_qty=qty,
-            )
-            qty = min(qty, max_qty) if max_qty > 0 else 0
+        qty = volume_limited_qty(
+            requested_qty,
+            volume=row.get("volume"),
+            constraints=constraints,
+            lot_size=state.lot_size,
+            stock_code=code,
+            side="sell",
+            position_qty=requested_qty,
+        )
         if qty <= 0:
             record_skipped_execution(
                 state,

@@ -14,7 +14,7 @@ from core.exceptions import DataValidationError
 from trading.lot_rules import normalize_buy_qty
 
 from .broker.engine import BrokerConfig, SimpleBroker
-from .constraints import check_execution_quote, max_trade_qty
+from .constraints import check_execution_quote, volume_limited_qty
 from .execution_state_machine import AccountDay, AccountPhases, run_account_days
 from .panel_native import QuoteStore
 from .portfolio_quotes import mark_account_prices, snapshot_account
@@ -166,20 +166,15 @@ def _constrained_qty(
     position_qty: int | None,
     config: StaticAllocationConfig,
 ) -> int:
-    constraints = config.trade_constraints
-    if qty <= 0 or constraints is None or not bool(getattr(constraints, "enable_volume_limit", False)):
-        return max(int(qty), 0)
-    if bar is None:
-        return 0
-    max_qty = max_trade_qty(
-        volume=bar["volume"],
-        participation_rate=float(getattr(constraints, "max_participation_rate", 0.0)),
+    return volume_limited_qty(
+        qty,
+        volume=bar.get("volume") if bar is not None else None,
+        constraints=config.trade_constraints,
         lot_size=int(config.lot_size),
         stock_code=code,
         side=side,
         position_qty=position_qty,
     )
-    return min(max(int(qty), 0), max_qty)
 
 
 def _position_value(broker: SimpleBroker, code: str, price: float | None) -> float:

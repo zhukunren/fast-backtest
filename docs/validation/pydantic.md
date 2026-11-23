@@ -1457,6 +1457,13 @@ retired-panel 默认检查模板、builtin/validated、CLI 已配置来源及活
   不能作为性能重构“旧结果 exact 不变”的证据；修复后的同输入、同路径结果仍须可重复，
   性能 baseline 和 required CI 不得因此放宽。
 
+### 成交量参与率
+
+支持参与率控制的现金账户通过 `backtest.constraints.volume_limited_qty` 限制已按资金和手数算出的股数。
+启用时，缺量、非有限值和非正值均对应零容量。单独关闭停牌检查仍执行参与率限制；同时关闭两项检查时，缺量本身不阻止下单。
+跨引擎回归核对成交日期、股数、现金和 `volume_limit` 拒单。命令为
+`python -m pytest tests/test_quote_exhaustion.py tests/test_risk_recovery_eligibility.py -q`。
+
 ### 日线 ST 买入资格
 
 普通 panel 的 `exclude_st=1` 以信号日历史名称限制新买入及合资格横截面，并在执行日检查新增仓位。

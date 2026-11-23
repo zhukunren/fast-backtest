@@ -108,6 +108,8 @@ python -m web
 
 ## 验证与数据
 
+- [成交量参与率验证](validation/pydantic.md#成交量参与率)覆盖缺量时的建仓、卖出重试与风控回补。
+
 - [验证索引](validation/README.md)（`docs/validation/README.md`）：数据、策略、性能预算与长窗口协议。
 - [验证合同](validation/pydantic.md)：因果性、行序、OHLCV、账户、发布与正式证据边界。
 - 日线资格验证覆盖历史 ST 名称、批量行情，以及两个风控账本的回补与重试。[验证用例与命令](validation/pydantic.md#日线-st-买入资格)
