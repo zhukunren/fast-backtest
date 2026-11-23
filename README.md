@@ -75,8 +75,8 @@ legacy 的普通卖出与开盘重试同样遵守启用的跌停和无量约束�
 `portfolio.engine=target_weight` 已接通标准 CLI 的 `curve` 与 `assess` 路径；Web 组合结果按
 `curve` 展示：策略模块声明通用分配公式，框架在调仓日按实际账户计算绝对权重，于下一交易日开盘执行，并发布目标、
 意图、成交、持仓与逐日账户产物。`assess` 从实际 fills 和窗口末实际持仓标记构建交易段摘要。Web 详情将目标与
-实际仓位、现金、偏离和订单受阻原因分开显示。支持收盘决策、`next_open` + T+1 的 panel 策略，并可通过
-`risk_control` 启用实际账户 NAV/DD 仓位上限：收盘观察、次日开盘减仓，风险解除后须由新目标恢复买入。
+实际仓位、现金、偏离和订单受阻原因分开显示。收盘决策、`next_open` + T+1 的 panel 策略可启用实际账户净值或回撤仓位上限。
+配置开关、减仓和恢复买入的时点见[目标权重风控合同](strategies/templates/reference/target_weight.md#实际账户-navdd-风控)。
 严格开盘成交不使用日终成交量，`enable_volume_limit=1` 会拒绝。`single`、择时/板块/持仓政策等未适配能力
 仍明确拒绝，不能按完整动态组合支持宣传。
 
@@ -575,8 +575,9 @@ python tools\codex_strategy.py backtest --module strategy_library.generated.targ
 该路径固定为收盘决策、下一官方交易日开盘成交和 T+1。两种模式都会发布 `portfolio_targets.csv`、
 `portfolio_intents.csv`、`portfolio_fills.csv`、`portfolio_positions.csv`、`portfolio_daily_state.csv` 与
 `target_weight_program.json`；目标不等同于实际持仓。`assess` 还从实际成交和窗口末实际标记写出
-`trade_segments_summary.csv`。风险覆盖、择时/板块、PIT/reference、`position_policy`、grouping 和日终成交量
-参与率仍明确拒绝；checked-in Web reference 仍仅提供 `curve`。
+`trade_segments_summary.csv`。两种模式的风险配置都由已加载策略的 `STRATEGY_META["risk_control"]` 提供。
+独立择时、板块过滤、策略声明的辅助数据与参考序列、`position_policy`、信号分组和日终成交量参与率仍受预检限制。
+Web 策略库详情展示 `curve` 结果。配置和可核对的账户字段见[实际账户风控](strategies/templates/reference/target_weight.md#实际账户-navdd-风控)。
 
 ## 发布检查
 

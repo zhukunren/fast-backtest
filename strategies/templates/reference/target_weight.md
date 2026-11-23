@@ -51,21 +51,24 @@ shared feature graph，市场及横截面特征可独立计算。
   因需要日终量而明确拒绝。
   `position_policy`、auxiliary/reference provider、index/board timing 与 membership
   filters、signal grouping 和 `position_size_method` 覆盖均明确拒绝，两个 run mode 都不放宽这些限制。
-  Web 动态组合按 curve 报告合同将目标与实际账户分开展示；页面不公开 assess。当前目录中有哪些
+  Web 策略库回测和详情采用 `curve`，分别展示目标与实际账户。当前目录中有哪些
   具体策略由 catalog 决定，不保证历史 reference 仍在活动策略库中。
 
 进度及验证证据见[动态目标仓位重构计划](../../../docs/architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)。
 
 ## 实际账户 NAV/DD 风控
 
-`curve/assess` 可在策略 `risk_control` 中启用 `enable_nv/enable_dd`，阈值及四档比例与
-[既有风险参数](timing_risk.md)共用。动态账户按每日收盘的实际权益计算 NAV，以及从实际权益历史
-峰值计算回撤；两者取更严格的绝对总敞口上限，再与账户本身的总敞口和现金限制取交集。
-低于上限的原目标不再乘一次比例，现金和收益不做二次缩放。
+标准会话的 `curve` 和 `assess` 均支持实际账户风控。在 `STRATEGY_META["risk_control"]` 中设置
+`enable_nv=True` 启用净值上限，设置 `enable_dd=True` 启用回撤上限。两个开关默认关闭，可单独或同时启用。
+框架从已加载策略解析风控配置。标准会话单独传入的风险配置必须与该声明一致。阈值和四档比例见
+[风控参数](timing_risk.md#风控参数)。
+
+引擎以每日收盘实际权益计算净值，以实际权益的历史峰值计算回撤。两项同时启用时取更严格的绝对总敞口上限，
+同时遵守账户总敞口和现金预算。已经低于上限的策略目标保持原权重。
 
 风控独立于策略调仓频率观察每个交易日：收盘形成风险减仓意图，下一官方交易日开盘经同一个
 broker 结算，继续遵守 T+1、手数、费用、缺价和方向性涨跌停约束。未完成的风险卖单冻结数量并重试。
-降低上限会撤销冲突的待买意图；限制恢复后须有新的策略目标才恢复买入。策略主动清仓等更严格目标
+上限收紧时撤销待买意图。上限恢复后，只有新的策略目标才能发起买入。策略主动清仓等更严格目标
 保留原含义。因手数、缺价或卖出受阻，实际持仓可以暂时高于上限，不伪造成交或修改账本。
 
 `execution_feedback` 提供 `kind=account_risk` 的只读观察，目标表区分 `requested_weight` 与有效

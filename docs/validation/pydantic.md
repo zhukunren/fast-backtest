@@ -1482,8 +1482,10 @@ retired-panel 默认检查模板、builtin/validated、CLI 已配置来源及活
 [动态目标仓位重构计划](../architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)
 当前为 `IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`。绝对权重、无槽位计划、共享纯特征入口、broker 的
 结算/预算、逐日动态执行与实际账本 `assess` 已有定向测试及离线集成覆盖。标准 V1 session/CLI 的支持只限
-受限 `curve/assess` 合同；checked-in Web reference 仍只提供 `curve`。这不改变既有校验器的默认行为，也不
-表示风险覆盖或其他未适配组合能力可用。
+受限 `curve/assess` 合同。两种模式共用策略声明的实际账户风控，Web 策略库回测使用 `curve`。
+运行 `python -m pytest tests/test_dynamic_target_risk.py tests/test_dynamic_target_cli.py -q`，
+可核对收盘观察、下一官方交易日开盘减仓、受阻重试和新目标恢复买入。开关与适用范围见
+[实际账户 NAV/DD 风控](../../strategies/templates/reference/target_weight.md#实际账户-navdd-风控)。
 
 - 目标权重、全空仓、不调仓、现金/持仓不变量和时点因果性必须全量校验，不受 Pydantic 行级抽样控制。
 - 策略提供通用公式，框架按调仓日计算；账户相关目标必须基于实际成交后的账户，不得用前一目标

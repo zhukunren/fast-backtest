@@ -287,7 +287,7 @@ web.library_runtime
 Web 的信任检查与会话请求从同一份已解析配置选择策略；隔离 descriptor 的 feature/decision 会话存活至
 会话调用返回，退出时仍复核源码。Web 经 session 编排请求并读取已发布的 schema-v2 产物；策略源码的加载、合同校验和语义执行属于
 `app/` 与 V1 session owner。Web 不直接调用 descriptor loader、解释器或语义编译器；动态组合由同一
-session owner 路由到 `target_weight` curve preset，Web 页面不开放 `assess`。
+session owner 路由到 `target_weight`，策略库回测与详情采用 `curve`。
 
 V1 有四条策略或组合决策路径；策略阶段统一由已加载 descriptor 的 `StrategyPlan` 承载：
 
@@ -301,10 +301,9 @@ V1 有四条策略或组合决策路径；策略阶段统一由已加载 descrip
   实际账户 context 生成绝对目标，并于下一交易日开盘经共享 broker 执行。`assess` 从实际 fills 和窗口末
   实际持仓标记生成 ledger assessment source。
 
-动态账户的 NAV/DD 风控由 `backtest/target_weight/risk.py` 观察实际收盘权益，复用既有阈值函数；
-`TargetOrderBook` 通过原 broker 在次日开盘执行有效目标及风险减仓。风险订单、成交和事件从同一
-真实账本拆出报告投影，既有引擎继续使用各自的风险语义。能力边界和作者接线见
-[目标权重合同](../../strategies/templates/reference/target_weight.md)。
+动态账户的净值和回撤上限由 `TargetWeightRisk` 读取实际收盘权益并计算。`TargetOrderBook` 通过同一 broker
+在下一官方交易日开盘执行有效目标及风险减仓。`curve` 与 `assess` 共用实际订单、成交和持仓。
+配置、重试与恢复买入的条件见[目标权重风控合同](../../strategies/templates/reference/target_weight.md#实际账户-navdd-风控)。
 
 rule/factor scaffold 在一次完整 panel DataFrame 上表达 rolling/shift 公式，要求先按
 `stock_code`, `trade_date` 稳定排序并使用 grouped 操作；batch helper 只调用一次并写入与 panel 对齐的
@@ -480,8 +479,8 @@ Web 的 `StrategyExecutionPlan` 由解析结果和部署隔离方式确定 sessi
 `compose_engine()` 保留稳定入口并执行 registry lookup 与 factory identity 校验。`fixed_rebalance`
 只接受 `curve`；非法 mode/engine 组合在准备时失败。`legacy/slot/slot_broker` 使用 vectorized preset，
 `broker` 使用账本 preset，`fixed_rebalance` 使用配置目标权重 preset，`target_weight` 使用策略目标权重
-账本 preset。`target_weight` 仅接受 `curve/assess` 与 `after_close -> next_open` 的 T+1 合同，拒绝风险覆盖和
-未适配策略能力。其账户引擎始终返回实际 fills、净值和持仓；`assessment_projection.project_ledger_assessment`
+账本 preset。`target_weight` 以 `after_close -> next_open` 和 T+1 运行 `curve/assess`，支持策略声明的实际账户
+净值和回撤上限。其账户引擎始终返回实际 fills、净值和持仓。`assessment_projection.project_ledger_assessment`
 随后为 `assess` 生成交易段与摘要，复用同一计算结果。严格开盘可交易性只使用开盘阶段可用信息；
 日成交量参与率因依赖日终量而明确拒绝。factory 内部才导入具体 preset，
 registry import 不加载可选 engine。preset 通过 `SegmentAssessmentSource` 或

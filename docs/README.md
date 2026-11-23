@@ -54,7 +54,9 @@ python -m web
   用户自行清空旧数据后全量重建，交付阶段不执行真实行情验证或迁移比对；项目已移除 MySQL 依赖，单股与批量回测共用本地行情读取。
 - [V1 主执行链重构](architecture/V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md)：E00–E07 已完成，E08 完整验收按用户要求暂停，代码与证据已保存。
 - [Codex Web 策略隔离](architecture/CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md)：当前源码的真实模型、容器与金融比较专项已通过，完整门禁暂停；平台、认证与普通用户上线仍单列待验。
-- [动态目标仓位](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)：CLI curve/assess 与实际账户 NAV/DD 已实施，Web 按 curve 展示；完整验收暂停，未适配能力继续拒绝。
+- 动态目标仓位的 CLI `curve/assess` 支持实际账户净值和回撤上限，Web 策略库按 `curve` 展示。
+  配置与成交时点见[目标权重风控合同](../strategies/templates/reference/target_weight.md#实际账户-navdd-风控)，
+  各阶段验收范围见[实施记录](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)。
 - [常驻运行时执行与验收记录](architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md)：按用户改定的最终累计收益率范围，冻结 Web29 为 29/29 PASS；停止的性能验收与历史资源证据保留。
 
 这些计划保留各自未完成事项；已关闭计划按[历史取回说明](archive/README.md)查询。

@@ -237,6 +237,22 @@ def test_runtime_guides_link_to_existing_canonical_contract_anchors() -> None:
         assert observed == anchors
 
 
+def test_target_weight_risk_guides_point_to_the_strategy_contract() -> None:
+    _require_full_workspace()
+    contract = ROOT / "strategies/templates/reference/target_weight.md"
+    assert "## 实际账户 NAV/DD 风控" in _read(contract).splitlines()
+    for relative in (
+        "README.md",
+        "web/README.md",
+        "docs/README.md",
+        "docs/architecture/CURRENT_ARCHITECTURE.md",
+        "docs/validation/pydantic.md",
+    ):
+        guide = ROOT / relative
+        targets = re.findall(r"\]\(([^)\s#]+)#实际账户-navdd-风控\)", _read(guide))
+        assert targets and all((guide.parent / target).resolve() == contract for target in targets), relative
+
+
 def test_validation_progress_has_one_usage_owner_and_keeps_evidence_boundary() -> None:
     _require_full_workspace()
     handbook = _read(ROOT / "docs/handbook.md")

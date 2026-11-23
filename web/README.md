@@ -382,10 +382,11 @@ web/strategy_library/
 `strategy_library.*` module、目录外路径和路径穿越会被拒绝。后台上传策略沿用同一目录所有权合同，
 覆盖、重命名和可恢复删除不会修改根 `strategy_library/`。
 
-动态 reference 是目录内独立实现，cache identity 只绑定本地源码、配置和动态执行约束。它只接受
-`portfolio.engine=target_weight`、`curve`、收盘决策/下一官方交易日开盘执行与 T+1；详情页的
-`daily_holdings.json` 以版本化 `dynamic_portfolio` 额外呈现目标、实际仓位、现金、偏离和订单受阻原因，
-而 `holdings_by_date` 仍只表示实际持仓。它不是通用动态策略编辑器，也不开放 assess、风险覆盖或日终量参与率。
+策略库中的动态目标权重条目各自持有源码与配置，缓存身份绑定该条目的源码、配置和执行约束。
+策略库回测固定使用 `curve`。策略可在源码中声明实际账户净值和回撤上限，遵循收盘决策、下一官方交易日开盘执行与 T+1。
+详情页的 `daily_holdings.json` 通过 `dynamic_portfolio` 呈现目标、实际仓位、现金、偏离和订单受阻原因，
+`holdings_by_date` 记录实际持仓。严格开盘执行要求 `enable_volume_limit=0`。策略配置与报告字段见
+[目标权重风控合同](../strategies/templates/reference/target_weight.md#实际账户-navdd-风控)。
 
 缓存 reader 只接受 `current.json` 指向且通过 manifest、READY、schema、大小和 SHA-256
 校验的 generation，不回退读取旧平面 `cache/`。失败回测也会原子发布仅含失败
