@@ -86,7 +86,7 @@ def test_displaced_sell_and_both_fee_runs_accept_a_read_only_plan(rotation):
         up_limit_arr=column("up_limit"),
         down_limit_arr=column("down_limit"),
         stock_code_arr=column("stock_code"),
-        stock_name_arr=column("stock_name"),
+        stock_name_arr=column("stock_name").astype("U1"),
         trade_date_arr=planned.trade_date.dt.strftime("%Y-%m-%d").to_numpy(),
         entry=np.array([False, True, False, False, True, False]),
         exit_=np.array([False, False, True, False, False, False]),
@@ -108,6 +108,7 @@ def test_displaced_sell_and_both_fee_runs_accept_a_read_only_plan(rotation):
     no_fee = simulate_cash_execution(**inputs, cost_enabled=False)
     with_fee = simulate_cash_execution(**inputs, cost_enabled=True)
     assert no_fee["quote_columns"]["stock_code"].tolist()[3:5] == ["A.SZ", "B.SZ"]
+    assert no_fee["quote_columns"]["stock_name"].tolist()[3:5] == ["held A", "B"]
     assert [no_fee["quote_columns"][name][3] for name in ("open", "high", "low", "close", "volume")] == [
         12,
         13,

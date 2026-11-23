@@ -339,7 +339,7 @@ def iter_cash_execution(
         _normalize_flat_state(ctx, state)
         planned = _scheduled_quote(ctx, idx, quote_resolver)
         row = _execution_quote(planned, state, quote_resolver)
-        displaced = row is not planned
+        displaced = row.stock_code != planned.stock_code
         _ensure_active_stock_code(ctx, state, row)
         entry_requested = bool(entry[idx]) and not suppress_next_entry and not displaced
         exit_owner = None

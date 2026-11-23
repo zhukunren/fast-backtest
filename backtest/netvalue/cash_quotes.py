@@ -137,11 +137,18 @@ class SlotQuoteHistory:
         indices = np.fromiter(self.held_rows, dtype=np.intp, count=len(self.held_rows))
         result = {}
         for name, source in self._planned.items():
-            values = source.copy()
             if name == "stock_code":
-                values[indices] = [row.stock_code for row in self.held_rows.values()]
+                replacements = [row.stock_code for row in self.held_rows.values()]
             else:
-                values[indices] = [getattr(row.quote, name) for row in self.held_rows.values()]
+                replacements = [getattr(row.quote, name) for row in self.held_rows.values()]
+            # A held security's daily name can exceed the width of a string array from the plan.
+            dtype = (
+                np.result_type(source.dtype, np.asarray(replacements).dtype)
+                if source.dtype.kind in "SU"
+                else source.dtype
+            )
+            values = source.astype(dtype, copy=True)
+            values[indices] = replacements
             result[name] = values
         return result
 
