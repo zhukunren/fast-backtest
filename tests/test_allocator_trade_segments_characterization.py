@@ -280,6 +280,7 @@ def test_reentry_preserves_slot_ownership_and_stable_candidate_order() -> None:
         "skip_no_next_bar": 0,
         "skip_no_trade": 0,
         "skip_limit": 0,
+        "skip_execution_ineligible": 0,
         "warn_missing_price": 0,
         "group_cap_deferred": 0,
         "group_cap_strict_reject": 0,

@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.panel_native import QuoteStore
+from core.constants import COL_UNIVERSE_ELIGIBLE
 
 from .cash_execution import build_last_valid_mark_prices
 
@@ -29,6 +30,7 @@ class CashQuote:
     tradable: bool
     up_limit: float = np.nan
     down_limit: float = np.nan
+    buy_eligible: bool = True
 
 
 CashQuoteResolver = Callable[[str, str], CashQuote | None]
@@ -48,6 +50,7 @@ class _PriceFrameIndex:
     down_limit: np.ndarray
     volume: np.ndarray | None
     stock_names: np.ndarray | None
+    universe_eligible: np.ndarray | None = None
 
 
 def _exact_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
@@ -61,6 +64,7 @@ def _exact_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
         volume=volume,
         stock_name=str(index.stock_names[position]) if index.stock_names is not None else "",
         tradable=True,
+        buy_eligible=index.universe_eligible is None or bool(index.universe_eligible[position]),
         up_limit=float(index.up_limit[position]),
         down_limit=float(index.down_limit[position]),
     )
@@ -77,6 +81,7 @@ def _stale_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
         volume=0.0,
         stock_name=str(index.stock_names[position]) if index.stock_names is not None else "",
         tradable=False,
+        buy_eligible=False,
     )
 
 
@@ -146,6 +151,7 @@ def _index_quote_store(code: str, quotes: QuoteStore, *, require_pre_close: bool
         supplied = np.asarray(quotes.column("pre_close")[stock_slice], dtype=np.float64)
         previous_closes = np.where(np.isfinite(supplied) & (supplied > 0), supplied, previous_closes)
     names = quotes.columns.get("stock_name")
+    eligibility = quotes.columns.get(COL_UNIVERSE_ELIGIBLE)
     return _PriceFrameIndex(
         dates=dates,
         open=opens,
@@ -168,6 +174,7 @@ def _index_quote_store(code: str, quotes: QuoteStore, *, require_pre_close: bool
             np.asarray(quotes.column("volume")[stock_slice], dtype=np.float64) if "volume" in quotes.columns else None
         ),
         stock_names=names[stock_slice] if names is not None else None,
+        universe_eligible=eligibility[stock_slice] if eligibility is not None else None,
     )
 
 

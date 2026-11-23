@@ -125,6 +125,7 @@ def build_node_cache_identity(
                 else None
             ),
             "universe_resolution": _cache_payload(getattr(ctx, "universe_resolution", None)),
+            "exclude_st": bool(getattr(getattr(ctx.cfg, "backtest", None), "exclude_st", False)),
             "price_adjustment": getattr(getattr(ctx.cfg, "panel", None), "price_adjustment", "none"),
         }
     )

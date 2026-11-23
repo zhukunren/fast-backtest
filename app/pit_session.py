@@ -20,11 +20,23 @@ def _attach_universe_to_meta(ctx: RuntimeContext) -> None:
         return
     universe = resolution.to_dict()
     meta["universe"] = universe
-    if ctx.pit_snapshot is None:
-        return
     data_identity = meta.get("data_identity")
     if not isinstance(data_identity, dict):
         data_identity = {}
+    if ctx.pit_snapshot is None:
+        run_mode = getattr(getattr(ctx.cfg, "run", None), "run_mode", None)
+        if (
+            not resolution.spec.exclude_st
+            or run_mode not in {"curve", "assess"}
+            or resolution.source == "config.fixed_rebalance"
+        ):
+            return
+        from core.panel_identity import panel_data_identity
+
+        universe["metadata"]["st_filter_source"] = "panel.stock_name"
+        data_identity["panel_identity_hash"] = panel_data_identity(ctx.cfg, verify_content=False)["identity_hash"]
+        if isinstance(meta.get("data_manifest"), dict):
+            data_identity["data_manifest"] = meta["data_manifest"]
     data_identity["universe_resolution"] = {
         key: universe.get(key) for key in ("source", "stock_count", "stock_code_hash", "metadata") if key in universe
     }

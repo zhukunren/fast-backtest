@@ -130,6 +130,7 @@ def materialize_offline_smoke_data(sample_dir: Path) -> None:
     # and every subsequent reference are known fixture inputs, not live-data repair.
     frame.sort_values("trade_date", kind="mergesort", inplace=True)
     frame["pre_close"] = frame["close"].shift(1).fillna(12.0)
+    frame["stock_name"] = "OFFLINE_SMOKE"
     sample_dir.mkdir(parents=True, exist_ok=True)
     prices_dir = sample_dir / "prices"
     prices_dir.mkdir(parents=True, exist_ok=True)

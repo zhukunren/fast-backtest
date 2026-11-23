@@ -1457,6 +1457,13 @@ retired-panel 默认检查模板、builtin/validated、CLI 已配置来源及活
   不能作为性能重构“旧结果 exact 不变”的证据；修复后的同输入、同路径结果仍须可重复，
   性能 baseline 和 required CI 不得因此放宽。
 
+### 日线 ST 买入资格
+
+普通 panel 的 `exclude_st=1` 以信号日历史名称限制新买入及合资格横截面，并在执行日检查新增仓位。
+缺少整列历史名称时读取失败，单行名称缺失时只关闭该行买入资格。显式 PIT 股票池使用可见时间。
+验证包含戴帽、摘帽、已有持仓在跌停后卖出、次日开盘失去资格，以及普通与常驻批量路径逐行一致。
+回归命令为 `python -m pytest tests/test_pit_universe_causality.py tests/test_batch_panel_inputs.py tests/test_engine_batch_support.py -q`。
+
 ## 动态目标仓位计划的验证边界
 
 [动态目标仓位重构计划](../architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)

@@ -223,6 +223,7 @@ def risk_trade_rejection(day: RiskDayContext, *, stock_code: str, side: str, tra
         side=side,
         stock_code=stock_code,
         stock_name=item.get("stock_name"),
+        buy_eligible=item.get("buy_eligible", True),
         up_limit=item.get("up_limit"),
         down_limit=item.get("down_limit"),
     )
@@ -250,6 +251,7 @@ def overlay_snapshot_execution_quote(
                     "up_limit": getattr(quote, "up_limit", None),
                     "down_limit": getattr(quote, "down_limit", None),
                     "stock_name": quote.stock_name,
+                    "buy_eligible": getattr(quote, "buy_eligible", True),
                     "execution_close": quote.close,
                 }
             )

@@ -124,6 +124,11 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
   `data.pit_snapshot` 读取版本化 manifest；缺字段、未来可见时间、重复 bitemporal key、非法有效期或文件
   hash 不一致均 fail closed。PIT snapshot 的稳定 identity 会进入 panel/run/cache/evaluation identity，
   不会覆盖旧 Web generation。
+- 普通 TopN 和动态目标权重回测的 `exclude_st=1` 要求 panel 有历史 `stock_name` 列。
+  按交易日名称生成只读买入资格。ST、空白或缺失名称的行情仍参与持仓估值、卖出与股票内滚动计算。
+  名册只提供待加载代码和板块范围。次日开盘执行时按实际成交日复核资格，信号日排名只看当日。
+  批量运行在相同数据和行情窗口内复用名称与资格数组。旧数据包缺少整列时需补齐历史名称、
+  提供 PIT 股票池，或在允许包含 ST 的研究中显式设 `exclude_st=0`。
 - PIT 股票池在加载时按有效期和可见时间一次性对齐，生成只读列 `__universe_eligible`；
   `exclude_st` 使用该交易日的历史名称，不以整段历史中“曾经非 ST”的代码并集决定资格。
   启用排除 ST 时缺少历史名称会失败，不能用今日 `stock_basic` 补历史状态。

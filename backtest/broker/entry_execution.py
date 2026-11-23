@@ -67,6 +67,7 @@ class BrokerEntryExecutor:
         if price is None:
             return EntryPreparation(row, None, "invalid_price")
 
+        eligibility = meta.get("universe_eligible")
         allowed, reason = check_execution_quote(
             price=price,
             volume=row.get("volume"),
@@ -75,6 +76,7 @@ class BrokerEntryExecutor:
             side="buy",
             stock_code=plan.stock_code,
             stock_name=row.get("stock_name"),
+            buy_eligible=eligibility is None or bool(eligibility[idx]),
             up_limit=row.get("up_limit"),
             down_limit=row.get("down_limit"),
         )

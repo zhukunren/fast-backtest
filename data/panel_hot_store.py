@@ -139,7 +139,14 @@ def read_aligned_hot_columns(
         adjust_price_columns(selected, np.asarray(panel.columns["adj_factor"], dtype=np.float64))
     result = {}
     for name in columns:
-        array = _as_storage_array(name, selected[name].to_numpy(copy=False))
+        values = selected[name].to_numpy(copy=False)
+        if name == "stock_name" and values.dtype.hasobject:
+            # Keep nullable names lossless in the resident projection; the on-disk text codec maps None to "".
+            owner = values.copy()
+            owner.setflags(write=False)
+            result[name] = owner.view()
+            continue
+        array = _as_storage_array(name, values)
         # An immutable backing buffer also prevents a strategy from re-enabling
         # writes with numpy.setflags on a view returned by this cache.
         result[name] = np.frombuffer(array.tobytes(), dtype=array.dtype)

@@ -4,12 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal, Protocol, TypedDict
+from typing import Any, Literal, NotRequired, Protocol, TypedDict
 
 import numpy as np
 import pandas as pd
 
 from backtest.panel_native import QuoteStore
+from core.constants import COL_UNIVERSE_ELIGIBLE
 
 from .engine import SimpleBroker, _finite_positive_price
 from .plan import EntryRetryIntent, TradePlan
@@ -28,6 +29,7 @@ class PriceMeta(TypedDict):
     down_limit: np.ndarray | None
     volume: np.ndarray | None
     stock_name: np.ndarray | None
+    universe_eligible: NotRequired[np.ndarray]
 
 
 class PriceRow(TypedDict):
@@ -111,6 +113,8 @@ def build_price_meta(quotes: QuoteStore, code: str) -> PriceMeta:
         meta["volume"] = np.asarray(quotes.column("volume")[stock_slice], dtype=np.float64)
     if "stock_name" in quotes.columns:
         meta["stock_name"] = quotes.column("stock_name")[stock_slice]
+    if COL_UNIVERSE_ELIGIBLE in quotes.columns:
+        meta["universe_eligible"] = quotes.column(COL_UNIVERSE_ELIGIBLE)[stock_slice]
     return meta
 
 

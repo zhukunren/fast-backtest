@@ -7,6 +7,7 @@ store and must discard each run's result before starting the next run.
 
 from __future__ import annotations
 
+import sys
 import time
 from collections import OrderedDict
 from collections.abc import Callable
@@ -30,6 +31,7 @@ from data.panel_contract import PANEL_CONTRACT
 from data.panel_hot_store import PanelHotLease, PanelHotStore, read_aligned_hot_columns
 from data.panel_hot_store_support import PanelHotViewLimit, _normalise_pit_identity, _panel_to_frame
 from data.price_adjustment import adjustment_read_columns, price_adjustment_mode
+from data.universe_utils import annotate_historical_st, historical_non_st_mask, historical_st_columns
 
 
 def market_input_files(cfg) -> tuple[Path, ...]:
@@ -75,6 +77,17 @@ class _RetainedWindow:
     size: int
     projection: PricePanel
     extra_columns: dict[str, np.ndarray] = field(default_factory=dict)
+    daily_st_mask: np.ndarray | None = None
+    projection_uses_daily_st: bool = False
+
+
+def _supplemental_column_bytes(array: np.ndarray) -> int:
+    if not array.dtype.hasobject:
+        return array.nbytes
+    # The lossless historical-name projection contains nullable strings. Arrow may
+    # share one Python string across many rows; charge each actual allocation once.
+    objects = {id(value): value for value in array}
+    return array.nbytes + sum(sys.getsizeof(value) for value in objects.values())
 
 
 class BatchPanelInputs:
@@ -107,7 +120,7 @@ class BatchPanelInputs:
         self._active = False
         self._closed = False
         self._stock_basic = None
-        self._mappable_columns: set[str] | None = None
+        self._cacheable_columns: set[str] | None = None
         self._annotations: dict[int, tuple[str, PricePanel, int]] = {}
         self.hits = 0
         self.misses = 0
@@ -156,7 +169,7 @@ class BatchPanelInputs:
                 lease.close()
             self._temporary.clear()
 
-    def load(self, *, cfg, stock_codes, start_date, end_date, columns):
+    def load(self, *, cfg, stock_codes, start_date, end_date, columns, daily_st=False):
         started = time.perf_counter()
         if not self._active:
             raise RuntimeError("borrowed batch panel inputs require an active run scope")
@@ -164,16 +177,18 @@ class BatchPanelInputs:
         if _resolve_panel_path(cfg.panel.path, cfg=cfg) != self.panel_path:
             raise DataValidationError("batch panel source differs from the pinned input bundle")
         stock_codes = sorted(PANEL_CONTRACT.clean_stock_codes(stock_codes), key=str.casefold)
+        if daily_st:
+            columns = historical_st_columns(columns)
         requested = adjustment_read_columns(
             PANEL_CONTRACT.execution_read_columns(columns, cfg=cfg, available=self._source_columns), cfg=cfg
         )
-        if self._mappable_columns is None:
+        if self._cacheable_columns is None:
             import pyarrow as pa
             import pyarrow.dataset as ds
 
             schema = ds.dataset(str(self.panel_path), format="parquet", partitioning="hive").schema
-            self._mappable_columns = {"stock_code", "trade_date", "volume"}
-            self._mappable_columns.update(
+            self._cacheable_columns = {"stock_code", "trade_date", "volume"}
+            self._cacheable_columns.update(
                 field.name
                 for field in schema
                 if pa.types.is_integer(field.type)
@@ -182,11 +197,17 @@ class BatchPanelInputs:
                 or pa.types.is_timestamp(field.type)
                 or pa.types.is_date(field.type)
             )
-        if set(requested).difference(self._mappable_columns):
+            if "stock_name" in schema.names:
+                name_type = schema.field("stock_name").type
+                if pa.types.is_dictionary(name_type):
+                    name_type = name_type.value_type
+                if pa.types.is_string(name_type) or pa.types.is_large_string(name_type):
+                    self._cacheable_columns.add("stock_name")
+        if set(requested).difference(self._cacheable_columns):
             # The existing hot codec encodes nullable object strings as text.
             # Preserve arbitrary author-visible values/dtypes by using the
             # authoritative reader for those schemas instead of changing nulls.
-            return self._read_uncached(cfg, stock_codes, start_date, end_date, requested)
+            return self._read_uncached(cfg, stock_codes, start_date, end_date, requested, daily_st)
         base_columns = adjustment_read_columns(
             PANEL_CONTRACT.execution_read_columns(None, cfg=cfg, available=self._source_columns), cfg=cfg
         )
@@ -209,8 +230,8 @@ class BatchPanelInputs:
         else:
             window = self._open_window(key, cfg, stock_codes, start_date, end_date, base_columns)
             if window is None:
-                return self._read_uncached(cfg, stock_codes, start_date, end_date, requested)
-        return self._project_window(key, window, cfg, stock_codes, start_date, end_date, requested)
+                return self._read_uncached(cfg, stock_codes, start_date, end_date, requested, daily_st)
+        return self._project_window(key, window, cfg, stock_codes, start_date, end_date, requested, daily_st)
 
     def _open_window(self, key, cfg, stock_codes, start_date, end_date, columns):
         self.misses += 1
@@ -270,14 +291,15 @@ class BatchPanelInputs:
         self._leases[key] = window
         return window
 
-    def _project_window(self, key, window, cfg, stock_codes, start_date, end_date, requested):
+    def _project_window(self, key, window, cfg, stock_codes, start_date, end_date, requested, daily_st):
         base = window.lease.panel
         ordered = (
             "stock_code",
             "trade_date",
             *(name for name in requested if name not in ("stock_code", "trade_date")),
         )
-        if tuple(window.projection.columns) == ordered:
+        projected_names = (*ordered, COL_UNIVERSE_ELIGIBLE) if daily_st else ordered
+        if window.projection_uses_daily_st == daily_st and tuple(window.projection.columns) == projected_names:
             return window.projection
         available = {**base.columns, **window.extra_columns}
         missing = [name for name in ordered if name not in available]
@@ -301,12 +323,18 @@ class BatchPanelInputs:
         universe = available.get(COL_UNIVERSE_ELIGIBLE)
         if COL_UNIVERSE_ELIGIBLE in ordered and universe.dtype != np.dtype(bool):
             raise DataValidationError("PIT universe eligibility must use non-null bool dtype")
+        extra_bytes = sum(_supplemental_column_bytes(array) for array in extra.values())
+        mask = window.daily_st_mask
+        if daily_st:
+            if mask is None:
+                mask = historical_non_st_mask(available["stock_name"])
+                extra_bytes += mask.nbytes
+            available[COL_UNIVERSE_ELIGIBLE] = mask
         projected = PricePanel(
             index=base.index,
             stock_code_by_row=base.stock_code_by_row,
-            columns=MappingProxyType({name: available[name] for name in ordered}),
+            columns=MappingProxyType({name: available[name] for name in projected_names}),
         )
-        extra_bytes = sum(array.nbytes for array in extra.values())
         previous = self._annotations.get(id(window.projection))
         released = previous[2] if previous is not None else 0
         if self._leases.get(key) is window and self._retained_bytes() + extra_bytes - released <= self.max_bytes:
@@ -315,17 +343,18 @@ class BatchPanelInputs:
             self._annotations.pop(id(window.projection), None)
             window.size += extra_bytes - released
             window.extra_columns.update(extra)
+            window.daily_st_mask = mask
+            window.projection_uses_daily_st = daily_st
             window.projection = projected
         return projected
 
-    def _read_uncached(self, cfg, stock_codes, start_date, end_date, columns):
+    def _read_uncached(self, cfg, stock_codes, start_date, end_date, columns, daily_st):
         from data.market_panel import read_price_panel
 
         self.uncached_views += 1
         started = time.perf_counter()
-        panel = PricePanel.from_frame(
-            read_price_panel(stock_codes, cfg=cfg, start_date=start_date, end_date=end_date, columns=columns)
-        )
+        frame = read_price_panel(stock_codes, cfg=cfg, start_date=start_date, end_date=end_date, columns=columns)
+        panel = PricePanel.from_frame(annotate_historical_st(frame) if daily_st else frame)
         self.view_timings["view_fallback_sec"] += time.perf_counter() - started
         return panel
 

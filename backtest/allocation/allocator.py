@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.panel_native import QuoteStore, SelectionBatch
-from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, DIRECTION_SELL, SIGNAL_COL_DIRECTION
+from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, COL_UNIVERSE_ELIGIBLE, DIRECTION_SELL, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.logging import log_info, log_warn
 
@@ -138,6 +138,7 @@ def _build_price_meta(
     dirs: np.ndarray = np.full(len(dates), "", dtype=object)
     dirs[sell_pos] = DIRECTION_SELL
     stock_names = quote_store.columns.get("stock_name")
+    eligibility = quote_store.columns.get(COL_UNIVERSE_ELIGIBLE)
     meta = {
         "stock_code": code,
         "dates": dates,
@@ -155,6 +156,7 @@ def _build_price_meta(
         "last_idx": int(len(dates) - 1),
         "window_last_idx": int(np.searchsorted(dates, full_window_end_np, side="right")) - 1,
         "stock_names": stock_names[stock_slice] if stock_names is not None else None,
+        "universe_eligible": eligibility[stock_slice] if eligibility is not None else None,
     }
     return meta
 

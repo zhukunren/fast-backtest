@@ -77,6 +77,7 @@ def positions_by_date(snapshots: list[dict[str, Any]]) -> dict[pd.Timestamp, dic
                 "up_limit",
                 "down_limit",
                 "stock_name",
+                "buy_eligible",
                 "execution_close",
             ):
                 if key in item:
@@ -209,6 +210,7 @@ def risk_trade_rejection(day: RiskDay, *, code: str, side: str, trade_constraint
         side=side,
         stock_code=code,
         stock_name=item.get("stock_name"),
+        buy_eligible=item.get("buy_eligible", True),
         up_limit=item.get("up_limit"),
         down_limit=item.get("down_limit"),
     )

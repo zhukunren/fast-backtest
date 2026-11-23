@@ -85,8 +85,8 @@ python tools/compare_web_result_digest.py compare --baseline <baseline.json> --c
 Web cache 使用 immutable generation。新运行始终从当前 `RunResult` 发布结果；已有 generation 仍可通过
 管理命令审计或回切，不参与新运行的结果生成。
 
-显式 PIT snapshot 使用 `[panel] pit_snapshot_root/pit_snapshot_id/pit_snapshot_version`；空配置不改变
-现有 Web data identity。PIT 数据必须带 `effective_from`、`effective_to` 和 `available_at`，缺字段、
+显式 PIT snapshot 使用 `[panel] pit_snapshot_root/pit_snapshot_id/pit_snapshot_version`。普通组合启用
+ST 过滤时，运行身份记录 panel 的历史名称口径和行情版本。PIT 数据必须带 `effective_from`、`effective_to` 和 `available_at`，缺字段、
 未来可见时间、重复键、非法有效期或 hash 不一致时 fail closed。
 
 ## 不变量

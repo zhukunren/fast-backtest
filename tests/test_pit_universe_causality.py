@@ -19,6 +19,7 @@ from config import get_config
 from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.execution_policy import ExecutionPolicy
 from data.pit_contract import PITContractError, PITDatasetSpec, UniverseProvider
+from data.universe_utils import annotate_historical_st
 from strategies.cross_section import apply_cross_section
 from strategies.native_kernels import StandardDateKernel
 
@@ -182,15 +183,18 @@ def test_missing_record_does_not_change_numeric_membership_semantics():
 
 
 @pytest.mark.parametrize("engine", ["broker", "slot_broker"])
-def test_position_can_exit_after_becoming_st_without_losing_its_quotes(engine):
+@pytest.mark.parametrize("source", ["pit", "panel"])
+@pytest.mark.parametrize("st_on_entry", [False, True])
+def test_daily_eligibility_blocks_entries_and_keeps_held_quotes_and_exits(engine, source, st_on_entry):
     dates = pd.date_range("2024-01-02", periods=5)
     code = "600001.SH"
+    st_date = dates[1] if st_on_entry else dates[2]
     records = pd.DataFrame(
         {
             "stock_code": [code, code],
-            "effective_from": [dates[0], dates[2]],
-            "effective_to": [dates[1], None],
-            "available_at": [dates[0], dates[2]],
+            "effective_from": [dates[0], st_date],
+            "effective_to": [st_date - pd.Timedelta(days=1), None],
+            "available_at": [dates[0], st_date],
             "active": [True, True],
             "stock_name": ["Normal", "*ST Later"],
         }
@@ -209,7 +213,12 @@ def test_position_can_exit_after_becoming_st_without_losing_its_quotes(engine):
             "score": 1.0,
         }
     )
-    panel = PricePanel.from_frame(provider.annotate_panel(prices, exclude_st=True))
+    if source == "pit":
+        annotated = provider.annotate_panel(prices, exclude_st=True)
+    else:
+        names = np.where(dates < st_date, "Normal", "*ST Later")
+        annotated = annotate_historical_st(prices.assign(stock_name=names))
+    panel = PricePanel.from_frame(annotated)
     cfg = get_config()
     cfg = replace(
         cfg,
@@ -241,6 +250,7 @@ def test_position_can_exit_after_becoming_st_without_losing_its_quotes(engine):
         end_eval=dates[-1],
     )
     quotes = panel.quote_store()
+    assert selection.selected_rows.tolist() == [0]
     if engine == "broker":
         result = run_broker_portfolio(
             selection,
@@ -257,7 +267,9 @@ def test_position_can_exit_after_becoming_st_without_losing_its_quotes(engine):
         allocation = build_trade_segments(
             selection=selection, quote_store=quotes, trade_days=dates, execution_policy=policy, cfg=cfg, spec=spec
         )
-        assert allocation.trading_dfs["df_1_1"].loc[2, "stock_name"] == "*ST Later"
+        assert allocation.diagnostics["skip_execution_ineligible"] == int(st_on_entry)
+        if not st_on_entry:
+            assert allocation.trading_dfs["df_1_1"].loc[2, "stock_name"] == "*ST Later"
         result = merge_net_value_result_from_trading_dfs(
             allocation.trading_dfs,
             accounting_mode="cash",
@@ -270,8 +282,33 @@ def test_position_can_exit_after_becoming_st_without_losing_its_quotes(engine):
             quote_store=quotes,
         )
         fills = result.portfolio_fills_df
+    if st_on_entry:
+        assert fills.empty
+        return
     assert fills.side.tolist() == ["buy", "sell"]
     assert pd.to_datetime(fills.trade_date).tolist() == [dates[1], dates[4]]
+
+
+def test_risk_accounts_recheck_daily_eligibility_for_buys_only():
+    from backtest.broker.execution_contracts import build_price_meta
+    from backtest.broker.risk_fill_primitives import risk_trade_rejection as broker_rejection
+    from backtest.broker.snapshots import build_execution_state
+    from backtest.slot_broker_risk_primitives import overlay_snapshot_execution_quote
+    from backtest.slot_broker_risk_primitives import risk_trade_rejection as slot_rejection
+
+    code = "600001.SH"
+    day = pd.Timestamp("2024-02-02")
+    panel = PricePanel.from_frame(annotate_historical_st(_prices().assign(stock_name="ST Alpha", pre_close=10.0)))
+    quotes = panel.quote_store()
+    constraints = SimpleNamespace(enable_limit=False, enable_no_trade_day=True)
+    state = build_execution_state({code: build_price_meta(quotes, code)}, codes=[code], date_np=day.to_datetime64())
+    broker_day = SimpleNamespace(raw_positions=state)
+    positions = {day: {code: {"close": 10.0}}}
+    overlay_snapshot_execution_quote(positions, quote_resolver=build_cash_quote_resolver(quotes))
+    slot_day = SimpleNamespace(raw_positions=positions[day])
+    for side, reason in (("buy", "execution_ineligible"), ("sell", None)):
+        assert broker_rejection(broker_day, code=code, side=side, trade_constraints=constraints) == reason
+        assert slot_rejection(slot_day, stock_code=code, side=side, trade_constraints=constraints) == reason
 
 
 @pytest.mark.parametrize("parallel", [False, True])

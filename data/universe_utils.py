@@ -6,15 +6,42 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from collections.abc import Iterable
 from typing import Callable
 
+import numpy as np
 import pandas as pd
 
+from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.exceptions import DataSourceError, DataValidationError
+from trading.market_rules import is_st_name
 
 from .catalog_paths import prepared_bundle_guidance, resolve_stock_basic_path, validate_sidecar_bundle
 
 ConfigLoader = Callable[[], object]
+
+
+def historical_st_columns(columns: Iterable[str] | None) -> tuple[str, ...]:
+    requested = tuple(columns) if columns is not None else ()
+    if COL_UNIVERSE_ELIGIBLE in requested:
+        raise DataValidationError(f"exclude_st owns the derived column {COL_UNIVERSE_ELIGIBLE}")
+    return tuple(dict.fromkeys((*requested, "stock_name")))
+
+
+def historical_non_st_mask(names: pd.Series | np.ndarray) -> np.ndarray:
+    """Resolve each distinct daily name once. The -1 code for missing names indexes False."""
+    codes, distinct = pd.factorize(names, sort=False)
+    eligible = np.zeros(len(distinct) + 1, dtype=bool)
+    eligible[:-1] = [isinstance(name, str) and bool(name.strip()) and not is_st_name(name) for name in distinct]
+    return np.frombuffer(eligible[codes].tobytes(), dtype=bool)
+
+
+def annotate_historical_st(frame: pd.DataFrame) -> pd.DataFrame:
+    if "stock_name" not in frame or COL_UNIVERSE_ELIGIBLE in frame:
+        raise DataValidationError(f"exclude_st requires panel stock_name and owns {COL_UNIVERSE_ELIGIBLE}")
+    annotated = frame.copy(deep=False)
+    annotated[COL_UNIVERSE_ELIGIBLE] = historical_non_st_mask(frame["stock_name"])
+    return annotated
 
 
 def _promote_local_stock_basic_aliases(data: pd.DataFrame) -> pd.DataFrame:
@@ -127,7 +154,10 @@ def select_time(df: pd.DataFrame, start_time: str = "20230101", end_time: str = 
 __all__ = [
     "_coerce_select_time_trade_dates",
     "_parse_select_time_boundary",
+    "annotate_historical_st",
     "get_all_stocks",
+    "historical_non_st_mask",
+    "historical_st_columns",
     "_normalize_local_stock_basic_frame",
     "select_time",
 ]

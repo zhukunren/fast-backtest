@@ -54,7 +54,9 @@ Web 模型策略默认使用原生工具研究，固定配置和已保存候选�
 
 TopN 仅使用信号时点数据，成交约束由执行层统一处理。旧的
 `precheck_tradable_topn` / `PRECHECK_TRADABLE_TOPN` 配置已删除，使用前须移除。
-启用 PIT 股票池时，历史 ST 状态一次性对齐为按日资格列；排除新买入不删除持仓所需行情。
+普通组合回测启用 `exclude_st` 时，使用 panel 每个交易日的 `stock_name` 生成买入资格。
+当日名称缺失或属于 ST 时停止新买入，保留行情供滚动指标、估值和卖出使用。批量回测复用同一行情窗口的资格列。
+显式配置 PIT 股票池时，按该快照记录的生效及可见时间计算资格。
 具体边界见 [交易与数据合同](docs/handbook.md)。
 
 可用 `[panel] price_adjustment = none/hfq` 选择不复权或后复权行情，默认 `none`。

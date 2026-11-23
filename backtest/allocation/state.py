@@ -350,6 +350,7 @@ class AllocationDiagnostics:
     skip_no_next_bar: int = 0
     skip_no_trade: int = 0
     skip_limit: int = 0
+    skip_execution_ineligible: int = 0
     warn_missing_price: int = 0
     group_cap_deferred: int = 0
     group_cap_strict_reject: int = 0
@@ -362,6 +363,8 @@ class AllocationDiagnostics:
             self.skip_no_trade += 1
         elif reason == "limit_locked":
             self.skip_limit += 1
+        elif reason == "execution_ineligible":
+            self.skip_execution_ineligible += 1
         else:
             self.skip_missing_price += 1
 
@@ -377,6 +380,7 @@ class AllocationDiagnostics:
             "skip_no_next_bar": self.skip_no_next_bar,
             "skip_no_trade": self.skip_no_trade,
             "skip_limit": self.skip_limit,
+            "skip_execution_ineligible": self.skip_execution_ineligible,
             "warn_missing_price": self.warn_missing_price,
             "group_cap_deferred": self.group_cap_deferred,
             "group_cap_strict_reject": self.group_cap_strict_reject,
@@ -406,6 +410,7 @@ class AllocationResultProjector:
             + diagnostics.skip_no_next_bar
             + diagnostics.skip_no_trade
             + diagnostics.skip_limit
+            + diagnostics.skip_execution_ineligible
         )
         if skipped_total <= 0 and diagnostics.warn_missing_price <= 0:
             return
@@ -418,6 +423,8 @@ class AllocationResultProjector:
             parts.append(f"停牌/无量 {diagnostics.skip_no_trade}")
         if diagnostics.skip_limit:
             parts.append(f"涨跌停 {diagnostics.skip_limit}")
+        if diagnostics.skip_execution_ineligible:
+            parts.append(f"成交日无买入资格 {diagnostics.skip_execution_ineligible}")
         if diagnostics.warn_missing_price:
             parts.append(f"缺行情/异常放行 {diagnostics.warn_missing_price}")
         log_info("滚动分配约束结果：" + "，".join(parts) + "。")

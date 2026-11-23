@@ -73,3 +73,20 @@ def test_resolve_backtest_universe_from_runtime_stock_code_list() -> None:
     assert resolution.stock_code_list == ("AAA.SZ", "BBB.SZ", "AAA.SZ")
     assert resolution.metadata == {"input_count": 5, "resolved_count": 3}
     assert resolution.to_dict()["stock_code_hash"] == universe_code_hash(("AAA.SZ", "BBB.SZ", "AAA.SZ"))
+
+
+def test_daily_st_metadata_identifies_the_panel_and_keeps_existing_data_identity(monkeypatch) -> None:
+    from app.pit_session import _attach_universe_to_meta
+
+    cfg = _cfg()
+    cfg.run = SimpleNamespace(run_mode="curve")
+    resolution = resolve_backtest_universe(cfg=cfg, stock_code_list=["300001.SZ"])
+    meta = {"data_manifest": {"bundle": "historical"}, "data_identity": {"source": "fixture"}}
+    ctx = SimpleNamespace(cfg=cfg, universe_resolution=resolution, meta=meta, pit_snapshot=None)
+    monkeypatch.setattr("core.panel_identity.panel_data_identity", lambda cfg, verify_content: {"identity_hash": "v2"})
+    _attach_universe_to_meta(ctx)
+    assert meta["universe"]["metadata"]["st_filter_source"] == "panel.stock_name"
+    identity = meta["data_identity"]
+    assert identity["source"] == "fixture" and identity["data_manifest"] == meta["data_manifest"]
+    assert identity["panel_identity_hash"] == "v2"
+    assert identity["universe_resolution"]["metadata"]["st_filter_source"] == "panel.stock_name"

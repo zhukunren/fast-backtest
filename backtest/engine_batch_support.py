@@ -17,7 +17,7 @@ from core.logging import log_info, log_warn
 from core.panel_storage import frame_memory_bytes
 from core.universe import UniverseResolution, build_config_universe_spec, build_runtime_symbols_universe_spec
 from data import get_all_stocks
-from trading.market_rules import is_st_name
+from data.universe_utils import annotate_historical_st, historical_st_columns
 
 
 def _normalize_stock_code_key(value: object) -> str:
@@ -31,10 +31,6 @@ def _normalized_nonempty_stock_codes(values: Iterable[object]) -> list[str]:
         if code:
             out.append(code)
     return out
-
-
-def _st_stock_mask(stock_name_series: pd.Series) -> pd.Series:
-    return stock_name_series.map(is_st_name)
 
 
 def _should_attach_industry_to_signals(cfg) -> bool:
@@ -113,13 +109,16 @@ def load_and_seal_panel(
 
     preload_started = time.perf_counter()
     advanced = descriptor.advanced
+    daily_st = pit_snapshot is None and bool(getattr(getattr(cfg, "backtest", None), "exclude_st", False))
+    price_columns = getattr(spec, "price_columns", None)
     if market_inputs is not None:
         shared = market_inputs.load(
             cfg=cfg,
             stock_codes=requested_codes,
             start_date=start_read,
             end_date=end_read,
-            columns=getattr(spec, "price_columns", None),
+            columns=price_columns,
+            daily_st=daily_st,
         )
         if pit_snapshot is None and not (advanced.auxiliary_data or advanced.reference_series):
             _record_stage(timings, enabled=profile_timing, name="panel_load", started=preload_started)
@@ -144,7 +143,7 @@ def load_and_seal_panel(
             requested_codes,
             start_date=start_read,
             end_date=end_read,
-            columns=getattr(spec, "price_columns", None),
+            columns=historical_st_columns(price_columns) if daily_st else price_columns,
             cfg=cfg,
         )
     _record_stage(timings, enabled=profile_timing, name="panel_load", started=preload_started)
@@ -154,6 +153,8 @@ def load_and_seal_panel(
         panel_frame = pit_snapshot.universe_provider().annotate_panel(
             panel_frame, stock_codes=requested_codes, exclude_st=bool(cfg.backtest.exclude_st)
         )
+    elif daily_st and market_inputs is None:
+        panel_frame = annotate_historical_st(panel_frame)
     elif "stock_name" not in panel_frame.columns:
         names_frame = get_all_stocks(cfg=cfg) if universe_df is None else universe_df
         if "stock_name" in names_frame.columns:
@@ -390,21 +391,13 @@ def execute_panel_plan(
 
 
 def build_backtest_universe_df(*, cfg) -> pd.DataFrame:
+    """Resolve the load set; ST status is evaluated per panel row after reading prices."""
     all_stocks = get_all_stocks(cfg=cfg)
-    st_mask: pd.Series | None = None
     stock_code_series = all_stocks["stock_code"].astype(str)
-
-    if "stock_name" in all_stocks.columns:
-        st_mask = _st_stock_mask(all_stocks["stock_name"])
 
     cond = pd.Series(True, index=all_stocks.index)
     if cfg.backtest.exclude_bj:
         cond &= ~stock_code_series.str.contains("BJ", na=False)
-    if cfg.backtest.exclude_st:
-        if st_mask is None:
-            log_warn("exclude_st=1 但股票池缺少 stock_name 列，已跳过名称 ST 过滤。")
-        else:
-            cond &= ~st_mask
     if cfg.backtest.universe_prefixes:
         cond &= stock_code_series.str.startswith(cfg.backtest.universe_prefixes)
     return all_stocks.loc[cond].reset_index(drop=True)

@@ -100,10 +100,10 @@ def test_build_backtest_universe_df_applies_filters_without_global_state() -> No
     with patch("backtest.engine_batch_support.get_all_stocks", return_value=all_stocks):
         result = build_backtest_universe_df(cfg=_make_cfg(exclude_bj=True, exclude_st=True, prefixes=("300", "688")))
 
-    assert result["stock_code"].tolist() == ["688001.SH"]
+    assert result["stock_code"].tolist() == ["300001.SZ", "688001.SH"]
 
 
-def test_build_backtest_universe_df_warns_without_stock_name() -> None:
+def test_load_set_does_not_require_catalog_names_to_exclude_daily_st() -> None:
     all_stocks = pd.DataFrame({"stock_code": ["000001.SZ", "300001.SZ"], "industry": ["银行", "计算机"]})
 
     with (
@@ -112,7 +112,7 @@ def test_build_backtest_universe_df_warns_without_stock_name() -> None:
     ):
         result = build_backtest_universe_df(cfg=_make_cfg(exclude_st=True))
 
-    warn_mock.assert_called_once()
+    warn_mock.assert_not_called()
     assert result["stock_code"].tolist() == ["000001.SZ", "300001.SZ"]
 
 

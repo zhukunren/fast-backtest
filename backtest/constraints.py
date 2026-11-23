@@ -59,6 +59,7 @@ def check_execution_quote(
     side: str,
     stock_code: str | None = None,
     stock_name: str | None = None,
+    buy_eligible: bool = True,
     execution_phase_available: bool | None = None,
     up_limit: object = None,
     down_limit: object = None,
@@ -72,6 +73,8 @@ def check_execution_quote(
     aggregate. Missing-price permission never bypasses either availability
     rule or a known price limit.
     """
+    if side == "buy" and not buy_eligible:
+        return False, "execution_ineligible"
     execution = _finite_number(price)
     if bool(getattr(constraints, "enable_no_trade_day", False)):
         if execution_phase_available is not None:
@@ -165,6 +168,7 @@ def check_execution_quote_at(
     volumes = meta.get("volume")
     codes = meta.get("stock_codes")
     names = meta.get("stock_names")
+    eligibility = meta.get("universe_eligible")
     return check_execution_quote(
         price=price,
         volume=volumes[idx] if volumes is not None else None,
@@ -173,6 +177,7 @@ def check_execution_quote_at(
         side=side,
         stock_code=str(codes[idx]) if codes is not None else meta.get("stock_code"),
         stock_name=str(names[idx]) if names is not None else None,
+        buy_eligible=eligibility is None or bool(eligibility[idx]),
         up_limit=_finite_positive_at(meta.get("up_limit"), idx),
         down_limit=_finite_positive_at(meta.get("down_limit"), idx),
     )
@@ -214,6 +219,7 @@ class HardRuleConstraint:
         prices = meta["close"] if self.buy_is_signal_close else meta["open"]
         volumes = meta.get("volume")
         names = meta.get("stock_names")
+        eligibility = meta.get("universe_eligible")
         return check_execution_quote(
             price=prices[execution_idx],
             volume=volumes[execution_idx] if volumes is not None else None,
@@ -224,6 +230,7 @@ class HardRuleConstraint:
             side="buy",
             stock_code=meta.get("stock_code"),
             stock_name=str(names[execution_idx]) if names is not None else None,
+            buy_eligible=eligibility is None or bool(eligibility[execution_idx]),
             up_limit=_finite_positive_at(meta.get("up_limit"), execution_idx),
             down_limit=_finite_positive_at(meta.get("down_limit"), execution_idx),
         )

@@ -298,6 +298,90 @@ def test_nullable_text_columns_keep_original_values(batch_inputs_config, tmp_pat
         inputs.close()
 
 
+def _daily_st_load_request(cfg, codes):
+    return dict(
+        requested_codes=codes,
+        start_read=cfg.backtest.start_time,
+        end_read=cfg.backtest.end_time,
+        cfg=cfg,
+        spec=SimpleNamespace(price_columns=()),
+        descriptor=SimpleNamespace(advanced=SimpleNamespace(auxiliary_data=(), reference_series=())),
+        pit_snapshot=None,
+        strategy_data_inputs=None,
+        stock_industry_map=None,
+        universe_df=None,
+        source="parquet",
+        profile_timing=False,
+        timings={},
+    )
+
+
+def test_daily_st_uses_historical_names_and_reuses_mask_across_projections(batch_inputs_config, tmp_path):
+    from backtest.engine_batch_support import load_and_seal_panel, resolve_backtest_universe
+
+    cfg = apply_config_overrides(batch_inputs_config, {"backtest.exclude_st": True})
+    path = Path(cfg.panel.path)
+    csv = path.parent / "prices" / "300001.SZ.csv"
+    prices = pd.read_csv(csv)
+    prices.loc[:4, "stock_name"] = ["Normal", " ＊st Alpha", None, "Normal again", " "]
+    prices["extra_score"] = 1.0
+    prices.to_csv(csv, index=False)
+    catalog = path.parent / "stock_basic.csv"
+    pd.read_csv(catalog).assign(stock_name="*ST Today").to_csv(catalog, index=False)
+    build_offline_smoke_panel(path.parent, path)
+    codes = list(resolve_backtest_universe(cfg=cfg).stock_code_list)
+    assert codes == ["300001.SZ"]
+    request = _daily_st_load_request(cfg, codes)
+    ordinary, _, _ = load_and_seal_panel(**request)
+    assert ordinary.universe_eligible[:5].tolist() == [True, False, False, True, False]
+    assert ordinary.row_count == len(prices)
+    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg)
+    try:
+        first_mask = None
+        for fields in [(), ("extra_score",), ()]:
+            request["spec"].price_columns = fields
+            with inputs.run_scope():
+                cached, _, _ = load_and_seal_panel(**request, market_inputs=inputs)
+                np.testing.assert_array_equal(cached.universe_eligible, ordinary.universe_eligible)
+                np.testing.assert_array_equal(cached.columns["stock_name"], ordinary.columns["stock_name"])
+                np.testing.assert_array_equal(cached.columns["close"], ordinary.columns["close"])
+                assert cached.universe_eligible is not None
+                if first_mask is None:
+                    first_mask = cached.universe_eligible
+                assert cached.universe_eligible is first_mask
+                with pytest.raises(ValueError):
+                    cached.universe_eligible.setflags(write=True)
+        with inputs.run_scope():
+            disabled = apply_config_overrides(cfg, {"backtest.exclude_st": False})
+            unfiltered, _, _ = load_and_seal_panel(**{**request, "cfg": disabled}, market_inputs=inputs)
+            assert unfiltered.universe_eligible is None
+        assert inputs.stats()["view_builds"] == 1 and inputs.stats()["uncached_views"] == 0
+    finally:
+        inputs.close()
+
+
+@pytest.mark.parametrize("resident", [False, True])
+def test_daily_st_requires_historical_column_on_legacy_bundles(batch_inputs_config, tmp_path, resident):
+    from backtest.engine_batch_support import load_and_seal_panel
+
+    cfg = apply_config_overrides(batch_inputs_config, {"backtest.exclude_st": True})
+    path = Path(cfg.panel.path)
+    csv = path.parent / "prices" / "300001.SZ.csv"
+    pd.read_csv(csv).drop(columns="stock_name").to_csv(csv, index=False)
+    build_offline_smoke_panel(path.parent, path)
+    request = _daily_st_load_request(cfg, ["300001.SZ"])
+    if not resident:
+        with pytest.raises(DataValidationError, match="stock_name"):
+            load_and_seal_panel(**request)
+        return
+    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg)
+    try:
+        with inputs.run_scope(), pytest.raises(DataValidationError, match="stock_name"):
+            load_and_seal_panel(**request, market_inputs=inputs)
+    finally:
+        inputs.close()
+
+
 @pytest.mark.parametrize("kind", ["auxiliary", "pit"])
 def test_per_strategy_data_alignment_detaches_mapped_inputs(batch_inputs_config, tmp_path, monkeypatch, kind):
     from backtest.engine_batch_support import load_and_seal_panel

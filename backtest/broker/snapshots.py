@@ -88,6 +88,9 @@ def build_execution_state(
             "down_limit": _finite_at(meta.get("down_limit"), idx),
             "stock_name": stock_name,
         }
+        eligibility = meta.get("universe_eligible")
+        if eligibility is not None:
+            states[code]["buy_eligible"] = bool(eligibility[idx])
     return states
 
 
