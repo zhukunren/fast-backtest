@@ -172,6 +172,35 @@ def test_build_assess_summary_metrics_returns_weighted_aggregates() -> None:
     assert metrics.topn_win_rate == 0.6
 
 
+def test_multiline_assess_pools_topn_trades_and_traded_stocks_with_older_summaries() -> None:
+    summary = pd.DataFrame(
+        [
+            {
+                "评估股票数": 1,
+                "交易股票数": 2,
+                "按股票等权平均单笔收益率": 0.05,
+                "TopN后交易段交易笔数": 1,
+                "TopN后交易段收益率为正的交易笔数": 1,
+                "TopN后交易段平均每笔收益率": 0.05,
+            },
+            {
+                "评估股票数": 1,
+                "按股票等权平均单笔收益率": 0.02,
+                "TopN后交易段交易笔数": 2,
+                "TopN后交易段胜率": 0.5,
+                "TopN后交易段平均每笔收益率": 0.02,
+            },
+        ]
+    )
+
+    metrics = build_assess_summary_metrics(summary)
+    assert metrics is not None
+    assert metrics.topn_trade_count == 3
+    assert metrics.topn_win_rate == pytest.approx(2 / 3)
+    assert metrics.topn_avg == pytest.approx(0.03)
+    assert metrics.stock_equal_avg == pytest.approx(0.04)
+
+
 def test_strategy_descriptor_rejects_invalid_risk_config() -> None:
     strategy = SimpleNamespace(
         STRATEGY_META={

@@ -9,6 +9,7 @@ Last verified: 2026-11-14
 行情复权开关、因子校验及适用引擎见[复权行情配置](configuration/README.md#复权行情)。
 独立槽位全空仓后重新均分现金的开关、触发时点与审计字段见[槽位资金均分](configuration/README.md#全空仓后的槽位资金均分)。
 执行日参考价、真实价格限制与独立研究缓冲见[项目手册](handbook.md)，回归入口见[执行报价验证](validation/pydantic.md#执行报价参考价与研究缓冲2026-11-16)。
+评估胜率、控仓权重和候补成交的分母见[交易评估统计口径](handbook.md#交易评估统计口径)与[评估统计回归](validation/pydantic.md#交易评估统计回归)。
 对照实验产物的根策略库与 Web 入库范围、来源及复核合同见[策略入库验证](validation/pydantic.md#对照实验策略入库2026-11-16)。
 该开关的资金守恒合同与本机 A/B 性能测量摘要见[槽位重分配验证](validation/pydantic.md#全空仓后的槽位现金重分配2026-11-13)。
 

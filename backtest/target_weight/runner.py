@@ -196,6 +196,9 @@ class TargetWeightRunner:
         self._last_close_mark = (day, mark)
         capital = float(self.cfg.portfolio.initial_capital)
         state = snapshot_account(self.broker, mark, day, initial_capital=capital).to_record()
+        if self.risk.enabled:
+            # The close decision runs after this snapshot. This also captures a prewindow cap on the first open.
+            state["opening_risk_cap"] = self.book.risk_exposure_cap
         traded_value = math.fsum(fill.qty * fill.price for fill in self.broker.fills[first_fill:])
         state.update(
             {

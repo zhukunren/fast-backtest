@@ -15,7 +15,11 @@ from ..context import BacktestContext
 from ..netvalue.positions import add_position_and_returns_cash, add_position_and_returns_close_auto
 from ..risk_control import apply_risk_control
 from . import assess_broker_projection as _assess_broker_projection
-from .trade_segment_summary import build_trade_segments_from_processed_df, build_trade_segments_summary_df
+from .trade_segment_summary import (
+    build_trade_segments_from_processed_df,
+    build_trade_segments_summary_df,
+    empty_trade_segments_df,
+)
 
 build_assess_trades_from_broker_fills = _assess_broker_projection.build_assess_trades_from_broker_fills
 build_actual_trade_segments_from_broker = _assess_broker_projection.build_actual_trade_segments_from_broker
@@ -53,23 +57,35 @@ def _slot_initial_capital(ctx: BacktestContext) -> float:
     return total / slots
 
 
-def build_assess_weight_map_from_daily_df(daily_df: object) -> dict[pd.Timestamp, float]:
-    if not isinstance(daily_df, pd.DataFrame) or daily_df.empty:
+def build_assess_weight_map_from_daily_df(
+    daily_df: object, *, entry_dates: pd.Series | None = None
+) -> dict[pd.Timestamp, float]:
+    """Map an entry date to the risk cap in force before that day's executions."""
+    if not isinstance(daily_df, pd.DataFrame) or not {"trade_date", "final_position_ratio"}.issubset(daily_df):
         return {}
-    if "trade_date" not in daily_df.columns:
-        return {}
-    if "effective_position_ratio" in daily_df.columns:
-        weights = pd.to_numeric(daily_df["effective_position_ratio"], errors="coerce").fillna(1.0)
-    elif "final_position_ratio" in daily_df.columns:
-        weights = pd.to_numeric(daily_df["final_position_ratio"], errors="coerce").fillna(1.0)
-    elif "utilization_rate" in daily_df.columns:
-        weights = pd.to_numeric(daily_df["utilization_rate"], errors="coerce").fillna(1.0)
-    else:
-        weights = pd.Series(1.0, index=daily_df.index, dtype="float64")
-    normalized_daily = ensure_trade_date_normalized(daily_df, col="trade_date")
-    trade_dates = normalized_daily["trade_date"]
-    weights = weights.clip(lower=0.0)
-    return {d: float(w) for d, w in zip(trade_dates.tolist(), weights.tolist())}
+    columns = ["trade_date", "final_position_ratio"]
+    if "opening_risk_cap" in daily_df:
+        columns.append("opening_risk_cap")
+    daily = ensure_trade_date_normalized(daily_df[columns])
+    daily = daily.drop_duplicates("trade_date", keep="last").set_index("trade_date").sort_index(kind="mergesort")
+    caps = pd.to_numeric(daily["final_position_ratio"], errors="coerce").clip(lower=0.0)
+    if entry_dates is not None:
+        dates = caps.index.union(pd.DatetimeIndex(entry_dates.dropna().unique())).sort_values()
+        caps = caps.reindex(dates)
+    # One state per session, including days with multiple slot rows. The close is observable on later dates.
+    entry_caps = caps.ffill().shift(fill_value=1.0).fillna(1.0)
+    if "opening_risk_cap" in daily:
+        opening_caps = pd.to_numeric(daily["opening_risk_cap"], errors="coerce").reindex(entry_caps.index)
+        entry_caps = opening_caps.clip(lower=0.0).fillna(entry_caps)
+    return entry_caps.to_dict()
+
+
+def _entry_risk_weights(trades: pd.DataFrame, daily_df: pd.DataFrame | None) -> pd.Series:
+    if daily_df is None:
+        return pd.Series(1.0, index=trades.index, dtype="float64")
+    buy_dates = pd.to_datetime(trades["买入日"], errors="raise").dt.normalize()
+    entry_caps = build_assess_weight_map_from_daily_df(daily_df, entry_dates=buy_dates)
+    return buy_dates.map(entry_caps).fillna(1.0)
 
 
 def _build_assess_daily_df(
@@ -91,12 +107,14 @@ def _build_assess_daily_df(
     raise DataValidationError(f"unsupported assess accounting mode: {accounting_mode!r}")
 
 
-def _apply_assess_risk_control(ctx: BacktestContext, processed_df: pd.DataFrame) -> pd.DataFrame:
+def _apply_assess_risk_control(
+    ctx: BacktestContext, processed_df: pd.DataFrame, *, accounting_mode: Literal["close", "cash"]
+) -> pd.DataFrame | None:
     risk_cfg = ctx.risk_cfg
     if risk_cfg is None:
         raise DataValidationError("build_assess_weight_map 需要显式 risk_cfg（ctx.risk_cfg）。")
     if not bool(getattr(risk_cfg, "enabled", False)):
-        return processed_df
+        return None
 
     return apply_risk_control(
         processed_df,
@@ -112,39 +130,41 @@ def _apply_assess_risk_control(ctx: BacktestContext, processed_df: pd.DataFrame)
         nv_clear=risk_cfg.nv_clear,
         nv_ratios=risk_cfg.nv_ratios,
         dd_ratios=risk_cfg.dd_ratios,
+        daily_return_scope="portfolio" if accounting_mode == "cash" else "invested",
     )
 
 
-def _build_assess_summary_df(
-    *,
-    assess_stock_count: int,
-    trade_cnt: int,
-    unweighted_trade_cnt: int,
-    pos_cnt: int,
-    neg_cnt: int,
-    zero_cnt: int,
-    unweighted_avg_trade_return: float,
-    avg_trade_return: float,
-    trade_mul: float,
-    weight_sum: float,
-    stock_equal_avg_trade_return: float,
+def _summarize_assess_trades(
+    trades: pd.DataFrame, weights: pd.Series, *, assess_stock_count: int, ledger: bool
 ) -> pd.DataFrame:
-    win_rate = (float(pos_cnt) / float(trade_cnt)) if trade_cnt > 0 else 0.0
+    returns = pd.to_numeric(trades["盈亏"], errors="coerce").fillna(0.0)
+    weights = weights.where(weights > 1e-8, 0.0)
+    # Ledger cycles already contain fills. Only hypothetical signal segments can be excluded by the entry cap.
+    counted = returns if ledger else returns[weights > 0]
+    wins = int((counted > 1e-8).sum())
+    weight_sum = float(weights.sum())
+    avg_return = float((returns * weights).sum() / weight_sum) if weight_sum else 0.0
+    per_stock = pd.Series(dtype="float64")
+    if "stock_code" in trades:
+        codes = trades["stock_code"].astype("string").str.strip()
+        codes = codes.mask(codes.eq("") | codes.str.lower().eq("nan"))
+        per_stock = returns.groupby(codes, sort=False).mean()
     return pd.DataFrame(
         [
             {
                 "评估股票数": int(assess_stock_count),
-                "交易笔数": int(trade_cnt),
-                "未加权交易笔数": int(unweighted_trade_cnt),
-                "收益率为正的交易笔数": int(pos_cnt),
-                "收益率为负的交易笔数": int(neg_cnt),
-                "收益率为0的交易笔数": int(zero_cnt),
-                "胜率": float(win_rate),
-                "未加权平均每笔收益率": float(unweighted_avg_trade_return),
-                "按股票等权平均单笔收益率": float(stock_equal_avg_trade_return),
-                "单笔平均收益率": float(avg_trade_return),
-                "单笔平均收益率*交易笔数": float(trade_mul),
-                "控仓加权交易权重": float(weight_sum),
+                "交易股票数": len(per_stock),
+                "交易笔数": len(counted),
+                "未加权交易笔数": len(returns),
+                "收益率为正的交易笔数": wins,
+                "收益率为负的交易笔数": int((counted < -1e-8).sum()),
+                "收益率为0的交易笔数": int((counted.abs() <= 1e-8).sum()),
+                "胜率": wins / len(counted) if len(counted) else 0.0,
+                "未加权平均每笔收益率": float(returns.mean()) if len(returns) else 0.0,
+                "按股票等权平均单笔收益率": float(per_stock.mean()) if len(per_stock) else 0.0,
+                "单笔平均收益率": avg_return,
+                "单笔平均收益率*交易笔数": avg_return * len(counted),
+                "控仓加权交易权重": weight_sum,
             }
         ]
     )
@@ -163,53 +183,13 @@ def _merge_summary_columns(base_df: pd.DataFrame, extra_df: pd.DataFrame) -> pd.
     return out
 
 
-def _compute_stock_equal_avg_trade_return(trades_df: pd.DataFrame, *, assess_stock_count: int) -> float:
-    if assess_stock_count <= 0 or trades_df is None or trades_df.empty:
-        return 0.0
-    if "stock_code" not in trades_df.columns or "盈亏" not in trades_df.columns:
-        return 0.0
-
-    code_ser = trades_df["stock_code"].astype(str).str.strip()
-    valid_mask = code_ser.ne("") & code_ser.str.lower().ne("nan")
-    if not bool(valid_mask.any()):
-        return 0.0
-
-    returns = pd.to_numeric(trades_df.loc[valid_mask, "盈亏"], errors="coerce").fillna(0.0)
-    per_stock_avg = returns.groupby(code_ser.loc[valid_mask], sort=False).mean()
-    return float(per_stock_avg.sum() / float(assess_stock_count))
-
-
-def _weighted_trade_stats(returns: pd.Series, weights: pd.Series) -> dict[str, float]:
-    effective = weights > 1e-8
-    effective_weights = weights.loc[effective]
-    weighted_returns = returns.loc[effective] * effective_weights
-    return {
-        "trade_cnt": len(weighted_returns),
-        "pos_cnt": int((weighted_returns > 1e-8).sum()),
-        "neg_cnt": int((weighted_returns < -1e-8).sum()),
-        "zero_cnt": int((weighted_returns.abs() <= 1e-8).sum()),
-        "weighted_sum": float(weighted_returns.sum()),
-        "weight_sum": float(effective_weights.sum()),
-    }
-
-
 def build_assess_trades_from_processed_df(processed_df: pd.DataFrame) -> pd.DataFrame:
     return build_trade_segments_from_processed_df(processed_df)
 
 
 def empty_assess_summary_df(*, assess_stock_count: int) -> pd.DataFrame:
-    return _build_assess_summary_df(
-        assess_stock_count=assess_stock_count,
-        trade_cnt=0,
-        unweighted_trade_cnt=0,
-        pos_cnt=0,
-        neg_cnt=0,
-        zero_cnt=0,
-        unweighted_avg_trade_return=0.0,
-        avg_trade_return=0.0,
-        trade_mul=0.0,
-        weight_sum=0.0,
-        stock_equal_avg_trade_return=0.0,
+    return _summarize_assess_trades(
+        empty_trade_segments_df(), pd.Series(dtype="float64"), assess_stock_count=assess_stock_count, ledger=False
     )
 
 
@@ -219,12 +199,6 @@ def attach_topn_trade_segments_summary(summary_df: pd.DataFrame, topn_summary_df
     )
 
 
-# Broker assessment starts from realized fills, preserving partial lots.
-# Risk control weights are keyed by the buy date of each completed roundtrip.
-# Runtime final_position_ratio remains authoritative when the merged frame has it.
-# Missing runtime weights are rebuilt from net value and drawdown thresholds.
-# The fallback is diagnostic only and never rewrites the realized trade rows.
-# Keeping these boundaries explicit prevents strategy and risk returns mixing.
 def build_assess_summary_from_broker(
     ctx: BacktestContext,
     *,
@@ -243,26 +217,21 @@ def build_assess_summary_from_broker(
     if trades_df.empty:
         return empty_assess_summary_df(assess_stock_count=assess_stock_count)
 
-    returns = pd.to_numeric(trades_df["盈亏"], errors="coerce").fillna(0.0)
-    unweighted_trade_cnt = int(len(returns))
-    unweighted_sum = float(returns.sum())
-    stock_equal_avg_trade_return = _compute_stock_equal_avg_trade_return(
-        trades_df, assess_stock_count=assess_stock_count
-    )
-
     risk_cfg = ctx.risk_cfg
     if risk_cfg is None:
         raise DataValidationError("build_assess_summary_from_broker 需要显式 risk_cfg（ctx.risk_cfg）。")
-    weight_df = merged_df
+    weight_df = merged_df if bool(getattr(risk_cfg, "enabled", False)) else None
 
     def _rebuild_weight_from_merged(df_in: pd.DataFrame) -> pd.DataFrame:
-        if df_in is None or df_in.empty:
+        if df_in.empty or "trade_date" not in df_in:
             return df_in
         enable_nv = bool(getattr(risk_cfg, "enable_nv", True))
         enable_dd = bool(getattr(risk_cfg, "enable_dd", True))
         if not (enable_nv or enable_dd):
             return df_in
 
+        df_in = ensure_trade_date_normalized(df_in).sort_values("trade_date", kind="mergesort")
+        df_in = df_in.drop_duplicates("trade_date", keep="last")
         if "net_value" in df_in.columns:
             net_value = pd.to_numeric(df_in["net_value"], errors="coerce")
         elif "sum_net_value" in df_in.columns:
@@ -274,7 +243,7 @@ def build_assess_summary_from_broker(
             net_value = pd.Series(1.0, index=df_in.index, dtype="float64")
 
         net_value = net_value.ffill().fillna(1.0)
-        peak = net_value.cummax().where(lambda x: x > 0, 1.0)
+        peak = net_value.cummax().clip(lower=1.0)
         drawdown = (net_value / peak - 1.0).fillna(0.0)
 
         nv_ratios = tuple(float(x) for x in tuple(getattr(risk_cfg, "nv_ratios", (1.0, 0.8, 0.5, 0.3))))
@@ -314,26 +283,8 @@ def build_assess_summary_from_broker(
         # broker 路径优先使用运行期已产出的 final_position_ratio；仅在缺失时回退重建
         weight_df = _rebuild_weight_from_merged(weight_df)
 
-    weight_map = build_assess_weight_map_from_daily_df(weight_df)
-    buy_dates = pd.to_datetime(trades_df["买入日"], errors="coerce").dt.normalize()
-    weights = pd.to_numeric(buy_dates.map(weight_map), errors="coerce").fillna(1.0).clip(lower=0.0)
-    totals = _weighted_trade_stats(returns, weights)
-
-    unweighted_avg_trade_return = (unweighted_sum / unweighted_trade_cnt) if unweighted_trade_cnt > 0 else 0.0
-    avg_trade_return = (totals["weighted_sum"] / totals["weight_sum"]) if totals["weight_sum"] > 0 else 0.0
-    trade_mul = avg_trade_return * totals["trade_cnt"]
-    return _build_assess_summary_df(
-        assess_stock_count=assess_stock_count,
-        trade_cnt=totals["trade_cnt"],
-        unweighted_trade_cnt=unweighted_trade_cnt,
-        pos_cnt=totals["pos_cnt"],
-        neg_cnt=totals["neg_cnt"],
-        zero_cnt=totals["zero_cnt"],
-        unweighted_avg_trade_return=unweighted_avg_trade_return,
-        avg_trade_return=avg_trade_return,
-        trade_mul=trade_mul,
-        weight_sum=totals["weight_sum"],
-        stock_equal_avg_trade_return=stock_equal_avg_trade_return,
+    return _summarize_assess_trades(
+        trades_df, _entry_risk_weights(trades_df, weight_df), assess_stock_count=assess_stock_count, ledger=True
     )
 
 
@@ -356,12 +307,6 @@ def build_assess_summary_from_segments(
     accounting_mode: Literal["close", "cash"],
     quote_store=None,
 ) -> pd.DataFrame:
-    if not trading_dfs:
-        return empty_assess_summary_df(assess_stock_count=assess_stock_count)
-
-    totals = dict.fromkeys(("trade_cnt", "pos_cnt", "neg_cnt", "zero_cnt", "weighted_sum", "weight_sum"), 0.0)
-    unweighted_trade_cnt = 0
-    unweighted_sum = 0.0
     all_trades: list[pd.DataFrame] = []
 
     for name, trading_df in sorted(trading_dfs.items(), key=lambda kv: str(kv[0]).casefold()):
@@ -372,35 +317,10 @@ def build_assess_summary_from_segments(
         if trades_df is None or trades_df.empty:
             continue
 
-        all_trades.append(trades_df.copy())
-        returns = pd.to_numeric(trades_df["盈亏"], errors="coerce").fillna(0.0)
-        unweighted_trade_cnt += int(len(returns))
-        unweighted_sum += float(returns.sum())
-        weight_df = _apply_assess_risk_control(ctx, processed_df.copy())
-        weight_map = build_assess_weight_map_from_daily_df(weight_df)
-        buy_dates = pd.to_datetime(trades_df["买入日"], errors="coerce").dt.normalize()
-        weights = pd.to_numeric(buy_dates.map(weight_map), errors="coerce").fillna(1.0).clip(lower=0.0)
+        weight_df = _apply_assess_risk_control(ctx, processed_df, accounting_mode=accounting_mode)
+        all_trades.append(trades_df.assign(entry_weight=_entry_risk_weights(trades_df, weight_df)))
 
-        for key, value in _weighted_trade_stats(returns, weights).items():
-            totals[key] += value
-
-    unweighted_avg_trade_return = (unweighted_sum / unweighted_trade_cnt) if unweighted_trade_cnt > 0 else 0.0
-    avg_trade_return = (totals["weighted_sum"] / totals["weight_sum"]) if totals["weight_sum"] > 0 else 0.0
-    trade_mul = avg_trade_return * totals["trade_cnt"]
-    all_trades_df = pd.concat(all_trades, ignore_index=True) if all_trades else pd.DataFrame()
-    stock_equal_avg_trade_return = _compute_stock_equal_avg_trade_return(
-        all_trades_df, assess_stock_count=assess_stock_count
-    )
-    return _build_assess_summary_df(
-        assess_stock_count=assess_stock_count,
-        trade_cnt=totals["trade_cnt"],
-        unweighted_trade_cnt=unweighted_trade_cnt,
-        pos_cnt=totals["pos_cnt"],
-        neg_cnt=totals["neg_cnt"],
-        zero_cnt=totals["zero_cnt"],
-        unweighted_avg_trade_return=unweighted_avg_trade_return,
-        avg_trade_return=avg_trade_return,
-        trade_mul=trade_mul,
-        weight_sum=totals["weight_sum"],
-        stock_equal_avg_trade_return=stock_equal_avg_trade_return,
-    )
+    if not all_trades:
+        return empty_assess_summary_df(assess_stock_count=assess_stock_count)
+    trades = pd.concat(all_trades, ignore_index=True)
+    return _summarize_assess_trades(trades, trades["entry_weight"], assess_stock_count=assess_stock_count, ledger=False)
