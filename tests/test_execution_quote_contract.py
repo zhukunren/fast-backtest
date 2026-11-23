@@ -14,6 +14,7 @@ from backtest.broker.execution_contracts import build_price_meta
 from backtest.broker.risk_fill_primitives import risk_trade_rejection as broker_risk_rejection
 from backtest.constraints import HardRuleConstraint, check_execution_quote
 from backtest.netvalue.cash_execution import _is_untradable as untradable_reason
+from backtest.netvalue.cash_quotes import CashQuote, SlotQuote
 from backtest.slot_broker_risk_primitives import risk_trade_rejection as slot_risk_rejection
 from backtest.static_allocation import _trade_rejection
 from tests_support.panel_native_fixtures import make_panel_selection
@@ -82,8 +83,21 @@ def test_market_rule_matrix_matches_all_quote_adapters(code, name, rate, side, l
     )
     day = SimpleNamespace(raw_positions={code: item})
     cfg = SimpleNamespace(trade_constraints=constraints, buy_price_col="open", sell_price_col="close")
-    cash = SimpleNamespace(
-        cons=constraints, vol_arr=[1000], prev_close_arr=[10.0], up_limit_arr=[upper], down_limit_arr=[lower]
+    cash_quote = SlotQuote(
+        code,
+        "2024-01-02",
+        CashQuote(
+            open=price,
+            high=price + 1,
+            low=price - 1,
+            close=price,
+            previous_close=10.0,
+            volume=1000,
+            stock_name=name,
+            tradable=True,
+            up_limit=upper if official else np.nan,
+            down_limit=lower if official else np.nan,
+        ),
     )
     allowed, reason = check_execution_quote(
         price=price,
@@ -99,7 +113,7 @@ def test_market_rule_matrix_matches_all_quote_adapters(code, name, rate, side, l
     results = {
         "quote": None if allowed else reason,
         "static": _trade_rejection(bar=item, code=code, side=side, config=cfg),
-        "cash": untradable_reason(cash, idx=0, price=price, side=side, stock_code=code, stock_name=name),
+        "cash": untradable_reason(SimpleNamespace(cons=constraints), row=cash_quote, price=price, side=side),
         "broker_risk": broker_risk_rejection(day, code=code, side=side, trade_constraints=constraints),
         "slot_risk": slot_risk_rejection(day, stock_code=code, side=side, trade_constraints=constraints),
     }

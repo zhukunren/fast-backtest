@@ -21,6 +21,15 @@ def is_valid_quote_price(value: object) -> bool:
     return bool(np.isfinite(price) and price > FLOAT_TOLERANCE)
 
 
+def advance_mark_price(last_mark: float, open_price: float, close_price: float) -> float:
+    """Roll a single security's mark forward once."""
+    if is_valid_quote_price(close_price):
+        return float(close_price)
+    if not is_valid_quote_price(last_mark) and is_valid_quote_price(open_price):
+        return float(open_price)
+    return last_mark
+
+
 def build_last_valid_mark_prices(
     open_arr: np.ndarray, close_arr: np.ndarray, *, stock_codes: np.ndarray | None = None
 ) -> np.ndarray:
@@ -45,13 +54,9 @@ def build_last_valid_mark_prices(
             if code != owner:
                 last_mark = np.nan
                 owner = code
-        close_price = close_arr[idx]
-        if is_valid_quote_price(close_price):
-            last_mark = float(close_price)
-        elif not is_valid_quote_price(last_mark) and is_valid_quote_price(open_arr[idx]):
-            last_mark = float(open_arr[idx])
+        last_mark = advance_mark_price(last_mark, open_arr[idx], close_arr[idx])
         marks[idx] = last_mark
     return marks
 
 
-__all__ = ["build_last_valid_mark_prices", "is_valid_quote_price"]
+__all__ = ["advance_mark_price", "build_last_valid_mark_prices", "is_valid_quote_price"]

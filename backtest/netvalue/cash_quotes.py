@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -12,10 +11,7 @@ import pandas as pd
 from backtest.panel_native import QuoteStore
 from core.constants import COL_UNIVERSE_ELIGIBLE
 
-from .cash_execution import build_last_valid_mark_prices
-
-if TYPE_CHECKING:
-    from .cash_execution import _CashExecutionContext
+from .quote_utils import advance_mark_price, build_last_valid_mark_prices
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,7 +30,15 @@ class CashQuote:
 
 
 CashQuoteResolver = Callable[[str, str], CashQuote | None]
-ScheduledCashQuote = tuple[object, object, object, object, object, object, object, object, object, object]
+
+
+@dataclass(frozen=True, slots=True)
+class SlotQuote:
+    """An execution or valuation quote with its actual security and date."""
+
+    stock_code: str | None
+    trade_date: str
+    quote: CashQuote
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,56 +89,61 @@ def _stale_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
     )
 
 
-def replace_with_held_quote(
-    ctx: _CashExecutionContext, *, idx: int, active_stock_code: str, held_quote: CashQuote
-) -> ScheduledCashQuote:
-    scheduled_quote: ScheduledCashQuote = (
-        ctx.open_arr[idx],
-        ctx.high_arr[idx],
-        ctx.low_arr[idx],
-        ctx.close_arr[idx],
-        ctx.vol_arr[idx] if ctx.vol_arr is not None else None,
-        ctx.prev_close_arr[idx],
-        ctx.stock_code_arr[idx] if ctx.stock_code_arr is not None else None,
-        ctx.stock_name_arr[idx] if ctx.stock_name_arr is not None else None,
-        ctx.up_limit_arr[idx],
-        ctx.down_limit_arr[idx],
-    )
-    ctx.open_arr[idx] = held_quote.open
-    ctx.high_arr[idx] = held_quote.high
-    ctx.low_arr[idx] = held_quote.low
-    ctx.close_arr[idx] = held_quote.close
-    ctx.prev_close_arr[idx] = held_quote.previous_close
-    ctx.up_limit_arr[idx] = held_quote.up_limit
-    ctx.down_limit_arr[idx] = held_quote.down_limit
-    if ctx.vol_arr is not None:
-        ctx.vol_arr[idx] = held_quote.volume
-    if ctx.stock_code_arr is not None:
-        ctx.stock_code_arr[idx] = active_stock_code
-    if ctx.stock_name_arr is not None:
-        ctx.stock_name_arr[idx] = held_quote.stock_name
-    return scheduled_quote
+class SlotQuoteHistory:
+    """End-of-day valuation and report columns for one independently simulated account."""
 
+    def __init__(
+        self,
+        planned: dict[str, np.ndarray | None],
+        *,
+        previous_close: np.ndarray,
+        up_limit: np.ndarray,
+        down_limit: np.ndarray,
+        collect_arrays: bool,
+        report_quotes: bool,
+    ) -> None:
+        self._planned = {name: values for name, values in planned.items() if values is not None}
+        self._report_quotes = report_quotes
+        self._owner = None
+        self.last_mark = np.nan
+        self.marks = np.empty(len(previous_close), dtype="float64") if collect_arrays else None
+        self.held_rows: dict[int, SlotQuote] = {}
+        self.previous_close = np.empty_like(previous_close) if report_quotes else previous_close
+        self.up_limit = np.empty_like(up_limit) if report_quotes else up_limit
+        self.down_limit = np.empty_like(down_limit) if report_quotes else down_limit
 
-def restore_scheduled_quote(ctx: _CashExecutionContext, *, idx: int, scheduled_quote: ScheduledCashQuote) -> None:
-    (
-        ctx.open_arr[idx],
-        ctx.high_arr[idx],
-        ctx.low_arr[idx],
-        ctx.close_arr[idx],
-        scheduled_volume,
-        ctx.prev_close_arr[idx],
-        scheduled_stock_code,
-        scheduled_stock_name,
-        ctx.up_limit_arr[idx],
-        ctx.down_limit_arr[idx],
-    ) = scheduled_quote
-    if ctx.vol_arr is not None and scheduled_volume is not None:
-        ctx.vol_arr[idx] = scheduled_volume
-    if ctx.stock_code_arr is not None:
-        ctx.stock_code_arr[idx] = scheduled_stock_code
-    if ctx.stock_name_arr is not None:
-        ctx.stock_name_arr[idx] = scheduled_stock_name
+    def record(self, idx: int, closing: SlotQuote, *, retained: bool) -> None:
+        codes = self._planned.get("stock_code")
+        owner = codes[idx] if not retained and codes is not None else closing.stock_code
+        if owner != self._owner:
+            self.last_mark = np.nan
+            self._owner = owner
+        quote = closing.quote
+        self.last_mark = advance_mark_price(self.last_mark, quote.open, quote.close)
+        if self.marks is not None:
+            self.marks[idx] = self.last_mark
+        if self._report_quotes:
+            if retained:
+                self.held_rows[idx] = closing
+            self.previous_close[idx] = quote.previous_close
+            self.up_limit[idx] = quote.up_limit
+            self.down_limit[idx] = quote.down_limit
+
+    def quote_columns(self) -> dict[str, np.ndarray]:
+        if not self._report_quotes:
+            return {}
+        if not self.held_rows:
+            return self._planned
+        indices = np.fromiter(self.held_rows, dtype=np.intp, count=len(self.held_rows))
+        result = {}
+        for name, source in self._planned.items():
+            values = source.copy()
+            if name == "stock_code":
+                values[indices] = [row.stock_code for row in self.held_rows.values()]
+            else:
+                values[indices] = [getattr(row.quote, name) for row in self.held_rows.values()]
+            result[name] = values
+        return result
 
 
 def _index_quote_store(code: str, quotes: QuoteStore, *, require_pre_close: bool = False) -> _PriceFrameIndex:
@@ -212,11 +221,4 @@ def build_cash_quote_resolver(
     return resolve
 
 
-__all__ = [
-    "CashQuote",
-    "CashQuoteResolver",
-    "ScheduledCashQuote",
-    "build_cash_quote_resolver",
-    "replace_with_held_quote",
-    "restore_scheduled_quote",
-]
+__all__ = ["CashQuote", "CashQuoteResolver", "SlotQuote", "build_cash_quote_resolver", "SlotQuoteHistory"]

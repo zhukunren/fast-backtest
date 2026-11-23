@@ -13,6 +13,7 @@ from trading.lot_rules import normalize_buy_qty
 from ..constraints import check_execution_quote, volume_limited_qty
 from ..costs import apply_slippage
 from ..ledger_contracts import FillEvent, OrderIntent
+from .cash_quotes import SlotQuote
 from .cost_helpers import _calc_order_costs, _max_affordable_buy_qty, _require_portfolio_fraction
 from .quote_utils import build_last_valid_mark_prices, is_valid_quote_price
 
@@ -40,7 +41,10 @@ def _execution_price(raw_price: object, *, side: str, slippage_bps: object) -> f
 def _resolve_text(values: np.ndarray | None, idx: int) -> str:
     if values is None or idx < 0 or idx >= len(values):
         return ""
-    value = values[idx]
+    return _text_value(values[idx])
+
+
+def _text_value(value: object) -> str:
     if value is None:
         return ""
     text = str(value).strip()
@@ -91,7 +95,7 @@ class _CashExecutionContext:
     def append_fill_event(
         self,
         *,
-        idx: int,
+        row: SlotQuote,
         side: str,
         qty: int,
         exec_price: float,
@@ -111,8 +115,8 @@ class _CashExecutionContext:
         self.fill_event_seq += 1
         event = FillEvent(
             order_id=f"slot_fill_{self.fill_event_seq}",
-            trade_date=_resolve_text(self.trade_date_arr, idx),
-            stock_code=_resolve_text(self.stock_code_arr, idx),
+            trade_date=row.trade_date,
+            stock_code=row.stock_code or "",
             side=side,
             qty=int(qty),
             price=float(exec_price),
@@ -131,7 +135,7 @@ class _CashExecutionContext:
         record.update(
             {
                 "_slot_event_seq": self.fill_event_seq,
-                "stock_name": _resolve_text(self.stock_name_arr, idx),
+                "stock_name": _text_value(row.quote.stock_name) if self.stock_name_arr is not None else "",
                 "shares_before": int(shares_before),
                 "shares_after": int(shares_after),
             }
@@ -141,7 +145,7 @@ class _CashExecutionContext:
     def append_order_event(
         self,
         *,
-        idx: int,
+        row: SlotQuote,
         side: str,
         qty: int,
         filled_qty: int,
@@ -162,8 +166,8 @@ class _CashExecutionContext:
         normalized_filled_qty = int(max(filled_qty, 0))
         event = OrderIntent(
             order_id=f"slot_order_{self.order_event_seq}",
-            trade_date=_resolve_text(self.trade_date_arr, idx),
-            stock_code=_resolve_text(self.stock_code_arr, idx),
+            trade_date=row.trade_date,
+            stock_code=row.stock_code or "",
             side=side,
             requested_qty=requested_qty,
             price=float(price),
@@ -178,7 +182,7 @@ class _CashExecutionContext:
         record.update(
             {
                 "_slot_event_seq": self.order_event_seq,
-                "stock_name": _resolve_text(self.stock_name_arr, idx),
+                "stock_name": _text_value(row.quote.stock_name) if self.stock_name_arr is not None else "",
                 "cash_before": float(cash_before),
                 "cash_after": float(cash_after),
                 "shares_before": int(shares_before),
@@ -186,14 +190,6 @@ class _CashExecutionContext:
             }
         )
         self.order_events.append(record)
-
-
-def _previous_close(ctx: _CashExecutionContext, idx: int) -> float | None:
-    try:
-        value = float(ctx.prev_close_arr[idx])
-    except (IndexError, TypeError, ValueError):
-        return None
-    return value if np.isfinite(value) and value > FLOAT_TOLERANCE else None
 
 
 def _buy_budget(ctx: _CashExecutionContext, *, cash: float, shares: int, close_price: float) -> float:
@@ -216,19 +212,18 @@ def _buy_qty(ctx: _CashExecutionContext, *, code: str | None, budget: float, pri
     return normalize_buy_qty(code, int(budget // price), lot_size=ctx.lot_size)
 
 
-def _is_untradable(
-    ctx: _CashExecutionContext, *, idx: int, price: float, side: str, stock_code: str | None, stock_name: str | None
-) -> str | None:
+def _is_untradable(ctx: _CashExecutionContext, *, row: SlotQuote, price: float, side: str) -> str | None:
+    quote = row.quote
     allowed, reason = check_execution_quote(
         price=price,
-        volume=ctx.vol_arr[idx] if ctx.vol_arr is not None else None,
-        prev_close=_previous_close(ctx, idx),
+        volume=quote.volume,
+        prev_close=quote.previous_close if is_valid_quote_price(quote.previous_close) else None,
         constraints=ctx.cons,
         side=side,
-        stock_code=stock_code,
-        stock_name=stock_name,
-        up_limit=(ctx.up_limit_arr[idx] if hasattr(ctx, "up_limit_arr") else None),
-        down_limit=(ctx.down_limit_arr[idx] if hasattr(ctx, "down_limit_arr") else None),
+        stock_code=row.stock_code,
+        stock_name=quote.stock_name,
+        up_limit=quote.up_limit,
+        down_limit=quote.down_limit,
     )
     return None if allowed else reason
 
@@ -236,7 +231,7 @@ def _is_untradable(
 def _skip_order(
     ctx: _CashExecutionContext,
     *,
-    idx: int,
+    row: SlotQuote,
     side: str,
     qty: int,
     price: float,
@@ -246,7 +241,7 @@ def _skip_order(
     price_type: str,
 ) -> None:
     ctx.append_order_event(
-        idx=idx,
+        row=row,
         side=side,
         qty=qty,
         filled_qty=0,
@@ -265,8 +260,7 @@ def _execute_buy(
     ctx: _CashExecutionContext,
     *,
     idx: int,
-    stock_code: str | None,
-    stock_name: str | None,
+    row: SlotQuote,
     cash: float,
     shares: int,
     cycle_buy_cash: float,
@@ -274,12 +268,12 @@ def _execute_buy(
     active_stock_code: str | None,
 ) -> tuple[float, int, float, float, str | None, bool]:
     price_type = "close" if ctx.buy_timing == "signal_close" else "open"
-    raw_price = ctx.close_arr[idx] if ctx.buy_timing == "signal_close" else ctx.open_arr[idx]
+    raw_price = row.quote.close if ctx.buy_timing == "signal_close" else row.quote.open
     exec_price = _execution_price(raw_price, side="buy", slippage_bps=ctx.tc.slippage_bps if ctx.cost_enabled else 0.0)
     if exec_price is None:
         _skip_order(
             ctx,
-            idx=idx,
+            row=row,
             side="buy",
             qty=0,
             price=raw_price,
@@ -291,12 +285,12 @@ def _execute_buy(
         return cash, shares, cycle_buy_cash, cycle_sell_cash, active_stock_code, False
 
     budget = _buy_budget(ctx, cash=cash, shares=shares, close_price=raw_price)
-    requested_qty = _buy_qty(ctx, code=stock_code, budget=budget, price=exec_price)
-    rejection = _is_untradable(ctx, idx=idx, price=raw_price, side="buy", stock_code=stock_code, stock_name=stock_name)
+    requested_qty = _buy_qty(ctx, code=row.stock_code, budget=budget, price=exec_price)
+    rejection = _is_untradable(ctx, row=row, price=raw_price, side="buy")
     if rejection:
         _skip_order(
             ctx,
-            idx=idx,
+            row=row,
             side="buy",
             qty=requested_qty,
             price=exec_price,
@@ -309,16 +303,16 @@ def _execute_buy(
 
     qty = volume_limited_qty(
         requested_qty,
-        volume=ctx.vol_arr[idx] if ctx.vol_arr is not None else None,
+        volume=row.quote.volume,
         constraints=ctx.cons,
         lot_size=ctx.lot_size,
-        stock_code=stock_code,
+        stock_code=row.stock_code,
         side="buy",
     )
     if requested_qty > 0 and qty <= 0:
         _skip_order(
             ctx,
-            idx=idx,
+            row=row,
             side="buy",
             qty=requested_qty,
             price=exec_price,
@@ -331,7 +325,7 @@ def _execute_buy(
         reason = "below_lot_size" if budget > 0 and exec_price > 0 else "qty<=0"
         _skip_order(
             ctx,
-            idx=idx,
+            row=row,
             side="buy",
             qty=0,
             price=exec_price,
@@ -358,13 +352,13 @@ def _execute_buy(
             open_price=raw_price,
             cfg=ctx.cfg,
             cost_enabled=ctx.cost_enabled,
-            stock_code=stock_code,
+            stock_code=row.stock_code,
         )
         qty, notional, slippage_cost, commission, stamp_tax, total_cost = affordable
         needed = notional + total_cost if qty > 0 else 0.0
     elif needed > cash:
         ctx.append_order_event(
-            idx=idx,
+            row=row,
             side="buy",
             qty=requested_qty,
             filled_qty=0,
@@ -380,7 +374,7 @@ def _execute_buy(
     if needed <= 0 or needed > cash or qty <= 0:
         if requested_qty > 0 and ctx.allow_partial_fill and qty <= 0:
             ctx.append_order_event(
-                idx=idx,
+                row=row,
                 side="buy",
                 qty=requested_qty,
                 filled_qty=0,
@@ -415,7 +409,7 @@ def _execute_buy(
         ctx.slippage_arr[idx] = slippage_cost
         ctx.total_cost_arr[idx] = total_cost
     ctx.append_fill_event(
-        idx=idx,
+        row=row,
         side="buy",
         qty=qty,
         exec_price=exec_price,
@@ -430,9 +424,9 @@ def _execute_buy(
         exec_price_type=price_type,
     )
     if shares_before <= 0:
-        active_stock_code = stock_code
+        active_stock_code = row.stock_code
     ctx.append_order_event(
-        idx=idx,
+        row=row,
         side="buy",
         qty=requested_qty,
         filled_qty=qty,
@@ -452,8 +446,7 @@ def _execute_sell(
     ctx: _CashExecutionContext,
     *,
     idx: int,
-    stock_code: str | None,
-    stock_name: str | None,
+    row: SlotQuote,
     cash: float,
     shares: int,
     pending_sell: bool,
@@ -463,12 +456,12 @@ def _execute_sell(
     cycle_sell_cash: float,
 ) -> tuple[float, int, bool, str, str | None, float, float]:
     price_type = pending_sell_price_type if pending_sell else ctx.default_sell_price_type
-    raw_price = ctx.open_arr[idx] if price_type == "open" else ctx.close_arr[idx]
+    raw_price = row.quote.open if price_type == "open" else row.quote.close
     exec_price = _execution_price(raw_price, side="sell", slippage_bps=ctx.tc.slippage_bps if ctx.cost_enabled else 0.0)
     if exec_price is None:
         _skip_order(
             ctx,
-            idx=idx,
+            row=row,
             side="sell",
             qty=shares,
             price=raw_price,
@@ -479,11 +472,11 @@ def _execute_sell(
         )
         return cash, shares, True, "open", active_stock_code, cycle_buy_cash, cycle_sell_cash
 
-    rejection = _is_untradable(ctx, idx=idx, price=raw_price, side="sell", stock_code=stock_code, stock_name=stock_name)
+    rejection = _is_untradable(ctx, row=row, price=raw_price, side="sell")
     if rejection:
         _skip_order(
             ctx,
-            idx=idx,
+            row=row,
             side="sell",
             qty=shares,
             price=raw_price,
@@ -497,17 +490,17 @@ def _execute_sell(
     requested_qty = int(shares)
     qty = volume_limited_qty(
         requested_qty,
-        volume=ctx.vol_arr[idx] if ctx.vol_arr is not None else None,
+        volume=row.quote.volume,
         constraints=ctx.cons,
         lot_size=ctx.lot_size,
-        stock_code=stock_code,
+        stock_code=row.stock_code,
         side="sell",
         position_qty=shares,
     )
     if qty <= 0:
         _skip_order(
             ctx,
-            idx=idx,
+            row=row,
             side="sell",
             qty=requested_qty,
             price=exec_price,
@@ -538,7 +531,7 @@ def _execute_sell(
         ctx.slippage_arr[idx] += slippage_cost
         ctx.total_cost_arr[idx] += total_cost
     ctx.append_fill_event(
-        idx=idx,
+        row=row,
         side="sell",
         qty=qty,
         exec_price=exec_price,
@@ -553,7 +546,7 @@ def _execute_sell(
         exec_price_type=price_type,
     )
     ctx.append_order_event(
-        idx=idx,
+        row=row,
         side="sell",
         qty=requested_qty,
         filled_qty=qty,

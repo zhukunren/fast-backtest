@@ -18,9 +18,8 @@ from .cash_execution import (
     _execute_sell,
     _resolve_text,
     _skip_order,
-    last_valid_mark_price,
 )
-from .cash_quotes import CashQuoteResolver, ScheduledCashQuote, replace_with_held_quote, restore_scheduled_quote
+from .cash_quotes import CashQuote, CashQuoteResolver, SlotQuote, SlotQuoteHistory
 from .slot_rebalance import CashReentryPoint, finish_cash_steps
 
 
@@ -36,75 +35,57 @@ class _CashExecutionState:
     last_sell_attempt_date: str | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class _ExecutionRow:
-    stock_code: str | None
-    stock_name: str | None
-    trade_date: str
-    displaced: bool = False
-    held_quote_tradable: bool = True
-    scheduled_quote: ScheduledCashQuote | None = None
+def _scheduled_quote(ctx: _CashExecutionContext, idx: int, resolver: CashQuoteResolver | None) -> SlotQuote:
+    code = _resolve_text(ctx.stock_code_arr, idx) or None
+    date = _resolve_text(ctx.trade_date_arr, idx)
+    previous = ctx.prev_close_arr[idx]
+    upper, lower = ctx.up_limit_arr[idx], ctx.down_limit_arr[idx]
+    reference = resolver(code, date) if resolver is not None and code and date else None
+    if reference is not None:
+        try:
+            resolved = float(reference.previous_close)
+        except (TypeError, ValueError):
+            pass
+        else:
+            if np.isfinite(resolved) and resolved > FLOAT_TOLERANCE:
+                previous = resolved
+            elif getattr(ctx.cons, "require_pre_close", False):
+                previous = np.nan
+            upper, lower = reference.up_limit, reference.down_limit
+    return SlotQuote(
+        code,
+        date,
+        CashQuote(
+            open=ctx.open_arr[idx],
+            high=ctx.high_arr[idx],
+            low=ctx.low_arr[idx],
+            close=ctx.close_arr[idx],
+            previous_close=previous,
+            volume=ctx.vol_arr[idx] if ctx.vol_arr is not None else np.nan,
+            stock_name=_resolve_text(ctx.stock_name_arr, idx),
+            tradable=True,
+            up_limit=upper,
+            down_limit=lower,
+        ),
+    )
 
 
-def _apply_resolved_pre_close(
-    ctx: _CashExecutionContext,
-    *,
-    idx: int,
-    stock_code: str | None,
-    trade_date: str,
-    quote_resolver: CashQuoteResolver | None,
-) -> None:
-    if quote_resolver is None or not stock_code or not trade_date:
-        return
-    quote = quote_resolver(stock_code, trade_date)
-    if quote is None:
-        return
-    try:
-        previous_close = float(quote.previous_close)
-    except (TypeError, ValueError):
-        return
-    if np.isfinite(previous_close) and previous_close > FLOAT_TOLERANCE:
-        ctx.prev_close_arr[idx] = previous_close
-    elif bool(getattr(ctx.cons, "require_pre_close", False)):
-        ctx.prev_close_arr[idx] = np.nan
-    ctx.up_limit_arr[idx], ctx.down_limit_arr[idx] = quote.up_limit, quote.down_limit
-
-
-def _resolve_execution_row(
-    ctx: _CashExecutionContext, *, idx: int, state: _CashExecutionState, quote_resolver: CashQuoteResolver | None
-) -> _ExecutionRow:
-    stock_code = _resolve_text(ctx.stock_code_arr, idx) or None
-    stock_name = _resolve_text(ctx.stock_name_arr, idx) or None
-    trade_date = _resolve_text(ctx.trade_date_arr, idx)
-    active_stock_code = state.active_stock_code
-    _apply_resolved_pre_close(ctx, idx=idx, stock_code=stock_code, trade_date=trade_date, quote_resolver=quote_resolver)
-    if state.shares <= 0 or ctx.stock_code_arr is None or not active_stock_code:
-        return _ExecutionRow(stock_code, stock_name, trade_date)
-    if stock_code == active_stock_code:
-        return _ExecutionRow(stock_code, stock_name, trade_date)
-    if quote_resolver is None:
+def _execution_quote(planned: SlotQuote, state: _CashExecutionState, resolver: CashQuoteResolver | None) -> SlotQuote:
+    owner = state.active_stock_code
+    if state.shares <= 0 or not owner or owner == planned.stock_code:
+        return planned
+    if resolver is None:
         raise DataValidationError(
             "slot cash executor detected stock_code switch while a sell is pending or shares remain: "
-            f"held={active_stock_code!r}, row={stock_code!r}, trade_date={trade_date!r}. "
+            f"held={owner!r}, row={planned.stock_code!r}, trade_date={planned.trade_date!r}. "
             "A held-quote resolver is required to preserve slot ownership."
         )
-    # Ownership survives a displaced plan row. Only a signal belonging to the
-    # held security may request an exit; a code change is not a sell instruction.
-    held_quote = quote_resolver(active_stock_code, trade_date)
-    if held_quote is None:
+    held = resolver(owner, planned.trade_date)
+    if held is None:
         raise DataValidationError(
-            "slot cash executor cannot resolve held stock quote: "
-            f"held={active_stock_code!r}, trade_date={trade_date!r}."
+            f"slot cash executor cannot resolve held stock quote: held={owner!r}, trade_date={planned.trade_date!r}."
         )
-    scheduled_quote = replace_with_held_quote(ctx, idx=idx, active_stock_code=active_stock_code, held_quote=held_quote)
-    return _ExecutionRow(
-        active_stock_code,
-        held_quote.stock_name or None,
-        trade_date,
-        displaced=True,
-        held_quote_tradable=held_quote.tradable,
-        scheduled_quote=scheduled_quote,
-    )
+    return SlotQuote(owner, planned.trade_date, held)
 
 
 def _normalize_flat_state(ctx: _CashExecutionContext, state: _CashExecutionState) -> None:
@@ -116,7 +97,7 @@ def _normalize_flat_state(ctx: _CashExecutionContext, state: _CashExecutionState
     state.active_stock_code = None
 
 
-def _ensure_active_stock_code(ctx: _CashExecutionContext, state: _CashExecutionState, row: _ExecutionRow) -> None:
+def _ensure_active_stock_code(ctx: _CashExecutionContext, state: _CashExecutionState, row: SlotQuote) -> None:
     if state.shares > 0 and ctx.stock_code_arr is not None and state.active_stock_code is None:
         state.active_stock_code = row.stock_code
 
@@ -144,7 +125,7 @@ def _execute_requested_buy(
     ctx: _CashExecutionContext,
     *,
     idx: int,
-    row: _ExecutionRow,
+    row: SlotQuote,
     state: _CashExecutionState,
     buy_exec: bool,
     pending_sell_on_buy: bool,
@@ -155,8 +136,7 @@ def _execute_requested_buy(
         _execute_buy(
             ctx,
             idx=idx,
-            stock_code=row.stock_code,
-            stock_name=row.stock_name,
+            row=row,
             cash=state.cash,
             shares=state.shares,
             cycle_buy_cash=state.cycle_buy_cash,
@@ -169,12 +149,12 @@ def _execute_requested_buy(
         state.pending_sell_price_type = "open"
 
 
-def _skip_untradable_held_sell(ctx: _CashExecutionContext, *, idx: int, state: _CashExecutionState) -> None:
+def _skip_untradable_held_sell(ctx: _CashExecutionContext, *, row: SlotQuote, state: _CashExecutionState) -> None:
     price_type = state.pending_sell_price_type if state.pending_sell else ctx.default_sell_price_type
-    raw_price = ctx.open_arr[idx] if price_type == "open" else ctx.close_arr[idx]
+    raw_price = row.quote.open if price_type == "open" else row.quote.close
     _skip_order(
         ctx,
-        idx=idx,
+        row=row,
         side="sell",
         qty=state.shares,
         price=raw_price,
@@ -188,13 +168,13 @@ def _skip_untradable_held_sell(ctx: _CashExecutionContext, *, idx: int, state: _
 
 
 def _execute_requested_sell(
-    ctx: _CashExecutionContext, *, idx: int, row: _ExecutionRow, state: _CashExecutionState, sell_exec: bool
+    ctx: _CashExecutionContext, *, idx: int, row: SlotQuote, state: _CashExecutionState, sell_exec: bool
 ) -> None:
     if not sell_exec or state.shares <= 0:
         return
     state.last_sell_attempt_date = row.trade_date or state.last_sell_attempt_date
-    if row.displaced and not row.held_quote_tradable:
-        _skip_untradable_held_sell(ctx, idx=idx, state=state)
+    if not row.quote.tradable:
+        _skip_untradable_held_sell(ctx, row=row, state=state)
         return
     (
         state.cash,
@@ -207,8 +187,7 @@ def _execute_requested_sell(
     ) = _execute_sell(
         ctx,
         idx=idx,
-        stock_code=row.stock_code,
-        stock_name=row.stock_name,
+        row=row,
         cash=state.cash,
         shares=state.shares,
         pending_sell=state.pending_sell,
@@ -217,26 +196,6 @@ def _execute_requested_sell(
         cycle_buy_cash=state.cycle_buy_cash,
         cycle_sell_cash=state.cycle_sell_cash,
     )
-
-
-def _finalize_execution_row(
-    ctx: _CashExecutionContext,
-    *,
-    idx: int,
-    row: _ExecutionRow,
-    state: _CashExecutionState,
-    entry: np.ndarray,
-    suppressed_signal_indices: list[int],
-) -> None:
-    if not row.displaced:
-        return
-    if state.shares > 0:
-        suppressed_signal_indices.append(idx)
-        if ctx.buy_timing == "next_open" and idx + 1 < len(entry):
-            entry[idx + 1] = False
-        return
-    if row.scheduled_quote is not None:
-        restore_scheduled_quote(ctx, idx=idx, scheduled_quote=row.scheduled_quote)
 
 
 def _record_execution_state(
@@ -302,8 +261,7 @@ def iter_cash_execution(
     trade_return_arr = np.full(n, np.nan, dtype="float64") if collect_arrays else None
     fill_events: list[dict[str, object]] = []
     order_events: list[dict[str, object]] = []
-    suppressed_signal_indices: list[int] = []
-    signal_codes = stock_code_arr.copy() if stock_code_arr is not None else None
+    suppress_next_entry = False
     cash_transfer = np.zeros(n, dtype="float64") if synchronize else None
     cash_rebalanced = np.zeros(n, dtype=bool) if synchronize else None
     reentry_requested = np.zeros(n, dtype=bool) if synchronize else None
@@ -343,6 +301,22 @@ def iter_cash_execution(
         down_limit_arr=down_limit_arr,
     )
 
+    history = SlotQuoteHistory(
+        {
+            "open": open_arr,
+            "high": high_arr,
+            "low": low_arr,
+            "close": close_arr,
+            "volume": vol_arr,
+            "stock_code": stock_code_arr,
+            "stock_name": stock_name_arr,
+        },
+        previous_close=ctx.prev_close_arr,
+        up_limit=ctx.up_limit_arr,
+        down_limit=ctx.down_limit_arr,
+        collect_arrays=collect_arrays,
+        report_quotes=collect_arrays and quote_resolver is not None,
+    )
     for idx in range(n):
         if synchronize:
             trade_date = _resolve_text(trade_date_arr, idx)
@@ -350,7 +324,7 @@ def iter_cash_execution(
                 end = idx + 1
                 while end < n and _resolve_text(trade_date_arr, end) == trade_date:
                     end += 1
-                requested = bool(entry[idx:end].any())
+                requested = bool(entry[idx + int(suppress_next_entry) : end].any())
                 point = CashReentryPoint(
                     trade_date, state.cash, state.shares == 0, requested, stage=stage, had_position=had_position
                 )
@@ -363,16 +337,18 @@ def iter_cash_execution(
                 previous_date = trade_date
                 had_position = False
         _normalize_flat_state(ctx, state)
-        row = _resolve_execution_row(ctx, idx=idx, state=state, quote_resolver=quote_resolver)
+        planned = _scheduled_quote(ctx, idx, quote_resolver)
+        row = _execution_quote(planned, state, quote_resolver)
+        displaced = row is not planned
         _ensure_active_stock_code(ctx, state, row)
-        entry_requested = bool(entry[idx]) and not row.displaced
+        entry_requested = bool(entry[idx]) and not suppress_next_entry and not displaced
         exit_owner = None
-        if signal_codes is not None:
+        if stock_code_arr is not None:
             signal_idx = idx - 1 if normalized_sell_timing == "next_open" else idx
             if signal_idx >= 0:
-                exit_owner = signal_codes[signal_idx]
+                exit_owner = stock_code_arr[signal_idx]
         exit_requested = state.pending_sell or (
-            bool(exit_[idx]) and (signal_codes is None or exit_owner == row.stock_code)
+            bool(exit_[idx]) and (stock_code_arr is None or exit_owner == row.stock_code)
         )
         repeated_sell_date = (
             state.pending_sell and bool(row.trade_date) and state.last_sell_attempt_date == row.trade_date
@@ -390,49 +366,45 @@ def iter_cash_execution(
         if synchronize:
             had_position = had_position or state.shares > 0
         _execute_requested_sell(ctx, idx=idx, row=row, state=state, sell_exec=sell_exec)
-        _finalize_execution_row(
-            ctx, idx=idx, row=row, state=state, entry=entry, suppressed_signal_indices=suppressed_signal_indices
-        )
+        retained = displaced and state.shares > 0
+        # The closing report returns to the plan on the day the old holding is fully sold.
+        history.record(idx, row if retained else planned, retained=retained)
+        suppress_next_entry = retained and ctx.buy_timing == "next_open"
         _record_execution_state(idx=idx, state=state, shares_arr=shares_arr, cash_arr=cash_arr)
 
-    if collect_arrays and n > 0 and state.shares > 0 and state.cycle_buy_cash > FLOAT_TOLERANCE:
+    last_mark = history.last_mark
+    if not collect_arrays:
+        marked_position_value = state.shares * last_mark if np.isfinite(last_mark) else 0.0
+        return {"final_equity": state.cash + marked_position_value}
+    if state.shares > 0 and state.cycle_buy_cash > FLOAT_TOLERANCE and np.isfinite(last_mark):
         assert trade_return_arr is not None
-        mark_price = last_valid_mark_price(ctx.open_arr, ctx.close_arr, stock_codes=ctx.stock_code_arr)
-        if mark_price is not None:
-            marked_value = state.cycle_sell_cash + state.shares * mark_price
-            trade_return_arr[-1] = marked_value / state.cycle_buy_cash - 1.0
+        marked_value = state.cycle_sell_cash + state.shares * last_mark
+        trade_return_arr[-1] = marked_value / state.cycle_buy_cash - 1.0
 
-    if collect_arrays:
-        return {
-            "shares": shares_arr,
-            "cash": cash_arr,
-            "buy_price": buy_price,
-            "sell_price": sell_price,
-            "commission": commission_arr,
-            "stamp_tax": stamp_arr,
-            "slippage_cost": slippage_arr,
-            "total_cost": total_cost_arr,
-            "trade_return": trade_return_arr,
-            "fill_events": fill_events,
-            "order_events": order_events,
-            "prev_close_arr": ctx.prev_close_arr,
-            "up_limit_arr": ctx.up_limit_arr,
-            "down_limit_arr": ctx.down_limit_arr,
-            "suppressed_signal_indices": suppressed_signal_indices,
-            **(
-                {
-                    "cash_transfer": cash_transfer,
-                    "cash_rebalanced": cash_rebalanced,
-                    "reentry_requested": reentry_requested,
-                }
-                if synchronize
-                else {}
-            ),
-        }
-    mark_price = last_valid_mark_price(ctx.open_arr, ctx.close_arr, stock_codes=ctx.stock_code_arr)
-    marked_position_value = state.shares * mark_price if mark_price is not None else 0.0
-    final_equity = state.cash + marked_position_value
-    return {"final_equity": final_equity}
+    return {
+        "shares": shares_arr,
+        "cash": cash_arr,
+        "buy_price": buy_price,
+        "sell_price": sell_price,
+        "commission": commission_arr,
+        "stamp_tax": stamp_arr,
+        "slippage_cost": slippage_arr,
+        "total_cost": total_cost_arr,
+        "trade_return": trade_return_arr,
+        "fill_events": fill_events,
+        "order_events": order_events,
+        "prev_close_arr": history.previous_close,
+        "up_limit_arr": history.up_limit,
+        "down_limit_arr": history.down_limit,
+        "suppressed_signal_indices": list(history.held_rows),
+        "quote_columns": history.quote_columns(),
+        "mark_price": history.marks,
+        **(
+            {"cash_transfer": cash_transfer, "cash_rebalanced": cash_rebalanced, "reentry_requested": reentry_requested}
+            if synchronize
+            else {}
+        ),
+    }
 
 
 def simulate_cash_execution(**kwargs: Any) -> dict[str, Any]:

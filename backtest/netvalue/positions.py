@@ -682,31 +682,26 @@ def iter_position_cash_result(
     quote_resolver = build_cash_quote_resolver(
         quote_store, require_pre_close=bool(getattr(cfg.trade_constraints, "require_pre_close", False))
     )
-    copy_quotes = quote_resolver is not None
-    open_arr = pd.to_numeric(df["open"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
-    close_arr = pd.to_numeric(df["close"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
-    high_arr = pd.to_numeric(df["high"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
-    low_arr = pd.to_numeric(df["low"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
+    open_arr = pd.to_numeric(df["open"], errors="coerce").to_numpy(dtype="float64", copy=False)
+    close_arr = pd.to_numeric(df["close"], errors="coerce").to_numpy(dtype="float64", copy=False)
+    high_arr = pd.to_numeric(df["high"], errors="coerce").to_numpy(dtype="float64", copy=False)
+    low_arr = pd.to_numeric(df["low"], errors="coerce").to_numpy(dtype="float64", copy=False)
     trade_date_arr = (
         pd.to_datetime(df["trade_date"], errors="raise").dt.normalize().dt.strftime("%Y-%m-%d").to_numpy(copy=False)
     )
     stock_code_arr = (
-        df["stock_code"].fillna("").astype(str).str.strip().to_numpy(copy=copy_quotes)
-        if "stock_code" in df.columns
-        else None
+        df["stock_code"].fillna("").astype(str).str.strip().to_numpy(copy=False) if "stock_code" in df.columns else None
     )
     stock_name_arr = (
-        df["stock_name"].fillna("").astype(str).str.strip().to_numpy(copy=copy_quotes)
-        if "stock_name" in df.columns
-        else None
+        df["stock_name"].fillna("").astype(str).str.strip().to_numpy(copy=False) if "stock_name" in df.columns else None
     )
     vol_arr = (
-        pd.to_numeric(df["volume"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
+        pd.to_numeric(df["volume"], errors="coerce").to_numpy(dtype="float64", copy=False)
         if "volume" in df.columns
         else None
     )
     pre_close_arr = (
-        pd.to_numeric(df["pre_close"], errors="coerce").to_numpy(dtype="float64", copy=copy_quotes)
+        pd.to_numeric(df["pre_close"], errors="coerce").to_numpy(dtype="float64", copy=False)
         if "pre_close" in df.columns
         else None
     )
@@ -771,35 +766,23 @@ def iter_position_cash_result(
         max_single_position_ratio=max_single_position_ratio,
         quote_resolver=quote_resolver,
         pre_close_arr=pre_close_arr,
-        up_limit_arr=_numeric_quote_array(df, "up_limit").copy() if "up_limit" in df.columns else None,
-        down_limit_arr=_numeric_quote_array(df, "down_limit").copy() if "down_limit" in df.columns else None,
-    )
-    # Execution can restore the held security's quotes and suppress displaced
-    # signals. The no-cost comparison must start from the same original plan.
-    no_cost_inputs = (
-        {key: value.copy() if isinstance(value, np.ndarray) else value for key, value in simulation_inputs.items()}
-        if cost_enabled
-        else {}
+        up_limit_arr=_numeric_quote_array(df, "up_limit") if "up_limit" in df.columns else None,
+        down_limit_arr=_numeric_quote_array(df, "down_limit") if "down_limit" in df.columns else None,
     )
     sim = yield from iter_cash_execution(
         **simulation_inputs, cost_enabled=cost_enabled, collect_arrays=True, synchronize=synchronize
     )
     if quote_resolver is not None:
-        df["open"], df["high"], df["low"], df["close"] = open_arr, high_arr, low_arr, close_arr
-        if vol_arr is not None:
-            df["volume"] = vol_arr
+        for column, values in sim["quote_columns"].items():
+            df[column] = values
         df["pre_close"] = sim["prev_close_arr"]
         df["up_limit"], df["down_limit"] = sim["up_limit_arr"], sim["down_limit_arr"]
-        if stock_code_arr is not None:
-            df["stock_code"] = stock_code_arr
-        if stock_name_arr is not None:
-            df["stock_name"] = stock_name_arr
         suppressed = sim.get("suppressed_signal_indices", ())
         if suppressed:
             direction_values = direction.to_numpy(dtype=object, copy=True)
             direction_values[list(suppressed)] = None
             df[SIGNAL_COL_DIRECTION] = direction_values
-    mark_close_arr = build_last_valid_mark_prices(open_arr, close_arr, stock_codes=stock_code_arr)
+    mark_close_arr = sim["mark_price"]
     df["mark_price"] = mark_close_arr
     accounting = _apply_cash_accounting(
         shares_arr=sim["shares"], cash_arr=sim["cash"], close_arr=mark_close_arr, initial_capital=initial_capital
@@ -833,7 +816,7 @@ def iter_position_cash_result(
     cost_summary = None
     if cost_enabled:
         pre_run = yield from iter_cash_execution(
-            **no_cost_inputs, cost_enabled=False, collect_arrays=False, synchronize=synchronize, stage=1
+            **simulation_inputs, cost_enabled=False, collect_arrays=False, synchronize=synchronize, stage=1
         )
         pre_nv = float(pre_run.get("final_equity", 0.0)) / init_cap if init_cap else np.nan
         cost_summary = _build_frame_cost_summary(
