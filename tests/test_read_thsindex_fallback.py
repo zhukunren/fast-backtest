@@ -29,10 +29,11 @@ def test_try_read_local_thsindex_daily_reads_full_local_frame_then_applies_final
         patch("data.market_data._try_read_local_market_daily", return_value=local_df) as local_mock,
         patch("data.market_data._finalize_ths_index_daily_frame", return_value=finalized) as finalize_mock,
     ):
+        cfg = object()
         df = market_data._try_read_local_thsindex_daily(
-            "883300.TI", start_date="20240101", end_date="20240131", columns=["trade_date", "ths_index_code"]
+            "883300.TI", start_date="20240101", end_date="20240131", columns=["trade_date", "ths_index_code"], cfg=cfg
         )
 
     assert df is finalized
-    local_mock.assert_called_once_with("883300.TI", start_date="20240101", end_date="20240131", columns=None)
+    local_mock.assert_called_once_with("883300.TI", start_date="20240101", end_date="20240131", columns=None, cfg=cfg)
     finalize_mock.assert_called_once_with(local_df, ["trade_date", "ths_index_code"])

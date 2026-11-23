@@ -67,6 +67,7 @@ python -m web
   包含[多阶段策略的设计与代表候选验证](../projects/strategy_lab/docs/codex_task_template.md#多阶段策略任务)。
   [批量账户有效性与回执](../projects/strategy_lab/docs/candidate_execution.md)
   说明交易日前缀检查、任务范围校验、排名与筛选准入，以及可调整的续跑资源。
+  [研究数据目录隔离](../projects/strategy_lab/docs/validation.md#研究数据目录隔离)覆盖同进程多配置与二级缓存。
   [前缀索引和阶段计时](../projects/strategy_lab/docs/native_cache.md#前缀因果性检查)
   记录只读索引复用、预算及同候选性能对照，另见[批次计时和行情复用](../projects/strategy_lab/docs/native_cache.md#批次计时和行情复用)。
   审查修复后的绑定协议包括实际策略 preflight、本地参考输入冻结、worker 版本核对及 schema 2 候选摘要。

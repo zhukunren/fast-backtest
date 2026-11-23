@@ -6,7 +6,6 @@ import contextlib
 import copy
 import json
 import logging
-import os
 import time
 import uuid
 from dataclasses import asdict, replace
@@ -55,7 +54,7 @@ def preflight_descriptor(descriptor, cfg=None, *, execution=None):
 
 
 def load_profile(path: Path, *, output_root: Path, validate_adapter: bool = True):
-    from config import apply_config_overrides, get_config
+    from config import apply_config_overrides, load_config
 
     path = Path(path).resolve()
     profile = json.loads(path.read_text(encoding="utf-8"))
@@ -77,13 +76,11 @@ def load_profile(path: Path, *, output_root: Path, validate_adapter: bool = True
     if not data_directory.is_absolute():
         data_directory = path.parent / data_directory
     data_directory = data_directory.resolve()
-    # These process-local values are explicitly pinned and forwarded to workers.
-    os.environ["LOCAL_DATA_DIR"] = str(data_directory)
-    os.environ.pop("SAMPLE_DATA_DIR", None)
     output_root = Path(output_root).resolve()
     overrides.update(
         {
             "paths.data_root": str(output_root),
+            "paths.local_data_dir": data_directory,
             "paths.signal_data": str(output_root / "signal_data"),
             "paths.stock_data": str(output_root / "stock_data"),
             "paths.trade_data": str(output_root / "trade_data"),
@@ -99,7 +96,7 @@ def load_profile(path: Path, *, output_root: Path, validate_adapter: bool = True
         }
     )
     overrides.setdefault("performance.kernel_threads", 1)
-    cfg = apply_config_overrides(get_config(reload=True), overrides)
+    cfg = apply_config_overrides(load_config(), overrides)
     compatible = str(cfg.run.run_mode) == "curve" and str(cfg.portfolio.engine) in {
         "legacy",
         "slot",
@@ -118,16 +115,16 @@ def load_profile(path: Path, *, output_root: Path, validate_adapter: bool = True
     errors, _ = validate_config(cfg, engine_catalog=ENGINE_REGISTRY)
     if errors:
         raise ValueError("; ".join(errors))
-    return cfg, {"LOCAL_DATA_DIR": str(data_directory)}
+    return cfg, {"LOCAL_DATA_DIR": str(cfg.paths.local_data_dir)}
 
 
 def input_identity(cfg):
+    from core.local_data_paths import resolve_local_data_dir
     from data.batch_panel_inputs import market_input_files, market_input_stamp
-    from data.local_source import _get_local_data_dir
     from data.timing_readers import board_member_input_path
 
     references = {board_member_input_path()}
-    local_root = _get_local_data_dir()
+    local_root = resolve_local_data_dir(cfg)
     if local_root is not None:
         # Freeze the reader's local lookup namespace, including aliases under
         # prices/. A runtime read outside this set cannot fall back to the network.
@@ -364,7 +361,7 @@ class EngineSession:
         from backtest.context import RunControl, prepare_backtest
         from backtest.orchestration import run_prepared_backtest
         from backtest.result import CurvePayload
-        from config.app_config import config_cache_scope
+        from config.app_config import session_config_scope
         from core.execution_policy import get_execution_policy
         from data.timing_readers import frozen_reference_inputs
 
@@ -393,7 +390,7 @@ class EngineSession:
             prefix_indexes=self.prefix_indexes,
             retention_headroom=self.raw.retention_headroom if self.raw is not None else None,
         )
-        with config_cache_scope(self.cfg), frozen_reference_inputs(self.inputs_identity["reference_files"]):
+        with session_config_scope(self.cfg), frozen_reference_inputs(self.inputs_identity["reference_files"]):
             prepared = prepare_backtest(
                 cfg=self.cfg,
                 spec=descriptor.spec,

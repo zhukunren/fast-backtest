@@ -128,7 +128,7 @@ def test_fixed_rebalance_stock_loader_honors_configured_panel(monkeypatch, tmp_p
     expected = {code: _price_frame(code) for code in ("AAA.SH", "BBB.SH")}
     captured: dict[str, object] = {}
 
-    monkeypatch.setattr(market_data, "_get_local_data_dir", lambda: None)
+    monkeypatch.setattr(market_data, "_get_local_data_dir", lambda cfg: None)
     monkeypatch.setattr(market_panel, "panel_source_from_env", lambda cfg: "parquet")
 
     def _fake_panel_loader(codes, **kwargs):

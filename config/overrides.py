@@ -15,7 +15,7 @@ def _parse_bool(value: Any) -> bool:
 
 
 def _coerce_override_value(cfg: AppConfig, *, field_name: str, current: Any, value: Any) -> Any:
-    if value is None:
+    if value is None or (field_name == "local_data_dir" and isinstance(value, str) and not value.strip()):
         return None
     if isinstance(current, bool):
         return _parse_bool(value)
@@ -23,7 +23,7 @@ def _coerce_override_value(cfg: AppConfig, *, field_name: str, current: Any, val
         return int(value)
     if isinstance(current, float):
         return float(value)
-    if isinstance(current, Path):
+    if isinstance(current, Path) or field_name == "local_data_dir":
         return _coerce_path_override_value(cfg, field_name=field_name, value=value)
     if isinstance(current, tuple):
         return _coerce_tuple_override_value(value)

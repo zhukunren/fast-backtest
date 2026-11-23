@@ -134,6 +134,12 @@ python -m pytest projects/strategy_lab/tests -q
 replay 使用真实 resident worker 和独立账本复跑；资源不足时保留 blocked_memory 证据。
 百万规模生成只证明生成/存储/结构数量，不能替代百万真实市场回测和性能证明。
 
+### 研究数据目录隔离
+
+`test_profile_directories_bind_identity_and_readers_independently` 固定同一个主行情文件，使用两套股票清单、日历和参考价格，
+按 A、B、A 读取并校验输入身份、实际价格、共享 L2、并发回调以及失败后的父进程环境。
+`test_resident_sessions_read_their_frozen_timing_market_after_another_profile_loads` 通过两个实际引擎会话核对择时结果与重复执行的净值指纹。
+
 ## 百万原生装配与资源验收（2026-11-12）
 
 使用 native-million 的同一冻结来源、固定 window=20/return_period=10/short_period=5、seed=42，

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 from dataclasses import dataclass
@@ -12,6 +13,7 @@ from typing import Any
 import pandas as pd
 
 from core.caching.price_frame import normalize_price_cache_code, normalized_price_cache_codes
+from core.local_data_paths import resolve_local_data_dir
 
 PRICE_L2_CACHE_SCHEMA_VERSION = 1
 
@@ -34,15 +36,22 @@ def price_l2_cache_write_enabled_from_env(*, default: bool) -> bool:
 def default_price_l2_cache_dir(cfg) -> Path:
     paths = getattr(cfg, "paths", None)
     configured = os.environ.get("PRICE_L2_CACHE_DIR")
-    if configured:
-        return Path(configured).expanduser().resolve()
     data_root = getattr(paths, "data_root", None)
-    if data_root:
-        return Path(data_root) / "_price_l2_cache" / "stock_data"
     stock_data = getattr(paths, "stock_data", None)
-    if stock_data:
-        return Path(stock_data).parent / "_price_l2_cache" / "stock_data"
-    return Path("_price_l2_cache") / "stock_data"
+    if configured:
+        root = Path(configured).expanduser().resolve()
+    elif data_root:
+        root = Path(data_root) / "_price_l2_cache" / "stock_data"
+    elif stock_data:
+        root = Path(stock_data).parent / "_price_l2_cache" / "stock_data"
+    else:
+        root = Path("_price_l2_cache") / "stock_data"
+    source = resolve_local_data_dir(cfg, allow_env=False)
+    if source is None:
+        return root
+    # The same symbol and CSV timestamp can occur in independently pinned bundles.
+    identity = os.path.normcase(str(source))
+    return root / "sources" / hashlib.sha256(os.fsencode(identity)).hexdigest()
 
 
 @dataclass(frozen=True)

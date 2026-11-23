@@ -52,7 +52,10 @@ def main() -> int:
         setup = json.loads(sys.stdin.buffer.readline())
         threading.Thread(target=_watch_parent, args=(setup["parent_pid"], setup["parent_created"]), daemon=True).start()
         cfg = pickle.loads(base64.b64decode(setup["config"]))  # Only our parent-owned pipe.
-        os.environ.update(setup["data_environment"])
+        data_environment = setup["data_environment"]
+        if "LOCAL_DATA_DIR" in data_environment:
+            os.environ.pop("SAMPLE_DATA_DIR", None)
+        os.environ.update(data_environment)
         baseline_environment = dict(os.environ)
         baseline_cwd = Path.cwd()
         with open(os.devnull, "w", encoding="utf-8") as quiet:

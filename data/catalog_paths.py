@@ -9,15 +9,11 @@ from pathlib import Path
 from typing import Callable
 
 from core.exceptions import ConfigurationError, DataValidationError
+from core.local_data_paths import resolve_local_data_dir
 
 ConfigLoader = Callable[[], object]
 STOCK_BASIC_FILENAME = "stock_basic.csv"
 TRADE_CALENDAR_FILENAME = "trade_calendar.csv"
-
-
-def _fixture_data_dir() -> Path | None:
-    raw = os.environ.get("LOCAL_DATA_DIR") or os.environ.get("SAMPLE_DATA_DIR")
-    return Path(raw).expanduser().resolve() if raw else None
 
 
 def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None):
@@ -143,7 +139,7 @@ def validate_sidecar_bundle(*, cfg=None, config_loader: ConfigLoader | None = No
     manifest, however, must declare both sidecars and their content hashes.
     Explicit sidecar path overrides are intentionally outside the bundle hash.
     """
-    if cfg is None and config_loader is None and _fixture_data_dir() is not None:
+    if cfg is None and config_loader is None and resolve_local_data_dir() is not None:
         return
     try:
         panel_path = _resolve_panel_path(cfg=cfg, config_loader=config_loader)
@@ -162,9 +158,11 @@ def validate_sidecar_bundle(*, cfg=None, config_loader: ConfigLoader | None = No
 def _resolve_catalog_path(
     filename: str, *, explicit_env: str, cfg=None, config_loader: ConfigLoader | None = None
 ) -> Path:
-    fixture_dir = _fixture_data_dir()
-    if fixture_dir is not None:
-        return fixture_dir / filename
+    if cfg is None and config_loader is not None:
+        cfg = config_loader()
+    local_dir = resolve_local_data_dir(cfg)
+    if local_dir is not None:
+        return local_dir / filename
 
     explicit = str(os.environ.get(explicit_env) or "").strip()
     if explicit:

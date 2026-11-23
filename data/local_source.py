@@ -4,7 +4,6 @@ Local CSV data source helpers.
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 from typing import Optional
@@ -12,27 +11,13 @@ from typing import Optional
 import pandas as pd
 
 from core.exceptions import DataSourceError, DataValidationError, PriceDataError
+from core.local_data_paths import resolve_local_data_dir as _get_local_data_dir
 
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 _YYYYMMDD_RE = re.compile(r"\d{8}")
 _PREFIXED_SYMBOL_RE = re.compile(r"^(?P<market>sh|sz|bj|csi|ti|ths)(?P<code>\d{6})$", re.IGNORECASE)
 _SUFFIXED_SYMBOL_RE = re.compile(r"^(?P<code>\d{6})\.(?P<market>SH|SZ|BJ|CSI|TI|THS)$", re.IGNORECASE)
-
-
-def _get_local_data_dir() -> Path | None:
-    """
-    Resolve local sample/data directory from environment.
-
-    This helper intentionally stays local to the module instead of importing a
-    shared runtime resolver from a sibling data module. The tiny duplication
-    keeps local-price reads decoupled from trade-calendar imports and avoids
-    adding another cross-module dependency on the hot path.
-    """
-    env_val = os.environ.get("LOCAL_DATA_DIR") or os.environ.get("SAMPLE_DATA_DIR")
-    if env_val:
-        return Path(env_val).resolve()
-    return None
 
 
 def _local_symbol_aliases(symbol_code: str) -> list[str]:
@@ -267,9 +252,10 @@ def _read_local_daily_path(
 
 
 def _probe_local_ohlcv_availability(
-    symbol_codes: tuple[str, ...], *, start_date: Optional[str], end_date: Optional[str]
+    symbol_codes: tuple[str, ...], *, start_date: Optional[str], end_date: Optional[str], local_dir: Path | None = None
 ) -> dict[str, bool]:
-    local_dir = _get_local_data_dir()
+    if local_dir is None:
+        local_dir = _get_local_data_dir()
     if local_dir is None:
         return {symbol: False for symbol in symbol_codes}
     out: dict[str, bool] = {}

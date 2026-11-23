@@ -67,6 +67,126 @@ def _session(tmp_path, source):
     return cfg, program
 
 
+def test_profile_directories_bind_identity_and_readers_independently(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Barrier
+
+    from config import session_config_scope
+    from data import get_all_stocks, get_trade_calendar, read_daily, read_index_for_timing, read_ohlcv
+    from data.timing_readers import frozen_reference_inputs
+
+    market = tmp_path / "market"
+    base = json.loads(Path(fixture(market)["profile"]).read_text(encoding="utf-8"))
+    ambient = tmp_path / "ambient"
+    monkeypatch.setenv("LOCAL_DATA_DIR", str(ambient))
+    monkeypatch.setenv("SAMPLE_DATA_DIR", str(tmp_path / "sample"))
+    monkeypatch.setenv("PRICE_L2_CACHE", "1")
+    monkeypatch.setenv("PRICE_L2_CACHE_WRITE", "1")
+    monkeypatch.setenv("PRICE_L2_CACHE_DIR", str(tmp_path / "shared_l2"))
+    configs = {}
+    identities = {}
+    for label, price, date in (("A", 11.0, "20250102"), ("B", 22.0, "20250103")):
+        root = market / label
+        root.mkdir()
+        pd.DataFrame({"trade_date": [date], "close": [price]}).to_csv(root / "399006.SZ.csv", index=False)
+        pd.DataFrame(
+            {
+                "trade_date": [date],
+                "stock_code": "300001.SZ",
+                "open": price,
+                "high": price,
+                "low": price,
+                "close": price,
+                "pre_close": price,
+                "volume": 1000.0,
+            }
+        ).to_csv(root / "300001.SZ.csv", index=False)
+        pd.DataFrame({"stock_code": ["300001.SZ"], "stock_name": [label]}).to_csv(root / "stock_basic.csv", index=False)
+        pd.DataFrame({"exchange": [""], "cal_date": [date], "is_open": [1]}).to_csv(
+            root / "trade_calendar.csv", index=False
+        )
+        profile = market / f"profile-{label}.json"
+        profile.write_text(json.dumps({**base, "data_directory": label}), encoding="utf-8")
+        cfg, worker_environment = load_profile(profile, output_root=tmp_path / "runtime" / label)
+        configs[label] = cfg
+        identities[label] = input_identity(cfg)
+        assert worker_environment == {"LOCAL_DATA_DIR": str(root.resolve())}
+
+    for label, expected, date in (("A", 11.0, "2025-01-02"), ("B", 22.0, "2025-01-03"), ("A", 11.0, "2025-01-02")):
+        cfg = configs[label]
+        assert input_identity(cfg) == identities[label]
+        assert get_all_stocks(cfg=cfg)["stock_name"].tolist() == [label]
+        calendar = get_trade_calendar("20250102", "20250103", cfg=cfg)
+        assert calendar.cal_date.tolist() == [pd.Timestamp(date)]
+        assert read_daily("399006.SZ", "index", columns=["close"], cfg=cfg)["close"].tolist() == [expected]
+        assert read_ohlcv("300001.SZ", cfg=cfg)["close"].tolist() == [expected]
+        with frozen_reference_inputs(identities[label]["reference_files"]):
+            index = read_index_for_timing(
+                "399006.SZ",
+                pd.DataFrame(),
+                start_date="20250102",
+                end_date="20250103",
+                columns=["trade_date", "close"],
+                cfg=cfg,
+            )
+            assert index.close.tolist() == [expected]
+    assert os.environ["LOCAL_DATA_DIR"] == str(ambient)
+    assert os.environ["SAMPLE_DATA_DIR"] == str(tmp_path / "sample")
+
+    both_bound = Barrier(2)
+
+    def read_in_session(label):
+        with session_config_scope(configs[label]), frozen_reference_inputs(identities[label]["reference_files"]):
+            both_bound.wait(timeout=10)
+            return read_index_for_timing(
+                "399006.SZ", pd.DataFrame(), start_date="20250102", end_date="20250103", columns=["close"], cfg=None
+            ).close.tolist()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        assert list(pool.map(read_in_session, ["A", "B"])) == [[11.0], [22.0]]
+
+    invalid = market / "invalid.json"
+    invalid.write_text(
+        json.dumps({**base, "config_overrides": {**base["config_overrides"], "portfolio.engine": "invalid"}}),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError):
+        load_profile(invalid, output_root=tmp_path / "invalid")
+    assert os.environ["LOCAL_DATA_DIR"] == str(ambient)
+    assert os.environ["SAMPLE_DATA_DIR"] == str(tmp_path / "sample")
+
+
+def test_resident_sessions_read_their_frozen_timing_market_after_another_profile_loads(tmp_path):
+    from contextlib import ExitStack
+
+    source = tmp_path / "source.py"
+    scaffold("panel", source)
+    _metadata(source, {"use_index_timing": True, "index_code": "399006.SZ"}, timing=True)
+    sessions = {}
+    program = BatchProgram(source)
+    parameters = {"lookback": 5, "entry_bp": 100, "exit_bp": -500}
+    candidate = {"candidate_id": program.candidate_id(parameters), "parameters": parameters}
+    with ExitStack() as stack:
+        for label, price in (("A", 25.0), ("B", 5.0)):
+            folder = tmp_path / label
+            profile = Path(fixture(folder)["profile"])
+            index = folder / "399006.SZ.csv"
+            frame = pd.read_csv(index)
+            frame.loc[:, ["open", "high", "low", "close"]] = price
+            frame.to_csv(index, index=False)
+            cfg, _ = load_profile(profile, output_root=tmp_path / f"output-{label}")
+            session = EngineSession(
+                cfg, program, tmp_path / f"cache-{label}", feature_cache_bytes=0, raw_cache_bytes=1024**2
+            )
+            stack.callback(session.close)
+            sessions[label] = session
+        fingerprints = [
+            sessions[label].execute(candidate)["strategy_evidence"]["equity_fingerprint"] for label in ("A", "B", "A")
+        ]
+    assert fingerprints[0] == fingerprints[2]
+    assert fingerprints[0] != fingerprints[1]
+
+
 def test_actual_unsupported_policy_is_rejected_even_if_capability_list_omits_it(tmp_path):
     source = tmp_path / "source.py"
     scaffold("panel", source)

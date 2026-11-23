@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Callable, Optional, TypeVar
 
 from core.exceptions import ConfigurationError
+from core.local_data_paths import local_data_dir_scope
 
 from .config_cache import ConfigCache, compute_env_fingerprint, get_global_config_cache
 from .models import AppConfig, BacktestConfig
@@ -159,7 +160,8 @@ def session_config_scope(config: AppConfig | None) -> Iterator[AppConfig | None]
         return
     token = _SESSION_CONFIG.set(config)
     try:
-        yield config
+        with local_data_dir_scope(getattr(getattr(config, "paths", None), "local_data_dir", None)):
+            yield config
     finally:
         _SESSION_CONFIG.reset(token)
 

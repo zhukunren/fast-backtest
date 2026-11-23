@@ -20,6 +20,8 @@ class PathConfig:
     return_date: Path
     return_date_with_returns: Path
     net_value_unique_date: Path
+    # A profile can pin local input files independently of its result directories.
+    local_data_dir: Path | None = None
 
 
 @dataclass(frozen=True)

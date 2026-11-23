@@ -56,7 +56,7 @@ def compare_paths(batch, profile, output):
         sys.path.insert(0, str(repository))
     from backtest.context import RunControl, prepare_backtest
     from backtest.orchestration import run_prepared_backtest
-    from config.app_config import config_cache_scope
+    from config.app_config import session_config_scope
     from core.execution_policy import get_execution_policy
     from data.timing_readers import frozen_reference_inputs
     from strategies.api import LoadedStrategyDescriptor
@@ -96,7 +96,7 @@ def compare_paths(batch, profile, output):
                         )
                         requirements = preflight_descriptor(descriptor, cfg)
                         with (
-                            config_cache_scope(cfg),
+                            session_config_scope(cfg),
                             frozen_reference_inputs(session.inputs_identity["reference_files"]),
                         ):
                             prepared = prepare_backtest(

@@ -32,18 +32,20 @@ def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
 
 
 def _try_read_local_market_daily(
-    symbol_code: str, *, start_date: Optional[str], end_date: Optional[str], columns: Optional[list[str]]
+    symbol_code: str, *, start_date: Optional[str], end_date: Optional[str], columns: Optional[list[str]], cfg=None
 ) -> pd.DataFrame | None:
-    local_dir = _get_local_data_dir()
+    local_dir = _get_local_data_dir(cfg)
     if local_dir is None:
         return None
     return _read_local_daily(local_dir, symbol_code, start_date=start_date, end_date=end_date, columns=columns)
 
 
 def _try_read_local_thsindex_daily(
-    ths_index_code: str, *, start_date: Optional[str], end_date: Optional[str], columns: Optional[list[str]]
+    ths_index_code: str, *, start_date: Optional[str], end_date: Optional[str], columns: Optional[list[str]], cfg=None
 ) -> pd.DataFrame | None:
-    local_df = _try_read_local_market_daily(ths_index_code, start_date=start_date, end_date=end_date, columns=None)
+    local_df = _try_read_local_market_daily(
+        ths_index_code, start_date=start_date, end_date=end_date, columns=None, cfg=cfg
+    )
     if local_df is None:
         return None
     return _finalize_ths_index_daily_frame(local_df, columns)
@@ -59,7 +61,7 @@ def _try_read_local_ohlcv_frame(
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame | None:
     incomplete_ohlcv_policy = configured_incomplete_ohlcv_policy(cfg)
-    local_dir = _get_local_data_dir()
+    local_dir = _get_local_data_dir(cfg)
     if local_dir is None:
         return None
     source_path = _resolve_local_price_path(local_dir, symbol_code)
@@ -130,7 +132,7 @@ def read_daily(
     use_adjustment = symbol_type in {"stock", "etf"} and price_adjustment_mode(cfg) != "none"
     local_columns = adjustment_read_columns(columns, cfg=cfg) if use_adjustment and columns is not None else columns
     local_df = _try_read_local_market_daily(
-        symbol_code, start_date=start_date, end_date=end_date, columns=local_columns
+        symbol_code, start_date=start_date, end_date=end_date, columns=local_columns, cfg=cfg
     )
     if local_df is not None:
         return apply_price_adjustment(local_df, cfg=cfg) if use_adjustment else local_df
@@ -170,7 +172,11 @@ def read_thsindex_daily(
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
     """Read a board index from local fixtures or the existing AkShare feed."""
-    local_df = _try_read_local_thsindex_daily(ths_index_code, start_date=start_date, end_date=end_date, columns=columns)
+    if cfg is None and config_loader is not None:
+        cfg = config_loader()
+    local_df = _try_read_local_thsindex_daily(
+        ths_index_code, start_date=start_date, end_date=end_date, columns=columns, cfg=cfg
+    )
     if local_df is not None:
         return local_df
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
@@ -224,8 +230,11 @@ def probe_ohlcv_availability(
     symbols = tuple(_iter_unique_nonempty_symbol_codes(symbol_codes))
     if not symbols:
         return {}
-    if _get_local_data_dir() is not None:
-        return _probe_local_ohlcv_availability(symbols, start_date=start_date, end_date=end_date)
+    if cfg is None and config_loader is not None:
+        cfg = config_loader()
+    local_dir = _get_local_data_dir(cfg)
+    if local_dir is not None:
+        return _probe_local_ohlcv_availability(symbols, start_date=start_date, end_date=end_date, local_dir=local_dir)
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     if symbol_type == "stock":
         from .market_panel import read_price_panel
@@ -258,7 +267,9 @@ def preload_ohlcv_frames(
     """Preload de-duplicated OHLCV frames for a batch session."""
     requested = tuple(_iter_unique_nonempty_symbol_codes(symbol_codes))
     normalized_symbol_type = str(symbol_type or "stock").strip().lower()
-    if normalized_symbol_type == "stock" and _get_local_data_dir() is None:
+    if cfg is None and config_loader is not None:
+        cfg = config_loader()
+    if normalized_symbol_type == "stock" and _get_local_data_dir(cfg) is None:
         from .market_panel import panel_source_from_env, preload_panel_ohlcv_frames
 
         if panel_source_from_env(cfg) == "parquet":

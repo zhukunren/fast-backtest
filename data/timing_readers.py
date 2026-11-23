@@ -48,7 +48,7 @@ def _akshare_index_timing_columns(columns: list[str] | None) -> list[str] | None
     return [column for column in columns if str(column or "").strip().casefold() not in unsupported]
 
 
-def _read_timing_frame(code, df, *, start_date, end_date, columns, remote_reader, label):
+def _read_timing_frame(code, df, *, start_date, end_date, columns, remote_reader, label, cfg):
     if start_date is None or end_date is None:
         if df.empty:
             raise ValueError(f"df is empty; cannot infer {label} date range.")
@@ -58,7 +58,7 @@ def _read_timing_frame(code, df, *, start_date, end_date, columns, remote_reader
             start_date = start_ts.strftime("%Y%m%d")
         if end_date is None:
             end_date = end_ts.strftime("%Y%m%d")
-    local_dir = _get_local_data_dir()
+    local_dir = _get_local_data_dir(cfg)
     if _FROZEN_REFERENCE_FILES.get() is not None:
         path = _resolve_local_price_path(local_dir, str(code)) if local_dir is not None else None
         path = _require_frozen_reference(path, label=f"{label} {code}")
@@ -88,6 +88,7 @@ def read_index_for_timing(
         columns=_akshare_index_timing_columns(columns),
         remote_reader=read_index_daily_from_akshare,
         label="index",
+        cfg=cfg,
     )
 
 
@@ -111,6 +112,7 @@ def read_board_index_for_timing(
         columns=columns,
         remote_reader=read_board_index_daily_from_akshare,
         label="board index",
+        cfg=cfg,
     )
 
 

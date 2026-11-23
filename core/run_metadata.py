@@ -17,6 +17,7 @@ from typing import Any
 
 from core.artifact_schema import RUN_METADATA_SCHEMA_VERSION
 from core.caching.price_l2 import PriceParquetL2Cache, default_price_l2_cache_dir
+from core.local_data_paths import resolve_local_data_dir
 
 _SENSITIVE_ENV_KEYS = {"TUSHARE_TOKEN", "TS_TOKEN"}
 _GIT_SNAPSHOT_UNSET = object()
@@ -162,11 +163,10 @@ def _dir_stats(path: Path, *, max_files: int = 200000) -> dict[str, Any]:
     return stats
 
 
-def _build_data_manifest() -> dict[str, Any] | None:
-    local_dir_env = os.environ.get("LOCAL_DATA_DIR") or os.environ.get("SAMPLE_DATA_DIR")
-    if not local_dir_env:
+def _build_data_manifest(cfg=None) -> dict[str, Any] | None:
+    local_dir = resolve_local_data_dir(cfg)
+    if local_dir is None:
         return None
-    local_dir = Path(local_dir_env).expanduser().resolve()
     manifest: dict[str, Any] = {
         "generated_at": datetime.now().isoformat(timespec="seconds"),
         "source": "local",
@@ -456,7 +456,7 @@ def build_run_metadata(
     else:
         meta["git"] = git_snapshot
     if _should_collect_data_manifest(level=meta_level):
-        data_manifest = _build_data_manifest()
+        data_manifest = _build_data_manifest(cfg)
         if data_manifest is not None:
             meta["data_manifest"] = data_manifest
     price_manifest = _price_l2_cache_manifest(cfg)

@@ -136,6 +136,8 @@ schema 2 候选目录同时校验数据库生成身份、内容和顺序；导�
 worker 对父进程冻结的代码/依赖做握手，并在任务前后拒绝漂移；原始输入指纹只保留弱引用。
 时序、双向排名、截面变换/中性化和自定义截面样例在四个 signal 引擎比较缓存/非缓存完整 financial digest exact。
 完整覆盖与证据范围见 [Strategy Lab 验证](../../projects/strategy_lab/docs/validation.md)。
+同进程交替加载研究配置时，股票清单、日历、择时行情和输入身份必须随各自的数据目录解析。
+共享二级缓存使用数据目录区分同名证券。验证见 [研究数据目录隔离](../../projects/strategy_lab/docs/validation.md#研究数据目录隔离)。
 required CI 增加子项目回归并保留全部原门禁；quick 性能检查不代表数万或百万任务吞吐。
 
 Strategy Lab 的结构批次使用 BATCH_SPEC schema 2、类型化指标/布尔/评分表达式与

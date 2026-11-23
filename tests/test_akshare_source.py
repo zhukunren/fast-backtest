@@ -175,7 +175,7 @@ def test_timing_reader_drops_unsupported_akshare_index_amount(monkeypatch) -> No
         seen.update(kwargs)
         return pd.DataFrame({"date": ["2024-01-02"], "close": [100.0]})
 
-    monkeypatch.setattr(timing_readers, "_get_local_data_dir", lambda: None)
+    monkeypatch.setattr(timing_readers, "_get_local_data_dir", lambda cfg: None)
     monkeypatch.setattr(akshare_source, "read_index_daily_from_akshare", _read)
 
     frame = timing_readers.read_index_for_timing(
@@ -236,7 +236,7 @@ def test_board_timing_reader_uses_akshare_instead_of_mysql(monkeypatch) -> None:
         return pd.DataFrame({"trade_date": [pd.Timestamp("2024-01-02")], "close": [101.0]})
 
     monkeypatch.setattr(akshare_source, "read_board_index_daily_from_akshare", _read)
-    monkeypatch.setattr(timing_readers, "_get_local_data_dir", lambda: None)
+    monkeypatch.setattr(timing_readers, "_get_local_data_dir", lambda cfg: None)
 
     frame = timing_readers.read_board_index_for_timing(
         "881270.TI",

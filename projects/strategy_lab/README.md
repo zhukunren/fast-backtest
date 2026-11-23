@@ -156,6 +156,10 @@ coverage 流式读取已提交结果，分别列出源码 owner、公式语法�
 或其 prices 子目录；板块成员 JSON 也参与身份检查。批量执行不会在缺少本地数据时在线兜底；
 普通主入口未进入这个冻结作用域时仍保持原行为。当前适配器未绑定的 PIT snapshot 配置会明确拒绝。
 
+`data_directory` 相对 profile 文件解析，省略时沿用配置的行情包目录。加载 profile 后，本地输入根属于该配置，
+可在同一进程交替执行 A、B 两个研究会话。配置、股票清单、日历和择时行情使用同一绑定，独立 worker 在启动时接收其目录。
+使用共同的 `PRICE_L2_CACHE_DIR` 时，各输入根的本地行情缓存分别保存。
+
 实际 descriptor 会经过主框架运行时 preflight，不依赖作者手填能力列表来放行交易政策。
 worker 启动时核对父进程冻结的代码和依赖身份，任务前后检查源码、安装元数据和数值环境。
 变更触发 runtime_changed 并保留待办；每个结果同时记录 runtime_identity 和 runtime_guard_sec。

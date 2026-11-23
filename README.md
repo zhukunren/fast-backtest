@@ -845,6 +845,9 @@ python -m pip install --no-deps --no-build-isolation -e projects/strategy_lab
 python -m strategy_lab --help
 ~~~
 
+研究 profile 的 `data_directory` 按 profile 所在目录解析。每份配置独立绑定股票清单、交易日历和本地参考行情，
+同一进程可交替加载多份配置。数据目录与结果目录的用法见 [Strategy Lab](projects/strategy_lab/README.md#复用与限制)。
+
 后续 Codex 批量任务从 [AUTHORING.md](projects/strategy_lab/AUTHORING.md) 开始；
 单策略作者入口保持不变。合成 fixture、样本编译、实际完成回测和性能验收分别记录。
 批量候选使用 schema 2 内容/顺序绑定；旧产物保留并在新目录重生成。

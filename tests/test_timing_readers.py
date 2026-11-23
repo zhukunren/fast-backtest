@@ -10,7 +10,7 @@ import data.timing_readers as timing_readers
 def test_local_index_timing_drops_unsupported_amount_column(monkeypatch) -> None:
     captured: dict[str, object] = {}
 
-    monkeypatch.setattr(timing_readers, "_get_local_data_dir", lambda: Path("."))
+    monkeypatch.setattr(timing_readers, "_get_local_data_dir", lambda cfg: Path("."))
     monkeypatch.setattr(timing_readers, "_resolve_local_price_path", lambda *_args: Path("index.csv"))
 
     def _read(_local_dir, _symbol_code, *, start_date, end_date, columns):
