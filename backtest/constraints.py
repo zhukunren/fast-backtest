@@ -130,6 +130,33 @@ def check_execution_quote(
     return True, "ok"
 
 
+def has_execution_state(quote: Mapping[str, Any]) -> bool:
+    return any(key in quote for key in ("open", "high", "low", "volume", "pre_close", "stock_name"))
+
+
+def risk_quote_rejection(
+    quote: Mapping[str, Any], *, stock_code: str, side: str, trade_constraints: object | None
+) -> str | None:
+    """Validate a risk fill against the security's execution snapshot."""
+    if trade_constraints is None:
+        return None
+    if not has_execution_state(quote):
+        return "missing_execution_state"
+    allowed, reason = check_execution_quote(
+        price=quote.get("execution_close", quote.get("close")),
+        volume=quote.get("volume"),
+        prev_close=quote.get("pre_close"),
+        constraints=trade_constraints,
+        side=side,
+        stock_code=stock_code,
+        stock_name=quote.get("stock_name"),
+        buy_eligible=quote.get("buy_eligible", True),
+        up_limit=quote.get("up_limit"),
+        down_limit=quote.get("down_limit"),
+    )
+    return None if allowed else reason
+
+
 def _finite_positive_at(values: object, idx: int) -> float:
     if values is None or idx < 0:
         return math.nan

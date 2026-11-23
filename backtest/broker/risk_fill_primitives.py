@@ -11,7 +11,7 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 
-from ..constraints import check_execution_quote, max_trade_qty
+from ..constraints import has_execution_state, max_trade_qty, risk_quote_rejection
 from ..risk_fill_metadata import resolve_risk_reason as _resolve_risk_reason
 
 
@@ -192,29 +192,10 @@ def risk_execution_price(day: RiskDay, code: str, *, trade_constraints: Any) -> 
     return trade_price(day, code)
 
 
-def has_execution_state(item: dict[str, Any]) -> bool:
-    return any(key in item for key in ("open", "high", "low", "volume", "pre_close", "stock_name"))
-
-
 def risk_trade_rejection(day: RiskDay, *, code: str, side: str, trade_constraints: Any) -> str | None:
-    if trade_constraints is None:
-        return None
-    item = day.raw_positions.get(code, {})
-    if not has_execution_state(item):
-        return "missing_execution_state"
-    allowed, reason = check_execution_quote(
-        price=item.get("execution_close", item.get("close")),
-        volume=item.get("volume"),
-        prev_close=item.get("pre_close"),
-        constraints=trade_constraints,
-        side=side,
-        stock_code=code,
-        stock_name=item.get("stock_name"),
-        buy_eligible=item.get("buy_eligible", True),
-        up_limit=item.get("up_limit"),
-        down_limit=item.get("down_limit"),
+    return risk_quote_rejection(
+        day.raw_positions.get(code, {}), stock_code=code, side=side, trade_constraints=trade_constraints
     )
-    return None if allowed else reason
 
 
 def constrained_risk_qty(

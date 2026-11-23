@@ -12,7 +12,7 @@ import pandas as pd
 from core.constants import COL_TRADE_DATE
 from core.invariants import ensure_trade_date_normalized
 
-from .constraints import check_execution_quote, max_trade_qty
+from .constraints import max_trade_qty, risk_quote_rejection
 from .risk_fill_metadata import resolve_risk_reason as _resolve_risk_reason
 
 
@@ -210,24 +210,9 @@ def trade_price(day: RiskDayContext, stock_code: str) -> float:
 
 
 def risk_trade_rejection(day: RiskDayContext, *, stock_code: str, side: str, trade_constraints: Any) -> str | None:
-    if trade_constraints is None:
-        return None
-    item = day.raw_positions.get(stock_code, {})
-    if not any(key in item for key in ("open", "high", "low", "volume", "pre_close", "stock_name")):
-        return "missing_execution_state"
-    allowed, reason = check_execution_quote(
-        price=item.get("execution_close", item.get("close")),
-        volume=item.get("volume"),
-        prev_close=item.get("pre_close"),
-        constraints=trade_constraints,
-        side=side,
-        stock_code=stock_code,
-        stock_name=item.get("stock_name"),
-        buy_eligible=item.get("buy_eligible", True),
-        up_limit=item.get("up_limit"),
-        down_limit=item.get("down_limit"),
+    return risk_quote_rejection(
+        day.raw_positions.get(stock_code, {}), stock_code=stock_code, side=side, trade_constraints=trade_constraints
     )
-    return None if allowed else reason
 
 
 def overlay_snapshot_execution_quote(
