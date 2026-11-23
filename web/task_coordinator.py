@@ -126,7 +126,9 @@ class SharedProgressState:
         """Read the stored task without adding progress snapshot fields."""
         return self._store.read(self._state_key)
 
-    def request_cancel(self, *, task_id: str, authorize: Callable[[dict[str, Any]], None], status: str) -> bool:
+    def request_cancel(
+        self, *, task_id: str, authorize: Callable[[dict[str, Any]], None] | None, status: str | None = None
+    ) -> bool:
         return self._store.request_cancel(
             state_key=self._state_key, task_id=task_id, authorize=authorize, status=status
         )

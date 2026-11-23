@@ -86,6 +86,25 @@ def create(setup, owner="customer", generation="original"):
     return service.create(setup.directory, owner, {"generation_id": generation})
 
 
+def test_cancel_belongs_to_the_strategy_conversation_owner(setup):
+    cid = create(setup)["id"]
+    pending = service.send(cid, "customer", "alpha", {"text": "analysis", "request_id": "question-cancel"})
+    _, args = setup.calls.pop()
+    lease = args[0]
+    try:
+        for owner, strategy in [("other", "alpha"), ("customer", "other")]:
+            with pytest.raises(CodexRequestError) as error:
+                store.cancel(cid, owner, strategy)
+            assert error.value.status_code == 404
+        task = store.state(pending["active_job"])
+        assert not task.read().get("cancellation_requested")
+        for _ in range(2):
+            assert store.cancel(cid, "customer", "alpha")["active_job"] == lease.task_id
+        assert task.read()["cancellation_requested"]
+    finally:
+        lease.cancel(reason="test finished")
+
+
 def test_context_pins_result_redacts_config_and_never_changes_current(setup):
     before = web_cache_current_pointer_path(setup.directory).read_bytes()
     chat = create(setup)

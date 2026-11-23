@@ -320,25 +320,7 @@ def cancel_reply(conversation_id):
     payload = get_conversation(conversation_id)
     job = payload.get("active_chat")
     if job:
-        state = _chat_state(job)
-        with closing(state._store._connect()) as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state._state_key,)).fetchone()
-            if row:
-                task = state._store._row_payload(row)
-                if task.get("running"):
-                    task["cancellation_requested"] = True
-                    state._store._write_row(
-                        connection,
-                        state_key=row["state_key"],
-                        exclusive_group=row["exclusive_group"],
-                        current_key=row["current_key"],
-                        owner_token=row["owner_token"],
-                        task_id=job,
-                        payload=task,
-                        updated_at=time.time(),
-                    )
-            connection.commit()
+        _chat_state(job).request_cancel(task_id=job, authorize=None)
     return get_conversation(conversation_id)
 
 

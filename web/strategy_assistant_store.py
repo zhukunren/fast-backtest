@@ -108,23 +108,5 @@ def cancel(cid, owner, strategy):
     payload = get(cid, owner, strategy)
     job = payload.get("active_job")
     if job:
-        task = state(job)
-        with closing(task.task_store._connect()) as conn:
-            conn.execute("BEGIN IMMEDIATE")
-            row = conn.execute("SELECT * FROM web_task_state WHERE state_key=?", (task._state_key,)).fetchone()
-            if row:
-                value = task.task_store._row_payload(row)
-                if value.get("running"):
-                    value["cancellation_requested"] = True
-                    task.task_store._write_row(
-                        conn,
-                        state_key=row["state_key"],
-                        exclusive_group=row["exclusive_group"],
-                        current_key=row["current_key"],
-                        owner_token=row["owner_token"],
-                        task_id=row["task_id"],
-                        payload=value,
-                        updated_at=time.time(),
-                    )
-            conn.commit()
+        state(job).request_cancel(task_id=job, authorize=None)
     return public(get(cid, owner, strategy))

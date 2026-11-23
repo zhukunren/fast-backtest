@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from flask import Flask
@@ -45,6 +47,37 @@ def test_explicit_task_state_database_override_is_preserved() -> None:
     assert resolve_task_state_path({"WEB_TASK_STATE_DB": "output/custom-state.sqlite3"}) == (
         project_root / "output" / "custom-state.sqlite3"
     )
+
+
+def test_cancel_targets_one_job_and_does_not_renew_a_legacy_heartbeat(tmp_path, monkeypatch):
+    now = 100.0
+    monkeypatch.setattr("web.task_store.time", SimpleNamespace(time=lambda: now, sleep=time.sleep))
+    store = SQLiteTaskStore(tmp_path / "cancel.sqlite", lease_timeout_sec=10.0)
+    state = SharedProgressState(store=store, state_key="chat", current_key="current")
+
+    def start(job):
+        return store.try_start(
+            state_key="chat",
+            exclusive_group="chat",
+            current_key="current",
+            owner_token=job,
+            task_id=job,
+            payload={"running": True, "status": "streaming"},
+        )
+
+    assert start("first")
+    now += 5
+    assert state.request_cancel(task_id="first", authorize=None)
+    assert state.read() == {"running": True, "status": "streaming", "cancellation_requested": True}
+    now += 4
+    assert state.request_cancel(task_id="first", authorize=None)
+    now += 2
+    expired = state.read()
+    assert expired["failed"] and not expired["running"] and not expired["cancelled"]
+    assert expired["error"] == "task owner lease expired"
+    assert start("second")
+    assert not state.request_cancel(task_id="first", authorize=None)
+    assert state.read() == {"running": True, "status": "streaming"}
 
 
 @pytest.mark.parametrize(("method", "path", "service_name", "payload"), _STRATEGY_MUTATIONS)

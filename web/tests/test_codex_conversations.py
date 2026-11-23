@@ -98,6 +98,7 @@ def test_cancel_retains_partial_reply_and_closes_sdk(isolated):
         def call(self, op, **kwargs):
             kwargs["on_event"]({"kind": "reply", "text": "partial answer"})
             conversations.cancel_reply(cid)
+            conversations.cancel_reply(cid)
             kwargs["checkpoint"]()
             pytest.fail("cancellation ignored")
 

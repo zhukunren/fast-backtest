@@ -374,32 +374,45 @@ class SQLiteTaskStore:
             )
 
     def request_cancel(
-        self, *, state_key: str, task_id: str, authorize: Callable[[dict[str, Any]], None], status: str
+        self,
+        *,
+        state_key: str,
+        task_id: str,
+        authorize: Callable[[dict[str, Any]], None] | None,
+        status: str | None = None,
     ) -> bool:
         """Authorize and mark a cancellation request in one write transaction.
 
-        This external request does not hold the worker's lease. Keep payload
-        lease timestamps unchanged; cancellation is not a worker heartbeat.
-        The following read retains the normal expiry behavior.
+        A conversation can supply a job ID from its own authorized record. Task-level
+        authorization runs inside this transaction. Cancellation preserves the worker heartbeat,
+        including for legacy rows that store their only timestamp in SQLite.
         """
         with self._write_transaction() as connection:
-            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
+            row = connection.execute(
+                "SELECT * FROM web_task_state WHERE state_key = ? AND task_id = ?", (state_key, task_id)
+            ).fetchone()
             if row is None:
                 return False
             payload = self._row_payload(row)
-            authorize(payload)
-            if payload.get("running"):
-                payload.update(cancellation_requested=True, status=status)
-                self._write_row(
-                    connection,
-                    state_key=row["state_key"],
-                    exclusive_group=row["exclusive_group"],
-                    current_key=row["current_key"],
-                    owner_token=row["owner_token"],
-                    task_id=task_id,
-                    payload=payload,
-                    updated_at=time.time(),
-                )
+            if authorize is not None:
+                authorize(payload)
+            if not payload.get("running") or (
+                payload.get("cancellation_requested") and (status is None or payload.get("status") == status)
+            ):
+                return True
+            payload["cancellation_requested"] = True
+            if status is not None:
+                payload["status"] = status
+            self._write_row(
+                connection,
+                state_key=state_key,
+                exclusive_group=row["exclusive_group"],
+                current_key=row["current_key"],
+                owner_token=row["owner_token"],
+                task_id=task_id,
+                payload=payload,
+                updated_at=float(row["updated_at"]),
+            )
             return True
 
     def _expire_if_stale(self, state_key: str, *, now: float) -> dict[str, Any] | None:
