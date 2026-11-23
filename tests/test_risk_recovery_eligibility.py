@@ -2,13 +2,16 @@
 
 from dataclasses import replace
 
+import numpy as np
 import pandas as pd
 import pytest
 
+from backtest.constraints import RiskQuotePolicy
 from backtest.decisions import DecisionBatch, DecisionIdentity
 from backtest.engines.contracts import EngineRequest, EngineRuntimeConfig, EngineServices, EngineSpec, RunSpec
 from backtest.engines.registry import default_engine_catalog
 from config import apply_config_overrides, get_config
+from core.exceptions import DataValidationError
 from core.execution_policy import ExecutionPolicy
 from data.universe_utils import annotate_historical_st
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
@@ -96,6 +99,50 @@ def test_risk_restoration_obeys_execution_day_eligibility(engine, recovery_name,
     assert fills.price.tolist() == pytest.approx([9.8, 10.1])
     assert fills.cash_after.tolist() == pytest.approx([49000.0, 520.0])
     assert fills.shares_after.tolist() == [5000, 9800]
+    assert execution.equity_curve.sum_net_value.tolist() == pytest.approx([1.0, 1.0, 0.98, 0.98, 0.995, 0.995, 0.995])
     events = execution.risk_control_events_df
     rejected = events.loc[events["reason"].eq("execution_ineligible")]
     assert pd.to_datetime(rejected.trade_date).tolist() == ([DATES[4]] if blocked else [])
+
+
+@pytest.mark.parametrize("engine", ["broker", "slot_broker"])
+@pytest.mark.parametrize(("day_index", "filter_st"), [(4, True), (2, True), (4, False)])
+def test_lost_eligibility_in_a_risk_quote(engine, day_index, filter_st, monkeypatch):
+    date = DATES[day_index]
+    if engine == "broker":
+        from backtest.broker import risk_fills
+
+        original = risk_fills.positions_by_date
+
+        def positions_with_missing_field(snapshots):
+            positions = original(snapshots)
+            positions[date][CODE].pop("buy_eligible", None)
+            return positions
+
+        monkeypatch.setattr(risk_fills, "positions_by_date", positions_with_missing_field)
+    else:
+        from backtest.netvalue import cash_quotes
+
+        exact_quote = cash_quotes._exact_quote
+
+        def quote_with_missing_field(index, position):
+            quote = exact_quote(index, position)
+            return replace(quote, buy_eligible=None) if index.dates[position] == date.to_datetime64() else quote
+
+        monkeypatch.setattr(cash_quotes, "_exact_quote", quote_with_missing_field)
+
+    if filter_st and day_index == 4:
+        with pytest.raises(DataValidationError, match="buy_eligible"):
+            _run_recovery(engine, "*ST Later", filter_st=filter_st)
+    else:
+        fills = _run_recovery(engine, "*ST Later", filter_st=filter_st).risk_fills_df
+        assert pd.to_datetime(fills.trade_date).tolist() == [DATES[2], DATES[5] if filter_st else DATES[4]]
+
+
+@pytest.mark.parametrize("invalid", [None, np.nan, 1, "False"])
+def test_required_risk_buy_eligibility_is_boolean(invalid):
+    policy = RiskQuotePolicy(trade_constraints=None, require_buy_eligibility=True)
+    quote = {"volume": 100.0, "execution_close": 10.0, "buy_eligible": invalid}
+    with pytest.raises(DataValidationError, match="boolean buy_eligible"):
+        policy.rejection(quote, stock_code=CODE, side="buy")
+    assert policy.rejection(quote, stock_code=CODE, side="sell") is None

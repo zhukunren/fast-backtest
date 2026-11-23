@@ -8,7 +8,7 @@ from typing import Any
 
 import pandas as pd
 
-from core.constants import COL_TRADE_DATE
+from core.constants import COL_TRADE_DATE, COL_UNIVERSE_ELIGIBLE
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 
@@ -156,6 +156,7 @@ def apply_risk_overlay(run: Any, df_out: pd.DataFrame, fills_df: pd.DataFrame) -
         allow_partial_fill=bool(run.cfg.portfolio.allow_partial_fill),
         cost_cfg=run.cfg.transaction_cost,
         trade_constraints=run.constraints,
+        require_buy_eligibility=COL_UNIVERSE_ELIGIBLE in run.quote_store.columns,
     )
     risk_fills_df = risk_fill_result.fills_df
     accounting_df = risk_fill_result.daily_accounting_df

@@ -11,6 +11,7 @@ import pandas as pd
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 
+from ..constraints import RiskQuotePolicy
 from ..ledger_contracts import validate_risk_event_links
 from ..risk_execution import (
     affordable_risk_quantity,
@@ -31,7 +32,6 @@ from .risk_fill_primitives import (
     normalize_strategy_fills,
     positions_by_date,
     risk_execution_price,
-    risk_trade_rejection,
     trade_price,
     valuation_price,
 )
@@ -218,8 +218,15 @@ def _apply_risk_buy(
 
 
 def _reconcile_risk_positions(
-    ledger: RiskLedger, day: RiskDay, *, lot_size: int, allow_partial_fill: bool, cost_cfg: Any, trade_constraints: Any
+    ledger: RiskLedger,
+    day: RiskDay,
+    *,
+    lot_size: int,
+    allow_partial_fill: bool,
+    cost_cfg: Any,
+    quote_policy: RiskQuotePolicy,
 ) -> None:
+    trade_constraints = quote_policy.trade_constraints
     desired = _desired_quantities(ledger, day, lot_size=lot_size, cost_cfg=cost_cfg)
     codes = sorted(set(ledger.qty) | set(desired), key=str.casefold)
     for code in codes:
@@ -240,7 +247,7 @@ def _reconcile_risk_positions(
                 )
                 continue
             raise DataValidationError(f"broker {day.trade_date_text}: 风控调仓缺少 {code} 的有效收盘价。")
-        rejection = risk_trade_rejection(day, code=code, side="sell", trade_constraints=trade_constraints)
+        rejection = quote_policy.rejection(day.raw_positions.get(code, {}), stock_code=code, side="sell")
         if rejection is not None:
             _append_risk_event(
                 ledger.risk_events,
@@ -280,7 +287,7 @@ def _reconcile_risk_positions(
                 )
                 continue
             raise DataValidationError(f"broker {day.trade_date_text}: 风控调仓缺少 {code} 的有效收盘价。")
-        rejection = risk_trade_rejection(day, code=code, side="buy", trade_constraints=trade_constraints)
+        rejection = quote_policy.rejection(day.raw_positions.get(code, {}), stock_code=code, side="buy")
         if rejection is not None:
             _append_risk_event(
                 ledger.risk_events,
@@ -315,6 +322,7 @@ def build_risk_execution_result(
     allow_partial_fill: bool,
     cost_cfg: Any,
     trade_constraints: Any = None,
+    require_buy_eligibility: bool = False,
 ) -> RiskExecutionResult:
     if not math.isfinite(initial_cash):
         raise DataValidationError("broker 风控影子账本 initial_cash 必须为有限数值。")
@@ -330,6 +338,7 @@ def build_risk_execution_result(
     normalized_fills = normalize_strategy_fills(fills_df)
     fills_by_date = group_fills_by_date(normalized_fills)
     snapshots_by_date = positions_by_date(daily_position_snapshots)
+    quote_policy = RiskQuotePolicy(trade_constraints, require_buy_eligibility=require_buy_eligibility)
     ledger = RiskLedger(
         cash=float(initial_cash),
         initial_capital=float(initial_cash),
@@ -387,7 +396,7 @@ def build_risk_execution_result(
             lot_size=lot_size,
             allow_partial_fill=allow_partial_fill,
             cost_cfg=cost_cfg,
-            trade_constraints=trade_constraints,
+            quote_policy=quote_policy,
         )
         _record_daily_accounting(ledger, day, emitted_rows=ledger.rows[emitted_start:], strategy_rows=strategy_rows)
     risk_events_df = pd.DataFrame(ledger.risk_events) if ledger.risk_events else pd.DataFrame()

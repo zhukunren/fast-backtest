@@ -110,6 +110,7 @@ def load_and_seal_panel(
     preload_started = time.perf_counter()
     advanced = descriptor.advanced
     daily_st = pit_snapshot is None and bool(getattr(getattr(cfg, "backtest", None), "exclude_st", False))
+    require_buy_eligibility = daily_st or pit_snapshot is not None
     price_columns = getattr(spec, "price_columns", None)
     if market_inputs is not None:
         shared = market_inputs.load(
@@ -136,7 +137,14 @@ def load_and_seal_panel(
                     "next_row_by_row",
                 )
             )
-            return _finish_panel_load(panel, memory_bytes, stock_industry_map, requested_codes, source)
+            return _finish_panel_load(
+                panel,
+                memory_bytes,
+                stock_industry_map,
+                requested_codes,
+                source,
+                require_buy_eligibility=require_buy_eligibility,
+            )
         panel_frame = market_inputs.frame(shared)
     else:
         panel_frame = read_price_panel(
@@ -190,13 +198,24 @@ def load_and_seal_panel(
         )
     )
     _record_stage(timings, enabled=profile_timing, name="panel_seal", started=seal_started)
-    return _finish_panel_load(panel, panel_memory_bytes, stock_industry_map, requested_codes, source)
+    return _finish_panel_load(
+        panel,
+        panel_memory_bytes,
+        stock_industry_map,
+        requested_codes,
+        source,
+        require_buy_eligibility=require_buy_eligibility,
+    )
 
 
-def _finish_panel_load(panel, panel_memory_bytes, stock_industry_map, requested_codes, source):
+def _finish_panel_load(
+    panel, panel_memory_bytes, stock_industry_map, requested_codes, source, *, require_buy_eligibility
+):
     panel_codes = list(panel.index.stock_codes)
     if not panel_codes:
         raise DataValidationError(f"panel.source={source} 未读取到任何股票")
+    if require_buy_eligibility and panel.universe_eligible is None:
+        raise DataValidationError("the configured universe requires buy eligibility on the sealed market panel")
     missing_codes = sorted(set(requested_codes) - set(panel_codes), key=str.casefold)
     if missing_codes:
         log_warn(

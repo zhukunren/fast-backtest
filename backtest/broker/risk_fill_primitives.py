@@ -11,7 +11,7 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 
-from ..constraints import has_execution_state, max_trade_qty, risk_quote_rejection
+from ..constraints import RiskQuotePolicy, has_execution_state, max_trade_qty
 from ..risk_fill_metadata import resolve_risk_reason as _resolve_risk_reason
 
 
@@ -193,9 +193,7 @@ def risk_execution_price(day: RiskDay, code: str, *, trade_constraints: Any) -> 
 
 
 def risk_trade_rejection(day: RiskDay, *, code: str, side: str, trade_constraints: Any) -> str | None:
-    return risk_quote_rejection(
-        day.raw_positions.get(code, {}), stock_code=code, side=side, trade_constraints=trade_constraints
-    )
+    return RiskQuotePolicy(trade_constraints).rejection(day.raw_positions.get(code, {}), stock_code=code, side=side)
 
 
 def constrained_risk_qty(

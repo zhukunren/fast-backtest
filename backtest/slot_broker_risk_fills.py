@@ -15,6 +15,7 @@ from core.exceptions import DataValidationError
 from .broker.shadow_costs import apply_shadow_strategy_fills as _apply_strategy_fills
 from .broker.shadow_costs import build_shadow_strategy_fills_frame as _strategy_fills_frame
 from .broker.shadow_costs import build_shadow_strategy_rejections_frame as _strategy_rejections_frame
+from .constraints import RiskQuotePolicy
 from .ledger_contracts import validate_risk_event_links
 from .netvalue.slot_rebalance import CashReentryPoint, finish_cash_steps, run_rebalanced_slots
 from .risk_execution import desired_risk_quantities, strategy_buy_rejection
@@ -30,7 +31,6 @@ from .slot_broker_risk_primitives import build_slot_snapshot_by_date as _build_s
 from .slot_broker_risk_primitives import constrained_risk_qty as _constrained_risk_qty
 from .slot_broker_risk_primitives import normalize_strategy_slot_fills as _normalize_strategy_slot_fills
 from .slot_broker_risk_primitives import overlay_snapshot_execution_quote as _overlay_snapshot_execution_quote
-from .slot_broker_risk_primitives import risk_trade_rejection as _risk_trade_rejection
 from .slot_broker_risk_primitives import trade_price as _trade_price
 from .slot_broker_risk_primitives import valuation_price as _valuation_price
 
@@ -171,14 +171,14 @@ def _apply_risk_delta(
     lot_size: int,
     allow_partial_fill: bool,
     cost_cfg: Any,
-    trade_constraints: Any,
+    quote_policy: RiskQuotePolicy,
 ) -> None:
     current_qty = int(state.quantities.get(stock_code, 0) or 0)
     delta = target_qty - current_qty
     if delta == 0:
         return
     side = "sell" if delta < 0 else "buy"
-    rejection = _risk_trade_rejection(day, stock_code=stock_code, side=side, trade_constraints=trade_constraints)
+    rejection = quote_policy.rejection(day.raw_positions.get(stock_code, {}), stock_code=stock_code, side=side)
     if rejection is not None:
         _append_risk_event(
             state.risk_events,
@@ -217,7 +217,7 @@ def _apply_risk_delta(
             qty=qty,
             position_qty=current_qty,
             lot_size=lot_size,
-            trade_constraints=trade_constraints,
+            trade_constraints=quote_policy.trade_constraints,
         )
     else:
         qty = _affordable_risk_buy_qty(
@@ -237,7 +237,7 @@ def _apply_risk_delta(
             qty=qty,
             position_qty=None,
             lot_size=lot_size,
-            trade_constraints=trade_constraints,
+            trade_constraints=quote_policy.trade_constraints,
         )
     if qty <= 0:
         _append_risk_event(
@@ -288,7 +288,7 @@ def _reconcile_risk_day(
     lot_size: int,
     allow_partial_fill: bool,
     cost_cfg: Any,
-    trade_constraints: Any,
+    quote_policy: RiskQuotePolicy,
 ) -> None:
     desired = _desired_quantities(state, day, lot_size=lot_size, cost_cfg=cost_cfg)
     stock_codes = sorted(set(state.quantities) | set(desired), key=str.casefold)
@@ -303,7 +303,7 @@ def _reconcile_risk_day(
                 lot_size=lot_size,
                 allow_partial_fill=allow_partial_fill,
                 cost_cfg=cost_cfg,
-                trade_constraints=trade_constraints,
+                quote_policy=quote_policy,
             )
     for stock_code in stock_codes:
         target_qty = int(desired.get(stock_code, 0) or 0)
@@ -316,7 +316,7 @@ def _reconcile_risk_day(
                 lot_size=lot_size,
                 allow_partial_fill=allow_partial_fill,
                 cost_cfg=cost_cfg,
-                trade_constraints=trade_constraints,
+                quote_policy=quote_policy,
             )
 
 
@@ -331,14 +331,14 @@ def _iter_slot_risk_rows(
     allow_partial_fill: bool,
     cost_cfg: Any,
     strategy_cost_cfg: Any,
-    trade_constraints: Any,
+    quote_policy: RiskQuotePolicy,
     quote_resolver: Any,
     synchronize: bool = False,
     order_state: _SlotShadowState | None = None,
 ) -> Generator[CashReentryPoint, None, None]:
     fills_by_date = _normalize_strategy_slot_fills(strategy_fills_df)
     snapshots_by_date = _build_slot_snapshot_by_date(
-        raw_df, require_pre_close=bool(getattr(trade_constraints, "require_pre_close", False))
+        raw_df, require_pre_close=bool(getattr(quote_policy.trade_constraints, "require_pre_close", False))
     )
     _overlay_snapshot_execution_quote(snapshots_by_date, quote_resolver=quote_resolver)
     work = risk_df.copy()
@@ -419,7 +419,7 @@ def _iter_slot_risk_rows(
             lot_size=lot_size,
             allow_partial_fill=allow_partial_fill,
             cost_cfg=cost_cfg,
-            trade_constraints=trade_constraints,
+            quote_policy=quote_policy,
         )
         _record_daily_accounting(
             day,
@@ -445,6 +445,7 @@ def build_slot_broker_risk_fill_result(
     strategy_cost_cfg: Any = _USE_RISK_COST_CONFIG,
     starting_order_index: int = 1,
     trade_constraints: Any = None,
+    require_buy_eligibility: bool = False,
     quote_resolver: Any = None,
     rebalance_on_reentry: bool = False,
 ) -> SlotBrokerRiskFillResult:
@@ -464,6 +465,7 @@ def build_slot_broker_risk_fill_result(
         next_order_idx=int(starting_order_index),
     )
     daily_accounting_by_slot: dict[str, pd.DataFrame] = {}
+    quote_policy = RiskQuotePolicy(trade_constraints, require_buy_eligibility=require_buy_eligibility)
     slot_states: dict[str, _SlotShadowState] = {}
     streams = {}
     for slot_id, raw_df in sorted(raw_processed_dfs.items(), key=lambda item: str(item[0]).casefold()):
@@ -489,7 +491,7 @@ def build_slot_broker_risk_fill_result(
             allow_partial_fill=allow_partial_fill,
             cost_cfg=cost_cfg,
             strategy_cost_cfg=resolved_strategy_cost_cfg,
-            trade_constraints=trade_constraints,
+            quote_policy=quote_policy,
             quote_resolver=quote_resolver,
             synchronize=rebalance_on_reentry,
             order_state=state if rebalance_on_reentry else None,
@@ -534,6 +536,7 @@ def build_slot_broker_risk_fills(
     strategy_cost_cfg: Any = _USE_RISK_COST_CONFIG,
     starting_order_index: int = 1,
     trade_constraints: Any = None,
+    require_buy_eligibility: bool = False,
     quote_resolver: Any = None,
 ) -> pd.DataFrame:
     return build_slot_broker_risk_fill_result(
@@ -547,6 +550,7 @@ def build_slot_broker_risk_fills(
         strategy_cost_cfg=strategy_cost_cfg,
         starting_order_index=starting_order_index,
         trade_constraints=trade_constraints,
+        require_buy_eligibility=require_buy_eligibility,
         quote_resolver=quote_resolver,
     ).fills_df
 

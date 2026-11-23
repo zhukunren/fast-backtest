@@ -5,7 +5,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from core.constants import COL_TRADE_DATE
+from core.constants import COL_TRADE_DATE, COL_UNIVERSE_ELIGIBLE
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.logging import log_info
@@ -71,6 +71,7 @@ def build_slot_broker_artifacts(
         "allow_partial_fill": bool(getattr(cfg.portfolio, "allow_partial_fill", True)),
         "starting_order_index": starting_order_index,
         "trade_constraints": cfg.trade_constraints,
+        "require_buy_eligibility": quote_store is not None and COL_UNIVERSE_ELIGIBLE in quote_store.columns,
         "quote_resolver": quote_resolver,
         "rebalance_on_reentry": build_risk_accounting and bool(getattr(cfg.portfolio, "rebalance_on_reentry", False)),
     }

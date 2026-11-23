@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -16,6 +17,7 @@ from app.offline_smoke_service import (
 from backtest.context import prepare_backtest
 from backtest.orchestration import run_prepared_backtest
 from config import apply_config_overrides, get_config
+from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
 from data.batch_panel_inputs import BatchPanelInputs, resolve_batch_market_root
@@ -382,6 +384,35 @@ def test_daily_st_requires_historical_column_on_legacy_bundles(batch_inputs_conf
         inputs.close()
 
 
+@pytest.mark.parametrize("source", ["panel", "batch", "pit"])
+def test_filtered_market_input_cannot_drop_buy_eligibility(batch_inputs_config, tmp_path, monkeypatch, source):
+    from backtest.engine_batch_support import load_and_seal_panel
+
+    cfg = apply_config_overrides(batch_inputs_config, {"backtest.exclude_st": source != "pit"})
+    request = _daily_st_load_request(cfg, ["300001.SZ"])
+    if source == "batch":
+        inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg)
+
+        def drop_membership(panel, **_):
+            return replace(panel, columns={k: v for k, v in panel.columns.items() if k != COL_UNIVERSE_ELIGIBLE})
+
+        monkeypatch.setattr(inputs, "annotate", drop_membership)
+        try:
+            with inputs.run_scope(), pytest.raises(DataValidationError, match="buy eligibility"):
+                load_and_seal_panel(**request, market_inputs=inputs)
+        finally:
+            inputs.close()
+        return
+    if source == "pit":
+        request["pit_snapshot"] = SimpleNamespace(
+            universe_provider=lambda: SimpleNamespace(annotate_panel=lambda frame, **_: frame)
+        )
+    else:
+        monkeypatch.setattr("backtest.engine_batch_support.annotate_historical_st", lambda frame: frame)
+    with pytest.raises(DataValidationError, match="buy eligibility"):
+        load_and_seal_panel(**request)
+
+
 @pytest.mark.parametrize("kind", ["auxiliary", "pit"])
 def test_per_strategy_data_alignment_detaches_mapped_inputs(batch_inputs_config, tmp_path, monkeypatch, kind):
     from backtest.engine_batch_support import load_and_seal_panel
@@ -396,7 +427,7 @@ def test_per_strategy_data_alignment_detaches_mapped_inputs(batch_inputs_config,
     if kind == "pit":
         pit = SimpleNamespace(
             universe_provider=lambda: SimpleNamespace(
-                annotate_panel=lambda frame, **_: frame.assign(universe_eligible=np.ones(len(frame), dtype=bool))
+                annotate_panel=lambda frame, **_: frame.assign(**{COL_UNIVERSE_ELIGIBLE: True})
             )
         )
     kwargs = dict(
@@ -429,6 +460,6 @@ def test_per_strategy_data_alignment_detaches_mapped_inputs(batch_inputs_config,
                     end_date=cfg.backtest.end_time,
                     columns=(),
                 )
-                assert "aux_value" not in raw.columns and "universe_eligible" not in raw.columns
+                assert "aux_value" not in raw.columns and COL_UNIVERSE_ELIGIBLE not in raw.columns
     finally:
         inputs.close()

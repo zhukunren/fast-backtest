@@ -2,7 +2,10 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
+from dataclasses import dataclass
 from typing import Any
+
+import numpy as np
 
 from core.constants import FLOAT_TOLERANCE
 from core.exceptions import DataValidationError
@@ -134,27 +137,37 @@ def has_execution_state(quote: Mapping[str, Any]) -> bool:
     return any(key in quote for key in ("open", "high", "low", "volume", "pre_close", "stock_name"))
 
 
-def risk_quote_rejection(
-    quote: Mapping[str, Any], *, stock_code: str, side: str, trade_constraints: object | None
-) -> str | None:
-    """Validate a risk fill against the security's execution snapshot."""
-    if trade_constraints is None:
-        return None
-    if not has_execution_state(quote):
-        return "missing_execution_state"
-    allowed, reason = check_execution_quote(
-        price=quote.get("execution_close", quote.get("close")),
-        volume=quote.get("volume"),
-        prev_close=quote.get("pre_close"),
-        constraints=trade_constraints,
-        side=side,
-        stock_code=stock_code,
-        stock_name=quote.get("stock_name"),
-        buy_eligible=quote.get("buy_eligible", True),
-        up_limit=quote.get("up_limit"),
-        down_limit=quote.get("down_limit"),
-    )
-    return None if allowed else reason
+@dataclass(frozen=True, slots=True)
+class RiskQuotePolicy:
+    """Market constraints and the eligibility requirement for one risk replay."""
+
+    trade_constraints: object | None
+    require_buy_eligibility: bool = False
+
+    def rejection(self, quote: Mapping[str, Any], *, stock_code: str, side: str) -> str | None:
+        needs_eligibility = side == "buy" and self.require_buy_eligibility
+        if self.trade_constraints is None and not needs_eligibility:
+            return None
+        if not has_execution_state(quote):
+            return "missing_execution_state"
+        eligibility = quote.get("buy_eligible")
+        if needs_eligibility and not isinstance(eligibility, (bool, np.bool_)):
+            raise DataValidationError(
+                f"risk buy for {stock_code} requires a boolean buy_eligible from its execution quote"
+            )
+        allowed, reason = check_execution_quote(
+            price=quote.get("execution_close", quote.get("close")),
+            volume=quote.get("volume"),
+            prev_close=quote.get("pre_close"),
+            constraints=self.trade_constraints,
+            side=side,
+            stock_code=stock_code,
+            stock_name=quote.get("stock_name"),
+            buy_eligible=True if eligibility is None else eligibility,
+            up_limit=quote.get("up_limit"),
+            down_limit=quote.get("down_limit"),
+        )
+        return None if allowed else reason
 
 
 def _finite_positive_at(values: object, idx: int) -> float:

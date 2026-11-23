@@ -30,7 +30,7 @@ class CashQuote:
     tradable: bool
     up_limit: float = np.nan
     down_limit: float = np.nan
-    buy_eligible: bool = True
+    buy_eligible: bool | None = None
 
 
 CashQuoteResolver = Callable[[str, str], CashQuote | None]
@@ -50,7 +50,7 @@ class _PriceFrameIndex:
     down_limit: np.ndarray
     volume: np.ndarray | None
     stock_names: np.ndarray | None
-    universe_eligible: np.ndarray | None = None
+    universe_eligible: np.ndarray
 
 
 def _exact_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
@@ -64,7 +64,7 @@ def _exact_quote(index: _PriceFrameIndex, position: int) -> CashQuote:
         volume=volume,
         stock_name=str(index.stock_names[position]) if index.stock_names is not None else "",
         tradable=True,
-        buy_eligible=index.universe_eligible is None or bool(index.universe_eligible[position]),
+        buy_eligible=bool(index.universe_eligible[position]),
         up_limit=float(index.up_limit[position]),
         down_limit=float(index.down_limit[position]),
     )
@@ -174,7 +174,8 @@ def _index_quote_store(code: str, quotes: QuoteStore, *, require_pre_close: bool
             np.asarray(quotes.column("volume")[stock_slice], dtype=np.float64) if "volume" in quotes.columns else None
         ),
         stock_names=names[stock_slice] if names is not None else None,
-        universe_eligible=eligibility[stock_slice] if eligibility is not None else None,
+        # An unrestricted market supplies True without allocating a per-day array.
+        universe_eligible=eligibility[stock_slice] if eligibility is not None else np.broadcast_to(True, dates.shape),
     )
 
 

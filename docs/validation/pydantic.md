@@ -1462,7 +1462,11 @@ retired-panel 默认检查模板、builtin/validated、CLI 已配置来源及活
 普通 panel 的 `exclude_st=1` 以信号日历史名称限制新买入及合资格横截面，并在执行日检查新增仓位。
 缺少整列历史名称时读取失败，单行名称缺失时只关闭该行买入资格。显式 PIT 股票池使用可见时间。
 验证包含戴帽、摘帽、已有持仓在跌停后卖出、次日开盘失去资格，以及普通与常驻批量路径逐行一致。
-回归命令为 `python -m pytest tests/test_pit_universe_causality.py tests/test_batch_panel_inputs.py tests/test_engine_batch_support.py -q`。
+普通与批量行情在启用 ST 过滤或使用 PIT 股票池时，都须在封存后保有逐行买入资格。
+风控回补使用成交日资格。已启用资格检查时，报价中的 `False` 产生 `execution_ineligible` 拒单，缺少布尔资格则触发
+`DataValidationError`。自定义槽位成交报价在启用资格检查时须显式提供布尔 `buy_eligible`。
+卖出继续按卖出约束执行。回归覆盖两个账本的减仓、回补、重试及关闭过滤的对照。
+回归命令为 `python -m pytest tests/test_pit_universe_causality.py tests/test_batch_panel_inputs.py tests/test_engine_batch_support.py tests/test_risk_recovery_eligibility.py -q`。
 
 ## 动态目标仓位计划的验证边界
 

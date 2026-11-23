@@ -12,7 +12,7 @@ import pandas as pd
 from core.constants import COL_TRADE_DATE
 from core.invariants import ensure_trade_date_normalized
 
-from .constraints import max_trade_qty, risk_quote_rejection
+from .constraints import RiskQuotePolicy, max_trade_qty
 from .risk_fill_metadata import resolve_risk_reason as _resolve_risk_reason
 
 
@@ -210,8 +210,8 @@ def trade_price(day: RiskDayContext, stock_code: str) -> float:
 
 
 def risk_trade_rejection(day: RiskDayContext, *, stock_code: str, side: str, trade_constraints: Any) -> str | None:
-    return risk_quote_rejection(
-        day.raw_positions.get(stock_code, {}), stock_code=stock_code, side=side, trade_constraints=trade_constraints
+    return RiskQuotePolicy(trade_constraints).rejection(
+        day.raw_positions.get(stock_code, {}), stock_code=stock_code, side=side
     )
 
 
@@ -236,7 +236,7 @@ def overlay_snapshot_execution_quote(
                     "up_limit": getattr(quote, "up_limit", None),
                     "down_limit": getattr(quote, "down_limit", None),
                     "stock_name": quote.stock_name,
-                    "buy_eligible": getattr(quote, "buy_eligible", True),
+                    "buy_eligible": getattr(quote, "buy_eligible", None),
                     "execution_close": quote.close,
                 }
             )
