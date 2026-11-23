@@ -1,17 +1,24 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
+import pandas as pd
 import pytest
 
-from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
+from app.offline_smoke_service import (
+    build_offline_smoke_panel,
+    materialize_offline_smoke_data,
+    offline_smoke_environment,
+)
 from backtest.context import prepare_backtest
 from backtest.orchestration import run_prepared_backtest
 from config import apply_config_overrides, get_config
 from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
-from data.batch_panel_inputs import BatchPanelInputs
+from data.batch_panel_inputs import BatchPanelInputs, resolve_batch_market_root
 from strategies.api import load_strategy_descriptor
 from tools._support.rewrite_acceptance_projection import financial_digest_from_result
 
@@ -61,8 +68,29 @@ def test_mapped_cold_and_warm_runs_preserve_financial_results(batch_inputs_confi
         with inputs.run_scope():
             assert compute(inputs) == expected
         assert inputs.hits > 0 and inputs.misses == misses
+        assert inputs.stats()["view_builds"] == 1
+        assert inputs.stats()["lease_hit_sec"] > 0
     finally:
         inputs.close()
+    reopened = BatchPanelInputs(tmp_path / "mapped", cfg=cfg)
+    try:
+        with reopened.run_scope():
+            assert compute(reopened) == expected
+        assert reopened.stats()["view_builds"] == 0
+        assert reopened.stats()["view_opens"] == 1
+    finally:
+        reopened.close()
+
+
+def test_shared_market_cache_is_separate_from_data_and_run(tmp_path):
+    run = tmp_path / "run"
+    source = tmp_path / "source"
+    default = run / "market_inputs"
+    assert resolve_batch_market_root(default, None, run, source) == default
+    assert resolve_batch_market_root(default, tmp_path / "shared", run, source) == tmp_path / "shared"
+    for invalid in (run, default, source / "cache", tmp_path):
+        with pytest.raises(ValueError, match="separate"):
+            resolve_batch_market_root(default, invalid, run, source)
 
 
 def test_borrowed_inputs_are_readonly_and_mutation_invalidates_batch(batch_inputs_config, tmp_path):
@@ -107,6 +135,54 @@ def test_oversize_views_are_released_after_each_run(batch_inputs_config, tmp_pat
             assert inputs._temporary
         assert not inputs._temporary
         assert not inputs.store._mapped
+    finally:
+        inputs.close()
+
+
+@pytest.mark.parametrize("adjustment", ["none", "hfq"])
+def test_additional_columns_share_the_verified_market_rows(batch_inputs_config, tmp_path, monkeypatch, adjustment):
+    from data import panel_hot_store
+    from data.market_panel import read_price_panel
+
+    cfg = apply_config_overrides(batch_inputs_config, {"panel.price_adjustment": adjustment})
+    panel_path = Path(cfg.panel.path)
+    csv = panel_path.parent / "prices" / "300001.SZ.csv"
+    frame = pd.read_csv(csv)
+    frame["adj_factor"] = 1 + np.arange(len(frame)) / 100
+    frame["change"] = frame["close"] - frame["pre_close"]
+    frame["flow"] = np.arange(len(frame), dtype=np.int64)
+    frame.loc[3, "open"] = np.nan
+    frame.to_csv(csv, index=False)
+    build_offline_smoke_panel(panel_path.parent, panel_path)
+    request = {"cfg": cfg, "stock_codes": ["300001.SZ"], "start_date": None, "end_date": None}
+    expected = read_price_panel(**request, columns=["change", "flow"])
+    scanned = []
+    read = panel_hot_store._read_source_projection
+
+    def record_read(*args, **kwargs):
+        scanned.append(tuple(kwargs["columns"]))
+        return read(*args, **kwargs)
+
+    monkeypatch.setattr(panel_hot_store, "_read_source_projection", record_read)
+    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg)
+    try:
+        with inputs.run_scope():
+            first = inputs.load(**request, columns=["change"])
+            second = inputs.load(**request, columns=["change", "flow"])
+            narrow = inputs.load(**request, columns=["flow"])
+            assert first.index is second.index is narrow.index
+            assert first.columns["close"] is second.columns["close"]
+            assert first.columns["change"] is second.columns["change"]
+            assert narrow.columns["flow"] is second.columns["flow"]
+            assert "change" not in narrow.columns and "flow" not in first.columns
+            assert first.row_count == len(frame) - 1
+            for name in ("close", "change", "flow"):
+                np.testing.assert_array_equal(second.columns[name], expected[name].to_numpy())
+            with pytest.raises(ValueError):
+                second.columns["flow"].setflags(write=True)
+        assert len(scanned) == 3 and "change" not in scanned[0] and "flow" not in scanned[0]
+        assert scanned[1:] == [("stock_code", "trade_date", "change"), ("stock_code", "trade_date", "flow")]
+        assert inputs.stats()["view_builds"] == 1 and inputs.stats()["columns_loaded"] == 2
     finally:
         inputs.close()
 
@@ -169,6 +245,36 @@ def test_disk_view_limit_uses_canonical_reader_for_new_shapes(batch_inputs_confi
         assert len(list((tmp_path / "mapped" / "views").glob("*/current.json"))) == 1
     finally:
         inputs.close()
+
+
+def test_shared_cache_refreshes_an_existing_shape_at_capacity(batch_inputs_config, tmp_path):
+    cfg = batch_inputs_config
+    root = tmp_path / "shared"
+    request = {
+        "cfg": cfg,
+        "stock_codes": ["300001.SZ"],
+        "start_date": cfg.backtest.start_time,
+        "end_date": cfg.backtest.end_time,
+        "columns": None,
+    }
+    first = BatchPanelInputs(root, cfg=cfg, max_disk_views=1)
+    try:
+        with first.run_scope():
+            prices = first.load(**request).columns["close"].copy()
+        source = next(path for path in first.files if path.name == "stock_basic.csv")
+    finally:
+        first.close()
+    stat = source.stat()
+    os.utime(source, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000_000))
+    updated = BatchPanelInputs(root, cfg=cfg, max_disk_views=1)
+    try:
+        with updated.run_scope():
+            np.testing.assert_array_equal(updated.load(**request).columns["close"], prices)
+        assert updated.stats()["view_builds"] == 1
+        assert len(list((root / "views").glob("*/current.json"))) == 1
+        assert len(list((root / "views").glob("*/versions/*"))) == 1
+    finally:
+        updated.close()
 
 
 def test_nullable_text_columns_keep_original_values(batch_inputs_config, tmp_path, monkeypatch):

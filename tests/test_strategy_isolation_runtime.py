@@ -81,6 +81,36 @@ def test_real_timeout_terminates_the_entire_owned_container(image):
     assert not found.stdout.strip()
 
 
+def test_real_stock_array_helpers_preserve_stock_boundaries(image):
+    source = """
+import numpy as np
+from strategies.api import BaseStrategy, FeatureBatch, safe_divide, stock_pct_change, stock_rolling, stock_shift
+class Strategy(BaseStrategy):
+    def compute_features(self, panel):
+        values = panel.column("value")
+        ids = panel.stock_id_by_row
+        return FeatureBatch({
+            "shifted": stock_shift(values, ids),
+            "mean": stock_rolling(values, ids, 2),
+            "return_1": stock_pct_change(values, ids),
+            "inverse": safe_divide(1.0, values),
+        })
+"""
+    with DockerStrategySession(image=image) as session:
+        session.call("load", source=source)
+        columns = session.call(
+            "features",
+            rows=4,
+            columns={"value": np.array([1.0, 2.0, 0.0, 4.0])},
+            stock_ids=np.array([0, 0, 1, 1], dtype=np.int64),
+            date_ids=np.array([0, 1, 0, 1], dtype=np.int64),
+        )["columns"]
+    np.testing.assert_equal(columns["shifted"], [np.nan, 1.0, np.nan, 0.0])
+    np.testing.assert_equal(columns["mean"], [np.nan, 1.5, np.nan, 2.0])
+    np.testing.assert_equal(columns["return_1"], [np.nan, 1.0, np.nan, np.nan])
+    np.testing.assert_equal(columns["inverse"], [1.0, 0.5, np.nan, 0.25])
+
+
 def test_real_memory_limit_fails_without_publishing_a_manifest(image):
     with DockerStrategySession(
         image=image, limits=SandboxLimits(memory_bytes=128 * 1024**2, timeout_sec=10)

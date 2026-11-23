@@ -84,6 +84,7 @@ class Worker:
         self.started = time.monotonic()
         self.created = self.started
         self.messages = queue.Queue()
+        self.wake_up = None
         self.log = (output / f"worker_{slot}.log").open("ab")
         env = dict(os.environ)
         for name in (
@@ -118,10 +119,14 @@ class Worker:
         try:
             for line in self.process.stdout:
                 self.messages.put(json.loads(line))
+                if self.wake_up is not None:
+                    self.wake_up.set()
         except Exception as exc:
             self.messages.put({"type": "fatal", "error": f"invalid worker protocol: {exc}"})
         finally:
             self.messages.put({"type": "eof"})
+            if self.wake_up is not None:
+                self.wake_up.set()
 
     def send(self, payload):
         self.process.stdin.write((json.dumps(payload, ensure_ascii=True) + "\n").encode("utf-8"))
@@ -162,6 +167,43 @@ class Worker:
             self.log.close()
 
 
+def _poll_worker(worker, *, runtime_id, now, timeout_sec, timer):
+    result = None
+    became_ready = False
+    while not worker.messages.empty():
+        message = worker.messages.get_nowait()
+        if message["type"] == "ready":
+            if message.get("runtime_identity") != runtime_id:
+                raise FrozenRuntimeChanged("worker did not acknowledge the frozen runtime")
+            worker.ready = became_ready = True
+            worker.ready_at = time.monotonic()
+            timer.add_many({"worker_ready": worker.ready_at - worker.created})
+        elif message["type"] == "result":
+            if worker.task is None or message["task_id"] != worker.task["task_id"]:
+                raise ValueError("worker returned an unowned task")
+            if message.get("runtime_identity") != runtime_id:
+                raise FrozenRuntimeChanged("worker result has a different runtime identity")
+            result = message["result"]
+            worker.feature_affinity = message.get("feature_affinity")
+        elif message["type"] == "fatal":
+            if message.get("reason") == "runtime_changed":
+                raise FrozenRuntimeChanged(message["error"])
+            if worker.task is None:
+                raise RuntimeError(f"worker initialization failed: {message['error']}")
+            result = worker.failure(message["error"])
+    if result is None and worker.task:
+        if worker.process.poll() is not None:
+            result = worker.failure(f"worker exited with code {worker.process.returncode}")
+        elif now - worker.started > timeout_sec:
+            worker.close()
+            result = worker.failure("task wall-clock timeout", "timeout")
+    if not worker.ready and now - worker.created > min(timeout_sec, 120):
+        raise RuntimeError("worker initialization timed out")
+    if not worker.ready and worker.process.poll() is not None:
+        raise RuntimeError("worker exited during initialization; see worker log")
+    return result, became_ready
+
+
 def run_batch(batch, profile, output, **options):
     from .identity import write_json
     from .measurement import directory_bytes, resource_measurement
@@ -170,6 +212,8 @@ def run_batch(batch, profile, output, **options):
         result = _run_batch(batch, profile, output, **options)
     result["measurement"] = {
         **measured,
+        "batch_timings_sec": result["batch_timings_sec"],
+        "batch_counters": result["batch_counters"],
         "output_bytes": directory_bytes(Path(output).resolve()),
         "scope": "this invocation including validation, worker startup and account tasks; no equal-workload speedup claim",
     }
@@ -196,6 +240,7 @@ def _run_batch(
     export_observations=False,
     selection: Path | None = None,
     raw_cache_mb: int | None = None,
+    market_cache_dir: Path | None = None,
 ):
     if workers < 1 or worker_memory_mb < 256 or feature_cache_mb < 0 or worker_max_jobs < 1 or timeout_sec <= 0:
         raise ValueError("invalid workers, memory budget, cache budget, recycling or timeout")
@@ -226,11 +271,15 @@ def _run_batch(
         )
     ):
         raise ValueError("run output must be empty; use --resume for an existing run")
+    from backtest.orchestration.mode_runners import StageTimer
     from core.output_lock import output_run_lock
+    from data.batch_panel_inputs import resolve_batch_market_root
 
+    timer = StageTimer(enabled=True)
     output.mkdir(parents=True, exist_ok=True)
     with output_run_lock(output, purpose="strategy_lab_run"), ExitStack() as sources:
-        catalog = open_candidates(batch)
+        with timer.measure("catalog_open"):
+            catalog = open_candidates(batch)
         manifest, program = catalog.manifest, catalog.program
         selected_candidates = None
         selection_manifest = None
@@ -239,8 +288,9 @@ def _run_batch(
 
             selected_candidates, selection_manifest = read_selection(selection, catalog)
             sources.enter_context(selected_candidates)
-        cfg, data_environment = load_profile(profile, output_root=output / "runtime")
-        cfg = bind_program_config(cfg, program)
+        with timer.measure("profile_prepare"):
+            cfg, data_environment = load_profile(profile, output_root=output / "runtime")
+            cfg = bind_program_config(cfg, program)
         # Explicit inner parallelism owns the parallel axis for this profile.
         if cfg.performance.kernel_threads != 1:
             workers = min(workers, 1)
@@ -255,14 +305,18 @@ def _run_batch(
             "accounting": "host availability and optional conservative process-tree RSS; shared pages may be counted more than once",
             "worker_private_accounting": "Windows private committed bytes; USS elsewhere when available, otherwise RSS",
         }
-        runtime_guard = RuntimeGuard.capture()
+        with timer.measure("runtime_snapshot"):
+            runtime_guard = RuntimeGuard.capture()
+        runtime_id = digest(runtime_guard.snapshot["identity"])
+        with timer.measure("input_identity"):
+            market_identity = input_identity(cfg)
         binding = {
             "schema": 1,
             "generation": manifest["fingerprint"],
             "candidate_catalog": catalog.binding,
             "source": program.source_sha256,
             "config": safe_config_identity(cfg),
-            "input_identity": input_identity(cfg),
+            "input_identity": market_identity,
             "runtime": runtime_guard.snapshot["identity"],
             "feature_cache_mb": feature_cache_mb,
             "raw_cache": use_raw_cache,
@@ -278,22 +332,45 @@ def _run_batch(
                 "identity": selection_manifest["identity"],
                 "content": selection_manifest["selection_digest"],
             }
-        ledger = RunLedger(
+        market_root = resolve_batch_market_root(
+            output / "market_inputs",
+            market_cache_dir,
+            batch,
             output,
-            identity=binding,
-            candidates=batch / "candidates.sqlite",
-            expected_count=1
-            if candidate_id is not None
-            else len(selected_candidates)
-            if selected_candidates is not None
-            else manifest["counts"]["accepted"],
-            resume=resume,
-            candidate_manifest=manifest,
-            selected_candidate_id=candidate_id,
-            catalog_source=catalog,
-            selected_candidates=selected_candidates,
+            *(Path(item[0]) for item in binding["input_identity"]["stamps"]),
         )
+        with timer.measure("ledger_prepare"):
+            ledger = RunLedger(
+                output,
+                identity=binding,
+                candidates=batch / "candidates.sqlite",
+                expected_count=1
+                if candidate_id is not None
+                else len(selected_candidates)
+                if selected_candidates is not None
+                else manifest["counts"]["accepted"],
+                resume=resume,
+                candidate_manifest=manifest,
+                selected_candidate_id=candidate_id,
+                catalog_source=catalog,
+                selected_candidates=selected_candidates,
+                feature_affinity=catalog.adapter.kind == "native" and feature_cache_mb > 0,
+            )
         pool = []
+        wake_up = threading.Event()
+        counters = {
+            "workers_started": 0,
+            "peak_worker_processes": 0,
+            "peak_active_tasks": 0,
+            "peak_worker_private_bytes": 0,
+            "feature_affinity_claims": 0,
+            "claim_transactions": 0,
+            "result_transactions": 0,
+        }
+
+        def checkpoint(status, **extra):
+            return ledger.checkpoint(status, batch_timings_sec=timer.snapshot(), batch_counters=dict(counters), **extra)
+
         memory_bytes = worker_memory_mb * 1024**2
         try:
             with ledger.connection:
@@ -301,7 +378,7 @@ def _run_batch(
                     "INSERT OR REPLACE INTO metadata VALUES ('resource_policy',?)", (json.dumps(resource_policy),)
                 )
             if workers < 1:
-                return ledger.checkpoint("blocked_memory", resource_policy=resource_policy)
+                return checkpoint("blocked_memory", resource_policy=resource_policy)
             if retry_failed:
                 ledger.retry_failed()
             setup = {
@@ -312,6 +389,7 @@ def _run_batch(
                 "config": base64.b64encode(pickle.dumps(cfg)).decode("ascii"),
                 "data_environment": data_environment,
                 "output": str(output),
+                "market_root": str(market_root),
                 "feature_cache_bytes": feature_cache_mb * 1024**2,
                 "raw_cache_bytes": (min(512, worker_memory_mb // 4) if raw_cache_mb is None else raw_cache_mb)
                 * 1024**2,
@@ -327,41 +405,28 @@ def _run_batch(
             submitted = 0
             startup_memory_rejections = 0
             while ledger.counts["pending"] or ledger.counts["running"]:
+                wake_up.clear()
                 now = time.monotonic()
                 memory_check_due = now - last_memory >= 0.5
+                completed = []
                 for worker in list(pool):
-                    result = None
-                    while not worker.messages.empty():
-                        message = worker.messages.get_nowait()
-                        if message["type"] == "ready":
-                            if message.get("runtime_identity") != digest(runtime_guard.snapshot["identity"]):
-                                raise FrozenRuntimeChanged("worker did not acknowledge the frozen runtime")
-                            worker.ready = True
-                            memory_check_due = True
-                        elif message["type"] == "result":
-                            if worker.task is None or message["task_id"] != worker.task["task_id"]:
-                                raise ValueError("worker returned an unowned task")
-                            if message.get("runtime_identity") != digest(runtime_guard.snapshot["identity"]):
-                                raise FrozenRuntimeChanged("worker result has a different runtime identity")
-                            result = message["result"]
-                        elif message["type"] == "fatal":
-                            if message.get("reason") == "runtime_changed":
-                                raise FrozenRuntimeChanged(message["error"])
-                            if worker.task:
-                                result = worker.failure(message["error"])
-                            else:
-                                raise RuntimeError(f"worker initialization failed: {message['error']}")
-                    if result is None and worker.task and worker.process.poll() is not None:
-                        result = worker.failure(f"worker exited with code {worker.process.returncode}")
-                    if result is None and worker.task and now - worker.started > timeout_sec:
-                        worker.close()
-                        result = worker.failure("task wall-clock timeout", "timeout")
-                    if not worker.ready and now - worker.created > min(timeout_sec, 120):
-                        raise RuntimeError("worker initialization timed out")
-                    if not worker.ready and worker.process.poll() is not None:
-                        raise RuntimeError("worker exited during initialization; see worker log")
+                    result, became_ready = _poll_worker(
+                        worker, runtime_id=runtime_id, now=now, timeout_sec=timeout_sec, timer=timer
+                    )
+                    memory_check_due = memory_check_due or became_ready
                     if result is not None:
-                        ledger.complete(worker.task, result)
+                        completed.append((worker, result))
+                        if result.get("fatal_batch"):
+                            break
+                if completed:
+                    with timer.measure("ledger_commit"):
+                        ledger.complete_many((worker.task, result) for worker, result in completed)
+                    counters["result_transactions"] += 1
+                    for worker, result in completed:
+                        feature_sec = (result.get("timings_sec") or {}).get("batch_panel_build_features")
+                        if feature_sec is not None:
+                            stage = "resident_task_features" if worker.jobs else "first_task_features"
+                            timer.add_many({stage: feature_sec})
                         finished_this_call += 1
                         worker.jobs += 1
                         worker.task = None
@@ -370,17 +435,22 @@ def _run_batch(
                                 raise FrozenRuntimeChanged(result.get("error", "frozen runtime changed"))
                             raise FrozenInputChanged(result.get("error", "frozen inputs changed"))
                         if result["status"] not in {"completed", "no_signal"} or worker.jobs >= worker_max_jobs:
-                            worker.close()
+                            with timer.measure("worker_recycle"):
+                                worker.close()
                             pool.remove(worker)
                 if memory_check_due:
                     available = available_memory(pool, memory_budget_mb)
                     for worker in list(pool):
-                        if private_bytes(worker.process.pid) > memory_bytes or available < 128 * 1024**2:
+                        private = private_bytes(worker.process.pid)
+                        counters["peak_worker_private_bytes"] = max(counters["peak_worker_private_bytes"], private)
+                        if private > memory_bytes or available < 128 * 1024**2:
                             if worker.task:
-                                ledger.complete(
-                                    worker.task,
-                                    worker.failure("worker/job memory budget or host memory floor exceeded"),
-                                )
+                                with timer.measure("ledger_commit"):
+                                    ledger.complete(
+                                        worker.task,
+                                        worker.failure("worker/job memory budget or host memory floor exceeded"),
+                                    )
+                                counters["result_transactions"] += 1
                                 worker.task = None
                                 finished_this_call += 1
                             elif worker.jobs == 0:
@@ -388,29 +458,41 @@ def _run_batch(
                             worker.close()
                             pool.remove(worker)
                     last_memory = now
+                idle = []
                 for worker in list(pool):
                     if worker.ready and worker.task is None and worker.process.poll() is not None:
                         worker.close()
                         pool.remove(worker)
                         continue
-                    if worker.ready and worker.task is None and (max_tasks is None or submitted < max_tasks):
-                        task = ledger.claim()
-                        if task:
+                    if worker.ready and worker.task is None:
+                        idle.append(worker)
+                if max_tasks is not None:
+                    idle = idle[: max_tasks - submitted]
+                if idle and ledger.counts["pending"]:
+                    with timer.measure("ledger_claim"):
+                        tasks = ledger.claim_many(getattr(worker, "feature_affinity", None) for worker in idle)
+                    counters["claim_transactions"] += int(bool(tasks))
+                    with timer.measure("task_dispatch"):
+                        for worker, task in zip(idle, tasks, strict=False):
+                            if worker.jobs == 0:
+                                timer.add_many({"first_dispatch_wait": time.monotonic() - worker.ready_at})
                             worker.submit(task)
-                            submitted += 1
+                            counters["feature_affinity_claims"] += int(task["matched_feature_affinity"])
+                    submitted += len(tasks)
+                counters["peak_active_tasks"] = max(counters["peak_active_tasks"], ledger.counts["running"])
                 if (
                     max_tasks is not None
                     and submitted >= max_tasks
                     and not ledger.counts["running"]
                     and ledger.counts["pending"]
                 ):
-                    return ledger.checkpoint(
+                    return checkpoint(
                         "paused_limit", finished_this_call=finished_this_call, resource_policy=resource_policy
                     )
                 if not ledger.counts["pending"] and not ledger.counts["running"]:
                     break
                 if startup_memory_rejections >= STARTUP_MEMORY_REJECTION_LIMIT and not pool:
-                    return ledger.checkpoint(
+                    return checkpoint(
                         "blocked_memory",
                         reason="worker startup repeatedly exceeded the private-memory budget or host memory floor",
                         startup_memory_rejections=startup_memory_rejections,
@@ -429,16 +511,21 @@ def _run_batch(
                     if available >= required:
                         runtime_guard.check()
                         slot = next(index for index in range(workers) if all(item.slot != index for item in pool))
-                        pool.append(Worker(slot, setup, output))
+                        with timer.measure("worker_launch"):
+                            worker = Worker(slot, setup, output)
+                            worker.wake_up = wake_up
+                            pool.append(worker)
+                        counters["workers_started"] += 1
+                        counters["peak_worker_processes"] = max(counters["peak_worker_processes"], len(pool))
                     elif not pool:
-                        return ledger.checkpoint(
+                        return checkpoint(
                             "blocked_memory",
                             available_bytes=available,
                             required_bytes=required,
                             resource_policy=resource_policy,
                         )
                 if now - last_checkpoint >= 1:
-                    ledger.checkpoint("running", active_workers=len(pool), resource_policy=resource_policy)
+                    checkpoint("running", active_workers=len(pool), resource_policy=resource_policy)
                     last_checkpoint = now
                 if now - last_report >= 10:
                     print(
@@ -448,21 +535,19 @@ def _run_batch(
                         flush=True,
                     )
                     last_report = now
-                time.sleep(0.02)
-            return ledger.checkpoint(
-                "completed", finished_this_call=finished_this_call, resource_policy=resource_policy
-            )
+                wake_up.wait(0.02)
+            return checkpoint("completed", finished_this_call=finished_this_call, resource_policy=resource_policy)
         except FrozenRuntimeChanged as exc:
-            ledger.checkpoint("runtime_changed", error=str(exc))
+            checkpoint("runtime_changed", error=str(exc))
             raise
         except FrozenInputChanged:
-            ledger.checkpoint("input_changed")
+            checkpoint("input_changed")
             raise
         except KeyboardInterrupt:
-            ledger.checkpoint("interrupted")
+            checkpoint("interrupted")
             raise
         except BaseException:
-            ledger.checkpoint("interrupted")
+            checkpoint("interrupted")
             raise
         finally:
             for worker in pool:

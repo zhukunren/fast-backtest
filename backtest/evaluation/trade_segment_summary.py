@@ -4,6 +4,7 @@ Trade-segment summary helpers built from processed return data.
 
 from __future__ import annotations
 
+import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
@@ -37,12 +38,9 @@ def build_trade_segments_from_processed_df(processed_df: pd.DataFrame) -> pd.Dat
     if "trade_date" not in processed_df.columns:
         raise DataValidationError("build_trade_segments_from_processed_df 缺少 trade_date 列。")
 
-    norm = processed_df.copy()
-    norm = ensure_trade_date_normalized(norm, col="trade_date")
+    norm = ensure_trade_date_normalized(processed_df, col="trade_date")
     if not norm["trade_date"].is_monotonic_increasing:
         norm = norm.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-    elif not isinstance(norm.index, pd.RangeIndex):
-        norm = norm.reset_index(drop=True)
 
     buy_price = (
         pd.to_numeric(norm["buy_price"], errors="coerce")
@@ -71,8 +69,11 @@ def build_trade_segments_from_processed_df(processed_df: pd.DataFrame) -> pd.Dat
     entry_code: str | None = None
     entry_net_value: float | None = None
 
-    for idx in range(len(norm)):
-        trade_date = pd.Timestamp(norm.at[idx, "trade_date"]).normalize()
+    # No other row can change the entry/exit state. The last daily mark is
+    # still available below for an open position at the end of the window.
+    event_rows = np.flatnonzero((buy_price.notna() | trade_return.notna()).to_numpy())
+    for idx in event_rows:
+        trade_date = pd.Timestamp(norm["trade_date"].iloc[idx])
         buy_val = buy_price.iloc[idx]
         if pd.notna(buy_val) and abs(float(buy_val)) > price_eps:
             entry_date = trade_date
@@ -96,7 +97,7 @@ def build_trade_segments_from_processed_df(processed_df: pd.DataFrame) -> pd.Dat
                 "买入日": entry_date if entry_date is not None else trade_date,
                 "卖出日": trade_date,
                 "盈亏": float(trade_ret_val),
-                "window_end_mark": bool(norm.at[idx, "position"] > 0) if "position" in norm.columns else False,
+                "window_end_mark": bool(norm["position"].iloc[idx] > 0) if "position" in norm.columns else False,
             }
         )
         entry_date = None

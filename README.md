@@ -35,9 +35,11 @@ Web 模型策略默认使用原生工具研究，固定配置和已保存候选�
 
 标准模板和 scaffold 的 panel hooks 可直接进入正式回测，加载器负责生成策略自有计划。
 各策略独立包含指标、公式和辅助函数；特征结果禁止跨策略复用，详见 [策略 API](strategies/templates/CONTRACT.md)。
-大批量独立策略使用 `tools/multi_strategy_backtest.py`：常驻 worker 复用只读行情，策略计算与账户状态逐项独立；
-结果增量保存到 SQLite 和摘要 CSV，`--resume` 支持中断恢复。命令和资源预算见
-[多策略并行](docs/parallelization.md#多策略并行)。
+大批量独立策略使用 `tools/multi_strategy_backtest.py`。常驻 worker 共享只读行情基础列并按需补齐额外字段。
+多 worker 批次可利用相同输入与策略源码的历史计时优先启动长任务。结果增量保存到 SQLite 和摘要 CSV，
+`--resume` 支持中断恢复。命令和资源预算见
+[多策略并行](docs/parallelization.md#多策略并行)。独立策略批跑和 Strategy Lab 都可通过
+`--market-cache-dir` 共享同一版本的只读行情视图，并从批次进度记录读取阶段计时。
 直接运行时会在 `output/tools/multi_strategy/batch_<run_id>/` 新建批次，启动时打印实际目录；
 续跑请用 `--output-dir <该批次目录> --resume` 指定账本。
 策略生产仅限确定性规则，不训练或运行机器学习预测器、分类器或拟合评分器；预训练、在线拟合、
@@ -843,6 +845,8 @@ python -m strategy_lab --help
 指数/板块择时须预先提供固定本地输入，框架或依赖在批次中变化会被 worker 版本校验拒绝。
 `python -m strategy_lab brief` 查询完整能力与接线，默认 scaffold 使用无投资公式的中性起点；
 Codex 先自由编写不同逻辑再展开参数，`coverage --run <目录>` 区分配置能力与实际阶段证据。
+多阶段策略使用[批量任务提示](projects/strategy_lab/docs/codex_task_template.md#多阶段策略任务)设计原型，
+并通过代表候选核对信号、账户行为和阶段耗时。
 百万逻辑结构使用 [结构策略生成](projects/strategy_lab/docs/composition.md)：schema 2 批次组合
 类型化指标表达式、买卖条件和评分；count 为去重结构数，variants-per-logic 为每结构参数实例数。
 冻结算子库内按依赖复用节点，`replay --candidate-id` 独立复跑，报告结构与实际输出多样性。

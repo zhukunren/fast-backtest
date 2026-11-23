@@ -66,7 +66,6 @@ class BehavioralReport:
 class _PanelProbeState:
     panel: PricePanel
     store: ColumnStore
-    features: pd.DataFrame
 
 
 def _reset(strategy: object) -> None:
@@ -83,7 +82,7 @@ def _canonical(frame: pd.DataFrame) -> pd.DataFrame:
 
 
 def _normalized_panel(frame: pd.DataFrame) -> pd.DataFrame:
-    out = frame.copy(deep=True)
+    out = frame.copy(deep=False)
     out["stock_code"] = out["stock_code"].astype(str).str.strip().str.upper()
     out["trade_date"] = pd.to_datetime(out["trade_date"], errors="raise")
     return _canonical(out)
@@ -98,7 +97,7 @@ def _project_panel_state(
         columns["buy_raw"] = buy_raw
     if sell_raw is not None:
         columns["sell_raw"] = sell_raw
-    return pd.DataFrame(columns)
+    return pd.DataFrame(columns, copy=False)
 
 
 def _assert_equal(left: pd.DataFrame, right: pd.DataFrame) -> None:
@@ -199,7 +198,7 @@ def probe_strategy_behavior(descriptor: LoadedStrategyDescriptor, inputs: Behavi
     prepared = _record(
         checks,
         "declared_data_inputs_contract",
-        lambda: apply_declared_data_inputs(panel.copy(deep=True), descriptor.advanced, inputs.data_inputs),
+        lambda: apply_declared_data_inputs(panel.copy(deep=False), descriptor.advanced, inputs.data_inputs),
     )
     prepared_panel = prepared if isinstance(prepared, pd.DataFrame) else None
     feature_hook = getattr(strategy, "compute_features", None)
@@ -218,7 +217,7 @@ def probe_strategy_behavior(descriptor: LoadedStrategyDescriptor, inputs: Behavi
         store.register_features(feature_hook(PanelView(price_panel, store)))
         if descriptor.advanced.cross_section_specs:
             apply_cross_section(price_panel, store, descriptor.advanced.cross_section_specs)
-        return _PanelProbeState(panel=price_panel, store=store, features=_project_panel_state(price_panel, store))
+        return _PanelProbeState(panel=price_panel, store=store)
 
     feature_result = _record(checks, "panel_features_contract", lambda: run_features(prepared_panel))
     if not isinstance(feature_result, _PanelProbeState):
@@ -234,16 +233,13 @@ def probe_strategy_behavior(descriptor: LoadedStrategyDescriptor, inputs: Behavi
     def run_signals(frame: pd.DataFrame) -> pd.DataFrame:
         return finish_signals(run_features(frame))
 
-    result = _record(checks, "panel_signals_contract", lambda: finish_signals(feature_result))
+    result = _record(checks, "panel_signals_contract", lambda state=feature_result: finish_signals(state))
+    del feature_result
     if isinstance(result, pd.DataFrame):
         _record(checks, "panel_signals_repeatability", lambda: _assert_equal(result, run_signals(prepared_panel)))
         if inputs.check_order_invariance:
             shuffled = prepared_panel.sample(frac=1.0, random_state=20260727).reset_index(drop=True)
-            _record(
-                checks,
-                "panel_signal_order_invariance",
-                lambda: _assert_equal(_canonical(result), _canonical(run_signals(shuffled))),
-            )
+            _record(checks, "panel_signal_order_invariance", lambda: _assert_equal(result, run_signals(shuffled)))
         else:
             checks.append(BehavioralCheck("panel_signal_order_invariance", "skipped"))
         prefix = (
@@ -254,13 +250,12 @@ def probe_strategy_behavior(descriptor: LoadedStrategyDescriptor, inputs: Behavi
         if not prefix.empty:
 
             def panel_prefix_causality() -> None:
-                prefix_result = _canonical(run_signals(prefix))
-                full_result = _canonical(run_signals(prepared_panel))
-                prefix_keys = prefix_result.loc[:, ["stock_code", "trade_date"]]
-                full_prefix = full_result.merge(
-                    prefix_keys, how="inner", on=["stock_code", "trade_date"], sort=False, validate="one_to_one"
-                )
-                _assert_equal(prefix_result, _canonical(full_prefix))
+                prefix_result = run_signals(prefix)
+                # Every prefix ends on a complete date. Both outputs already
+                # use PricePanel order and the full result was checked for repeatability.
+                cutoff = prefix_result["trade_date"].max()
+                full_prefix = result.loc[result["trade_date"].le(cutoff)].reset_index(drop=True)
+                _assert_equal(prefix_result, full_prefix)
 
             _record(checks, "panel_signal_prefix_causality", panel_prefix_causality)
         else:

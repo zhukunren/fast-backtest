@@ -59,6 +59,13 @@ def apply_price_adjustment(frame: pd.DataFrame, *, cfg, copy_frame: bool = True)
     if not bool((np.isfinite(pre_close) & (pre_close > 0)).all()):
         raise DataValidationError("复权行情 pre_close 必须为有限正数，不能回退到未复权的昨收价")
     out = frame.copy() if copy_frame else frame
+    adjust_price_columns(out, factors)
+    out.attrs["price_adjustment"] = mode
+    return out
+
+
+def adjust_price_columns(out: pd.DataFrame, factors: np.ndarray) -> None:
+    """Apply already-validated, row-aligned factors to the available quote columns."""
     for name in _PRICE_COLUMNS:
         if name not in out.columns:
             continue
@@ -69,5 +76,3 @@ def apply_price_adjustment(frame: pd.DataFrame, *, cfg, copy_frame: bool = True)
         if bool(np.any(np.isfinite(values) & (~np.isfinite(adjusted) | ((values > 0) & (adjusted <= 0))))):
             raise DataValidationError(f"复权行情 {name} 乘以 adj_factor 后溢出或下溢")
         out[name] = adjusted
-    out.attrs["price_adjustment"] = mode
-    return out

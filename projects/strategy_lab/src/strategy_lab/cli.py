@@ -127,6 +127,7 @@ def parser():
             help="Explicit immutable price+annotation budget; combined caches leave transient headroom.",
         )
         p.add_argument("--worker-max-jobs", type=int, default=256)
+        p.add_argument("--market-cache-dir", type=Path, help="Reuse versioned read-only market views across runs.")
         p.add_argument("--timeout-sec", type=float, default=1800)
         p.add_argument("--retry-failed", action="store_true")
         p.add_argument("--no-panel-reuse", action="store_true")
@@ -278,6 +279,7 @@ def main(argv=None) -> int:
                 worker_memory_mb=args.worker_memory_mb,
                 feature_cache_mb=args.feature_cache_mb,
                 raw_cache_mb=args.raw_cache_mb,
+                market_cache_dir=args.market_cache_dir,
                 worker_max_jobs=args.worker_max_jobs,
                 timeout_sec=args.timeout_sec,
                 resume=args.command == "resume",

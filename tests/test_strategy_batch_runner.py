@@ -114,8 +114,22 @@ def test_cli_runs_independent_sources_and_resume_does_not_duplicate_results(tmp_
             },
         )
         monkeypatch.setattr("config.get_config", lambda **kw: cfg)
-        arguments = ["--dir", str(strategies), "--output-dir", str(output), "--worker-memory-mb", "1024"]
+        arguments = [
+            "--dir",
+            str(strategies),
+            "--output-dir",
+            str(output),
+            "--worker-memory-mb",
+            "1024",
+            "--market-cache-dir",
+            str(tmp_path / "shared_market"),
+        ]
         assert batch.main(arguments) == 0
+        checkpoint = json.loads((output / "checkpoint.json").read_text(encoding="utf-8"))
+        assert checkpoint["batch_counters"]["peak_active_tasks"] == 1
+        assert {"worker_ready", "first_task_features", "resident_task_features"} <= checkpoint[
+            "batch_timings_sec"
+        ].keys()
         assert batch.main([*arguments, "--resume"]) == 0
     with (output / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))
@@ -127,3 +141,9 @@ def test_cli_runs_independent_sources_and_resume_does_not_duplicate_results(tmp_
     results = [json.loads(row[1]) for row in tasks]
     assert results[0]["worker"]["pid"] == results[1]["worker"]["pid"]
     assert results[1]["worker"]["market_inputs"]["hits"] == 1
+    assert results[0]["worker"]["market_view_task_delta"]["view_builds"] == 1
+    assert results[1]["worker"]["market_view_task_delta"]["lease_hit_sec"] > 0
+    assert {"engine_allocation_days", "engine_quote_prepare", "engine_position_accounting"} <= results[0][
+        "timings_sec"
+    ].keys()
+    assert list((tmp_path / "shared_market").glob("*/**/current.json"))

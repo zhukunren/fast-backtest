@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import sqlite3
 import time
+from contextlib import closing
 from pathlib import Path
+from statistics import median
 from typing import Iterable
 
 
@@ -43,15 +46,21 @@ class BatchLedger:
                     id INTEGER PRIMARY KEY, module TEXT NOT NULL UNIQUE,
                     source_path TEXT NOT NULL, source_sha256 TEXT NOT NULL,
                     state TEXT NOT NULL DEFAULT 'pending', result_json TEXT,
-                    attempts INTEGER NOT NULL DEFAULT 0
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    priority_seconds REAL NOT NULL DEFAULT 0.0
                 );
-                CREATE INDEX IF NOT EXISTS tasks_pending ON tasks(state, id);
             """)
             previous = self.metadata("identity")
             if resume and previous is None:
                 raise ValueError("--resume requires a recognized batch ledger identity")
             if previous is not None and previous != identity:
                 raise ValueError("batch config, data or runtime source identity changed; use a new output directory")
+            columns = {row[1] for row in self.connection.execute("PRAGMA table_info(tasks)")}
+            if "priority_seconds" not in columns:
+                self.connection.execute("ALTER TABLE tasks ADD COLUMN priority_seconds REAL NOT NULL DEFAULT 0.0")
+            self.connection.execute(
+                "CREATE INDEX IF NOT EXISTS tasks_pending_priority ON tasks(state, priority_seconds DESC, id)"
+            )
             self.connection.execute("INSERT OR IGNORE INTO metadata VALUES ('identity', ?)", (identity,))
             self.connection.commit()
             self.total = self.connection.execute("SELECT COUNT(*) FROM tasks").fetchone()[0]
@@ -102,27 +111,71 @@ class BatchLedger:
         self.connection.commit()
         self.failed = 0
 
-    def claim(self) -> dict | None:
+    def schedule_from_history(self) -> int:
+        """Order pending work by compatible per-strategy elapsed observations."""
+        pending = {
+            row["module"]: row["source_sha256"]
+            for row in self.connection.execute("SELECT module, source_sha256 FROM tasks WHERE state='pending'")
+        }
+        if len(pending) < 2:
+            return 0
+        identity = self.metadata("identity")
+        history: dict[str, list[float]] = {}
+        compatible = 0
+        for path in _recent_batch_ledgers(self.path):
+            timings = _read_batch_costs(path, identity, pending)
+            if not timings:
+                continue
+            for module, seconds in timings.items():
+                history.setdefault(module, []).append(seconds)
+            compatible += 1
+            if compatible >= 4:
+                break
+        estimates = {module: median(seconds) for module, seconds in history.items()}
+        if not estimates:
+            return 0
+        fallback = median(estimates.values())
         with self.connection:
-            row = self.connection.execute("SELECT * FROM tasks WHERE state='pending' ORDER BY id LIMIT 1").fetchone()
-            if row is None:
-                return None
-            self.connection.execute("UPDATE tasks SET state='running', attempts=attempts+1 WHERE id=?", (row["id"],))
-        return dict(row)
+            self.connection.executemany(
+                "UPDATE tasks SET priority_seconds=? WHERE module=? AND state='pending'",
+                ((estimates.get(module, fallback), module) for module in pending),
+            )
+        return len(estimates)
+
+    def claim(self) -> dict | None:
+        return next(iter(self.claim_many(1)), None)
+
+    def claim_many(self, limit: int) -> list[dict]:
+        if limit < 1:
+            return []
+        with self.connection:
+            rows = self.connection.execute(
+                "SELECT * FROM tasks WHERE state='pending' ORDER BY priority_seconds DESC, id LIMIT ?", (limit,)
+            ).fetchall()
+            self.connection.executemany(
+                "UPDATE tasks SET state='running', attempts=attempts+1 WHERE id=?", ((row["id"],) for row in rows)
+            )
+        return [dict(row) for row in rows]
 
     def complete(self, task_id: int, result: dict) -> None:
-        state = "done" if result.get("status") in {"completed", "no_signal"} else "failed"
-        encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+        self.complete_many(((task_id, result),))
+
+    def complete_many(self, results: Iterable[tuple[int, dict]]) -> None:
+        completed = failed = 0
         with self.connection:
-            cursor = self.connection.execute(
-                "UPDATE tasks SET state=?, result_json=? WHERE id=? AND state='running'", (state, encoded, task_id)
-            )
-            if cursor.rowcount != 1:
-                raise RuntimeError("batch task is not owned/running, or its result was already committed")
-        if state == "done":
-            self.completed += 1
-        else:
-            self.failed += 1
+            for task_id, result in results:
+                success = result.get("status") in {"completed", "no_signal"}
+                encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+                cursor = self.connection.execute(
+                    "UPDATE tasks SET state=?, result_json=? WHERE id=? AND state='running'",
+                    ("done" if success else "failed", encoded, task_id),
+                )
+                if cursor.rowcount != 1:
+                    raise RuntimeError("batch task is not owned/running, or its result was already committed")
+                completed += int(success)
+                failed += int(not success)
+        self.completed += completed
+        self.failed += failed
 
     @property
     def finished(self) -> int:
@@ -153,3 +206,45 @@ class BatchLedger:
 
     def close(self) -> None:
         self.connection.close()
+
+
+def _recent_batch_ledgers(current: Path) -> list[Path]:
+    candidates = []
+    try:
+        siblings = sorted(current.parent.parent.iterdir(), key=lambda path: path.name.casefold())
+    except OSError:
+        return []
+    for directory in siblings:
+        path = directory / current.name
+        if path == current:
+            continue
+        try:
+            if path.is_file():
+                candidates.append((path.stat().st_mtime_ns, path))
+        except OSError:
+            continue
+    candidates.sort(key=lambda entry: -entry[0])
+    return [path for _, path in candidates[:16]]
+
+
+def _read_batch_costs(path: Path, identity: str | None, pending: dict[str, str]) -> dict[str, float]:
+    costs = {}
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=0.05)) as history:
+            stored = history.execute("SELECT value FROM metadata WHERE key='identity'").fetchone()
+            if stored is None or stored[0] != identity:
+                return costs
+            for module, source, result in history.execute(
+                "SELECT module, source_sha256, result_json FROM tasks WHERE state='done'"
+            ):
+                if source != pending.get(module):
+                    continue
+                payload = json.loads(result)
+                duration = payload.get("worker_duration_sec")
+                if type(duration) in (float, int) and math.isfinite(duration) and duration > 0:
+                    costs[module] = float(duration)
+    except (OSError, sqlite3.Error, ValueError, TypeError, AttributeError, OverflowError):
+        # History is advisory. A corrupt or concurrently removed ledger cannot
+        # prevent another batch from running.
+        return {}
+    return costs

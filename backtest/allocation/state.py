@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.panel_native import QuoteStore
-from core.constants import COL_STOCK_CODE
+from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.logging import log_info
 from core.normalizers import is_empty_value
@@ -104,6 +104,43 @@ class SelectionRecordState:
         return {date: tuple(values) for date, values in self.records.items()}
 
 
+@dataclass(slots=True)
+class SlotRows:
+    """Append stock-day segments by column and materialize each slot once."""
+
+    columns: dict[str, list[Any]]
+
+    @classmethod
+    def initialize(cls, dates: Sequence[pd.Timestamp], columns: Sequence[str]) -> SlotRows:
+        initial: dict[str, list[Any]] = {column: [np.nan] * len(dates) for column in columns}
+        initial[COL_TRADE_DATE] = list(dates)
+        initial[COL_STOCK_CODE] = [None] * len(dates)
+        initial[SIGNAL_COL_DIRECTION] = [None] * len(dates)
+        return cls(initial)
+
+    def last(self, name: str) -> Any:
+        return self.columns[name][-1]
+
+    def append_placeholder(self, date: pd.Timestamp, stock_code: str | None) -> None:
+        values = {COL_TRADE_DATE: date, COL_STOCK_CODE: stock_code, SIGNAL_COL_DIRECTION: None}
+        for name, column in self.columns.items():
+            column.append(values.get(name, np.nan))
+
+    def write_segment(self, segment: dict[str, list[Any]], *, replace_first: bool) -> None:
+        for name, values in segment.items():
+            column = self.columns[name]
+            if not replace_first:
+                column.extend(values)
+            elif name == COL_TRADE_DATE:
+                # An assigned empty slot keeps its official calendar label.
+                column.extend(values[1:])
+            else:
+                column[-1:] = values
+
+    def frame(self, columns: Sequence[str]) -> pd.DataFrame:
+        return pd.DataFrame(self.columns, columns=list(columns))
+
+
 @dataclass
 class EmptyReentryController:
     mode: str
@@ -119,7 +156,7 @@ class EmptyReentryController:
         self._slot_groups = _build_slot_groups(int(self.num_j), int(self.num_i))
 
     def eligible_open_slots(
-        self, *, day_idx: int, signals_present: bool, slots_to_process: Sequence[int], rows_list: Sequence[list[dict]]
+        self, *, day_idx: int, signals_present: bool, slots_to_process: Sequence[int], rows_list: Sequence[SlotRows]
     ) -> set[int]:
         slots = sorted(int(slot_idx) for slot_idx in slots_to_process)
         if not slots:
@@ -142,10 +179,10 @@ class EmptyReentryController:
             self._idle_ready = all_empty_available and not signals_present
         return eligible
 
-    def _all_slots_empty_available(self, slots: Sequence[int], rows_list: Sequence[list[dict]]) -> bool:
+    def _all_slots_empty_available(self, slots: Sequence[int], rows_list: Sequence[SlotRows]) -> bool:
         if len(slots) != len(self._slot_groups):
             return False
-        return all(is_empty_value(rows_list[slot_idx][-1].get(COL_STOCK_CODE)) for slot_idx in slots)
+        return all(is_empty_value(rows_list[slot_idx].last(COL_STOCK_CODE)) for slot_idx in slots)
 
 
 def _order_slots_for_assignment(
@@ -163,18 +200,18 @@ def _order_slots_for_assignment(
 def _schedule_slot_for_revisit(
     *,
     slot_idx: int,
-    rows_list: list[list[dict]],
+    rows_list: list[SlotRows],
     trade_day_index: dict[np.datetime64, int],
     avail_by_day_idx: list[list[int]],
 ) -> None:
-    revisit_date_np = np.datetime64(pd.Timestamp(rows_list[slot_idx][-1]["trade_date"]), "ns")
+    revisit_date_np = np.datetime64(pd.Timestamp(rows_list[slot_idx].last(COL_TRADE_DATE)), "ns")
     revisit_idx = trade_day_index.get(revisit_date_np)
     if revisit_idx is not None:
         avail_by_day_idx[revisit_idx].append(slot_idx)
 
 
 def _prime_slot_schedule(
-    *, rows_list: list[list[dict]], trade_day_index: dict[np.datetime64, int], avail_by_day_idx: list[list[int]]
+    *, rows_list: list[SlotRows], trade_day_index: dict[np.datetime64, int], avail_by_day_idx: list[list[int]]
 ) -> None:
     for slot_idx in range(len(rows_list)):
         _schedule_slot_for_revisit(
@@ -194,7 +231,7 @@ def _prepare_day_slots_for_assignment(
     use_fill_all_reentry: bool,
     reentry_controller: EmptyReentryController,
     signals_present: bool,
-    rows_list: list[list[dict]],
+    rows_list: list[SlotRows],
 ) -> tuple[list[int], pd.Timestamp | None, set[int] | None]:
     slots_to_process = avail_by_day_idx[day_idx]
     if not slots_to_process:
@@ -218,16 +255,15 @@ def _finalize_slot_for_day(
     *,
     assigned: bool,
     next_date: pd.Timestamp | None,
-    rows: list[dict],
+    rows: SlotRows,
     slot_idx: int,
-    append_slot_placeholder,
-    rows_list: list[list[dict]],
+    rows_list: list[SlotRows],
     trade_day_index: dict[np.datetime64, int],
     avail_by_day_idx: list[list[int]],
     held_stock_code: str | None = None,
 ) -> None:
     if not assigned and next_date is not None:
-        append_slot_placeholder(rows, next_date=next_date, stock_code=held_stock_code)
+        rows.append_placeholder(next_date, held_stock_code)
     if next_date is not None:
         _schedule_slot_for_revisit(
             slot_idx=slot_idx, rows_list=rows_list, trade_day_index=trade_day_index, avail_by_day_idx=avail_by_day_idx
@@ -277,9 +313,9 @@ class AllocationInputs:
 
 @dataclass(slots=True)
 class AllocationState:
-    dfs_rows: dict[str, list[dict]]
+    dfs_rows: dict[str, SlotRows]
     keys: list[str]
-    rows_list: list[list[dict]]
+    rows_list: list[SlotRows]
     avail_by_day_idx: list[list[int]]
     reentry_controller: EmptyReentryController
     price_meta_cache: dict[str, dict[str, Any]]
@@ -357,7 +393,7 @@ class AllocationResultProjector:
     diagnostics: AllocationDiagnostics
 
     def build(self) -> AllocationBuildResult:
-        out = {name: pd.DataFrame(rows, columns=self.inputs.out_cols) for name, rows in self.state.dfs_rows.items()}
+        out = {name: rows.frame(self.inputs.out_cols) for name, rows in self.state.dfs_rows.items()}
         self._log_constraint_summary()
         if self.inputs.use_group_cap:
             self._log_group_cap_summary()

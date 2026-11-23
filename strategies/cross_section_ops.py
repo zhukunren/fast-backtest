@@ -70,6 +70,16 @@ def neutralize_groups(
     return output
 
 
+def _clip_group_quantiles(source: pd.Series, groups, lower: float, upper: float) -> pd.Series:
+    """Compute both linear bounds from one sample per group."""
+    lows = np.full(len(source), np.nan)
+    highs = np.full(len(source), np.nan)
+    for rows in groups:
+        low, high = source.iloc[rows].quantile([lower, upper]).to_numpy()
+        lows[rows], highs[rows] = low, high
+    return source.clip(lower=lows, upper=highs)
+
+
 def calculate_cross_section(
     spec: CrossSectionSpec, columns: Mapping[str, np.ndarray], row_space
 ) -> dict[str, np.ndarray]:
@@ -90,7 +100,10 @@ def calculate_cross_section(
         if spec.denominator == "population"
         else valid
     )
-    source = pd.to_numeric(pd.Series(columns[spec.source_col], copy=False), errors="coerce").where(valid)
+    values = columns[spec.source_col]
+    numeric = (
+        None if values.dtype == np.dtype(np.float64) else pd.to_numeric(pd.Series(values, copy=False), errors="coerce")
+    )
     if spec.method == "rank" and not spec.group_by:
         if hasattr(row_space, "rows_by_date"):
             indices, offsets = row_space.rows_by_date, row_space.date_offsets
@@ -100,24 +113,31 @@ def calculate_cross_section(
             indices = np.arange(panel.row_count, dtype=np.int64)
             offsets = group_offsets(panel.date_id_by_row)
         groups = (indices[start:stop] for start, stop in zip(offsets[:-1], offsets[1:], strict=True))
-        return _rank_groups(source.to_numpy(dtype=float, na_value=np.nan), population, groups, spec)
+        ranked_values = values if numeric is None else numeric.to_numpy(dtype=float, na_value=np.nan)
+        return _rank_groups(ranked_values, valid, population, groups, spec)
     keys = pd.DataFrame({"__date_id": panel.date_id_by_row, **{name: columns[name] for name in spec.group_by}})
     groupers = [keys["__date_id"], *[keys[name] for name in spec.group_by]]
-    grouped = source.groupby(groupers, sort=False, dropna=False)
-    count = grouped.transform("count") if spec.min_samples or spec.denominator == "population" else None
     if spec.method == "rank":
         groups = keys.groupby(["__date_id", *spec.group_by], sort=False, dropna=False).indices.values()
-        return _rank_groups(source.to_numpy(dtype=float, na_value=np.nan), population, groups, spec)
+        ranked_values = values if numeric is None else numeric.to_numpy(dtype=float, na_value=np.nan)
+        return _rank_groups(ranked_values, valid, population, groups, spec)
+    source = (pd.Series(values, copy=False) if numeric is None else numeric).where(valid)
+    grouped = source.groupby(groupers, sort=False, dropna=False)
+    count = grouped.transform("count") if spec.min_samples or spec.denominator == "population" else None
     if spec.method in {"winsorize", "winsorized_zscore", "zscore"}:
         if spec.method != "zscore":
-            low = grouped.transform(lambda group: group.quantile(spec.lower_quantile))
-            high = grouped.transform(lambda group: group.quantile(spec.upper_quantile))
-            source = source.clip(lower=low, upper=high)
+            source = _clip_group_quantiles(source, grouped.indices.values(), spec.lower_quantile, spec.upper_quantile)
             grouped = source.groupby(groupers, sort=False, dropna=False)
         if spec.method == "winsorize":
             transformed = source
         else:
-            std = grouped.transform(lambda group: group.std(ddof=spec.ddof))
+            if spec.method == "zscore" and not spec.group_by and source.dtype == np.dtype(np.float64):
+                # Keep Series.std's reduction order and broadcast its per-date
+                # scalars without concatenating one result Series per date.
+                by_date = grouped.agg(lambda group: group.std(ddof=spec.ddof))
+                std = pd.Series(by_date.reindex(panel.date_id_by_row).to_numpy(), index=source.index, copy=False)
+            else:
+                std = grouped.transform(lambda group: group.std(ddof=spec.ddof))
             transformed = ((source - grouped.transform("mean")) / std.where(std.ne(0))).replace(
                 [np.inf, -np.inf], np.nan
             )
@@ -170,10 +190,10 @@ def calculate_cross_section(
     return {spec.output_col: transformed.to_numpy(dtype=float, copy=False)}
 
 
-def _rank_groups(values, population, groups, spec):
+def _rank_groups(values, valid, population, groups, spec):
     result = {name: np.full(len(values), np.nan, dtype=float) for name in spec.output_names}
     for rows in groups:
-        valid_rows = rows[~np.isnan(values[rows])]
+        valid_rows = rows[valid[rows]]
         count = len(valid_rows)
         if count == 0 or (spec.min_samples is not None and count < spec.min_samples):
             continue

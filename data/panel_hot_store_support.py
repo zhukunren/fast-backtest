@@ -66,6 +66,10 @@ class PanelHotStoreError(RuntimeError):
     """Raised when a hot panel version cannot be built, mapped, or reclaimed."""
 
 
+class PanelHotViewLimit(PanelHotStoreError):
+    """A new hot-view request would exceed the number of retained shapes."""
+
+
 @dataclass(frozen=True, slots=True)
 class PanelHotSnapshot:
     root: Path
@@ -107,6 +111,7 @@ class PanelHotLease:
     _mapped: _MappedView
     _lease_path: Path
     _closed: bool = False
+    built_view: bool = False
 
     @property
     def panel(self) -> PricePanel:

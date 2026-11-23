@@ -222,6 +222,7 @@ class BacktestOrchestrator:
                 logger=self.logger,
                 run_id=self.ctx.run_id,
                 cancellation_check=self.ctx.check_cancelled,
+                stage_measure=self.timer.measure if self.timer.enabled else None,
             ),
         )
 

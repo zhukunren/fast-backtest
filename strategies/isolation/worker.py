@@ -36,11 +36,16 @@ def _install_author_api():
         "FeatureBatch",
         "SignalBatch",
         "PanelView",
+        "PANEL_SORTED_ATTR",
         "build_shared_panel_feature_graph",
         "compute_feature_batch",
         "compute_signal_batch",
         "resolve_declared_parameters",
         "finalize_signals",
+        "safe_divide",
+        "stock_pct_change",
+        "stock_rolling",
+        "stock_shift",
     ):
         setattr(api, name, getattr(public_api, name))
     for name in public_graph.__all__:
@@ -189,6 +194,7 @@ def main():
         if request is None:
             continue
         identity = request.get("id")
+        result = None
         try:
             if (
                 type(request.get("version")) is not int
@@ -219,6 +225,8 @@ def main():
         for frame in message_frames(response):
             sys.stdout.buffer.write(frame)
         sys.stdout.buffer.flush()
+        # The preceding feature arrays can be as large as the next request.
+        del request, result, response
     return 0
 
 

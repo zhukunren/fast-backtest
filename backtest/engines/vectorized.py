@@ -56,6 +56,7 @@ class VectorizedPreset:
             cfg=request.engine_spec.runtime_config,
             spec=strategy_spec,
             check_cancelled=request.services.check_cancelled,
+            stage_measure=request.services.stage_measure,
         )
         request.services.check_cancelled()
         diagnostics = dict(allocation.diagnostics or {})
@@ -90,6 +91,7 @@ class VectorizedPreset:
             risk_cfg=request.risk_policy,
             net_value_runtime=request.services.net_value_runtime,
             check_cancelled=request.services.check_cancelled,
+            stage_measure=request.services.stage_measure,
         )
         request.services.check_cancelled()
         if calculation.kind == "ledger":

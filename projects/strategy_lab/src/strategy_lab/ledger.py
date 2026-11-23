@@ -48,6 +48,7 @@ class RunLedger:
         selected_candidate_id: str | None = None,
         catalog_source: CandidateSource | None = None,
         selected_candidates=None,
+        feature_affinity: bool = False,
     ):
         catalog_source = catalog_source or open_candidates(Path(candidates).parent)
         if candidate_manifest is not None and candidate_manifest != catalog_source.manifest:
@@ -150,6 +151,11 @@ class RunLedger:
                     raise ValueError("execution ledger task set differs from the frozen candidates")
                 self.connection.execute("INSERT OR IGNORE INTO metadata VALUES ('task_set',?)", (canonical(task_set),))
                 self.connection.execute("INSERT OR IGNORE INTO metadata VALUES ('initialized','1')")
+                if feature_affinity:
+                    self.connection.execute("""
+                        CREATE INDEX IF NOT EXISTS pending_by_assembly
+                        ON tasks(json_extract(parameters_json,'$.assembly_id'), seq) WHERE state='pending'
+                    """)
         except BaseException:
             self.close()
             raise
@@ -174,43 +180,88 @@ class RunLedger:
         )
 
     def claim(self) -> dict | None:
+        return next(iter(self.claim_many((None,))), None)
+
+    def claim_many(self, affinities) -> list[dict]:
+        """Claim one task per idle worker, preferring its warm feature group."""
+        tasks = []
         with self.connection:
+            for affinity in affinities:
+                task = self._pending_task(affinity)
+                if task is None:
+                    break
+                self.connection.execute(
+                    "UPDATE tasks SET state='running',attempts=attempts+1 WHERE task_id=?", (task["task_id"],)
+                )
+                tasks.append(task)
+        self.counts["pending"] -= len(tasks)
+        self.counts["running"] += len(tasks)
+        return tasks
+
+    def _pending_task(self, affinity) -> dict | None:
+        row = None
+        if affinity is not None:
+            assembly_id, bindings = affinity
+            row = self.connection.execute(
+                """
+                SELECT * FROM (
+                    SELECT * FROM tasks
+                    WHERE state='pending' AND json_extract(parameters_json,'$.assembly_id')=?
+                    ORDER BY seq LIMIT 64
+                ) AS pending
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM json_each(?) AS required
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM json_each(pending.parameters_json,'$.values') AS bound
+                        WHERE bound.key=required.key AND bound.type=required.type AND bound.value IS required.value
+                    )
+                  )
+                ORDER BY seq LIMIT 1
+                """,
+                (assembly_id, canonical(bindings)),
+            ).fetchone()
+        matched = row is not None
+        if row is None:
             row = self.connection.execute(
                 "SELECT * FROM tasks WHERE state='pending' ORDER BY feature_group,seq LIMIT 1"
             ).fetchone()
-            if row is None:
-                return None
-            self.connection.execute(
-                "UPDATE tasks SET state='running',attempts=attempts+1 WHERE task_id=?", (row["task_id"],)
-            )
-        self.counts["pending"] -= 1
-        self.counts["running"] += 1
+        if row is None:
+            return None
         return {
             "task_id": row["task_id"],
             "candidate_id": row["candidate_id"],
             "parameters": json.loads(row["parameters_json"]),
             "feature_group": row["feature_group"],
+            "matched_feature_affinity": matched,
         }
 
     def complete(self, task: dict, result: dict) -> None:
-        if result.get("candidate_id") != task["candidate_id"]:
-            raise ValueError("result candidate identity differs")
-        state = "done" if result.get("status") in {"completed", "no_signal"} else "failed"
-        encoded = canonical(result)
+        self.complete_many(((task, result),))
+
+    def complete_many(self, results) -> None:
+        done = failed = 0
         with self.connection:
-            cursor = self.connection.execute(
-                "UPDATE tasks SET state=?,result_json=? WHERE task_id=? AND state='running'",
-                (state, encoded, task["task_id"]),
-            )
-            if cursor.rowcount != 1:
-                raise ValueError("task is not running or was already committed")
-            self.connection.execute(
-                "INSERT INTO task_attempts(task_id,attempt,result_json) "
-                "SELECT task_id,attempts,? FROM tasks WHERE task_id=?",
-                (encoded, task["task_id"]),
-            )
-        self.counts["running"] -= 1
-        self.counts[state] += 1
+            for task, result in results:
+                if result.get("candidate_id") != task["candidate_id"]:
+                    raise ValueError("result candidate identity differs")
+                success = result.get("status") in {"completed", "no_signal"}
+                encoded = canonical(result)
+                cursor = self.connection.execute(
+                    "UPDATE tasks SET state=?,result_json=? WHERE task_id=? AND state='running'",
+                    ("done" if success else "failed", encoded, task["task_id"]),
+                )
+                if cursor.rowcount != 1:
+                    raise ValueError("task is not running or was already committed")
+                self.connection.execute(
+                    "INSERT INTO task_attempts(task_id,attempt,result_json) "
+                    "SELECT task_id,attempts,? FROM tasks WHERE task_id=?",
+                    (encoded, task["task_id"]),
+                )
+                done += int(success)
+                failed += int(not success)
+        self.counts["running"] -= done + failed
+        self.counts["done"] += done
+        self.counts["failed"] += failed
 
     def retry_failed(self) -> None:
         with self.connection:

@@ -36,19 +36,19 @@ def allocate_target_weights(
     eligible = candidates[eligibility_col]
     if not pd.api.types.is_bool_dtype(eligible.dtype) or eligible.isna().any():
         raise ValueError("eligibility must be non-null boolean")
-    frame = candidates.loc[eligible].copy()
-    if not frame["stock_code"].map(lambda value: isinstance(value, str)).all():
+    selected_codes = candidates.loc[eligible, "stock_code"]
+    if not selected_codes.map(lambda value: isinstance(value, str)).all():
         raise ValueError("allocation stock codes must be strings")
-    codes = frame["stock_code"].str.strip().str.upper()
+    codes = selected_codes.str.strip().str.upper()
     if codes.duplicated().any() or codes.eq("").any():
         raise ValueError("allocation contains duplicate or empty stock codes")
     if method == "equal_weight":
-        scores = np.ones(len(frame), dtype=float)
+        scores = np.ones(len(codes), dtype=float)
     elif method in {"score_weight", "inverse_volatility"}:
         col = score_col if method == "score_weight" else volatility_col
         if col not in candidates:
             raise ValueError(f"allocation input column missing: {col}")
-        scores = np.array([finite_weight(value, name=col) for value in frame[col]], dtype=float)
+        scores = np.array([finite_weight(value, name=col) for value in candidates.loc[eligible, col]], dtype=float)
         if method == "inverse_volatility":
             if np.any(scores <= 0):
                 raise ValueError("volatility must be positive")

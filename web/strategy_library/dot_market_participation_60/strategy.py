@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pandas as pd
+
 from strategies.api import (
     BaseStrategy,
     FeatureBatch,
@@ -54,11 +55,11 @@ def _low(values: pd.Series, codes: pd.Series, window: int) -> pd.Series:
 
 
 def _release_features(df: pd.DataFrame) -> pd.DataFrame:
-    c, h, l, v = df["close"], df["high"], df["low"], df["volume"]
+    c, h, low, v = df["close"], df["high"], df["low"], df["volume"]
     codes = df["stock_code"]
     prior = _lag(c, codes)
     out = df.loc[:, ["trade_date", "stock_code"]].copy()
-    out["range10"] = (_high(h, codes, 10) - _low(l, codes, 10)) / _mean(c, codes, 10)
+    out["range10"] = (_high(h, codes, 10) - _low(low, codes, 10)) / _mean(c, codes, 10)
     out["prior_width"] = _lag(out["range10"], codes)
     out["prior_high"] = _lag(_high(h, codes, 10), codes)
     out["ma20"] = _mean(c, codes, 20)
@@ -97,26 +98,26 @@ def _release_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFra
 
 
 def _absorption_features(df: pd.DataFrame) -> pd.DataFrame:
-    c, h, l, v = df["close"], df["high"], df["low"], df["volume"]
+    c, h, low, v = df["close"], df["high"], df["low"], df["volume"]
     codes = df["stock_code"]
     prior = _lag(c, codes)
     out = df.loc[:, ["trade_date", "stock_code"]].copy()
     out["day_return"] = c / prior - 1
     out["return20"] = c / _lag(c, codes, 20) - 1
     out["volume_ratio"] = v / _lag(_mean(v, codes, 20), codes).replace(0, float("nan"))
-    out["close_location"] = (c - l) / (h - l).replace(0, float("nan"))
+    out["close_location"] = (c - low) / (h - low).replace(0, float("nan"))
     out["ma10"] = _mean(c, codes, 10)
     eligible = v > 0
     climax = (
         (out["day_return"] < -0.08)
         & (out["return20"] < -0.10)
         & (out["volume_ratio"] > 2)
-        & ((h - l) / prior > 0.10)
+        & ((h - low) / prior > 0.10)
         & (out["close_location"] > 0.25)
         & eligible
     )
     # Episode references are technical features, never account/fill/position state.
-    out["climax_low"] = l.where(climax).groupby(codes, sort=False).ffill()
+    out["climax_low"] = low.where(climax).groupby(codes, sort=False).ffill()
     out["climax_volume"] = v.where(climax).groupby(codes, sort=False).ffill()
     dates = pd.Series(sorted(df["trade_date"].unique()))
     market_ordinal = pd.Series(range(len(dates)), index=dates)
@@ -166,12 +167,12 @@ def _compute_panel_features(df: pd.DataFrame, params) -> pd.DataFrame:
 def _compute_panel_signals(df: pd.DataFrame, params) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
     out = df.copy(deep=False)
     release_buy, release_sell, release = _release_signals(df)
-    absorption_frame = df.copy()
+    absorption_frame = df.copy(deep=False)
     for column in df:
         if column.startswith("abs_"):
             absorption_frame[column[4:]] = df[column]
     absorption_buy, absorption_sell, absorption = _absorption_signals(absorption_frame)
-    pulse_frame = df.copy()
+    pulse_frame = df.copy(deep=False)
     for column in df:
         if column.startswith("pulse_"):
             pulse_frame[column[6:]] = df[column]
@@ -204,7 +205,7 @@ def _compute_panel_signals(df: pd.DataFrame, params) -> tuple[pd.Series, pd.Seri
 
 
 def _pulse_features(df, params):
-    c, o, h, l, v = df["close"], df["open"], df["high"], df["low"], df["volume"]
+    c, v = df["close"], df["volume"]
     codes = df["stock_code"]
     out = df.loc[:, ["trade_date", "stock_code"]].copy()
     day_return = c / _lag(c, codes) - 1
@@ -260,12 +261,12 @@ class Strategy(BaseStrategy):
     STRATEGY_SEMANTICS = STRATEGY_SEMANTICS
     STRATEGY_DESCRIPTION = STRATEGY_DESCRIPTION
 
-    def compute_features(self, panel):
+    def compute_features(self, panel: PanelView) -> FeatureBatch:
         return compute_feature_batch(
             panel, lambda df: _compute_panel_features(df, {"entry_variant": 0}), strategy_meta=STRATEGY_META
         )
 
-    def compute_signals(self, panel):
+    def compute_signals(self, panel: PanelView) -> SignalBatch:
         return compute_signal_batch(
             panel,
             lambda df: _compute_panel_signals(

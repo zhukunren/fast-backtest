@@ -69,7 +69,7 @@ STRATEGY_DESCRIPTION = {
 
 
 def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
-    out = df.copy()
+    out = df.copy(deep=False)
     stock_ids = pd.factorize(out["stock_code"])[0]
 
     close = out["close"].to_numpy(dtype=np.float64)
@@ -197,7 +197,7 @@ def _compute_panel_features(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def _compute_panel_signals(df: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    out = df.copy()
+    out = df.copy(deep=False)
 
     close = out["close"].to_numpy(dtype=np.float64)
     open_p = out["open"].to_numpy(dtype=np.float64)

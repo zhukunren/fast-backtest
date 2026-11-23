@@ -118,6 +118,10 @@ class TargetWeightContext:
     def market_slice(self) -> pd.DataFrame:
         return self._copy_frame(self._market_slice)
 
+    def _execution_eligible_codes(self) -> frozenset[str]:
+        frame = self._market_slice
+        return frozenset(frame.loc[frame["new_buy_eligible"], "stock_code"])
+
     @property
     def decision_date(self) -> pd.Timestamp:
         return self.trade_date

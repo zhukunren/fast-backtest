@@ -11,7 +11,7 @@ from threading import Lock
 
 import numpy as np
 
-from core.array_ops import group_offsets, rolling_by_offsets, shift_by_offsets
+from core.array_ops import group_offsets, rolling_by_offsets, rolling_parameters, safe_divide, shift_by_offsets
 from core.array_ops import stock_boundaries as _stock_boundaries
 from core.exceptions import DataValidationError
 from core.panel_contracts import FeatureBatch
@@ -175,15 +175,7 @@ def stock_rolling(
     ddof: int = 1,
 ) -> np.ndarray:
     numeric = _array(values)
-    window_int = int(window)
-    minimum = window_int if min_periods is None else int(min_periods)
-    if window_int <= 0 or minimum <= 0 or minimum > window_int:
-        raise ValueError("rolling window/min_periods are invalid")
-    mode_code = {"mean": 0, "std": 1, "sum": 2, "min": 3, "max": 4}.get(str(mode).casefold())
-    if mode_code is None:
-        raise ValueError(f"unsupported rolling mode: {mode!r}")
-    if type(ddof) is not int or ddof < 0:
-        raise ValueError("rolling ddof must be a nonnegative integer")
+    window_int, minimum, mode_code = rolling_parameters(window, min_periods, mode, ddof)
     if mode_code == 1 and ddof != 1:
         # Keep the exact Pandas accumulation for population/custom std. The
         # existing optional numerical kernel retains its sample-std ABI.
@@ -223,10 +215,7 @@ def stock_ema(values: object, stock_ids: np.ndarray, span: int, *, min_periods: 
 def stock_pct_change(values: object, stock_ids: np.ndarray, periods: int = 1) -> np.ndarray:
     current = _array(values)
     previous = stock_shift(current, stock_ids, periods)
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return (
-            np.divide(current, previous, out=np.full(len(current), np.nan, dtype=np.float64), where=previous != 0) - 1.0
-        )
+    return safe_divide(current, previous) - 1.0
 
 
 def stock_rsi(values: object, stock_ids: np.ndarray, window: int) -> np.ndarray:
@@ -242,12 +231,6 @@ def stock_rsi(values: object, stock_ids: np.ndarray, window: int) -> np.ndarray:
         )
         output = 100.0 - (100.0 / (1.0 + relative))
     return output
-
-
-def safe_divide(numerator: object, denominator: object) -> np.ndarray:
-    left, right = np.broadcast_arrays(_array(numerator), _array(denominator))
-    with np.errstate(divide="ignore", invalid="ignore"):
-        return np.divide(left, right, out=np.full(left.shape, np.nan, dtype=np.float64), where=right != 0)
 
 
 def finite_clip(values: object, lower: float | None = None, upper: float | None = None) -> np.ndarray:

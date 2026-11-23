@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 import numpy as np
 import pandas as pd
 
+from core.array_ops import reuse_rolling_windows
 from core.exceptions import StrategyError
 from core.panel_contracts import FeatureBatch, SignalBatch
 from core.panel_native import PanelView
@@ -339,6 +340,7 @@ class StrategyPlan:
             shared_plan=shared_plan,
         )
 
+    @reuse_rolling_windows()
     def execute_features(self, panel: PanelView) -> FeatureBatch:
         if self.execution_mode != "panel" or self.feature_stage is None:
             raise StrategyError(f"strategy plan owner={self.owner} does not provide panel features")
@@ -355,6 +357,7 @@ class StrategyPlan:
             )
         return result
 
+    @reuse_rolling_windows()
     def execute_signals(self, panel: PanelView) -> SignalBatch:
         if self.execution_mode != "panel" or self.signal_stage is None:
             raise StrategyError(f"strategy plan owner={self.owner} does not provide panel signals")

@@ -5,7 +5,7 @@ WORKDIR /opt/strategy
 # Build from the repository root. Explicit COPY lists keep host adapters,
 # execution engines, data readers and configuration outside the worker image.
 COPY strategies/isolation/__init__.py strategies/isolation/protocol.py strategies/isolation/public_api.py strategies/isolation/public_graph.py strategies/isolation/public_timing.py strategies/isolation/frame_codec.py strategies/isolation/target_context.py strategies/isolation/worker.py /opt/strategy/strategy_isolation/
-COPY core/__init__.py core/constants.py core/exceptions.py core/invariants.py core/panel_contracts.py core/signal_intent.py /opt/strategy/core/
+COPY core/__init__.py core/array_ops.py core/constants.py core/exceptions.py core/invariants.py core/panel_contracts.py core/signal_intent.py /opt/strategy/core/
 COPY strategies/__init__.py strategies/base.py strategies/frame_compute.py strategies/advanced.py strategies/cross_section_contract.py strategies/cross_section_policy.py /opt/strategy/strategies/
 COPY strategies/authoring/fields.py /opt/strategy/strategies/authoring/
 USER 65534:65534

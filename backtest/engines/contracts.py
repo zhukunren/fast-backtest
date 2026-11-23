@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol, TypeAlias, cast
@@ -441,10 +442,14 @@ class EngineServices:
     logger: Any = None
     run_id: str | None = None
     cancellation_check: Callable[[], None] | None = None
+    stage_measure: Callable[[str], AbstractContextManager[None]] | None = None
 
     def check_cancelled(self) -> None:
         if self.cancellation_check is not None:
             self.cancellation_check()
+
+    def measure(self, stage: str) -> AbstractContextManager[None]:
+        return nullcontext() if self.stage_measure is None else self.stage_measure(stage)
 
 
 @dataclass(frozen=True, slots=True)

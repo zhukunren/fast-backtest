@@ -116,18 +116,8 @@ class PanelContract:
             return False
         return True
 
-    def normalize_frame(
-        self,
-        df: pd.DataFrame,
-        *,
-        copy_frame: bool = True,
-        incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
-    ) -> pd.DataFrame:
-        if df.empty:
-            return df
-        # Readers pass newly materialized frames owned by this module and can
-        # opt out of a second full-column copy. Direct callers stay detached.
-        out = df.copy() if copy_frame else df
+    def normalize_keys(self, out: pd.DataFrame) -> bool:
+        """Normalize and validate stock/date keys in an owned projection."""
         if "stock_code" not in out.columns and "ts_code" in out.columns:
             out["stock_code"] = out["ts_code"]
         required = {"trade_date", "stock_code"}
@@ -172,7 +162,21 @@ class PanelContract:
                     .to_dict(orient="records")
                 )
                 raise DataValidationError(f"panel 行情存在重复主键 (stock_code, trade_date): {duplicates}")
+        return keys_are_sorted
 
+    def normalize_frame(
+        self,
+        df: pd.DataFrame,
+        *,
+        copy_frame: bool = True,
+        incomplete_ohlcv_policy: str = DEFAULT_INCOMPLETE_OHLCV_POLICY,
+    ) -> pd.DataFrame:
+        if df.empty:
+            return df
+        # Readers pass newly materialized frames owned by this module and can
+        # opt out of a second full-column copy. Direct callers stay detached.
+        out = df.copy() if copy_frame else df
+        keys_are_sorted = self.normalize_keys(out)
         if "volume" not in out.columns and "vol" in out.columns:
             out["volume"] = out["vol"]
         numeric_cols = [

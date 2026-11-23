@@ -110,6 +110,7 @@ class StrategyResult:
     timed_out: bool = False
     exit_code: Optional[int] = None
     checkpoint_path: Optional[Path] = None
+    timings_sec: dict[str, float] | None = None
 
 
 @dataclass(frozen=True)
@@ -134,6 +135,7 @@ class BatchCliOptions:
     worker_max_jobs: int = 256
     worker_memory_mb: int = 6144
     no_panel_reuse: bool = False
+    market_cache_dir: Path | None = None
 
 
 class _NullLogger:
@@ -203,8 +205,10 @@ class SummaryCsvWriter:
         self._handle.flush()
 
     def write_many(self, results: Iterable[StrategyResult]) -> None:
-        for result in results:
-            self.write(result)
+        if self._writer is None or self._handle is None:
+            raise RuntimeError("summary writer is not open")
+        self._writer.writerows(_result_to_summary_row(result) for result in results)
+        self._handle.flush()
 
     def __exit__(self, exc_type, exc, tb) -> None:
         if self._handle is not None:
@@ -217,6 +221,7 @@ def _result_to_summary_row(res: StrategyResult) -> dict[str, object]:
     row = _result_to_payload(res)
     row["duration_sec"] = round(res.duration, 6)
     row.pop("duration")
+    row.pop("timings_sec")
     for name in ("transaction_cost_enabled", "git_dirty", "timed_out"):
         value = row[name]
         row[name] = "" if value is None else int(bool(value))
@@ -261,6 +266,7 @@ def _result_from_payload(payload: object, *, module: str, fallback_output: Path)
         timed_out=bool(payload.get("timed_out", False)),
         exit_code=int(payload["exit_code"]) if payload.get("exit_code") is not None else None,
         checkpoint_path=Path(str(payload["checkpoint_path"])) if payload.get("checkpoint_path") else None,
+        timings_sec=payload.get("timings_sec"),
     )
 
 
@@ -671,6 +677,7 @@ def run_one(
         final_net_value: float | None = None,
         trade_count: int | None = None,
         win_rate: float | None = None,
+        timings_sec: dict[str, float] | None = None,
     ) -> StrategyResult:
         git_info = (meta.get("git") if isinstance(meta, dict) else None) or git_snapshot or {}
         git_commit = str(git_info.get("commit") or "") or None
@@ -691,6 +698,7 @@ def run_one(
             run_id=run_id,
             run_meta_path=run_meta_path,
             error=error,
+            timings_sec=timings_sec,
         )
 
     try:
@@ -775,6 +783,7 @@ def run_one(
             trade_count = int(metrics.actual_segment_trade_count) if metrics is not None else 0
             win_rate = metrics.actual_segment_win_rate if metrics is not None and trade_count > 0 else None
             status = "completed" if cum_return is not None else "no_signal"
+            timings_sec = getattr(result, "timings_sec", None)
             result_payload = {
                 "final_net_value": final_net_value,
                 "cum_return": cum_return,
@@ -802,6 +811,7 @@ def run_one(
                 final_net_value=final_net_value,
                 trade_count=trade_count,
                 win_rate=win_rate,
+                timings_sec=dict(timings_sec) if timings_sec else None,
             )
     finally:
         try:
@@ -1253,6 +1263,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--no-panel-reuse", action="store_true", help="诊断选项：每策略重新读取行情，保持相同金融语义。"
     )
+    parser.add_argument("--market-cache-dir", type=Path, help="跨独立批次复用版本化的只读行情视图。")
     keep_group.add_argument("--keep-artifacts", action="store_true", default=False, help="保留每个策略的中间产物目录。")
     keep_group.add_argument(
         "--no-keep-artifacts", action="store_true", default=False, help="强制清理每个策略的中间产物目录。"
@@ -1319,6 +1330,7 @@ def _parse_cli_options(argv: List[str]) -> BatchCliOptions:
         worker_max_jobs=ns.worker_max_jobs,
         worker_memory_mb=ns.worker_memory_mb,
         no_panel_reuse=ns.no_panel_reuse,
+        market_cache_dir=ns.market_cache_dir,
     )
 
 

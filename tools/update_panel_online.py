@@ -12,7 +12,7 @@ import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, CancelledError, ThreadPoolExecutor, wait
 from contextlib import ExitStack
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import numpy as np
@@ -135,6 +135,8 @@ class VendorRequests:
 
     def __call__(self, endpoint, **query):
         attempts = max(1, int(os.getenv("PANEL_TUSHARE_RETRY_ATTEMPTS", "3")))
+        trade_date = query.get("trade_date")
+        target = f"{endpoint} trade_date={trade_date}" if trade_date else endpoint
         for attempt in range(attempts):
             wait_for_request(0, self.cancelled)
             with self.lock:
@@ -152,11 +154,12 @@ class VendorRequests:
                 wait_for_request(0, self.cancelled)
                 message = redact_tushare_error(exc, token=self.token)
                 if (
-                    any(text in message for text in ("没有接口", "权限", "token不对", "无效token"))
+                    "API 2002:" in message
+                    or any(text in message for text in ("没有接口", "权限", "token不对", "无效token"))
                     or attempt + 1 == attempts
                 ):
-                    raise DataSourceError(f"{endpoint}: {message}") from None
-                print(f"[PANEL_RETRY] {endpoint} {attempt + 1}/{attempts}: {message}", flush=True)
+                    raise DataSourceError(f"{target}: {message}") from None
+                print(f"[PANEL_RETRY] {target} {attempt + 1}/{attempts}: {message}", flush=True)
                 if "频率超限" in message or "每分钟" in message:
                     with self.lock:
                         self.endpoint_next[endpoint] = max(
@@ -238,11 +241,10 @@ def collect_name_history(fetch, catalog, cache_path, *, mode, quiet, refresh=Fal
     codes = set(catalog["stock_code"].astype(str))
     old = pd.read_parquet(cache_path) if mode != "full" and cache_path.is_file() else None
     if old is not None and mode != "repair":
-        cutoff = (pd.Timestamp.now().normalize() - pd.Timedelta(days=7)).strftime("%Y%m%d")
+        today = datetime.now().date()
+        cutoff = (today - timedelta(days=7)).strftime("%Y%m%d")
         try:
-            recent, _ = fetch(
-                "namechange", {"start_date": cutoff, "end_date": datetime.now().strftime("%Y%m%d")}, force=True
-            )
+            recent, _ = fetch("namechange", {"start_date": cutoff, "end_date": today.strftime("%Y%m%d")}, force=True)
             codes = (codes - set(old["stock_code"].astype(str))) | set(recent["ts_code"].astype(str))
         except (DataSourceError, DataValidationError):
             refresh = True

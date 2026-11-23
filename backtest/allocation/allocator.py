@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import sys
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from functools import partial
 from typing import Any, Dict, Literal, Optional
 
@@ -27,6 +28,7 @@ from .state import (
     AllocationState,
     EmptyReentryController,
     SelectionRecordState,
+    SlotRows,
     _prime_slot_schedule,
     build_trade_day_runtime,
     filter_selection_rows,
@@ -158,9 +160,9 @@ def _build_price_meta(
 
 
 def _build_allocation_slots(
-    *, trade_days: list[pd.Timestamp], num_j: int, num_i: int, fill_all_init: bool
-) -> tuple[Dict[str, list[dict]], list[str], list[list[dict]]]:
-    dfs_rows: Dict[str, list[dict]] = {}
+    *, trade_days: list[pd.Timestamp], num_j: int, num_i: int, fill_all_init: bool, out_cols: tuple[str, ...]
+) -> tuple[dict[str, SlotRows], list[str], list[SlotRows]]:
+    dfs_rows: dict[str, SlotRows] = {}
     keys: list[str] = []
 
     for j in range(1, num_j + 1):
@@ -168,18 +170,7 @@ def _build_allocation_slots(
         for i in range(1, num_i + 1):
             key = f"df_{j}_{i}"
             keys.append(key)
-            dfs_rows[key] = [
-                {
-                    COL_TRADE_DATE: d,
-                    COL_STOCK_CODE: None,
-                    "open": np.nan,
-                    "close": np.nan,
-                    "high": np.nan,
-                    "low": np.nan,
-                    SIGNAL_COL_DIRECTION: None,
-                }
-                for d in init_dates
-            ]
+            dfs_rows[key] = SlotRows.initialize(init_dates, out_cols)
 
     return dfs_rows, keys, [dfs_rows[key] for key in keys]
 
@@ -320,25 +311,35 @@ def _prepare_allocation_inputs(
     )
 
 
-def _get_cached_price_meta(inputs: AllocationInputs, cache: dict[str, dict[str, Any]], code: str) -> dict[str, Any]:
+def _get_cached_price_meta(
+    inputs: AllocationInputs,
+    cache: dict[str, dict[str, Any]],
+    code: str,
+    *,
+    stage_measure: Callable[[str], AbstractContextManager[None]] | None = None,
+) -> dict[str, Any]:
     meta = cache.get(code)
     if meta is None:
-        meta = _build_price_meta(
-            code,
-            quote_store=inputs.quote_store,
-            selection=inputs.selection,
-            full_window_end_np=inputs.full_window_end_np,
-        )
+        with nullcontext() if stage_measure is None else stage_measure("engine_quote_prepare"):
+            meta = _build_price_meta(
+                code,
+                quote_store=inputs.quote_store,
+                selection=inputs.selection,
+                full_window_end_np=inputs.full_window_end_np,
+            )
         cache[code] = meta
     return meta
 
 
-def _initialize_allocation_state(inputs: AllocationInputs) -> tuple[AllocationState, AllocationDiagnostics]:
+def _initialize_allocation_state(
+    inputs: AllocationInputs, *, stage_measure: Callable[[str], AbstractContextManager[None]] | None = None
+) -> tuple[AllocationState, AllocationDiagnostics]:
     dfs_rows, keys, rows_list = _build_allocation_slots(
         trade_days=inputs.trade_days,
         num_j=inputs.num_j,
         num_i=inputs.num_i,
         fill_all_init=inputs.empty_reentry_mode == "fill_all",
+        out_cols=inputs.out_cols,
     )
     price_meta_cache: dict[str, dict[str, Any]] = {}
     hard_constraint = HardRuleConstraint(buy_timing=inputs.buy_timing)
@@ -354,7 +355,7 @@ def _initialize_allocation_state(inputs: AllocationInputs) -> tuple[AllocationSt
             mode=inputs.empty_reentry_mode, num_j=inputs.num_j, num_i=inputs.num_i
         ),
         price_meta_cache=price_meta_cache,
-        get_price_meta=partial(_get_cached_price_meta, inputs, price_meta_cache),
+        get_price_meta=partial(_get_cached_price_meta, inputs, price_meta_cache, stage_measure=stage_measure),
         resolve_segment_end=partial(
             _resolve_segment_end,
             buy_timing=inputs.buy_timing,
@@ -414,20 +415,25 @@ def build_trade_segments(
     cfg=None,
     spec=None,
     check_cancelled: Callable[[], None] | None = None,
+    stage_measure: Callable[[str], AbstractContextManager[None]] | None = None,
 ) -> AllocationBuildResult:
     if check_cancelled is not None:
         check_cancelled()
-    inputs = _prepare_allocation_inputs(
-        selection=selection,
-        quote_store=quote_store,
-        trade_days=trade_days,
-        execution_policy=execution_policy,
-        cfg=cfg,
-        spec=spec,
-    )
-    state, diagnostics = _initialize_allocation_state(inputs)
-    _process_trade_days(inputs, state, diagnostics, check_cancelled=check_cancelled)
-    return AllocationResultProjector(inputs, state, diagnostics).build()
+    measure = nullcontext if stage_measure is None else stage_measure
+    with measure("engine_allocation_prepare"):
+        inputs = _prepare_allocation_inputs(
+            selection=selection,
+            quote_store=quote_store,
+            trade_days=trade_days,
+            execution_policy=execution_policy,
+            cfg=cfg,
+            spec=spec,
+        )
+        state, diagnostics = _initialize_allocation_state(inputs, stage_measure=stage_measure)
+    with measure("engine_allocation_days"):
+        _process_trade_days(inputs, state, diagnostics, check_cancelled=check_cancelled)
+    with measure("engine_allocation_projection"):
+        return AllocationResultProjector(inputs, state, diagnostics).build()
 
 
 __all__ = ["build_trade_segments"]

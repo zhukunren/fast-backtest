@@ -35,6 +35,64 @@ def cross_section_frame() -> pd.DataFrame:
     return pd.concat(frames, ignore_index=True)
 
 
+@pytest.mark.parametrize("ddof", [0, 1, 2])
+def test_numeric_zscore_matches_original_transform_exactly(ddof):
+    frame = cross_section_frame().drop(index=[0, 5]).reset_index(drop=True)
+    frame.loc[[3, 6], "value"] = [np.nan, np.inf]
+    frame["included"] = frame.index % 4 != 0
+    panel = PricePanel.from_frame(frame)
+    spec = CrossSectionSpec.from_value(
+        {
+            "source_col": "value",
+            "output_col": "zscore",
+            "method": "zscore",
+            "ddof": ddof,
+            "min_samples": 3,
+            "sample": {"mask_col": "included"},
+        },
+        index=0,
+    )
+    values = panel.columns["value"]
+    series = pd.Series(values).where(np.isfinite(values) & panel.columns["included"])
+    grouped = series.groupby(panel.index.date_id_by_row, sort=False, dropna=False)
+    std = grouped.transform(lambda group: group.std(ddof=ddof))
+    expected = ((series - grouped.transform("mean")) / std.where(std.ne(0))).where(grouped.transform("count") >= 3)
+    store = ColumnStore(panel)
+    apply_cross_section(panel, store, [spec])
+    np.testing.assert_array_equal(store.column("zscore"), expected.to_numpy())
+
+
+@pytest.mark.parametrize("bounds", [(0.15, 0.72), (0.0, 1.0)])
+def test_group_winsorization_matches_separate_quantiles_exactly(bounds):
+    frame = cross_section_frame().drop(index=[0, 5]).reset_index(drop=True)
+    frame.loc[[3, 6, 7], "value"] = [np.nan, np.inf, -np.inf]
+    panel = PricePanel.from_frame(frame)
+    lower, upper = bounds
+    values = panel.columns["value"]
+    source = pd.Series(values).where(np.isfinite(values))
+    grouped = source.groupby([panel.index.date_id_by_row, panel.columns["sector"]], sort=False, dropna=False)
+    expected = source.clip(
+        lower=grouped.transform(lambda group: group.quantile(lower)),
+        upper=grouped.transform(lambda group: group.quantile(upper)),
+    )
+    store = ColumnStore(panel)
+    apply_cross_section(
+        panel,
+        store,
+        [
+            {
+                "source_col": "value",
+                "output_col": "clipped",
+                "method": "winsorize",
+                "group_by": ["sector"],
+                "lower_quantile": lower,
+                "upper_quantile": upper,
+            }
+        ],
+    )
+    np.testing.assert_array_equal(store.column("clipped"), expected.to_numpy())
+
+
 @pytest.mark.parametrize("weighted", [False, True])
 @pytest.mark.parametrize("intercept", [False, True])
 def test_declared_neutralize_matches_manual_fit_and_parallel_exact(weighted, intercept):

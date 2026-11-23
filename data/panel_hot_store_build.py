@@ -31,6 +31,7 @@ from .panel_hot_store_support import (
     PanelHotLease,
     PanelHotSnapshot,
     PanelHotStoreError,
+    PanelHotViewLimit,
     _array_manifest_entry,
     _as_storage_array,
     _json_bytes,
@@ -76,8 +77,12 @@ class PanelHotStoreBuildMixin:
         sidecar_identity: Any = None,
         panel_frame: pd.DataFrame | None = None,
         build: bool = True,
+        input_stamp: str | None = None,
+        max_disk_views: int | None = None,
     ) -> PanelHotLease:
         source_panel, _manifest_path, source_manifest, source = _source_identity(panel_path)
+        if input_stamp is not None:
+            source["stat_signature"] = {**source["stat_signature"], "batch_inputs": input_stamp}
         from data.panel_contract import PANEL_CONTRACT
 
         requested = adjustment_read_columns(
@@ -111,6 +116,12 @@ class PanelHotStoreBuildMixin:
             except PanelHotStoreError:
                 if not build:
                     raise
+        elif (
+            max_disk_views is not None
+            and len(sorted(self.views_root.glob(f"*/{HOT_CURRENT_NAME}"), key=lambda path: str(path).casefold()))
+            >= max_disk_views
+        ):
+            raise PanelHotViewLimit("batch market cache view limit reached")
 
         if not build:
             raise PanelHotStoreError(f"panel hot view is not available: {view_id}")
@@ -127,7 +138,9 @@ class PanelHotStoreBuildMixin:
             columns=requested,
             panel_frame=panel_frame,
         )
-        return self._lease(snapshot)
+        lease = self._lease(snapshot)
+        lease.built_view = True
+        return lease
 
     def build(self, *args: Any, **kwargs: Any) -> PanelHotSnapshot:
         """Build a view and release its temporary mapping before returning."""

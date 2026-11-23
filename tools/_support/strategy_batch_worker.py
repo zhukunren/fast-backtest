@@ -78,10 +78,14 @@ def main() -> int:
     expected_stamp = tuple(tuple(item) for item in setup["data_stamp"])
     input_files = tuple(Path(item[0]) for item in expected_stamp)
     try:
+        if "ready_path" in setup:
+            Path(setup["ready_path"]).touch()
         while raw := sys.stdin.buffer.readline():
             job = json.loads(raw)
             if job.get("shutdown"):
                 return 0
+            started = time.perf_counter()
+            market_before = inputs.stats() if inputs is not None else {}
             modules_before = set(sys.modules)
             try:
                 if market_input_stamp(input_files) != expected_stamp:
@@ -104,7 +108,16 @@ def main() -> int:
                 if market_input_stamp(input_files) != expected_stamp:
                     raise ValueError("batch market input changed during execution")
                 payload = batch._result_to_payload(result)
-                payload["worker"] = {"pid": os.getpid(), "market_inputs": inputs.stats() if inputs else {}}
+                market_after = inputs.stats() if inputs is not None else {}
+                payload["worker"] = {
+                    "pid": os.getpid(),
+                    "market_inputs": market_after,
+                    "market_view_task_delta": {
+                        key: value - market_before[key]
+                        for key, value in market_after.items()
+                        if key.startswith(("view_", "lease_hit_", "column_")) or key == "columns_loaded"
+                    },
+                }
             except Exception as exc:
                 payload = batch._result_to_payload(
                     batch.StrategyResult(
@@ -132,6 +145,7 @@ def main() -> int:
                 os.chdir(baseline_cwd)
                 _reap_children()
                 gc.collect()
+            payload["worker_duration_sec"] = time.perf_counter() - started
             batch._write_json_atomic(
                 destination, {"worker_id": setup["worker_id"], "task_id": job["id"], "result": payload}
             )

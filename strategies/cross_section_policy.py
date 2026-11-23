@@ -95,9 +95,11 @@ def cross_section_sample_mask(
             mask &= valid
     valid = np.ones(panel.row_count, dtype=bool)
     for name in columns:
-        values = pd.to_numeric(pd.Series(panel.column(name), copy=False), errors="coerce").to_numpy(
-            dtype=float, na_value=np.nan
-        )
+        values = np.asarray(panel.column(name))
+        if values.dtype != np.dtype(np.float64):
+            values = pd.to_numeric(pd.Series(values, copy=False), errors="coerce").to_numpy(
+                dtype=float, na_value=np.nan
+            )
         valid &= np.isfinite(values) if policy.finite_only else ~np.isnan(values)
     for name in categorical_columns:
         valid &= category_valid(panel.column(name))

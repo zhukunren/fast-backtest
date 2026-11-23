@@ -63,11 +63,12 @@ python -m web
 
 - [Strategy Lab 批量研究子项目](../projects/strategy_lab/README.md)：仓库内复用的生成、校验、
   中性起点、完整能力简报、执行覆盖、常驻批测、特征组复用与恢复；[批量作者合同](../projects/strategy_lab/AUTHORING.md)
-  和 [Codex 任务提示](../projects/strategy_lab/docs/codex_task_template.md) 是批量任务入口。
+  和 [Codex 任务提示](../projects/strategy_lab/docs/codex_task_template.md) 是批量任务入口，
+  包含[多阶段策略的设计与代表候选验证](../projects/strategy_lab/docs/codex_task_template.md#多阶段策略任务)。
   [批量账户有效性与回执](../projects/strategy_lab/docs/candidate_execution.md)
   说明交易日前缀检查、任务范围校验、排名与筛选准入，以及可调整的续跑资源。
   [前缀索引和阶段计时](../projects/strategy_lab/docs/native_cache.md#前缀因果性检查)
-  记录只读索引复用、预算及同候选性能对照。
+  记录只读索引复用、预算及同候选性能对照，另见[批次计时和行情复用](../projects/strategy_lab/docs/native_cache.md#批次计时和行情复用)。
   审查修复后的绑定协议包括实际策略 preflight、本地参考输入冻结、worker 版本核对及 schema 2 候选摘要。
   [结构策略生成](../projects/strategy_lab/docs/composition.md) 支持按去重逻辑结构计数的类型化表达式组合、
   同源节点复用、单候选 replay，以及结构/信号/净值/成交输出分别统计。
@@ -110,7 +111,7 @@ python -m web
 - [验证索引](validation/README.md)（`docs/validation/README.md`）：数据、策略、性能预算与长窗口协议。
 - [验证合同](validation/pydantic.md)：因果性、行序、OHLCV、账户、发布与正式证据边界。
 - [验证指南](guides/VERIFICATION_GUIDE.md)与[测试指南](TESTING.md)：规划与执行边界、真实测试入口、Windows 环境与结果判读。
-- [并行化指南](parallelization.md)：大批量独立策略的自动批次目录、常驻 worker、行情映射、增量账本、恢复与内存预算，以及真实性能验收。
+- [并行化指南](parallelization.md)：独立策略批跑、按列共享行情、按历史耗时调度、增量账本、恢复与内存预算，以及真实性能验收。
 - [配置参考](configuration/README.md)与[数据接入](full/data_onboarding.md)：配置优先级、统一行情、更新与恢复。
 - [存储治理](STORAGE_GOVERNANCE.md)：output 清理、证据保留和工作树维护。
 

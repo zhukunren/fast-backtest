@@ -275,6 +275,25 @@ def capability_report(program, cfg, *, execution=None) -> dict:
     }
 
 
+def _feature_affinity(descriptor, payload):
+    """Suggest a warm worker using only the dependencies of a compiled pure feature graph."""
+    shared = descriptor.plan.shared_plan
+    nodes = getattr(shared.feature_plan, "nodes", ())
+    if not nodes or any(not node.pure or not node.deterministic for node in nodes):
+        return None
+    names = {name for inputs in shared.parameter_dependencies.values() for name in inputs}
+    values = payload["values"]
+    if not names <= values.keys():
+        return None
+    # Some explicit graphs bind already resolved values under their declared
+    # parameter names rather than using ParamRef. This is still only a hint.
+    for node in nodes:
+        for name, value in node.params.items():
+            if name in values and type(value) is type(values[name]) and value == values[name]:
+                names.add(name)
+    return payload["assembly_id"], {name: values[name] for name in sorted(names, key=str.casefold)}
+
+
 class EngineSession:
     """One serial resident owner; each execution creates a fresh framework context."""
 
@@ -288,6 +307,7 @@ class EngineSession:
         raw_cache_bytes: int,
         use_raw_cache=True,
         export_observations=False,
+        market_root: Path | None = None,
     ):
         from backtest.engines.contracts import resolve_execution
         from data.batch_panel_inputs import BatchPanelInputs
@@ -316,7 +336,7 @@ class EngineSession:
         self.prefix_indexes = PrefixIndexCache()
         self.raw = (
             BatchPanelInputs(
-                root / "market_inputs",
+                root / "market_inputs" if market_root is None else market_root,
                 cfg=cfg,
                 max_bytes=max(1, raw_cache_bytes),
                 before_retention_change=self.prefix_indexes.clear,
@@ -471,6 +491,13 @@ class EngineSession:
                     "annotation_map_sec",
                     "annotation_size_sec",
                     "annotation_panel_sec",
+                    "view_builds",
+                    "view_opens",
+                    "view_lock_wait_sec",
+                    "view_build_sec",
+                    "view_open_sec",
+                    "lease_hit_sec",
+                    "view_fallback_sec",
                 }
             }
         if self.node_backend is not None:
@@ -492,6 +519,8 @@ class EngineSession:
                 "kind": "pure_source_graph" if graph_enabled else "opaque_hook_uncached",
                 "node_lifecycle_totals": node_after,
             }
+        if self.node_backend is not None:
+            summary["feature_affinity"] = _feature_affinity(descriptor, parameters)
         json_value(summary)  # Do not publish non-finite summary values as successful evidence.
         if self.export_observations:
             from .observations import save_observations

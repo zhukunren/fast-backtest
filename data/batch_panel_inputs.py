@@ -11,13 +11,15 @@ import time
 from collections import OrderedDict
 from collections.abc import Callable
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
 
+import numpy as np
 import pandas as pd
 
 from core.caching.price_frame import normalize_price_cache_code
+from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.exceptions import DataValidationError
 from core.output_lock import output_run_lock
 from core.panel_native import PricePanel
@@ -25,8 +27,8 @@ from core.research_identity import stable_hash
 from data.catalog_paths import resolve_stock_basic_path, resolve_trade_calendar_path
 from data.market_panel import _resolve_panel_path
 from data.panel_contract import PANEL_CONTRACT
-from data.panel_hot_store import PanelHotStore, PanelHotStoreError
-from data.panel_hot_store_support import _panel_to_frame
+from data.panel_hot_store import PanelHotLease, PanelHotStore, read_aligned_hot_columns
+from data.panel_hot_store_support import PanelHotViewLimit, _normalise_pit_identity, _panel_to_frame
 from data.price_adjustment import adjustment_read_columns, price_adjustment_mode
 
 
@@ -58,6 +60,23 @@ def market_input_stamp(paths: tuple[Path, ...]) -> tuple[tuple[str, int, int, in
         raise DataValidationError(f"batch market input is unavailable: {exc}") from exc
 
 
+def resolve_batch_market_root(default: Path, shared: Path | None, *protected_roots: Path) -> Path:
+    if shared is None:
+        return default
+    root = Path(shared).expanduser().resolve()
+    if any(root.is_relative_to(path) or path.is_relative_to(root) for path in protected_roots):
+        raise ValueError("shared market cache must be separate from batch inputs and results")
+    return root
+
+
+@dataclass(slots=True)
+class _RetainedWindow:
+    lease: PanelHotLease
+    size: int
+    projection: PricePanel
+    extra_columns: dict[str, np.ndarray] = field(default_factory=dict)
+
+
 class BatchPanelInputs:
     """Run-scoped borrowed market arrays with a bounded set of retained leases."""
 
@@ -78,12 +97,13 @@ class BatchPanelInputs:
         self._source_columns = (PANEL_CONTRACT.load_manifest(self.panel_path) or {}).get("columns", ())
         self.files = market_input_files(cfg)
         self.stamp = market_input_stamp(self.files)
+        self.input_stamp_hash = stable_hash(self.stamp)
         self.max_bytes = int(max_bytes)
         self.max_views = int(max_views)
         self.max_disk_views = int(max_disk_views)
         self._before_retention_change = before_retention_change
-        self._leases: OrderedDict[str, tuple[Any, int]] = OrderedDict()
-        self._temporary: list[Any] = []
+        self._leases: OrderedDict[str, _RetainedWindow] = OrderedDict()
+        self._temporary: list[PanelHotLease] = []
         self._active = False
         self._closed = False
         self._stock_basic = None
@@ -95,13 +115,23 @@ class BatchPanelInputs:
         self.annotation_hits = self.annotation_misses = self.annotation_admission_rejections = 0
         self.annotation_bytes = 0
         self.annotation_map_sec = self.annotation_size_sec = self.annotation_panel_sec = 0.0
+        self.view_timings = {
+            "view_lock_wait_sec": 0.0,
+            "view_build_sec": 0.0,
+            "view_open_sec": 0.0,
+            "lease_hit_sec": 0.0,
+            "view_fallback_sec": 0.0,
+            "column_read_sec": 0.0,
+        }
+        self.view_builds = self.view_opens = 0
+        self.column_reads = self.columns_loaded = 0
 
     def _retained_bytes(self) -> int:
-        return sum(size for _, size in self._leases.values())
+        return sum(window.size for window in self._leases.values())
 
     def retention_headroom(self, panel: PricePanel) -> int:
         """Budget available to indexes that borrow a retained row space."""
-        if not any(lease.panel.index is panel.index for lease, _ in self._leases.values()):
+        if not any(window.lease.panel.index is panel.index for window in self._leases.values()):
             return 0
         return max(0, self.max_bytes - self._retained_bytes())
 
@@ -127,11 +157,13 @@ class BatchPanelInputs:
             self._temporary.clear()
 
     def load(self, *, cfg, stock_codes, start_date, end_date, columns):
+        started = time.perf_counter()
         if not self._active:
             raise RuntimeError("borrowed batch panel inputs require an active run scope")
         self.check_inputs()
         if _resolve_panel_path(cfg.panel.path, cfg=cfg) != self.panel_path:
             raise DataValidationError("batch panel source differs from the pinned input bundle")
+        stock_codes = sorted(PANEL_CONTRACT.clean_stock_codes(stock_codes), key=str.casefold)
         requested = adjustment_read_columns(
             PANEL_CONTRACT.execution_read_columns(columns, cfg=cfg, available=self._source_columns), cfg=cfg
         )
@@ -155,71 +187,147 @@ class BatchPanelInputs:
             # Preserve arbitrary author-visible values/dtypes by using the
             # authoritative reader for those schemas instead of changing nulls.
             return self._read_uncached(cfg, stock_codes, start_date, end_date, requested)
+        base_columns = adjustment_read_columns(
+            PANEL_CONTRACT.execution_read_columns(None, cfg=cfg, available=self._source_columns), cfg=cfg
+        )
         key = stable_hash(
             {
-                "path": str(_resolve_panel_path(cfg.panel.path, cfg=cfg)),
-                "codes": PANEL_CONTRACT.clean_stock_codes(stock_codes),
+                "codes": stock_codes,
                 "start": start_date,
                 "end": end_date,
-                "columns": requested,
+                "base_columns": base_columns,
                 "incomplete_ohlcv_policy": cfg.panel.incomplete_ohlcv_policy,
                 "price_adjustment": price_adjustment_mode(cfg),
+                "pit": _normalise_pit_identity(None, cfg),
             }
         )
-        if key in self._leases:
+        window = self._leases.get(key)
+        if window is not None:
             self.hits += 1
             self._leases.move_to_end(key)
-            return self._leases[key][0].panel
+            self.view_timings["lease_hit_sec"] += time.perf_counter() - started
+        else:
+            window = self._open_window(key, cfg, stock_codes, start_date, end_date, base_columns)
+            if window is None:
+                return self._read_uncached(cfg, stock_codes, start_date, end_date, requested)
+        return self._project_window(key, window, cfg, stock_codes, start_date, end_date, requested)
+
+    def _open_window(self, key, cfg, stock_codes, start_date, end_date, columns):
         self.misses += 1
         # A shared output-root lock also protects the first conversion from
         # simultaneous publishers in different worker processes.
         lease = None
+        lock_started = time.perf_counter()
         with output_run_lock(self.store.root, purpose="batch_market_inputs"):
-            full = (
-                len(sorted(self.store.views_root.glob("*/current.json"), key=lambda p: str(p).casefold()))
-                >= self.max_disk_views
-            )
+            opened_at = time.perf_counter()
+            self.view_timings["view_lock_wait_sec"] += opened_at - lock_started
             try:
                 lease = self.store.open(
-                    _resolve_panel_path(cfg.panel.path, cfg=cfg),
+                    self.panel_path,
                     cfg=cfg,
                     stock_codes=stock_codes,
                     start_date=start_date,
                     end_date=end_date,
-                    columns=requested,
-                    build=not full,
+                    columns=columns,
                     window_key={"incomplete_ohlcv_policy": cfg.panel.incomplete_ohlcv_policy},
+                    input_stamp=self.input_stamp_hash,
+                    max_disk_views=self.max_disk_views,
                 )
-            except PanelHotStoreError as exc:
-                if not full or "panel hot view is not available:" not in str(exc):
+            except PanelHotViewLimit:
+                pass
+            if lease is not None and lease.built_view:
+                try:
+                    self.store.collect()
+                except BaseException:
+                    lease.close()
                     raise
         if lease is None:
-            return self._read_uncached(cfg, stock_codes, start_date, end_date, requested)
+            return None
+        elapsed = time.perf_counter() - opened_at
+        if lease.built_view:
+            self.view_builds += 1
+            self.view_timings["view_build_sec"] += elapsed
+        else:
+            self.view_opens += 1
+            self.view_timings["view_open_sec"] += elapsed
         try:
             self.check_inputs()
         except BaseException:
             lease.close()
             raise
         size = sum(int(item["file_size_bytes"]) for item in lease.snapshot.manifest["arrays"].values())
+        window = _RetainedWindow(lease, size, lease.panel)
         if size > self.max_bytes:
             self._temporary.append(lease)
-            return lease.panel
+            return window
         if self._before_retention_change is not None:
             self._before_retention_change()
         while self._leases and (len(self._leases) >= self.max_views or self._retained_bytes() + size > self.max_bytes):
-            _, (old, _) = self._leases.popitem(last=False)
-            self._annotations.pop(id(old.panel), None)
-            old.close()
-        self._leases[key] = (lease, size)
-        return lease.panel
+            _, old = self._leases.popitem(last=False)
+            self._annotations.pop(id(old.projection), None)
+            # An earlier load in this run may still be borrowing the mapping.
+            self._temporary.append(old.lease)
+        self._leases[key] = window
+        return window
+
+    def _project_window(self, key, window, cfg, stock_codes, start_date, end_date, requested):
+        base = window.lease.panel
+        ordered = (
+            "stock_code",
+            "trade_date",
+            *(name for name in requested if name not in ("stock_code", "trade_date")),
+        )
+        if tuple(window.projection.columns) == ordered:
+            return window.projection
+        available = {**base.columns, **window.extra_columns}
+        missing = [name for name in ordered if name not in available]
+        extra = {}
+        if missing:
+            started = time.perf_counter()
+            extra = read_aligned_hot_columns(
+                self.panel_path,
+                base,
+                cfg=cfg,
+                stock_codes=stock_codes,
+                start_date=start_date,
+                end_date=end_date,
+                columns=missing,
+            )
+            self.check_inputs()
+            self.view_timings["column_read_sec"] += time.perf_counter() - started
+            self.column_reads += 1
+            self.columns_loaded += len(extra)
+            available.update(extra)
+        universe = available.get(COL_UNIVERSE_ELIGIBLE)
+        if COL_UNIVERSE_ELIGIBLE in ordered and universe.dtype != np.dtype(bool):
+            raise DataValidationError("PIT universe eligibility must use non-null bool dtype")
+        projected = PricePanel(
+            index=base.index,
+            stock_code_by_row=base.stock_code_by_row,
+            columns=MappingProxyType({name: available[name] for name in ordered}),
+        )
+        extra_bytes = sum(array.nbytes for array in extra.values())
+        previous = self._annotations.get(id(window.projection))
+        released = previous[2] if previous is not None else 0
+        if self._leases.get(key) is window and self._retained_bytes() + extra_bytes - released <= self.max_bytes:
+            if self._before_retention_change is not None:
+                self._before_retention_change()
+            self._annotations.pop(id(window.projection), None)
+            window.size += extra_bytes - released
+            window.extra_columns.update(extra)
+            window.projection = projected
+        return projected
 
     def _read_uncached(self, cfg, stock_codes, start_date, end_date, columns):
         from data.market_panel import read_price_panel
 
         self.uncached_views += 1
-        return PricePanel.from_frame(
+        started = time.perf_counter()
+        panel = PricePanel.from_frame(
             read_price_panel(stock_codes, cfg=cfg, start_date=start_date, end_date=end_date, columns=columns)
         )
+        self.view_timings["view_fallback_sec"] += time.perf_counter() - started
+        return panel
 
     def stock_basic(self, *, cfg):
         self.check_inputs()
@@ -240,15 +348,16 @@ class BatchPanelInputs:
         self.annotation_misses += 1
         started = time.perf_counter()
         columns = dict(panel.columns)
-        codes = pd.Series(panel.stock_code_by_row)
+        codes = pd.Series(panel.index.stock_codes, dtype=object)
+        asset_ids = panel.index.stock_id_by_row
         if "stock_name" not in columns:
             catalog = self.stock_basic(cfg=cfg)
             if "stock_name" in catalog.columns:
                 names = catalog.assign(stock_code=catalog["stock_code"].map(normalize_price_cache_code))
                 lookup = names.drop_duplicates("stock_code").set_index("stock_code")["stock_name"]
-                columns["stock_name"] = codes.map(lookup).to_numpy()
+                columns["stock_name"] = codes.map(lookup).to_numpy()[asset_ids]
         if industry_map is not None and "industry" not in columns:
-            columns["industry"] = codes.map(industry_map).to_numpy()
+            columns["industry"] = codes.map(industry_map).to_numpy()[asset_ids]
         self.annotation_map_sec += time.perf_counter() - started
         started = time.perf_counter()
         annotation_bytes = sum(
@@ -265,14 +374,14 @@ class BatchPanelInputs:
         self.annotation_panel_sec += time.perf_counter() - started
         # Retain at most one annotation variant per retained raw view. Include
         # object payloads in admission rather than counting only pointer arrays.
-        for key, (lease, size) in self._leases.items():
-            if lease.panel is panel:
+        for window in self._leases.values():
+            if window.projection is panel:
                 previous_bytes = cached[2] if cached is not None else 0
                 retained_bytes = self._retained_bytes() - previous_bytes
                 if retained_bytes + annotation_bytes <= self.max_bytes:
                     if self._before_retention_change is not None:
                         self._before_retention_change()
-                    self._leases[key] = (lease, size - previous_bytes + annotation_bytes)
+                    window.size += annotation_bytes - previous_bytes
                     self._annotations[id(panel)] = (identity, result, annotation_bytes)
                 else:
                     self.annotation_admission_rejections += 1
@@ -299,6 +408,11 @@ class BatchPanelInputs:
             "annotation_map_sec": self.annotation_map_sec,
             "annotation_size_sec": self.annotation_size_sec,
             "annotation_panel_sec": self.annotation_panel_sec,
+            "view_builds": self.view_builds,
+            "view_opens": self.view_opens,
+            "column_reads": self.column_reads,
+            "columns_loaded": self.columns_loaded,
+            **self.view_timings,
         }
 
     def close(self) -> None:
@@ -306,8 +420,8 @@ class BatchPanelInputs:
             raise RuntimeError("cannot close batch panel inputs during a run")
         if self._before_retention_change is not None:
             self._before_retention_change()
-        for lease, _ in self._leases.values():
-            lease.close()
+        for window in self._leases.values():
+            window.lease.close()
         self._leases.clear()
         self._annotations.clear()
         self._stock_basic = None

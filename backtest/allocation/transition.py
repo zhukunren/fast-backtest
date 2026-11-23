@@ -14,6 +14,7 @@ from .state import (
     AllocationDiagnostics,
     AllocationInputs,
     AllocationState,
+    SlotRows,
     _finalize_slot_for_day,
     _prepare_day_slots_for_assignment,
 )
@@ -55,132 +56,36 @@ def _select_next_candidate_signal(
         return (None, False, sig_idx, deferred_idx, deferred_inc, strict_reject_inc)
 
 
-def _append_slot_placeholder(rows: list[dict], *, next_date: pd.Timestamp, stock_code: str | None = None) -> None:
-    rows.append(
-        {
-            COL_TRADE_DATE: next_date,
-            COL_STOCK_CODE: stock_code,
-            "open": np.nan,
-            "close": np.nan,
-            "high": np.nan,
-            "low": np.nan,
-            SIGNAL_COL_DIRECTION: None,
-            "volume": np.nan,
-        }
-    )
-
-
-def _append_segment_rows(
-    rows: list[dict],
-    meta: dict[str, Any],
-    start: int,
-    end: int,
-    *,
-    force_buy_at_start: bool = False,
-    defer_sell_to_end: bool = False,
-) -> None:
-    """Append cached price-meta positions ``start..end`` in their original order."""
-
-    dates = meta["dates"]
-    codes = meta["stock_codes"]
-    opens = meta["open"]
-    closes = meta["close"]
-    highs = meta["high"]
-    lows = meta["low"]
-    directions = meta["dir"]
-    volume_arr = meta["volume"]
-    previous_closes = meta.get("pre_close")
-    upper_limits, lower_limits = meta.get("up_limit"), meta.get("down_limit")
+def _segment_columns(
+    meta: dict[str, Any], start: int, stop: int, *, defer_sell_to_end: bool, replace_first: bool
+) -> dict[str, list[Any]]:
+    rows = slice(start, stop + 1)
+    direction = list(meta["dir"][rows])
+    direction[0] = DIRECTION_BUY
+    if defer_sell_to_end and (not replace_first or stop > start):
+        direction[:-1] = [None if value == DIRECTION_SELL else value for value in direction[:-1]]
+        direction[-1] = DIRECTION_SELL
+    columns: dict[str, list[Any]] = {
+        COL_TRADE_DATE: list(meta["dates"][rows]),
+        COL_STOCK_CODE: list(meta["stock_codes"][rows]),
+        SIGNAL_COL_DIRECTION: direction,
+    }
+    for name in ("open", "close", "high", "low"):
+        columns[name] = list(meta[name][rows])
+    volume = meta["volume"]
+    columns["volume"] = list(volume[rows]) if volume is not None else [np.nan] * len(direction)
+    for name in ("pre_close", "up_limit", "down_limit"):
+        values = meta.get(name)
+        columns[name] = list(values[rows]) if values is not None else [np.nan] * len(direction)
     stock_names = meta.get("stock_names")
-    append_row = rows.append
-    if volume_arr is None:
-        for pos in range(start, end + 1):
-            direction = directions[pos]
-            if force_buy_at_start and pos == start:
-                direction = DIRECTION_BUY
-            if defer_sell_to_end and pos != end and direction == DIRECTION_SELL:
-                direction = None
-            if defer_sell_to_end and pos == end:
-                direction = DIRECTION_SELL
-            append_row(
-                {
-                    COL_TRADE_DATE: dates[pos],
-                    COL_STOCK_CODE: codes[pos],
-                    "open": opens[pos],
-                    "close": closes[pos],
-                    "high": highs[pos],
-                    "low": lows[pos],
-                    SIGNAL_COL_DIRECTION: direction,
-                    "volume": np.nan,
-                    "pre_close": previous_closes[pos] if previous_closes is not None else np.nan,
-                    "up_limit": upper_limits[pos] if upper_limits is not None else np.nan,
-                    "down_limit": lower_limits[pos] if lower_limits is not None else np.nan,
-                    "stock_name": stock_names[pos] if stock_names is not None else "",
-                }
-            )
-        return
-    for pos in range(start, end + 1):
-        direction = directions[pos]
-        if force_buy_at_start and pos == start:
-            direction = DIRECTION_BUY
-        if defer_sell_to_end and pos != end and direction == DIRECTION_SELL:
-            direction = None
-        if defer_sell_to_end and pos == end:
-            direction = DIRECTION_SELL
-        append_row(
-            {
-                COL_TRADE_DATE: dates[pos],
-                COL_STOCK_CODE: codes[pos],
-                "open": opens[pos],
-                "close": closes[pos],
-                "high": highs[pos],
-                "low": lows[pos],
-                SIGNAL_COL_DIRECTION: direction,
-                "volume": volume_arr[pos],
-                "pre_close": previous_closes[pos] if previous_closes is not None else np.nan,
-                "up_limit": upper_limits[pos] if upper_limits is not None else np.nan,
-                "down_limit": lower_limits[pos] if lower_limits is not None else np.nan,
-                "stock_name": stock_names[pos] if stock_names is not None else "",
-            }
-        )
-
-
-def _write_assigned_segment(
-    *,
-    rows: list[dict],
-    last_row: dict,
-    meta: dict[str, Any],
-    idx: int,
-    seg_end: int,
-    row_is_empty: bool,
-    defer_sell_to_end: bool = False,
-) -> None:
-    if row_is_empty:
-        last_row[COL_STOCK_CODE] = meta["stock_codes"][idx]
-        last_row["open"] = meta["open"][idx]
-        last_row["close"] = meta["close"][idx]
-        last_row["high"] = meta["high"][idx]
-        last_row["low"] = meta["low"][idx]
-        last_row[SIGNAL_COL_DIRECTION] = DIRECTION_BUY
-        volume_arr = meta["volume"]
-        last_row["volume"] = volume_arr[idx] if volume_arr is not None else np.nan
-        previous_closes = meta.get("pre_close")
-        stock_names = meta.get("stock_names")
-        last_row["pre_close"] = previous_closes[idx] if previous_closes is not None else np.nan
-        for field in ("up_limit", "down_limit"):
-            values = meta.get(field)
-            last_row[field] = values[idx] if values is not None else np.nan
-        last_row["stock_name"] = stock_names[idx] if stock_names is not None else ""
-        if seg_end > idx:
-            _append_segment_rows(rows, meta, idx + 1, seg_end, defer_sell_to_end=defer_sell_to_end)
-        return
-    _append_segment_rows(rows, meta, idx, seg_end, force_buy_at_start=True, defer_sell_to_end=defer_sell_to_end)
+    columns["stock_name"] = list(stock_names[rows]) if stock_names is not None else [""] * len(direction)
+    return columns
 
 
 def apply_assigned_candidate(
     *,
-    rows: list[dict],
-    last_row: dict,
+    rows: SlotRows | list[dict],
+    last_row: dict | None = None,
     meta: dict[str, Any],
     idx: int,
     seg_end: int,
@@ -191,15 +96,18 @@ def apply_assigned_candidate(
     check_group,
     group_assign_count: dict[str, int],
 ) -> int:
-    _write_assigned_segment(
-        rows=rows,
-        last_row=last_row,
-        meta=meta,
-        idx=idx,
-        seg_end=seg_end,
-        defer_sell_to_end=defer_sell_to_end,
-        row_is_empty=row_is_empty,
-    )
+    segment = _segment_columns(meta, idx, seg_end, defer_sell_to_end=defer_sell_to_end, replace_first=row_is_empty)
+    if isinstance(rows, SlotRows):
+        rows.write_segment(segment, replace_first=row_is_empty)
+    else:
+        appended = (dict(zip(segment, row, strict=True)) for row in zip(*segment.values(), strict=True))
+        if row_is_empty:
+            first = next(appended)
+            first.pop(COL_TRADE_DATE)
+            if last_row is None:
+                raise ValueError("an assigned empty slot requires its last row")
+            last_row.update(first)
+        rows.extend(appended)
     if check_group is None:
         return 0
     group_assign_count[group_key] = group_assign_count.get(group_key, 0) + 1
@@ -281,8 +189,7 @@ class AllocationTransitionOwner:
         self,
         *,
         slot_idx: int,
-        rows: list[dict],
-        last_row: dict,
+        rows: SlotRows,
         row_is_empty: bool,
         date_np: np.datetime64,
         signals: tuple[tuple[str, str], ...],
@@ -331,7 +238,6 @@ class AllocationTransitionOwner:
                 diagnostics.warn_missing_price += 1
             diagnostics.group_cap_relax_assign += apply_assigned_candidate(
                 rows=rows,
-                last_row=last_row,
                 meta=meta,
                 idx=idx,
                 seg_end=seg_end,
@@ -358,29 +264,22 @@ class AllocationTransitionOwner:
         inputs = self.inputs
         state = self.state
         rows = state.rows_list[slot_idx]
-        last_row = rows[-1]
-        stock_code = last_row[COL_STOCK_CODE]
+        stock_code = rows.last(COL_STOCK_CODE)
         row_is_empty = stock_code is None or stock_code == ""
-        allow_reentry = not row_is_empty and last_row[SIGNAL_COL_DIRECTION] == DIRECTION_SELL
+        allow_reentry = not row_is_empty and rows.last(SIGNAL_COL_DIRECTION) == DIRECTION_SELL
         can_open_today = inputs.empty_reentry_mode == "fill_all" or (
             eligible_open_slots is not None and slot_idx in eligible_open_slots
         )
         assigned = False
         if slot_idx not in state.reserved_owners and can_open_today and (row_is_empty or allow_reentry):
             assigned = self._assign_next_candidate(
-                slot_idx=slot_idx,
-                rows=rows,
-                last_row=last_row,
-                row_is_empty=row_is_empty,
-                date_np=date_np,
-                signals=signals,
+                slot_idx=slot_idx, rows=rows, row_is_empty=row_is_empty, date_np=date_np, signals=signals
             )
         _finalize_slot_for_day(
             assigned=assigned,
             next_date=next_date,
             rows=rows,
             slot_idx=slot_idx,
-            append_slot_placeholder=_append_slot_placeholder,
             rows_list=state.rows_list,
             trade_day_index=inputs.trade_day_index,
             avail_by_day_idx=state.avail_by_day_idx,

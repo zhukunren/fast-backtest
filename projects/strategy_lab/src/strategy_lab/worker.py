@@ -83,6 +83,7 @@ def main() -> int:
                     raw_cache_bytes=setup["raw_cache_bytes"],
                     use_raw_cache=setup["use_raw_cache"],
                     export_observations=setup.get("export_observations", False),
+                    market_root=Path(setup["market_root"]) if setup.get("market_root") else None,
                 )
                 if digest(session.inputs_identity) != digest(setup["input_identity"]):
                     raise ValueError("worker market input identity differs from the frozen run")
@@ -131,6 +132,7 @@ def main() -> int:
                     {
                         "type": "result",
                         "task_id": task["task_id"],
+                        "feature_affinity": result.pop("feature_affinity", None),
                         "result": result,
                         "pid": os.getpid(),
                         "runtime_identity": runtime_id,

@@ -11,7 +11,7 @@ from strategies.api import BehavioralProbeInputs, FeatureBatch, SignalBatch, pro
 
 
 def validate_isolated_panel(descriptor, panel, compute_features):
-    frame = pd.DataFrame(dict(panel.columns))
+    frame = pd.DataFrame(dict(panel.columns), copy=False)
     if frame.empty:
         raise DataValidationError("isolated_financial_input_empty")
     first = frame.loc[frame["stock_code"] == frame["stock_code"].iloc[0]].copy()

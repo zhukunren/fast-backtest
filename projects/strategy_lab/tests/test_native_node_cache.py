@@ -256,6 +256,19 @@ def test_feature_groups_share_pure_features_without_merging_candidate_identity()
     assert p.feature_group(a) != p.feature_group(b)
 
 
+def test_native_scheduler_reads_bound_feature_dependencies():
+    from strategy_lab.engine import _feature_affinity
+
+    program = NativeModuleProgram(OPTIMIZED)
+    compiled = program.compile(program.module.DEFAULT_SELECTION, {})
+    payload = {"assembly_id": compiled["assembly_id"], "values": compiled["parameters"]}
+    assembly, dependencies = _feature_affinity(compiled["descriptor"], payload)
+    assert assembly == compiled["assembly_id"]
+    assert dependencies["return_period"] == compiled["parameters"]["return_period"]
+    opaque = NativeModuleProgram(ORIGINAL).compile(program.module.DEFAULT_SELECTION, {})
+    assert _feature_affinity(opaque["descriptor"], payload) is None
+
+
 def test_same_source_cross_section_cache_preserves_direction_sample_and_custom_transforms():
     p = NativeModuleProgram(PROJECT / "workloads/native_account_demo/module.py")
     panel = PricePanel.from_frame(probe_frame())

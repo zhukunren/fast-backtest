@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections import OrderedDict
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager
+from contextvars import ContextVar
 from threading import Lock
 
 import numpy as np
@@ -123,6 +126,45 @@ class _GroupedRollingIndexer(BaseIndexer):
         return self.starts, self.ends
 
 
+_ROLLING_INDEXERS: ContextVar[OrderedDict[tuple[bytes, int], _GroupedRollingIndexer] | None] = ContextVar(
+    "_ROLLING_INDEXERS", default=None
+)
+_ROLLING_INDEX_BUDGET = 16 * 1024**2
+
+
+@contextmanager
+def reuse_rolling_windows() -> Iterator[None]:
+    """Retain only reusable row bounds during one feature or signal execution."""
+    if _ROLLING_INDEXERS.get() is not None:
+        yield
+        return
+    token = _ROLLING_INDEXERS.set(OrderedDict())
+    try:
+        yield
+    finally:
+        _ROLLING_INDEXERS.reset(token)
+
+
+def _rolling_indexer(offsets: np.ndarray, window: int) -> _GroupedRollingIndexer:
+    offsets = np.asarray(offsets, dtype=np.int64)
+    cache = _ROLLING_INDEXERS.get()
+    size = offsets[-1] * 16 + offsets.nbytes
+    if cache is None or size > _ROLLING_INDEX_BUDGET:
+        return _GroupedRollingIndexer(offsets, window)
+    key = (offsets.tobytes(), window)
+    existing = cache.get(key)
+    if existing is not None:
+        cache.move_to_end(key)
+        return existing
+    used = sum(item.starts.nbytes + item.ends.nbytes + len(key_bytes) for (key_bytes, _), item in cache.items())
+    while cache and (len(cache) >= 8 or used + size > _ROLLING_INDEX_BUDGET):
+        (key_bytes, _), old = cache.popitem(last=False)
+        used -= old.starts.nbytes + old.ends.nbytes + len(key_bytes)
+    created = _GroupedRollingIndexer(offsets, window)
+    cache[key] = created
+    return created
+
+
 def rolling_by_offsets(
     values: np.ndarray, offsets: np.ndarray, window: int, min_periods: int, mode: int, *, ddof: int = 1
 ) -> np.ndarray:
@@ -135,12 +177,31 @@ def rolling_by_offsets(
         return np.empty(0, dtype=np.float64)
     numeric = np.asarray(values, dtype=np.float64)
     clean = np.where(np.isfinite(numeric), numeric, np.nan)
-    rolling = pd.Series(clean, copy=False).rolling(
-        _GroupedRollingIndexer(np.asarray(offsets, dtype=np.int64), window), min_periods=min_periods
-    )
+    rolling = pd.Series(clean, copy=False).rolling(_rolling_indexer(offsets, window), min_periods=min_periods)
     operations = {0: rolling.mean, 1: rolling.std, 2: rolling.sum, 3: rolling.min, 4: rolling.max}
     operation = operations[mode]
     return (operation(ddof=ddof) if mode == 1 else operation()).to_numpy(dtype=np.float64)
+
+
+def rolling_parameters(window, min_periods, mode, ddof):
+    window = int(window)
+    minimum = window if min_periods is None else int(min_periods)
+    if window <= 0 or minimum <= 0 or minimum > window:
+        raise ValueError("rolling window/min_periods are invalid")
+    mode_code = {"mean": 0, "std": 1, "sum": 2, "min": 3, "max": 4}.get(str(mode).casefold())
+    if mode_code is None:
+        raise ValueError(f"unsupported rolling mode: {mode!r}")
+    if type(ddof) is not int or ddof < 0:
+        raise ValueError("rolling ddof must be a nonnegative integer")
+    return window, minimum, mode_code
+
+
+def safe_divide(numerator: object, denominator: object) -> np.ndarray:
+    left, right = np.broadcast_arrays(
+        np.asarray(numerator, dtype=np.float64), np.asarray(denominator, dtype=np.float64)
+    )
+    with np.errstate(divide="ignore", invalid="ignore"):
+        return np.divide(left, right, out=np.full(left.shape, np.nan, dtype=np.float64), where=right != 0)
 
 
 def topological_order(dependencies: Mapping[str, set[str]]) -> tuple[str, ...]:

@@ -9,6 +9,8 @@ from typing import Any, Mapping
 
 import numpy as np
 
+from core.array_ops import reuse_rolling_windows
+
 from ..exceptions import ContractError, ExecutionError
 from ..features.graph import FeatureNodeSpec, node_to_dict, resolve_parameter_refs
 from ..stores import BaseColumnStore, BaseRef, FeatureRef, FeatureStore
@@ -41,6 +43,7 @@ class CompiledFeaturePlan:
     def partition_parallel_safe(self) -> bool:
         return any(parallel_eligible(node) for node in self.nodes)
 
+    @reuse_rolling_windows()
     def execute(
         self,
         base_store: BaseColumnStore,

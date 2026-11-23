@@ -8,16 +8,18 @@ import queue
 import sqlite3
 import sys
 import time
-from contextlib import closing
+from contextlib import closing, nullcontext
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+from strategy_lab.candidates import CandidateRecord
 from strategy_lab.cli import fixture, scaffold
 from strategy_lab.executor import Worker, run_batch
 from strategy_lab.generation import generate
 from strategy_lab.identity import digest, file_sha256, write_json
+from strategy_lab.ledger import RunLedger
 
 
 class SuccessfulWorker:
@@ -45,6 +47,48 @@ class SuccessfulWorker:
         pass
 
 
+def test_affinity_prefers_matching_feature_values_and_commits_ready_results_together(tmp_path):
+    class Catalog:
+        directory = tmp_path
+        binding = {"count": 4}
+
+        def snapshot(self):
+            return nullcontext()
+
+        def records(self, _connection, **_options):
+            for seq, (assembly, window, threshold) in enumerate(
+                (("a", 20, 1), ("a", 5, 3), ("a", 20, 2), ("b", 20, 1))
+            ):
+                payload = {"assembly_id": assembly, "values": {"window": window, "threshold": threshold}}
+                yield CandidateRecord(seq, str(seq), str(seq), payload, assembly)
+
+    with closing(
+        RunLedger(
+            tmp_path / "run",
+            identity={"data": "fixed"},
+            candidates=tmp_path / "candidates.sqlite",
+            expected_count=4,
+            catalog_source=Catalog(),
+            feature_affinity=True,
+        )
+    ) as ledger:
+        first = ledger.claim()
+        warm, fallback = ledger.claim_many((("a", {"window": 20}), ("missing", {"window": 20})))
+        assert [task["candidate_id"] for task in (first, warm, fallback)] == ["0", "2", "1"]
+        assert warm["matched_feature_affinity"] and not fallback["matched_feature_affinity"]
+
+        def completed(task):
+            return task, {"candidate_id": task["candidate_id"], "status": "completed"}
+
+        with pytest.raises(ValueError, match="identity differs"):
+            ledger.complete_many((completed(first), (warm, {"candidate_id": "wrong", "status": "completed"})))
+        assert ledger.counts["running"] == 3
+        assert ledger.connection.execute("SELECT COUNT(*) FROM task_attempts").fetchone()[0] == 0
+        ledger.complete_many(map(completed, (first, warm, fallback)))
+        assert ledger.counts["done"] == 3
+        assert ledger.claim()["candidate_id"] == "3"
+
+
 def test_exact_task_limit_completes_and_partial_limit_resumes(tmp_path, monkeypatch):
     from strategy_lab import executor
 
@@ -61,6 +105,9 @@ def test_exact_task_limit_completes_and_partial_limit_resumes(tmp_path, monkeypa
     monkeypatch.setattr(executor.psutil, "virtual_memory", lambda: SimpleNamespace(available=16 * 1024**3))
     first = run_batch(batch, profile, tmp_path / "run", max_tasks=2)
     assert first["status"] == "paused_limit" and first["counts"]["done"] == 2
+    assert first["batch_counters"]["workers_started"] == 1
+    assert first["batch_counters"]["result_transactions"] == 2
+    assert {"worker_ready", "first_dispatch_wait", "ledger_claim", "ledger_commit"} <= first["batch_timings_sec"].keys()
     second = run_batch(batch, profile, tmp_path / "run", workers=2, resume=True, max_tasks=1)
     assert second["status"] == "paused_limit" and second["counts"]["done"] == 3
     third = run_batch(batch, profile, tmp_path / "run", workers=1, resume=True, max_tasks=1)

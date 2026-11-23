@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from contextlib import AbstractContextManager, nullcontext
 from typing import Dict, Literal
 
 import pandas as pd
@@ -14,7 +15,7 @@ from ..risk_control import apply_risk_control
 from ..trade_calendar import normalize_trade_days_index
 from . import merge_processing as _processing
 from . import merge_risk_artifacts as _artifacts
-from .merge_helpers import align_to_trade_calendar as _align_to_trade_calendar
+from .merge_helpers import align_slot_curve as _align_slot_curve
 from .merge_helpers import build_cost_summary_df as _build_cost_summary_df
 from .merge_helpers import build_risk_events_df as _build_risk_events_df
 from .merge_helpers import build_risk_summary_df as _build_risk_summary_df
@@ -70,6 +71,7 @@ def merge_net_value_result_from_trading_dfs(
     risk_cfg=None,
     net_value_runtime=None,
     check_cancelled: Callable[[], None] | None = None,
+    stage_measure: Callable[[str], AbstractContextManager[None]] | None = None,
 ) -> NetValueMergeResult:
     if cfg is None or spec is None or execution_policy is None:
         raise DataValidationError("merge_net_value_result_from_trading_dfs 需要显式传入 cfg/spec/execution_policy。")
@@ -81,21 +83,23 @@ def merge_net_value_result_from_trading_dfs(
         raise DataValidationError("merge_net_value_result_from_trading_dfs 需要显式传入 trade_days。")
     trade_days_idx = normalize_trade_days_index(trade_days, name="trade_days")
 
-    processed, raw_processed, accounting_results = _processing.process_trading_frames(
-        trading_dfs,
-        quote_store=quote_store,
-        cfg=cfg,
-        spec=spec,
-        execution_policy=execution_policy,
-        risk_cfg=risk_cfg,
-        accounting_mode=accounting_mode,
-        net_value_runtime=net_value_runtime,
-        position_cash_builder=build_position_and_returns_cash_result,
-        position_close_builder=build_position_and_returns_close_result,
-        risk_controller=apply_risk_control,
-        check_cancelled=check_cancelled,
-        trade_days=trade_days_idx,
-    )
+    measure = nullcontext if stage_measure is None else stage_measure
+    with measure("engine_position_accounting"):
+        processed, raw_processed, accounting_results = _processing.process_trading_frames(
+            trading_dfs,
+            quote_store=quote_store,
+            cfg=cfg,
+            spec=spec,
+            execution_policy=execution_policy,
+            risk_cfg=risk_cfg,
+            accounting_mode=accounting_mode,
+            net_value_runtime=net_value_runtime,
+            position_cash_builder=build_position_and_returns_cash_result,
+            position_close_builder=build_position_and_returns_close_result,
+            risk_controller=apply_risk_control,
+            check_cancelled=check_cancelled,
+            trade_days=trade_days_idx,
+        )
     if not processed:
         raise DataValidationError("processed 为空，无法合并净值。")
     trade_segments_df = build_trade_segments_from_processed_dfs(raw_processed)
@@ -137,7 +141,7 @@ def merge_net_value_result_from_trading_dfs(
             if isinstance(risk_events_df, pd.DataFrame) and not risk_events_df.empty
             else ledger_risk_events_df
         )
-    merge_sources = {name: _align_to_trade_calendar(df, trade_days_idx) for name, df in processed.items()}
+    merge_sources = {name: _align_slot_curve(df, trade_days_idx) for name, df in processed.items()}
     cost_df = _build_cost_summary_df(accounting_results)
     if build_risk_accounting:
         cost_df = _artifacts.augment_cost_summary_with_risk(

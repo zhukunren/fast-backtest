@@ -8,12 +8,52 @@ from types import SimpleNamespace
 import pytest
 
 from core.exceptions import DataSourceError
+from data import tushare_client
 from data.tushare_client import (
+    create_tushare_client,
     create_tushare_client_from_factory,
     redact_tushare_error,
     require_tushare_token,
     resolve_required_tushare_token,
 )
+
+
+@pytest.mark.parametrize("items", [[], [["000001.SZ", "20261106"]]])
+def test_https_query_preserves_parameters_and_successful_items(monkeypatch, items) -> None:
+    def post(url, *, json, timeout, allow_redirects):
+        assert url == "https://api.tushare.pro"
+        assert json == {
+            "api_name": "daily",
+            "token": "test-token",
+            "params": {"trade_date": "20261106", "limit": 6000, "offset": 0},
+            "fields": "ts_code,trade_date",
+        }
+        assert timeout == 12.5
+        assert allow_redirects is False
+        return SimpleNamespace(
+            status_code=200, json=lambda: {"code": 0, "data": {"fields": ["ts_code", "trade_date"], "items": items}}
+        )
+
+    monkeypatch.setattr(tushare_client.requests, "post", post)
+    frame = create_tushare_client("test-token", timeout=12.5).daily(
+        trade_date="20261106", fields="ts_code,trade_date", limit=6000, offset=0
+    )
+    assert list(frame.columns) == ["ts_code", "trade_date"]
+    assert frame.values.tolist() == items
+
+
+@pytest.mark.parametrize("status", [307, 502])
+def test_http_error_is_not_an_empty_tushare_result(monkeypatch, status) -> None:
+    monkeypatch.setattr(tushare_client.requests, "post", lambda *a, **kw: SimpleNamespace(status_code=status))
+    with pytest.raises(DataSourceError, match=f"TuShare daily HTTP {status}"):
+        create_tushare_client("test-token").daily(trade_date="20261106")
+
+
+def test_tushare_error_preserves_api_code_and_redacts_token(monkeypatch) -> None:
+    response = SimpleNamespace(status_code=200, json=lambda: {"code": 2002, "msg": "permission denied: test-token"})
+    monkeypatch.setattr(tushare_client.requests, "post", lambda *a, **kw: response)
+    with pytest.raises(DataSourceError, match=r"API 2002: permission denied: <redacted>"):
+        create_tushare_client("test-token").daily(trade_date="20261106")
 
 
 def test_factory_uses_sdk_default_endpoint_without_mutating_client() -> None:

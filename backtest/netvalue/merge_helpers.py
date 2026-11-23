@@ -193,6 +193,12 @@ def align_to_trade_calendar(df: pd.DataFrame, days_idx: pd.DatetimeIndex) -> pd.
     return temp.reset_index()
 
 
+def align_slot_curve(df: pd.DataFrame, days_idx: pd.DatetimeIndex) -> pd.DataFrame:
+    """Align only the published curve inputs, leaving account details in their original frame."""
+    columns = [name for name in (COL_TRADE_DATE, "net_value", resolve_utilization_col(df)) if name in df.columns]
+    return align_to_trade_calendar(df.loc[:, columns], days_idx)
+
+
 def validate_processed_dates(processed: dict[str, pd.DataFrame], *, trade_days_idx: pd.DatetimeIndex) -> None:
     for name, df in processed.items():
         if df is None or df.empty or COL_TRADE_DATE not in df.columns:

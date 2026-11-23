@@ -10,8 +10,9 @@ import pandas as pd
 from backtest.broker.engine import SimpleBroker
 from backtest.decisions.contracts import TargetWeightProgramDecision
 from backtest.panel_native import PanelIndex
-from backtest.portfolio_quotes import account_trade_date, mark_account
+from backtest.portfolio_quotes import AccountMark, account_trade_date, mark_account
 from core.exceptions import DataValidationError
+from strategies.advanced import PortfolioConstructionSpec
 from strategies.portfolio import TargetWeightContext
 
 
@@ -24,6 +25,25 @@ def _date_rows(index: PanelIndex, day: pd.Timestamp) -> np.ndarray:
     return index.date_rows(date_id)
 
 
+def decision_market_columns(
+    program: TargetWeightProgramDecision, construction: PortfolioConstructionSpec | None = None
+) -> tuple[str, ...]:
+    available = set(program.price_panel.columns) | set(program.column_store.names)
+    generated = {"quote_available", "new_buy_eligible", "mark_price_stale"}
+    required = set(program.plan.mode_contract.get("input_fields", ()))
+    missing = sorted(required - available - generated, key=str.casefold)
+    if missing:
+        raise DataValidationError(f"TARGET_WEIGHT_INPUT_FIELDS are missing from the feature snapshot: {missing}")
+    if construction is not None and construction.allocation_method != "custom":
+        selected = {"stock_code", "trade_date", construction.eligibility_col}
+        if construction.allocation_method == "score_weight":
+            selected.add(construction.score_col)
+        if construction.allocation_method == "inverse_volatility":
+            selected.add(construction.volatility_col)
+        available &= selected
+    return tuple(sorted(available, key=str.casefold))
+
+
 def build_decision_context(
     program: TargetWeightProgramDecision,
     broker: SimpleBroker,
@@ -32,6 +52,8 @@ def build_decision_context(
     execution_date: pd.Timestamp | None,
     last_target_weights: Mapping[str, float],
     execution_feedback: tuple[Mapping[str, object], ...] = (),
+    market_columns: tuple[str, ...] | None = None,
+    close_mark: AccountMark | None = None,
 ) -> TargetWeightContext:
     """Build a detached close snapshot without copying or exposing full history."""
     timestamp = account_trade_date(day)
@@ -44,12 +66,7 @@ def build_decision_context(
         raise DataValidationError("execution_date must be the next official trading session")
     panel = program.price_panel
     store = program.column_store
-    columns = sorted(set(panel.columns) | set(store.names), key=str.casefold)
-    generated = {"quote_available", "new_buy_eligible", "mark_price_stale"}
-    required = set(program.plan.mode_contract.get("input_fields", ()))
-    missing = sorted(required - set(columns) - generated, key=str.casefold)
-    if missing:
-        raise DataValidationError(f"TARGET_WEIGHT_INPUT_FIELDS are missing from the feature snapshot: {missing}")
+    columns = decision_market_columns(program) if market_columns is None else market_columns
     rows = _date_rows(panel.index, timestamp)
     frame = pd.DataFrame({name: store.column(name)[rows] for name in columns})
     frame["quote_available"] = True
@@ -77,9 +94,12 @@ def build_decision_context(
             if frame.empty
             else pd.concat([frame, unavailable], ignore_index=True)
         )
-    mark = mark_account(broker, program.quote_store, timestamp, column="close")
+    mark = (
+        close_mark if close_mark is not None else mark_account(broker, program.quote_store, timestamp, column="close")
+    )
     frame["mark_price_stale"] = frame["stock_code"].isin(mark.stale_codes)
-    frame = frame.sort_values("stock_code", kind="stable").reset_index(drop=True)
+    if not frame["stock_code"].is_monotonic_increasing:
+        frame = frame.sort_values("stock_code", kind="stable").reset_index(drop=True)
     quantities = {code: int(broker.positions[code].qty) for code in held_codes}
     weights = (
         {code: quantities[code] * mark.prices[code] / mark.equity for code in held_codes} if mark.equity > 0 else {}
@@ -104,4 +124,4 @@ def build_decision_context(
     )
 
 
-__all__ = ["build_decision_context"]
+__all__ = ["build_decision_context", "decision_market_columns"]

@@ -75,7 +75,7 @@ def test_transition_owner_assigns_segment_and_schedules_revisit() -> None:
 
     owner.process_trade_day(0)
 
-    rows = state.rows_list[0]
+    rows = state.rows_list[0].frame(owner.inputs.out_cols).to_dict(orient="records")
     assert [pd.Timestamp(row["trade_date"]) for row in rows] == list(trade_days)
     assert [row["stock_code"] for row in rows] == ["AAA.SZ"] * 3
     assert [row["direction"] for row in rows] == ["buy", None, "sell"]
@@ -105,7 +105,7 @@ def test_transition_owner_rolls_forward_empty_slot_after_missing_price() -> None
     state.get_price_meta = missing_price
     owner.process_trade_day(0)
 
-    rows = state.rows_list[0]
+    rows = state.rows_list[0].frame(owner.inputs.out_cols).to_dict(orient="records")
     assert [pd.Timestamp(row["trade_date"]) for row in rows] == list(trade_days[:2])
     assert [row["stock_code"] for row in rows] == [None, None]
     assert state.avail_by_day_idx == [[], [0], []]

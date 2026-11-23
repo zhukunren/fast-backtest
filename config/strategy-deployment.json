@@ -167,6 +167,14 @@
     {
       "path": "web/strategy_library/ab_old_02_dual_repair_3x2_20261116/strategy.py",
       "sha256": "9e99eab9c36d72c9c9cac76516478458493647598cb1bf011c710cb92f2cca1a"
+    },
+    {
+      "path": "web/strategy_library/lab_impulse_support_reclaim_20261121/strategy.py",
+      "sha256": "5938c4373b741990e36e6d98b48391620ac142ffce82b904b22ff08f22c58d69"
+    },
+    {
+      "path": "web/strategy_library/lab_volume_breakout_gap_20261121/strategy.py",
+      "sha256": "3767841855ebce2cbe9da959a097ca668cee76c48f59a077e169e6774ea898cb"
     }
   ],
   "version": 1

@@ -31,18 +31,19 @@ class BrokerPreset:
         if strategy_spec is None:
             raise DataValidationError("broker requires strategy_spec")
         decision = request.decision
-        broker_result = run_broker_portfolio(
-            decision.selection,
-            decision.quote_store,
-            decision.trade_days,
-            logger=request.services.logger,
-            run_id=request.services.run_id,
-            cfg=request.engine_spec.runtime_config,
-            spec=strategy_spec,
-            execution_policy=request.execution_policy,
-            risk_cfg=request.risk_policy,
-            check_cancelled=request.services.check_cancelled,
-        )
+        with request.services.measure("engine_broker_account"):
+            broker_result = run_broker_portfolio(
+                decision.selection,
+                decision.quote_store,
+                decision.trade_days,
+                logger=request.services.logger,
+                run_id=request.services.run_id,
+                cfg=request.engine_spec.runtime_config,
+                spec=strategy_spec,
+                execution_policy=request.execution_policy,
+                risk_cfg=request.risk_policy,
+                check_cancelled=request.services.check_cancelled,
+            )
         snapshots = broker_result.daily_position_snapshots
         terminal = snapshots[-1] if snapshots else {"positions": []}
         positions = cast(list[dict[str, Any]], terminal["positions"])

@@ -161,7 +161,9 @@ worker 启动时核对父进程冻结的代码和依赖身份，任务前后检�
 变更触发 runtime_changed 并保留待办；每个结果同时记录 runtime_identity 和 runtime_guard_sec。
 后者包含在 worker_duration_sec 中，不能重复相加。
 
-- 同一 worker 只读复用原始行情，默认按特征组顺序取任务。
+- 同一 worker 只读复用原始行情。原生纯图优先调度与热 worker 的装配及已绑定特征参数匹配的待办。
+- 使用 `--market-cache-dir` 保留跨批次只读映射。批次阶段、在途任务与提交次数见
+  [批次计时和行情复用](docs/native_cache.md#批次计时和行情复用)。
 - build_features 的结果按实际输入内容、冻结上下文、源码和特征参数复用，
   有字节数和条目数上限；不同信号阈值可以复用相同特征。
 - 缓存进程内生效，worker 回收后重建；尚未实现跨 worker 的派生特征磁盘库。
