@@ -1592,6 +1592,12 @@ broker 的期末交易段使用实际账户快照中的证券、数量与估值�
 使用关闭交易约束的 fixture，不以缺失配置代表生产政策。
 
 
+### 交易评估统计回归
+
+`tests/test_dynamic_target_risk.py` 用实际成交复核两次往返的胜率，其中一笔在入场当日收盘触发清仓，次日开盘卖出。窗口首日的加权收益也须使用窗口前决策已经生效的仓位上限。
+
+`tests/test_assess_weighting.py` 和 `tests/test_assess_broker_mode.py` 覆盖现金槽位半仓下的回撤停仓、日内清仓、候补成交和缺少入场日记录的历史日报。`tests/test_application_assess_summary.py` 用不同交易笔数的两行摘要验证盈利笔数、平均收益和历史字段兼容。字段定义见[交易评估统计口径](../handbook.md#交易评估统计口径)。
+
 ### 交易日定时更新与失败回收
 
 `web/daily_refresh.py` 是 Linux 宿主机 supervisor，`web/daily_refresh_worker.py` 是其私有子进程边界，

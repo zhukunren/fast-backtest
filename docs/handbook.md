@@ -53,11 +53,19 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
 [当前架构](architecture/CURRENT_ARCHITECTURE.md#session-execution-contract)。
 
 - `curve` 生成组合净值。
-- `assess` 按 preset 选择信号交易段或实际账本评估。
+- `assess` 按引擎评估槽位交易段或实际账本，主表和 TopN 附加列的分母见[交易评估统计口径](#交易评估统计口径)。
 - `single` 处理单股信号与净值。
 
 合法组合及金融口径见[执行政策](architecture/CURRENT_ARCHITECTURE.md#execution-policies)，
 结果字段以 `backtest.result` 的类型合同为准。
+
+### 交易评估统计口径
+
+- `broker` 和 `target_weight` 的主表胜率按账本交易段逐笔计算。每段的实际盈亏决定胜负，包含有期末估值的未平仓交易段。日内成交后清仓的交易也计一笔。
+- `legacy`、`slot` 和 `slot_broker` 先分配槽位。主表统计入场风控权重大于 `1e-8` 的交易段，未加权笔数保留全部已生成的交易段。现金槽位的风控使用包含闲置现金的账户日收益和实际资金利用率。
+- 控仓加权平均收益使用入场时生效的仓位上限。关闭风控时每笔权重为 1。动态目标账户记录当日 `opening_risk_cap`，包括窗口首日已经生效的上限。只有收盘上限的日报按入场日之前最近一次收盘取值，缺少历史时使用初始权重 1。
+- 信号策略的“评估股票数”统计正式 TopN 入选股票。“交易股票数”统计形成交易段的不同股票，包含成交的候补。“按股票等权平均单笔收益率”先求各交易股票的平均单笔收益，再对这些股票求平均。
+- “TopN后交易段胜率”按正式入选信号独立计算，以有退出报价的交易段为分母，使用费前计划买卖价。CLI 汇总多行结果时使用总盈利笔数和总交易笔数，平均收益按各行交易笔数加权。
 
 ## 4. 策略契约
 
@@ -172,7 +180,7 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
   账户模型、计算任务和报告用途。引擎仅消费 `CalculationPolicy`；`RunSpec` 只含日期范围。
   supported modes、execution kinds 和 requires-strategy 从注册表政策派生，不保留重复声明。
 - `legacy/slot/slot_broker` 共享 vectorized preset；计算政策分别声明收盘收益、现金槽位和现金槽位账本。
-  三者的 `assess` 只计算信号交易段，保持原统计口径。`broker` 使用共享现金账户和实际成交；
+  三者的 `assess` 统计槽位分配后的信号交易段。`broker` 使用共享现金账户和实际成交；
   `fixed_rebalance` 消费配置目标权重 Decision；`target_weight` 消费策略程序生成的目标权重并使用共享
   broker 账本。后两种目标权重仍保留各自调仓/订单语义。
 - `slot/slot_broker` 的 `curve` 可启用 `portfolio.rebalance_on_reentry=1`（默认关闭）：所有槽位在当日

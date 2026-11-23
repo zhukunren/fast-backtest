@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 import pandas as pd
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -117,7 +118,7 @@ def test_assess_summary_applies_risk_position_weighting():
         }
     )
     risk_weighted_df = pd.DataFrame(
-        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "final_position_ratio": [1.0, 0.0]}
+        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "final_position_ratio": [0.0, 1.0]}
     )
     patches = [
         patch("backtest.evaluation.assess.build_assess_trades_from_processed_df", return_value=trades_df),
@@ -179,7 +180,8 @@ def test_assess_summary_handles_duplicate_trade_dates_from_segments():
         }
     )
 
-    out = build_assess_summary_from_segments(ctx, {"df_1_1": trading_df}, assess_stock_count=2, accounting_mode="close")
+    # The second traded symbol is a reserve. Only one symbol made the ranked TopN.
+    out = build_assess_summary_from_segments(ctx, {"df_1_1": trading_df}, assess_stock_count=1, accounting_mode="close")
 
     assert isinstance(out, pd.DataFrame)
     assert int(out.loc[0, "交易笔数"]) == 2
@@ -190,6 +192,8 @@ def test_assess_summary_handles_duplicate_trade_dates_from_segments():
     assert float(out.loc[0, "胜率"]) == 1.0
     assert abs(float(out.loc[0, "未加权平均每笔收益率"]) - 0.15) < 1e-12
     assert abs(float(out.loc[0, "按股票等权平均单笔收益率"]) - 0.15) < 1e-12
+    assert out.loc[0, "评估股票数"] == 1
+    assert out.loc[0, "交易股票数"] == 2
     assert abs(float(out.loc[0, "单笔平均收益率"]) - 0.15) < 1e-12
     assert abs(float(out.loc[0, "单笔平均收益率*交易笔数"]) - 0.30) < 1e-12
     assert abs(float(out.loc[0, "控仓加权交易权重"]) - 2.0) < 1e-12
@@ -239,3 +243,76 @@ def test_assess_summary_uses_processed_slot_trades_for_partial_sell_roundtrip():
     assert abs(float(out.loc[0, "未加权平均每笔收益率"]) - 0.5) < 1e-12
     assert abs(float(out.loc[0, "按股票等权平均单笔收益率"]) - 0.5) < 1e-12
     assert abs(float(out.loc[0, "单笔平均收益率"]) - 0.5) < 1e-12
+
+
+@pytest.mark.parametrize("engine", ["slot", "slot_broker"])
+def test_cash_assess_counts_a_profitable_intraday_round_trip(engine):
+    cfg = _make_slot_cfg()
+    cfg.portfolio.engine = engine
+    policy = _make_policy()
+    policy.allow_intraday = True
+    ctx = build_test_context(
+        cfg=cfg, spec=_make_spec(), execution_policy=policy, risk_cfg=SimpleNamespace(enabled=False)
+    )
+    trading = pd.DataFrame(
+        {
+            "trade_date": pd.bdate_range("2024-01-08", periods=3),
+            "stock_code": "AAA",
+            "open": [10.0, 10.0, 10.5],
+            "close": [10.0, 10.5, 10.5],
+            "high": [10.0, 10.5, 10.5],
+            "low": [10.0, 10.0, 10.5],
+            "volume": 1000.0,
+            "direction": ["buy", "sell", ""],
+        }
+    )
+
+    row = build_assess_summary_from_segments(ctx, {"slot": trading}, assess_stock_count=1, accounting_mode="cash").iloc[
+        0
+    ]
+    assert row["交易笔数"] == row["未加权交易笔数"] == 1
+    assert row["胜率"] == 1
+    assert row["单笔平均收益率"] == pytest.approx(0.05)
+
+
+def test_half_invested_cash_assess_uses_account_returns_for_the_next_entry():
+    cfg = _make_slot_cfg()
+    cfg.portfolio.initial_capital = 1_000_000
+    cfg.portfolio.max_gross_exposure = 0.5
+    cfg.trade_constraints.enable_volume_limit = False
+    risk = SimpleNamespace(
+        enabled=True,
+        enable_nv=False,
+        enable_dd=True,
+        warn_dd=-0.05,
+        danger_dd=-0.13,
+        lock_dd=-0.25,
+        nv_warn=0.9,
+        nv_danger=0.8,
+        nv_clear=0.5,
+        nv_ratios=(1, 0.5, 0, 0),
+        dd_ratios=(1, 0.5, 0, 0),
+    )
+    ctx = build_test_context(cfg=cfg, spec=_make_spec(), execution_policy=_make_policy(), risk_cfg=risk)
+    opens = [10, 10, 8.4, 8.4, 6.9, 10, 10, 10, 10.5]
+    closes = [10, 8.4, 8.4, 6.9, 6.9, 10, 10, 10.5, 10.5]
+    trading = pd.DataFrame(
+        {
+            "trade_date": pd.bdate_range("2024-01-08", periods=9),
+            "stock_code": ["AAA"] * 5 + ["BBB"] * 4,
+            "open": opens,
+            "close": closes,
+            "high": [max(o, c) for o, c in zip(opens, closes)],
+            "low": [min(o, c) for o, c in zip(opens, closes)],
+            "volume": 1_000_000,
+            "direction": ["buy", "", "", "", "sell", "buy", "", "sell", ""],
+        }
+    )
+
+    row = build_assess_summary_from_segments(ctx, {"slot": trading}, assess_stock_count=2, accounting_mode="cash").iloc[
+        0
+    ]
+    # Holding half in cash makes the first loss 15.5% of account equity. The 13% stop applies to the next buy.
+    assert row["未加权交易笔数"] == 2
+    assert row["交易笔数"] == row["收益率为负的交易笔数"] == 1
+    assert row["胜率"] == 0

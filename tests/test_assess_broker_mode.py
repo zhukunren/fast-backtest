@@ -82,7 +82,7 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
     fills_df = pd.DataFrame(
         {
             "order_id": ["order_1", "order_2", "order_3", "order_4"],
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]),
+            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-04"]),
             "stock_code": ["000001.SZ", "000001.SZ", "000002.SZ", "000002.SZ"],
             "side": ["buy", "sell", "buy", "sell"],
             "qty": [100, 100, 100, 100],
@@ -144,16 +144,16 @@ def test_assess_mode_supports_broker_and_outputs_weighted_unweighted_metrics():
 
     assert isinstance(out, pd.DataFrame)
     assert int(out.loc[0, "评估股票数"]) == 2
-    assert int(out.loc[0, "交易笔数"]) == 1
+    assert int(out.loc[0, "交易笔数"]) == 2
     assert int(out.loc[0, "未加权交易笔数"]) == 2
     assert int(out.loc[0, "收益率为正的交易笔数"]) == 1
-    assert int(out.loc[0, "收益率为负的交易笔数"]) == 0
+    assert int(out.loc[0, "收益率为负的交易笔数"]) == 1
     assert int(out.loc[0, "收益率为0的交易笔数"]) == 0
-    assert float(out.loc[0, "胜率"]) == 1.0
+    assert float(out.loc[0, "胜率"]) == 0.5
     assert abs(float(out.loc[0, "未加权平均每笔收益率"]) - 0.0) < 1e-12
     assert abs(float(out.loc[0, "按股票等权平均单笔收益率"]) - 0.0) < 1e-12
-    assert abs(float(out.loc[0, "单笔平均收益率"]) - 0.1) < 1e-12
-    assert abs(float(out.loc[0, "控仓加权交易权重"]) - 1.0) < 1e-12
+    assert float(out.loc[0, "单笔平均收益率"]) == pytest.approx(0.0)
+    assert out.loc[0, "控仓加权交易权重"] == 2
 
 
 def test_build_assess_stock_scope_normalizes_unique_codes():
@@ -215,8 +215,8 @@ def test_assess_broker_applies_risk_cfg_weighting_to_trade_weights():
     ctx = _make_ctx(cfg, spec, policy, risk_cfg)
     merged_df = pd.DataFrame(
         {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
-            "net_value": [1.0, 0.79, 0.79],
+            "trade_date": pd.to_datetime(["2024-01-03", "2024-01-01", "2024-01-02"]),
+            "net_value": [1.0, 1.0, 0.79],
             "utilization_rate": [1.0, 1.0, 1.0],
         }
     )
@@ -293,16 +293,19 @@ def test_assess_broker_prefers_existing_final_position_ratio():
         {
             "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
             "net_value": [1.0, 0.79, 0.79],
-            "final_position_ratio": [1.0, 1.0, 1.0],
+            "final_position_ratio": [0.0, 1.0, 1.0],
         }
     )
     out = build_assess_summary_from_broker(ctx, merged_df=merged_df, assess_stock_count=2, fills_df=fills_df)
 
     assert isinstance(out, pd.DataFrame)
-    assert abs(float(out.loc[0, "控仓加权交易权重"]) - 2.0) < 1e-12
+    assert out.loc[0, "控仓加权交易权重"] == 1.0
+    assert out.loc[0, "交易笔数"] == 2
+    assert out.loc[0, "胜率"] == 0.5
+    assert out.loc[0, "单笔平均收益率"] == pytest.approx(0.1)
 
 
-def test_assess_broker_prefers_effective_position_ratio_over_final_position_ratio():
+def test_assess_broker_weights_by_the_last_known_cap_even_across_missing_dates():
     cfg = _make_cfg()
     spec = _make_spec()
     policy = _make_policy()
@@ -332,9 +335,9 @@ def test_assess_broker_prefers_effective_position_ratio_over_final_position_rati
     ctx = _make_ctx(cfg, spec, policy, risk_cfg)
     merged_df = pd.DataFrame(
         {
-            "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]),
-            "final_position_ratio": [1.0, 1.0],
-            "effective_position_ratio": [0.6, 0.0],
+            "trade_date": pd.to_datetime(["2024-01-03", "2023-12-29"]),
+            "final_position_ratio": [0.0, 0.6],
+            "effective_position_ratio": [0.0, 0.0],
         }
     )
 

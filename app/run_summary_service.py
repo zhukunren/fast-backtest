@@ -38,34 +38,37 @@ class AssessSummaryMetrics:
     topn_win_rate: float
 
 
-def _sum_numeric_column(summary_df: pd.DataFrame, name: str) -> float:
+def _numeric_column(summary_df: pd.DataFrame, name: str) -> pd.Series:
     if name not in summary_df.columns:
-        return 0.0
-    return float(pd.to_numeric(summary_df[name], errors="coerce").fillna(0).sum())
+        return pd.Series(index=summary_df.index, dtype="float64")
+    return pd.to_numeric(summary_df[name], errors="coerce")
 
 
-def _weighted_average(summary_df: pd.DataFrame, avg_col: str, count_col: str) -> float | None:
-    if avg_col not in summary_df.columns or count_col not in summary_df.columns:
+def _weighted_average(summary_df: pd.DataFrame, avg_col: str, counts: pd.Series) -> float | None:
+    if avg_col not in summary_df.columns or counts.isna().all():
         return None
-    avg_series = pd.to_numeric(summary_df[avg_col], errors="coerce").fillna(0.0)
-    count_series = pd.to_numeric(summary_df[count_col], errors="coerce").fillna(0.0)
-    denom = float(count_series.sum())
+    denom = float(counts.sum())
     if denom <= 0:
         return 0.0
-    return float((avg_series * count_series).sum() / denom)
+    return float((_numeric_column(summary_df, avg_col) * counts).sum() / denom)
 
 
 def build_assess_summary_metrics(summary_df: pd.DataFrame | None) -> AssessSummaryMetrics | None:
     if summary_df is None or summary_df.empty:
         return None
 
-    stock_count = (
-        int(_sum_numeric_column(summary_df, "评估股票数")) if "评估股票数" in summary_df.columns else len(summary_df)
+    assessed_stocks = _numeric_column(summary_df, "评估股票数")
+    stock_count = int(assessed_stocks.sum()) if "评估股票数" in summary_df else len(summary_df)
+    traded_stocks = _numeric_column(summary_df, "交易股票数").fillna(assessed_stocks)
+    trade_count = _numeric_column(summary_df, "交易笔数").sum()
+    positive_trade_count = _numeric_column(summary_df, "收益率为正的交易笔数").sum()
+    trade_mul = _numeric_column(summary_df, "单笔平均收益率*交易笔数").sum()
+    topn_counts = _numeric_column(summary_df, "TopN后交易段交易笔数")
+    topn_trade_count = topn_counts.sum()
+    # Older summaries can carry just a rate. Prefer exact win counts wherever they exist.
+    topn_wins = _numeric_column(summary_df, "TopN后交易段收益率为正的交易笔数").fillna(
+        _numeric_column(summary_df, "TopN后交易段胜率") * topn_counts
     )
-    trade_count = _sum_numeric_column(summary_df, "交易笔数")
-    positive_trade_count = _sum_numeric_column(summary_df, "收益率为正的交易笔数")
-    trade_mul = _sum_numeric_column(summary_df, "单笔平均收益率*交易笔数")
-    topn_trade_count = _sum_numeric_column(summary_df, "TopN后交易段交易笔数")
 
     avg_rate = trade_mul / trade_count if trade_count else 0.0
     win_rate = positive_trade_count / trade_count if trade_count else 0.0
@@ -75,11 +78,13 @@ def build_assess_summary_metrics(summary_df: pd.DataFrame | None) -> AssessSumma
         trade_count=int(trade_count),
         avg_rate=avg_rate,
         win_rate=win_rate,
-        unweighted_avg=_weighted_average(summary_df, "未加权平均每笔收益率", "未加权交易笔数"),
-        stock_equal_avg=_weighted_average(summary_df, "按股票等权平均单笔收益率", "评估股票数"),
+        unweighted_avg=_weighted_average(
+            summary_df, "未加权平均每笔收益率", _numeric_column(summary_df, "未加权交易笔数")
+        ),
+        stock_equal_avg=_weighted_average(summary_df, "按股票等权平均单笔收益率", traded_stocks),
         topn_trade_count=int(topn_trade_count),
-        topn_avg=_sum_numeric_column(summary_df, "TopN后交易段平均每笔收益率"),
-        topn_win_rate=_sum_numeric_column(summary_df, "TopN后交易段胜率"),
+        topn_avg=_weighted_average(summary_df, "TopN后交易段平均每笔收益率", topn_counts) or 0.0,
+        topn_win_rate=float(topn_wins.sum() / topn_trade_count) if topn_trade_count else 0.0,
     )
 
 

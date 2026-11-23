@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pandas as pd
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from backtest.engines import EngineRequest, EngineRuntimeConfig, EngineServices, EngineSpec, RunSpec
 from backtest.engines.contracts import SHARED_LEDGER
 from backtest.engines.target_weight import TargetWeightPreset
+from backtest.evaluation.assess import build_assess_summary_from_broker
 from backtest.ledger_contracts import validate_risk_event_links
 from backtest.orchestration.assessment_projection import project_ledger_assessment
 from backtest.target_weight.runner import run_target_weight_program
@@ -70,6 +72,46 @@ def test_close_observed_risk_reduces_the_real_account_at_next_open(kind):
     validate_risk_event_links(
         result.risk_control_events_df.to_dict(orient="records"), result.risk_fills_df.to_dict(orient="records")
     )
+
+
+def test_assess_counts_a_filled_loss_when_the_entry_day_close_triggers_liquidation():
+    days = ["2025-01-03", "2025-01-06", "2025-01-07", "2025-01-08", "2025-01-09"]
+    prices = _frame(
+        days, opens={days[2]: 10.5, days[3]: 10.5, days[4]: 9.66}, closes={days[2]: 10.5, days[3]: 9.66, days[4]: 9.66}
+    )
+    risk = _policy(warn_dd=-0.03, danger_dd=-0.05, lock_dd=-0.07)
+    targets = {days[0]: {"000001.SZ": 1.0}, days[1]: {}, days[2]: {"000001.SZ": 1.0}}
+    result, _ = _run(prices, targets, policy=risk)
+    assert result.risk_fills_df.side.tolist() == ["sell"]
+    assert result.equity_curve.final_position_ratio.tolist() == [1.0, 1.0, 0.0, 0.0]
+    row = build_assess_summary_from_broker(
+        SimpleNamespace(risk_cfg=risk, logger=None),
+        merged_df=result.equity_curve,
+        assess_stock_count=1,
+        fills_df=result.fills_df,
+        risk_fills_df=result.risk_fills_df,
+    ).iloc[0]
+
+    assert row["交易笔数"] == row["未加权交易笔数"] == 2
+    assert row["胜率"] == 0.5
+    assert row["控仓加权交易权重"] == 2.0
+    assert row["单笔平均收益率"] == pytest.approx((0.05 - 0.08) / 2)
+
+
+def test_assess_first_open_uses_the_cap_from_the_prewindow_decision():
+    days = ["2025-01-03", "2025-01-06", "2025-01-07"]
+    risk = _policy(dd_ratios=(0.6, 0.5, 0.25, 0.0))
+    result, _ = _run(_frame(days), {days[0]: {"000001.SZ": 1.0}, days[1]: {}}, policy=risk)
+    assert result.fills_df.qty.tolist() == [600, 600]
+    row = build_assess_summary_from_broker(
+        SimpleNamespace(risk_cfg=risk, logger=None),
+        merged_df=result.equity_curve,
+        assess_stock_count=1,
+        fills_df=result.fills_df,
+        risk_fills_df=result.risk_fills_df,
+    ).iloc[0]
+    assert row["交易笔数"] == 1
+    assert row["控仓加权交易权重"] == pytest.approx(0.6)
 
 
 def test_combined_risk_takes_the_stricter_absolute_cap_without_double_cash_scaling():
