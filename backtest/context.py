@@ -54,6 +54,7 @@ class PreparedBacktest:
     requirements: StrategyRequirements | None = None
     strategy_data_inputs: StrategyDataInputs | None = None
     pit_snapshot: PitSnapshot | None = None
+    require_buy_eligibility: bool = field(init=False)
 
     def __post_init__(self) -> None:
         from backtest.trade_calendar import normalize_trade_date_bound
@@ -77,6 +78,14 @@ class PreparedBacktest:
             raise DataValidationError("prepared backtest requires start_time <= end_time")
         if self.stock_code_list is not None:
             object.__setattr__(self, "stock_code_list", tuple(self.stock_code_list))
+        historical_st = bool(getattr(getattr(self.cfg, "backtest", None), "exclude_st", False))
+        object.__setattr__(
+            self,
+            "require_buy_eligibility",
+            self.execution.data_scope == "universe"
+            and self.execution.decision_source == "strategy"
+            and (historical_st or self.pit_snapshot is not None),
+        )
 
 
 @dataclass(frozen=True, slots=True)

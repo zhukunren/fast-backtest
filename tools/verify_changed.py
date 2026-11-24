@@ -38,6 +38,7 @@ GATE_ORDER = (
     "python_format",
     "frontend_format",
     "changed_tests",
+    "execution_contract",
     "docs_contract",
     "config_contract",
     "strategy_catalog",
@@ -56,6 +57,15 @@ GATE_ORDER = (
 
 
 PYTHON_FORMAT_CONFIG_PATHS = frozenset({".editorconfig", "pyproject.toml"})
+EXECUTION_CONTRACT_TEST_PATHS = (
+    "tests/test_batch_panel_inputs.py",
+    "tests/test_broker_execution_accounting_edges.py",
+    "tests/test_broker_order_execution.py",
+    "tests/test_execution_quote_contract.py",
+    "tests/test_prepared_backtest.py",
+    "tests/test_quote_exhaustion.py",
+    "tests/test_risk_recovery_eligibility.py",
+)
 GOVERNANCE_TEST_PATHS = (
     "tests/test_full_quality_gate_runtime.py",
     "tests/test_maintainability_ratchets.py",
@@ -69,6 +79,7 @@ GATE_DESCRIPTIONS = {
     "python_format": "python -m ruff format --check <changed Python files; full roots for format configuration>",
     "frontend_format": "npm --prefix web/frontend run format:check",
     "changed_tests": "python -m pytest <changed test files> -q",
+    "execution_contract": "python -m pytest " + " ".join(EXECUTION_CONTRACT_TEST_PATHS) + " -q",
     "docs_contract": "python -m pytest tests/test_documentation_contracts.py -q",
     "config_contract": "python -m pytest tests/test_app_config.py tests/test_config_sections.py tests/test_config_validation.py -q",
     "strategy_catalog": "python -m pytest tests/test_strategy_inventory.py web/tests/test_strategy_description_contract.py -q",
@@ -460,6 +471,7 @@ def _runnable_gate(gate: str, paths: Iterable[str]) -> tuple[list[str], Path] | 
             ["npm.cmd" if sys.platform == "win32" else "npm", "run", "format:check"],
             ROOT / "web" / "frontend",
         ),
+        "execution_contract": ([sys.executable, "-m", "pytest", *EXECUTION_CONTRACT_TEST_PATHS, "-q"], ROOT),
         "docs_contract": ([sys.executable, "-m", "pytest", "tests/test_documentation_contracts.py", "-q"], ROOT),
         "config_contract": (
             [

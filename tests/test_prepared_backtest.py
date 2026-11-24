@@ -1,8 +1,8 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import FrozenInstanceError
-from types import SimpleNamespace
+from dataclasses import FrozenInstanceError, replace
+from types import MappingProxyType, SimpleNamespace
 
 import pytest
 
@@ -16,10 +16,13 @@ from app.runtime import RunPreparation, RuntimeContext
 from app.runtime_host import CancellationToken, ResourceBudgetError, RuntimeCancelledError, RuntimeHost
 from app.runtime_request import ResourceRequest, SessionRequest
 from backtest.context import RunControl, create_prepared_context, prepare_backtest
+from backtest.engines.registry import ENGINE_REGISTRY
 from backtest.orchestration import run_prepared_backtest
 from config import apply_config_overrides, get_config
+from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
+from core.panel_storage import PricePanel
 from strategies.api import load_strategy_descriptor
 from strategies.protocol import StrategyPlan
 from tests_support.backtest_execution import compute_test_backtest
@@ -291,23 +294,28 @@ def offline_inputs(tmp_path):
         )
 
 
-@pytest.mark.integration
-@pytest.mark.parametrize(
-    ("engine", "mode"),
-    [
-        (engine, mode)
-        for engine in ("legacy", "slot", "slot_broker", "broker", "fixed_rebalance", "target_weight")
-        for mode in ("curve", "assess")
-        if engine != "fixed_rebalance" or mode == "curve"
-    ],
+PORTFOLIO_MODE_CASES = (
+    ("broker", "curve"),
+    ("broker", "assess"),
+    ("fixed_rebalance", "curve"),
+    ("legacy", "curve"),
+    ("legacy", "assess"),
+    ("slot", "curve"),
+    ("slot", "assess"),
+    ("slot_broker", "curve"),
+    ("slot_broker", "assess"),
+    ("target_weight", "curve"),
+    ("target_weight", "assess"),
 )
-def test_prepared_execution_matches_the_direct_adapter_and_repeated_runs(offline_inputs, engine, mode):
+
+
+def _portfolio_inputs(offline_inputs, engine, mode):
     overrides = {"portfolio.engine": engine, "run.run_mode": mode}
     if engine == "target_weight":
         overrides["strategy.module"] = "strategy_library.builtin.target_weight_smoke"
     cfg = apply_config_overrides(offline_inputs, overrides)
     descriptor = load_strategy_descriptor(cfg.strategy.module)
-    inputs = {
+    return {
         "cfg": cfg,
         "spec": None if engine == "fixed_rebalance" else descriptor.spec,
         "execution_policy": get_execution_policy(cfg),
@@ -315,6 +323,20 @@ def test_prepared_execution_matches_the_direct_adapter_and_repeated_runs(offline
         "strategy": None if engine == "fixed_rebalance" else descriptor.strategy,
         "strategy_descriptor": None if engine == "fixed_rebalance" else descriptor,
     }
+
+
+def test_prepared_regressions_cover_every_registered_engine_mode():
+    registered_modes = {
+        (engine, mode) for engine, registration in ENGINE_REGISTRY.items() for mode in registration.profiles
+    }
+    assert set(PORTFOLIO_MODE_CASES) == registered_modes
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("engine", "mode"), PORTFOLIO_MODE_CASES)
+def test_prepared_execution_matches_the_direct_adapter_and_repeated_runs(offline_inputs, engine, mode):
+    inputs = _portfolio_inputs(offline_inputs, engine, mode)
+    cfg = inputs["cfg"]
     direct = compute_test_backtest(cfg.backtest.start_time, cfg.backtest.end_time, run_id="prepared-parity", **inputs)
     prepared = prepare_backtest(**inputs)
     first = run_prepared_backtest(prepared, run_id="prepared-parity")
@@ -322,6 +344,39 @@ def test_prepared_execution_matches_the_direct_adapter_and_repeated_runs(offline
     expected = financial_digest_from_result(direct)
     assert financial_digest_from_result(first) == expected
     assert financial_digest_from_result(second) == expected
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize(("engine", "mode"), PORTFOLIO_MODE_CASES)
+def test_engine_entry_rejects_lost_buy_eligibility(offline_inputs, engine, mode, monkeypatch):
+    cfg = apply_config_overrides(offline_inputs, {"backtest.exclude_st": True})
+    prepared = prepare_backtest(**_portfolio_inputs(cfg, engine, mode))
+    needs_eligibility = engine != "fixed_rebalance"
+    assert prepared.require_buy_eligibility is needs_eligibility
+    original = PricePanel.quote_store
+
+    def without_eligibility(panel, columns=None):
+        quotes = original(panel, columns)
+        if needs_eligibility:
+            assert panel.universe_eligible is not None
+            assert COL_UNIVERSE_ELIGIBLE in quotes.columns
+        filtered = {name: values for name, values in quotes.columns.items() if name != COL_UNIVERSE_ELIGIBLE}
+        return replace(quotes, columns=MappingProxyType(filtered))
+
+    monkeypatch.setattr(PricePanel, "quote_store", without_eligibility)
+    if needs_eligibility:
+        with pytest.raises(DataValidationError, match=f"engine QuoteStore .*{COL_UNIVERSE_ELIGIBLE}"):
+            run_prepared_backtest(prepared)
+    else:
+        result = run_prepared_backtest(prepared)
+        assert result.payload.execution is not None
+
+
+def test_pit_stock_pool_requires_buy_eligibility_with_st_filter_disabled(offline_inputs):
+    cfg = apply_config_overrides(offline_inputs, {"backtest.exclude_st": False})
+    inputs = _portfolio_inputs(cfg, "legacy", "curve")
+    assert prepare_backtest(**inputs).require_buy_eligibility is False
+    assert prepare_backtest(**inputs, pit_snapshot=SimpleNamespace()).require_buy_eligibility is True
 
 
 @pytest.mark.integration

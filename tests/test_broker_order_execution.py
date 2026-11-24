@@ -116,7 +116,7 @@ def _state(
         retry_entries_by_date={},
         exits_by_date={},
         intraday_exits_by_date={},
-        pending_exits={},
+        pending_exits=set(),
         filled_entry_cycles=set(),
     )
 
@@ -267,12 +267,12 @@ def test_exit_executor_transitions_partial_fill_to_pending_then_closed() -> None
     executor.execute_exit_plans([plan], date=dates[0], date_np=np.datetime64(dates[0], "ns"))
 
     assert state.broker.position_qty("AAA.SZ") == 50
-    assert state.pending_exits == {"AAA.SZ": "open"}
+    assert state.pending_exits == {"AAA.SZ"}
 
     executor.process_open_exits(date=dates[1], date_np=np.datetime64(dates[1], "ns"))
 
     assert state.broker.position_qty("AAA.SZ") == 0
-    assert state.pending_exits == {}
+    assert not state.pending_exits
     assert [fill.qty for fill in state.broker.fills] == [50, 50]
 
 

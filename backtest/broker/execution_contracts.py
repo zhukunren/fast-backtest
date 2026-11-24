@@ -81,7 +81,7 @@ class BrokerExecutionState(Protocol):
     retry_entries_by_date: dict[pd.Timestamp, list[EntryRetryIntent]]
     exits_by_date: dict[pd.Timestamp, list[TradePlan]]
     intraday_exits_by_date: dict[pd.Timestamp, list[TradePlan]]
-    pending_exits: dict[str, str]
+    pending_exits: set[str]
     filled_entry_cycles: set[int]
     daily_rows: list[dict[str, Any]]
     daily_position_snapshots: list[dict[str, Any]]

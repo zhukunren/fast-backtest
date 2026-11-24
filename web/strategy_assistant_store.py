@@ -5,10 +5,13 @@ from __future__ import annotations
 import json
 import re
 import time
-from contextlib import closing
+from collections.abc import Callable
+from contextlib import closing, contextmanager
+from typing import Literal
 
 from web.codex_service import Cancelled, CodexRequestError
 from web.task_coordinator import TaskOwnershipError, create_web_progress_state
+from web.task_lease import TaskLease
 
 ID = re.compile(r"^assistant-[0-9a-f]{32}$")
 
@@ -50,25 +53,148 @@ def write(conn, payload, owner, strategy):
     )
 
 
-def mutate(cid, owner, strategy, transform, *, lease=None, terminal=False):
+@contextmanager
+def _write_transaction(*, lease: TaskLease | None = None, allow_cancelled: bool = False):
     with closing(connection()) as conn:
         conn.execute("BEGIN IMMEDIATE")
         if lease is not None:
             row = conn.execute("SELECT * FROM web_task_state WHERE state_key=?", (lease._state._state_key,)).fetchone()
-            if (
-                row is None
-                or row["owner_token"] != lease._owner_token
-                or row["task_id"] != lease.task_id
-                or not json.loads(row["payload_json"]).get("running")
-            ):
+            if row is None or row["owner_token"] != lease._owner_token or row["task_id"] != lease.task_id:
                 raise TaskOwnershipError("analysis task ownership lost")
-            if not terminal and json.loads(row["payload_json"]).get("cancellation_requested"):
+            progress = json.loads(row["payload_json"])
+            if not progress.get("running"):
+                raise TaskOwnershipError("analysis task ownership lost")
+            if not allow_cancelled and progress.get("cancellation_requested"):
                 raise Cancelled("分析已停止")
+        yield conn
+        conn.commit()
+
+
+def mutate(cid, owner, strategy, transform, *, lease=None, allow_cancelled=False):
+    with _write_transaction(lease=lease, allow_cancelled=allow_cancelled) as conn:
         payload = read(conn, cid, owner, strategy)
         transform(payload)
         write(conn, payload, owner, strategy)
-        conn.commit()
         return payload
+
+
+def request_already_submitted(payload: dict, request_id: str, *, question: str) -> bool:
+    for message in payload["messages"]:
+        if message.get("request_id") == request_id and message["role"] == "user":
+            if message["text"] != question:
+                raise CodexRequestError("同一请求编号不能发送不同问题", 409)
+            return True
+    return False
+
+
+def reserve_turn(
+    cid: str,
+    owner: str,
+    strategy: str,
+    prepare: Callable[[dict], None],
+    *,
+    lease: TaskLease,
+    request_id: str,
+    question: str,
+) -> tuple[dict, bool]:
+    """Reserve one turn after checking its request ID in the write transaction."""
+    with _write_transaction(lease=lease) as conn:
+        payload = read(conn, cid, owner, strategy)
+        if request_already_submitted(payload, request_id, question=question):
+            return payload, False
+        if payload.get("active_job"):
+            raise CodexRequestError("请等待本轮分析结束", 409)
+        prepare(payload)
+        payload["active_job"] = lease.task_id
+        write(conn, payload, owner, strategy)
+        return payload, True
+
+
+def _finish_reply(payload: dict, *, status: str, **fields: object) -> None:
+    payload["messages"][-1].update(fields, status=status, activity="")
+    payload.pop("active_job", None)
+
+
+def _require_active_turn(payload: dict, lease: TaskLease) -> None:
+    if payload.get("active_job") != lease.task_id:
+        raise TaskOwnershipError("analysis reply ownership lost")
+
+
+def _mutate_active_turn(
+    cid: str,
+    owner: str,
+    strategy: str,
+    transform: Callable[[dict], None],
+    *,
+    lease: TaskLease,
+    allow_cancelled: bool = False,
+) -> None:
+    def owned_transform(payload: dict) -> None:
+        _require_active_turn(payload, lease)
+        transform(payload)
+
+    mutate(cid, owner, strategy, owned_transform, lease=lease, allow_cancelled=allow_cancelled)
+
+
+def read_active_turn(cid: str, owner: str, strategy: str, *, lease: TaskLease) -> dict:
+    """Read the turn currently owned by a background worker."""
+    with closing(connection()) as conn:
+        payload = read(conn, cid, owner, strategy)
+    _require_active_turn(payload, lease)
+    return payload
+
+
+def record_model_session(
+    cid: str, owner: str, strategy: str, *, lease: TaskLease, thread_id: str, runtime_version: str
+) -> None:
+    _mutate_active_turn(
+        cid,
+        owner,
+        strategy,
+        lambda payload: payload.update(thread_id=thread_id, runtime_version=runtime_version),
+        lease=lease,
+    )
+
+
+def record_diagnostic(cid: str, owner: str, strategy: str, *, lease: TaskLease, request_id: str, summary: dict) -> dict:
+    recorded = {**summary, "request_id": request_id}
+
+    def change(payload: dict) -> None:
+        payload["processed_requests"].append(request_id)
+        payload["messages"][-1]["artifacts"].append(recorded)
+
+    _mutate_active_turn(cid, owner, strategy, change, lease=lease)
+    return recorded
+
+
+def recorded_diagnostic_ids(payload: dict) -> set[str]:
+    """Return diagnostics published on a reply. The processed list also tracks skipped requests."""
+    return {
+        artifact["request_id"]
+        for message in payload.get("messages", ())
+        for artifact in message.get("artifacts", ())
+        if artifact.get("kind") == "diagnostic_backtest" and isinstance(artifact.get("request_id"), str)
+    }
+
+
+def update_reply(
+    cid: str,
+    owner: str,
+    strategy: str,
+    *,
+    lease: TaskLease,
+    status: Literal["complete", "cancelled", "error"] | None = None,
+    **fields: object,
+) -> None:
+    """Write the current worker's reply and its terminal state transactionally."""
+
+    def change(payload: dict) -> None:
+        if status is None:
+            payload["messages"][-1].update(fields)
+        else:
+            _finish_reply(payload, status=status, **fields)
+
+    _mutate_active_turn(cid, owner, strategy, change, lease=lease, allow_cancelled=status in ("cancelled", "error"))
 
 
 def get(cid, owner, strategy):
@@ -79,8 +205,7 @@ def get(cid, owner, strategy):
 
         def interrupted(value):
             if value.get("active_job") == job:
-                value.pop("active_job", None)
-                value["messages"][-1].update(status="error", error="分析已中断，请重新发送问题", activity="")
+                _finish_reply(value, status="error", error="分析已中断，请重新发送问题")
 
         return mutate(cid, owner, strategy, interrupted)
     return payload

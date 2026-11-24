@@ -449,13 +449,10 @@ def _execute_sell(
     row: SlotQuote,
     cash: float,
     shares: int,
-    pending_sell: bool,
-    pending_sell_price_type: str,
-    active_stock_code: str | None,
+    price_type: str,
     cycle_buy_cash: float,
     cycle_sell_cash: float,
-) -> tuple[float, int, bool, str, str | None, float, float]:
-    price_type = pending_sell_price_type if pending_sell else ctx.default_sell_price_type
+) -> tuple[float, int, float, float]:
     raw_price = row.quote.open if price_type == "open" else row.quote.close
     exec_price = _execution_price(raw_price, side="sell", slippage_bps=ctx.tc.slippage_bps if ctx.cost_enabled else 0.0)
     if exec_price is None:
@@ -470,7 +467,7 @@ def _execute_sell(
             shares=shares,
             price_type=price_type,
         )
-        return cash, shares, True, "open", active_stock_code, cycle_buy_cash, cycle_sell_cash
+        return cash, shares, cycle_buy_cash, cycle_sell_cash
 
     rejection = _is_untradable(ctx, row=row, price=raw_price, side="sell")
     if rejection:
@@ -485,7 +482,7 @@ def _execute_sell(
             shares=shares,
             price_type=price_type,
         )
-        return cash, shares, True, "open", active_stock_code, cycle_buy_cash, cycle_sell_cash
+        return cash, shares, cycle_buy_cash, cycle_sell_cash
 
     requested_qty = int(shares)
     qty = volume_limited_qty(
@@ -509,7 +506,7 @@ def _execute_sell(
             shares=shares,
             price_type=price_type,
         )
-        return cash, shares, True, "open", active_stock_code, cycle_buy_cash, cycle_sell_cash
+        return cash, shares, cycle_buy_cash, cycle_sell_cash
 
     cash_before = cash
     shares_before = shares
@@ -559,17 +556,13 @@ def _execute_sell(
         shares_after=shares,
         exec_price_type=price_type,
     )
-    pending_sell = shares > 0
-    pending_sell_price_type = "open" if pending_sell else ctx.default_sell_price_type
-    if shares <= 0:
-        active_stock_code = None
-        if cycle_buy_cash > FLOAT_TOLERANCE:
-            if ctx.collect_arrays:
-                assert ctx.trade_return_arr is not None
-                ctx.trade_return_arr[idx] = cycle_sell_cash / cycle_buy_cash - 1.0
-            cycle_buy_cash = 0.0
-            cycle_sell_cash = 0.0
-    return (cash, shares, pending_sell, pending_sell_price_type, active_stock_code, cycle_buy_cash, cycle_sell_cash)
+    if shares <= 0 and cycle_buy_cash > FLOAT_TOLERANCE:
+        if ctx.collect_arrays:
+            assert ctx.trade_return_arr is not None
+            ctx.trade_return_arr[idx] = cycle_sell_cash / cycle_buy_cash - 1.0
+        cycle_buy_cash = 0.0
+        cycle_sell_cash = 0.0
+    return cash, shares, cycle_buy_cash, cycle_sell_cash
 
 
 def _build_context(

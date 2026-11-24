@@ -64,6 +64,7 @@ AkShare，或在 `LOCAL_DATA_DIR` 中提供确定性指数 fixture。
 | `strategy_library/{generated,builtin,custom,validated}` 策略 | 本轮真实目标回测；Ruff 只作诊断 | full CI |
 | 模板、scaffold、authoring API、Codex 工具 | `llm_authoring_gate` + 定向测试 | full CI |
 | panel、行情切片、缓存、状态机、净值、批量调度 | offline smoke + `perf_smoke --quick` + `hotpath_smoke --quick`；选择/净值变化追加 TopN | required 产品 CI；additional canonical 性能协议 |
+| 引擎入口、成交报价与交易约束 | `execution_contract` 检查注册表覆盖、报价、批量行情、待卖重试与风控回补 | required pytest 回归 |
 | PIT snapshot、股票池、行业、公司行为或辅助数据合同 | PIT truth-table + `data_quality_audit --target pit-dataset` + offline smoke；选择/净值变化追加 TopN | required 产品 CI；新 snapshot 需独立 data identity/evidence |
 | 其他 V1 框架或数据运行时代码 | 定向测试 + offline smoke + `perf_smoke --quick` | required 产品 CI；additional canonical 性能协议 |
 | Web 后端/API/catalog | `web/tests`；metadata/runtime 还需 `perf_smoke --quick`、`hotpath_smoke --quick` | full CI；前端发布时包含 build |
@@ -104,8 +105,8 @@ ST 过滤时，运行身份记录 panel 的历史名称口径和行情版本。P
 
 `core/array_ops.py`、`core/panel_native.py` 及拆分后的 `panel_contracts`、`panel_storage*`、
 `panel_views`、策略 native 计算、`quant_runtime/**`、
-风险执行/费用和 Web 特征公式同属热路径。共享数值变化须比对两侧输出；引擎风险变化须覆盖
-五种 preset 中各自受支持的模式及费用/风险组合。完整作者门禁不由这些定向检查替代。
+风险执行/费用和 Web 特征公式同属热路径。共享数值变化须比对两侧输出。引擎风险变化须覆盖注册表中
+与该规则适用的模式及费用、风险组合。完整作者门禁不由这些定向检查替代。
 
 决策/引擎装配、成交约束/账本/持仓报价、`engine_batch*`、`market_data*` 和常驻批量
 调度/worker/账本也按热路径选择 offline、perf/hotpath quick 和 TopN 验证，不能因模块拆分后

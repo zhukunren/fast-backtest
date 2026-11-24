@@ -141,6 +141,7 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
   `exclude_st` 使用该交易日的历史名称，不以整段历史中“曾经非 ST”的代码并集决定资格。
   启用排除 ST 时缺少历史名称会失败，不能用今日 `stock_basic` 补历史状态。
   资格掩码控制新买入和框架横截面统计，完整行情、已有持仓的卖出信号和估值不被删除。
+  启用历史 ST 过滤或 PIT 后，组合引擎入口要求报价携带完整的逐行资格。风控回补买入还要检查成交日的布尔资格。
   槽位净值准备也保留尾部空槽日期，使被涨跌停阻挡的持仓能从 QuoteStore 取价并在后续日期重试退出。
   股票内 rolling 保留完整价格历史；自定义 panel 核心可通过 `PanelView.universe_eligible` 获取对齐资格。
 - Panel manifest 当前使用 schema-v3；稳定 identity 由 `dataset_id`、`content_sha256`、`semantic_fingerprint`、

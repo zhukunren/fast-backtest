@@ -66,6 +66,8 @@ Web 按自己的目录源码运行正式 `run_library_strategy`，发布新的 i
 除权参考价、严格缺失失败及 Parquet/hot/batch 输入一致性。`tests/test_execution_quote_contract.py`
 覆盖执行 owner 的共同真值表；`tests/test_quote_exhaustion.py` 继续覆盖缺行情保留持仓、待卖重试、
 不能提前释放槽位与期末估值。保留完整 `llm_authoring_gate`、offline、perf/hotpath quick 和 required CI。
+待卖重试复用开盘报价规则。`execution_contract` 同时运行缺行情回归、Broker 开盘重试与部分成交回归。
+重构前后按同一组固定行情、配置和引擎比较订单、成交、持仓、现金与逐日净值摘要。
 
 这项修正只验证成交报价与数据传递，不等于送转股数量、分红现金、税务和所有公司行动核算均已验收。
 
@@ -399,6 +401,11 @@ PDF 一致，不能把旧页面计入验收。统计附件须在新解压目录�
 同源鉴权、下载边界、取消后的晚到回答拒绝、租约失效与原生线程恢复。真实离线 fixture 经原 Web worker
 执行诊断重跑，核对原策略源码和原缓存目录不变；SDK 定向测试验证只开放 analysis 写入、关闭命令网络、
 禁止权限提升、不继承宿主 MCP/hooks，以及诊断后恢复同一线程。该 fixture 不构成真实全市场回测或在线模型验收。
+回复终态回归还覆盖完成提交前的取消、在途任务被替换与桥关闭异常。桥关闭失败时记录错误并释放当前任务租约。
+在途任务替换回归覆盖模型启动前、会话事件、诊断结果和最终回复。下载回归覆盖已登记的成功及失败诊断，
+并核对恢复时跳过的请求无法发布遗留摘要。
+请求幂等回归在账号检查期间插入同编号提交，覆盖原任务仍在运行或已经完成两种时序。
+相同问题返回已登记的会话及时间戳，同编号的不同问题返回 409，随后仍可提交新请求。
 前端 `StrategyAssistantPanel.test.ts` 和 `strategyAssistant.test.ts` 验证首次提交固定版本、持续轮询、
 会话恢复、停止、网络失败请求 ID 复用、过期响应丢弃、文本安全显示和带访问凭据的分析文件下载。
 诊断配置回归覆盖历史佣金、最低佣金、印花税、滑点、佣金开关、组合分组规则与候选参数经 INI/worker
@@ -1472,10 +1479,12 @@ retired-panel 默认检查模板、builtin/validated、CLI 已配置来源及活
 缺少整列历史名称时读取失败，单行名称缺失时只关闭该行买入资格。显式 PIT 股票池使用可见时间。
 验证包含戴帽、摘帽、已有持仓在跌停后卖出、次日开盘失去资格，以及普通与常驻批量路径逐行一致。
 普通与批量行情在启用 ST 过滤或使用 PIT 股票池时，都须在封存后保有逐行买入资格。
-风控回补使用成交日资格。已启用资格检查时，报价中的 `False` 产生 `execution_ineligible` 拒单，缺少布尔资格则触发
-`DataValidationError`。自定义槽位成交报价在启用资格检查时须显式提供布尔 `buy_eligible`。
-卖出继续按卖出约束执行。回归覆盖两个账本的减仓、回补、重试及关闭过滤的对照。
-回归命令为 `python -m pytest tests/test_pit_universe_causality.py tests/test_batch_panel_inputs.py tests/test_engine_batch_support.py tests/test_risk_recovery_eligibility.py -q`。
+准备阶段把资格要求传给 `EngineRequest`。要求资格的请求在 `QuoteStore` 缺列或资格数组的类型、行数不符时抛出
+`DataValidationError`。风控回补使用成交日资格。`False` 产生 `execution_ineligible` 拒单，要求资格的回补买入
+报价缺少布尔 `buy_eligible` 时抛出 `DataValidationError`。卖出按卖出约束执行。
+回归对照引擎注册表检查全部支持模式，覆盖 Panel 完整但 `QuoteStore` 缺列，以及 `broker`、`slot`、
+`slot_broker` 的减仓、回补、重试和关闭过滤的对照。固定权重调仓使用显式配置的标的。
+运行 `python -m pytest tests/test_batch_panel_inputs.py tests/test_execution_quote_contract.py tests/test_prepared_backtest.py tests/test_risk_recovery_eligibility.py -q` 可复现入口与风控合同。
 
 ## 动态目标仓位计划的验证边界
 

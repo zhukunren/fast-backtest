@@ -695,52 +695,6 @@
   overflow-wrap: anywhere;
 }
 
-.factor-compare-decay,
-.factor-chart-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px;
-}
-
-.factor-compare-decay article,
-.factor-chart-grid article {
-  min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-sm);
-  background: var(--ui-surface);
-}
-
-.factor-compare-decay dl {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 0;
-}
-
-.factor-compare-decay dl div {
-  padding: 8px;
-  border-right: 1px solid var(--ui-border-subtle);
-}
-
-.factor-compare-decay dt {
-  color: var(--ui-text-faint);
-  font-size: var(--ui-font-size-meta);
-}
-
-.factor-compare-decay dd {
-  margin: 4px 0 0;
-  font-family: var(--ui-font-mono);
-  font-size: var(--ui-font-size-body);
-}
-
-.factor-compare-decay dd small {
-  display: block;
-  margin-top: 3px;
-  color: var(--ui-text-faint);
-  font-family: var(--ui-font-sans);
-  font-size: var(--ui-font-size-meta);
-}
-
 .factor-analysis-summary {
   margin: 0 0 12px;
 }
@@ -854,9 +808,7 @@
     border-right: 0;
   }
 
-  .factor-definition-grid,
-  .factor-compare-decay,
-  .factor-chart-grid {
+  .factor-definition-grid {
     grid-template-columns: 1fr;
   }
 

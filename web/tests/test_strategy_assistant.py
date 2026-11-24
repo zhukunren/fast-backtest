@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -19,7 +20,7 @@ from web.codex_service import CodexRequestError
 from web.request_security import apply_security_response_headers
 from web.strategy_assistant_backtest import prepare_run, run_diagnostic
 from web.strategy_assistant_context import assistant_root
-from web.strategy_assistant_routes import create_strategy_assistant_blueprint
+from web.strategy_assistant_routes import create_strategy_assistant_blueprint, diagnostic_files
 from web.task_coordinator import TaskOwnershipError
 
 pytestmark = pytest.mark.unit
@@ -304,14 +305,26 @@ def test_native_thread_resumes_after_real_gateway_feedback_and_across_questions(
     assert store.get(cid, "customer", "alpha")["messages"][-1]["status"] == "complete"
 
 
-def test_cancel_checks_lease_and_rejects_late_reply(setup):
+@pytest.mark.parametrize("cancel_at_commit", [False, True])
+def test_cancel_checks_lease_and_rejects_late_reply(setup, monkeypatch, cancel_at_commit):
     cid = create(setup)["id"]
     service.send(cid, "customer", "alpha", {"text": "分析", "request_id": "question-001"})
     target, args = setup.calls.pop()
 
+    if cancel_at_commit:
+        original_update = store.update_reply
+
+        def cancel_before_reply(*args, status=None, **kwargs):
+            if status == "complete":
+                store.cancel(cid, "customer", "alpha")
+            return original_update(*args, status=status, **kwargs)
+
+        monkeypatch.setattr(store, "update_reply", cancel_before_reply)
+
     class CancelBridge:
         def call(self, op, **kwargs):
-            store.cancel(cid, "customer", "alpha")
+            if not cancel_at_commit:
+                store.cancel(cid, "customer", "alpha")
             return {"response": "不得发布的晚到回答"}
 
         def close(self):
@@ -324,6 +337,91 @@ def test_cancel_checks_lease_and_rejects_late_reply(setup):
     lease = args[0]
     with pytest.raises(TaskOwnershipError):
         store.mutate(cid, "customer", "alpha", lambda value: value.update(title="stale"), lease=lease)
+
+
+def test_close_failure_finishes_the_reply_and_releases_the_lease(setup):
+    cid = create(setup)["id"]
+    service.send(cid, "customer", "alpha", {"text": "分析", "request_id": "question-close"})
+    target, args = setup.calls.pop()
+    closed = []
+
+    class BrokenBridge:
+        def call(self, op, **kwargs):
+            return {"response": "本轮的回答"}
+
+        def close(self):
+            closed.append(True)
+            raise RuntimeError("无法关闭分析进程")
+
+    target(*args, bridge_factory=BrokenBridge)
+
+    result = store.get(cid, "customer", "alpha")
+    assert closed == [True]
+    assert "active_job" not in result
+    assert result["messages"][-1]["status"] == "error"
+    assert result["messages"][-1]["error"] == "无法关闭分析进程"
+    assert not store.state(args[0].task_id).snapshot()["running"]
+
+
+@pytest.mark.parametrize("stage", ["before_model", "model_session", "diagnostic", "completion"])
+def test_replaced_active_turn_refuses_late_activity(setup, monkeypatch, stage):
+    cid = create(setup)["id"]
+    service.send(cid, "customer", "alpha", {"text": "分析", "request_id": "question-stale"})
+    target, args = setup.calls.pop()
+    lease = args[0]
+    new_job = "replacement-job"
+    new_reply = {"role": "assistant", "job": new_job, "status": "streaming", "text": "新问题", "artifacts": []}
+    request_id = "a" * 32
+
+    def replace_reply(payload):
+        payload["active_job"] = new_job
+        payload["thread_id"] = "replacement-thread"
+        payload["messages"].append(new_reply)
+
+    def supersede():
+        store.mutate(cid, "customer", "alpha", replace_reply, lease=lease)
+
+    class Bridge:
+        def call(self, op, **kwargs):
+            if stage == "before_model":
+                pytest.fail("a replaced turn reached the model")
+            if stage == "model_session":
+                supersede()
+                kwargs["on_event"]({"kind": "session", "thread_id": "previous-thread", "runtime_version": "1"})
+            if stage == "diagnostic":
+                path = Path(kwargs["root"]) / "analysis/requests" / f"{request_id}.json"
+                path.write_text("{}", encoding="utf-8")
+            return {"response": "已失去所有权的回答"}
+
+        def close(self):
+            pass
+
+    def backtest(root, identity, dates, lease, checkpoint):
+        assert stage == "diagnostic" and identity == request_id
+        supersede()
+        return {"kind": "diagnostic_backtest", "request_id": identity, "status": "completed"}
+
+    if stage == "before_model":
+        supersede()
+    if stage == "completion":
+        original_update = store.update_reply
+
+        def replace_before_reply(*args, status=None, **kwargs):
+            if status == "complete":
+                supersede()
+            return original_update(*args, status=status, **kwargs)
+
+        monkeypatch.setattr(store, "update_reply", replace_before_reply)
+
+    target(*args, bridge_factory=Bridge, backtest=backtest)
+
+    with closing(store.connection()) as conn:
+        result = store.read(conn, cid, "customer", "alpha")
+    assert result["active_job"] == new_job
+    assert result["thread_id"] == "replacement-thread" and "runtime_version" not in result
+    assert result["messages"][-1] == new_reply
+    assert result["processed_requests"] == []
+    assert not store.state(lease.task_id).snapshot()["running"]
 
 
 def test_restart_recovery_exclusion_and_idempotence(setup):
@@ -343,11 +441,68 @@ def test_restart_recovery_exclusion_and_idempotence(setup):
     assert len(service.send(cid, "customer", "alpha", data)["messages"]) == 2
 
 
+@pytest.mark.parametrize("first_completes", [False, True])
+@pytest.mark.parametrize("same_question", [False, True])
+def test_concurrent_request_id_is_rechecked_after_admission(setup, monkeypatch, first_completes, same_question):
+    cid = create(setup)["id"]
+    identity = {"text": "同一轮分析", "request_id": "question-race"}
+    retry = {**identity, "text": " 同一轮分析 " if same_question else "同编号的其他问题"}
+    read_account = service.account_operation
+    earlier = []
+    first_worker = []
+
+    class Bridge:
+        def call(self, op, **kwargs):
+            return {"response": "已分析"}
+
+        def close(self):
+            pass
+
+    def submit_first_request_during_account_check(operation):
+        with monkeypatch.context() as patch:
+            patch.setattr(service, "account_operation", read_account)
+            service.send(cid, "customer", "alpha", identity)
+        target, args = setup.calls.pop()
+        first_worker.append((target, args))
+        if first_completes:
+            target(*args, bridge_factory=Bridge)
+        earlier.append(store.get(cid, "customer", "alpha"))
+        return read_account(operation)
+
+    monkeypatch.setattr(service, "account_operation", submit_first_request_during_account_check)
+    try:
+        if same_question:
+            response = service.send(cid, "customer", "alpha", retry)
+            assert response == store.public(earlier[0])
+        else:
+            with pytest.raises(CodexRequestError, match="同一请求编号") as error:
+                service.send(cid, "customer", "alpha", retry)
+            assert error.value.status_code == 409
+        assert not setup.calls
+        assert store.get(cid, "customer", "alpha") == earlier[0]
+    finally:
+        if first_worker and not first_completes:
+            target, args = first_worker[0]
+            target(*args, bridge_factory=Bridge)
+        for _, args in setup.calls:
+            args[0].cancel(reason="测试任务清理")
+        setup.calls.clear()
+
+    monkeypatch.setattr(service, "account_operation", read_account)
+    service.send(cid, "customer", "alpha", {"text": "下一轮", "request_id": "question-next"})
+    target, args = setup.calls.pop()
+    target(*args, bridge_factory=Bridge)
+
+
 def test_new_question_does_not_execute_requests_left_by_interrupted_turn(setup):
     cid = create(setup)["id"]
     identity = "b" * 32
-    request = assistant_root() / cid / "analysis/requests" / (identity + ".json")
+    root = assistant_root() / cid
+    request = root / "analysis/requests" / f"{identity}.json"
     request.write_text("{}")
+    run = root / "runs" / identity
+    run.mkdir(parents=True)
+    (run / "summary.json").write_text(json.dumps({"request_id": identity, "status": "completed"}), encoding="utf-8")
     service.send(cid, "customer", "alpha", {"text": "继续解释", "request_id": "question-new"})
 
     class Bridge:
@@ -364,6 +519,7 @@ def test_new_question_does_not_execute_requests_left_by_interrupted_turn(setup):
     target(*args, bridge_factory=Bridge, backtest=unexpected_backtest)
     result = store.get(cid, "customer", "alpha")
     assert identity in result["processed_requests"]
+    assert diagnostic_files(root, result) == {}
     assert result["messages"][-1]["status"] == "complete"
 
 
@@ -447,7 +603,14 @@ def test_diagnostic_summaries_and_result_files_are_downloadable_only_by_the_owne
         ]
     finally:
         conn.close()
-    store.mutate(cid, owner, "alpha", lambda value: value["processed_requests"].append(identity))
+
+    def save_recorded_diagnostic(value):
+        value["processed_requests"].append(identity)
+        value["messages"].append(
+            {"role": "assistant", "status": "complete", "text": "诊断结果", "artifacts": [summary]}
+        )
+
+    store.mutate(cid, owner, "alpha", save_recorded_diagnostic)
     spoofed = root / "analysis/runs" / identity
     spoofed.mkdir(parents=True)
     (spoofed / "summary.json").write_text('{"status":"spoofed"}')

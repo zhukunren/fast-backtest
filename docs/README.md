@@ -115,8 +115,8 @@ python -m web
 - [成交量参与率验证](validation/pydantic.md#成交量参与率)覆盖缺量时的建仓、卖出重试与风控回补。
 
 - [验证索引](validation/README.md)（`docs/validation/README.md`）：数据、策略、性能预算与长窗口协议。
-- [验证合同](validation/pydantic.md)：因果性、行序、OHLCV、账户、发布与正式证据边界。
-- 日线资格验证覆盖历史 ST 名称、批量行情，以及两个风控账本的回补与重试。[验证用例与命令](validation/pydantic.md#日线-st-买入资格)
+- [验证合同](validation/pydantic.md)：因果性、行序、OHLCV、账户、卖出重试、分析助手请求幂等、任务归属及下载、发布与正式证据边界。
+- 日线资格验证覆盖历史 ST 名称、批量行情、注册表中的全部执行模式，以及 `broker`、`slot`、`slot_broker` 的风控回补。[验证用例与命令](validation/pydantic.md#日线-st-买入资格)
 - [验证指南](guides/VERIFICATION_GUIDE.md)与[测试指南](TESTING.md)：规划与执行边界、真实测试入口、Windows 环境与结果判读。
 - [并行化指南](parallelization.md)：独立策略批跑、按列共享行情、按历史耗时调度、增量账本、恢复与内存预算，以及真实性能验收。
 - [配置参考](configuration/README.md)与[数据接入](full/data_onboarding.md)：配置优先级、统一行情、更新与恢复。

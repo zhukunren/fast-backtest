@@ -165,6 +165,8 @@ main.py
 - `trading/`：市场规则和信号 guardrails；`market_rules.infer_limit_pct` 单一拥有板块/ST 幅度，
   `backtest.constraints.check_execution_quote` 统一成交报价校验。分配、broker、cash、风险成交、
   fixed-rebalance 只适配成交日报价，不各自判断全天 OHLC 是否封板；全局 ST 注册表已删除。
+  `backtest.execution_semantics` 定义待卖重试采用开盘报价。Legacy 与现金槽位用待卖状态表达重试，
+  Broker 按证券排队。实际未成交或仍有剩余股数时继续跟踪原持仓，各账户模型拥有自己的记账。
   TopN 不再预检下一交易行，`SelectionBatch` 不含 `tradable_rows`。
   PIT provider 在加载时生成 `__universe_eligible` 和历史名称列，筛选/截面复用该掩码，行情行不删除。
 - `runtime_lifecycle/`：显式进程状态 reset 边界；不参与普通 session 结果传递，也没有动态 registry。
@@ -440,6 +442,10 @@ helper 做静态阻断。
 策略计划、时点、风险及能力兼容性。路由读取准备结果，不再次从可变 cfg 的 engine/run_mode 推导。
 旧模式是配置适配入口，内部计算请求不含报告选择；报告需求由 orchestration 消费。
 
+策略股票池在启用历史 ST 过滤或使用 PIT 时，`PreparedBacktest` 冻结买入资格要求，并在
+`EngineRequest` 的 runtime config 中传给执行层。请求装配校验 `QuoteStore` 的资格列和行数，
+风控回补复用同一要求检查成交日的布尔资格。固定权重配置与单股入口使用各自的数据合同。
+
 `backtest.engines.contracts.ENGINE_DEFINITIONS` 单一声明六个 engine id、decision kind/source 和逐模式
 `ExecutionProfile`，不依赖具体引擎。`registry.ENGINE_REGISTRY` 将同一份不可变 definition 与惰性 factory
 绑定；准备上下文只依赖政策定义，不能经工厂回到执行层。supported modes、requires-strategy、
@@ -679,6 +685,12 @@ Codex 列表与外部取消的 SQL/授权事务由 task store 所有；业务通
 未知 commit 回到完整物理预算。父进程监测进程树 RSS、私有 commit、Windows 历史峰值和持续系统压力，
 结果中的 `worker.memory` 记录用量与峰值。内存未知或预算不足时不启动新进程，
 超时和取消均清理所属进程树，清理完成后释放槽位及维护互斥。配置与 API 见 `web/README.md`。
+
+策略分析助手的模型会话身份、诊断结果和回复状态由 `web.strategy_assistant_store` 写入。
+各项写入在同一事务检查在途任务、租约和取消状态，取消与错误终态按原有租约规则落盘。
+请求编号在 `reserve_turn` 的写入事务内复核。请求已登记时返回已有会话，只有成功登记新请求才启动模型。
+诊断下载使用已登记在回复中的结果。请求去重清单负责调度。
+每轮 SDK 桥在处理诊断回测前关闭，任务退出统一释放持有的租约。
 
 两段导出保留：`execute_web_backtest()` 先调用 `export_run()` 写本轮 Web 数据，随后
 `_run_single()` 在有效 task lease 内保存策略 CSV 并发布正式 immutable generation。

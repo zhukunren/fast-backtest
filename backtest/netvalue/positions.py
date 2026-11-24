@@ -25,6 +25,7 @@ from core.returns_calculator import compute_positions_and_returns, defer_entry_d
 
 from ..constraints import check_execution_quote_at
 from ..costs import get_tc, is_cost_enabled
+from ..execution_semantics import exit_attempt_price_type
 from .close_jit import compile_close_return_jit
 from .cost_helpers import _require_portfolio_fraction, _resolve_slot_like_single_position_ratio
 from .quote_utils import build_last_valid_mark_prices, is_valid_quote_price
@@ -135,7 +136,6 @@ def _resolve_execution_requests(
     exit_price_type: NDArray[np.object_] = np.full(len(exit_arr), "", dtype=object)
     held = False
     pending_exit = False
-    pending_exit_price_type = default_sell_price_type
     active_stock_code = None
     for idx in range(len(entry_arr)):
         was_held = held
@@ -166,21 +166,17 @@ def _resolve_execution_requests(
         can_sell = was_held or (buy_now and allow_intraday) or terminal_fresh_exit
         sell_now = False
         if can_sell and exit_requested:
-            price_type = pending_exit_price_type if pending_exit else default_sell_price_type
+            price_type = exit_attempt_price_type(default_sell_price_type, pending=pending_exit)
             allowed, _ = check_execution_quote_at(
                 quotes, idx=idx, price_type=price_type, side="sell", constraints=constraints
             )
+            pending_exit = not allowed
             if allowed:
                 sell_now = True
                 effective_exit[idx] = True
                 exit_price_type[idx] = price_type
-                pending_exit = False
-            else:
-                pending_exit = True
-                pending_exit_price_type = "open"
         elif buy_now and exit_requested:
             pending_exit = True
-            pending_exit_price_type = "open"
         if was_held:
             held = not sell_now
         elif buy_now:

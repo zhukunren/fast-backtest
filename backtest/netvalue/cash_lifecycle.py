@@ -11,6 +11,7 @@ import numpy as np
 from core.constants import FLOAT_TOLERANCE
 from core.exceptions import DataValidationError
 
+from ..execution_semantics import exit_attempt_price_type
 from .cash_execution import (
     _build_context,
     _CashExecutionContext,
@@ -28,7 +29,6 @@ class _CashExecutionState:
     cash: float
     shares: int
     pending_sell: bool
-    pending_sell_price_type: str
     active_stock_code: str | None
     cycle_buy_cash: float
     cycle_sell_cash: float
@@ -88,13 +88,10 @@ def _execution_quote(planned: SlotQuote, state: _CashExecutionState, resolver: C
     return SlotQuote(owner, planned.trade_date, held)
 
 
-def _normalize_flat_state(ctx: _CashExecutionContext, state: _CashExecutionState) -> None:
-    if state.shares > 0:
-        return
-    if state.pending_sell:
+def _normalize_flat_state(state: _CashExecutionState) -> None:
+    if state.shares <= 0:
         state.pending_sell = False
-        state.pending_sell_price_type = ctx.default_sell_price_type
-    state.active_stock_code = None
+        state.active_stock_code = None
 
 
 def _ensure_active_stock_code(ctx: _CashExecutionContext, state: _CashExecutionState, row: SlotQuote) -> None:
@@ -146,25 +143,6 @@ def _execute_requested_buy(
     )
     if buy_filled and pending_sell_on_buy:
         state.pending_sell = True
-        state.pending_sell_price_type = "open"
-
-
-def _skip_untradable_held_sell(ctx: _CashExecutionContext, *, row: SlotQuote, state: _CashExecutionState) -> None:
-    price_type = state.pending_sell_price_type if state.pending_sell else ctx.default_sell_price_type
-    raw_price = row.quote.open if price_type == "open" else row.quote.close
-    _skip_order(
-        ctx,
-        row=row,
-        side="sell",
-        qty=state.shares,
-        price=raw_price,
-        reason="missing_quote",
-        cash=state.cash,
-        shares=state.shares,
-        price_type=price_type,
-    )
-    state.pending_sell = True
-    state.pending_sell_price_type = "open"
 
 
 def _execute_requested_sell(
@@ -173,29 +151,34 @@ def _execute_requested_sell(
     if not sell_exec or state.shares <= 0:
         return
     state.last_sell_attempt_date = row.trade_date or state.last_sell_attempt_date
+    price_type = exit_attempt_price_type(ctx.default_sell_price_type, pending=state.pending_sell)
     if not row.quote.tradable:
-        _skip_untradable_held_sell(ctx, row=row, state=state)
-        return
-    (
-        state.cash,
-        state.shares,
-        state.pending_sell,
-        state.pending_sell_price_type,
-        state.active_stock_code,
-        state.cycle_buy_cash,
-        state.cycle_sell_cash,
-    ) = _execute_sell(
-        ctx,
-        idx=idx,
-        row=row,
-        cash=state.cash,
-        shares=state.shares,
-        pending_sell=state.pending_sell,
-        pending_sell_price_type=state.pending_sell_price_type,
-        active_stock_code=state.active_stock_code,
-        cycle_buy_cash=state.cycle_buy_cash,
-        cycle_sell_cash=state.cycle_sell_cash,
-    )
+        raw_price = row.quote.open if price_type == "open" else row.quote.close
+        _skip_order(
+            ctx,
+            row=row,
+            side="sell",
+            qty=state.shares,
+            price=raw_price,
+            reason="missing_quote",
+            cash=state.cash,
+            shares=state.shares,
+            price_type=price_type,
+        )
+    else:
+        state.cash, state.shares, state.cycle_buy_cash, state.cycle_sell_cash = _execute_sell(
+            ctx,
+            idx=idx,
+            row=row,
+            cash=state.cash,
+            shares=state.shares,
+            price_type=price_type,
+            cycle_buy_cash=state.cycle_buy_cash,
+            cycle_sell_cash=state.cycle_sell_cash,
+        )
+    state.pending_sell = state.shares > 0
+    if not state.pending_sell:
+        state.active_stock_code = None
 
 
 def _record_execution_state(
@@ -245,7 +228,6 @@ def iter_cash_execution(
         cash=float(initial_capital),
         shares=0,
         pending_sell=False,
-        pending_sell_price_type=("open" if normalized_sell_timing == "next_open" else "close"),
         active_stock_code=None,
         cycle_buy_cash=0.0,
         cycle_sell_cash=0.0,
@@ -336,7 +318,7 @@ def iter_cash_execution(
                 reentry_requested[idx] = requested
                 previous_date = trade_date
                 had_position = False
-        _normalize_flat_state(ctx, state)
+        _normalize_flat_state(state)
         planned = _scheduled_quote(ctx, idx, quote_resolver)
         row = _execution_quote(planned, state, quote_resolver)
         displaced = row.stock_code != planned.stock_code

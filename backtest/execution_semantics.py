@@ -22,6 +22,8 @@ from core.exceptions import DataValidationError
 from core.normalizers import normalize_direction_series
 from core.returns_calculator import defer_entry_day_signal_close_exits
 
+EXIT_RETRY_PRICE_TYPE = "open"
+
 
 @dataclass(frozen=True, slots=True)
 class ResolvedExecutionSemantics:
@@ -238,6 +240,11 @@ def resolve_entry_execution(
     return entry_idx, pd.Timestamp(dates.iloc[entry_idx]).normalize(), float(opens[entry_idx]), "open"
 
 
+def exit_attempt_price_type(scheduled_price_type: str, *, pending: bool) -> str:
+    """After a deferred sell, the retry uses the next available opening quote."""
+    return EXIT_RETRY_PRICE_TYPE if pending else scheduled_price_type
+
+
 def resolve_exit_execution(
     *,
     sell_pos: int | None,
@@ -414,11 +421,13 @@ def iterate_trade_windows_from_flags(
 
 
 __all__ = [
+    "EXIT_RETRY_PRICE_TYPE",
     "ResolvedExecutionSemantics",
     "ResolvedTradeFlags",
     "ResolvedTradeWindow",
     "build_position_transition_flags",
     "build_trade_flags_from_direction",
+    "exit_attempt_price_type",
     "iterate_trade_windows_from_flags",
     "normalize_direction_array",
     "resolve_trade_flags",

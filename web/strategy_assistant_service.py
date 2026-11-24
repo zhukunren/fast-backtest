@@ -8,6 +8,7 @@ import shutil
 import threading
 import time
 from contextlib import closing
+from functools import partial
 from uuid import uuid4
 
 from web import strategy_assistant_store as store
@@ -71,12 +72,10 @@ def send(cid, owner, strategy, data):
         raise CodexRequestError("消息请求编号无效")
     if not isinstance(model, str):
         raise CodexRequestError("模型无效")
+    question = text.strip()
     payload = store.get(cid, owner, strategy)
-    for item in payload["messages"]:
-        if item.get("request_id") == request_id and item["role"] == "user":
-            if item["text"] != text.strip():
-                raise CodexRequestError("同一请求编号不能发送不同问题", 409)
-            return store.public(payload)
+    if store.request_already_submitted(payload, request_id, question=question):
+        return store.public(payload)
     if payload.get("active_job"):
         raise CodexRequestError("请等待本轮分析结束或先停止分析", 409)
     account = account_operation("status")
@@ -89,12 +88,13 @@ def send(cid, owner, strategy, data):
     job = uuid4().hex
     lease = store.state(job).start_task(total=1, task_id=job)
     if lease is None:
+        payload = store.get(cid, owner, strategy)
+        if store.request_already_submitted(payload, request_id, question=question):
+            return store.public(payload)
         raise CodexRequestError("当前正在回测、生成策略或维护，请等待任务结束后重试", 409)
     try:
 
-        def reserve(value):
-            if value.get("active_job"):
-                raise CodexRequestError("请等待本轮分析结束", 409)
+        def prepare(value):
             if (
                 len(value["messages"]) >= 100
                 or sum(len(m["text"]) for m in value["messages"]) + len(text) + MAX_TEXT > MAX_HISTORY
@@ -113,7 +113,7 @@ def send(cid, owner, strategy, data):
                     {
                         "id": uuid4().hex,
                         "role": "user",
-                        "text": text.strip(),
+                        "text": question,
                         "request_id": request_id,
                         "status": "complete",
                     },
@@ -122,20 +122,24 @@ def send(cid, owner, strategy, data):
                         "role": "assistant",
                         "text": "",
                         "status": "streaming",
-                        "job": job,
+                        "job": lease.task_id,
                         "activity": "等待分析",
                         "artifacts": [],
                         "model": model,
                     },
                 ]
             )
-            value["active_job"] = job
             if value["title"] == "新分析":
-                value["title"] = text.strip()[:60]
+                value["title"] = question[:60]
 
-        store.mutate(cid, owner, strategy, reserve, lease=lease)
+        payload, reserved = store.reserve_turn(
+            cid, owner, strategy, prepare, lease=lease, request_id=request_id, question=question
+        )
+        if not reserved:
+            lease.finish()
+            return store.public(payload)
         threading.Thread(
-            target=execute, args=(lease, cid, owner, strategy, model, text.strip()), daemon=True, name=job
+            target=execute, args=(lease, cid, owner, strategy, model, question), daemon=True, name=job
         ).start()
     except BaseException:
         lease.cancel(reason="分析未启动")
@@ -144,9 +148,8 @@ def send(cid, owner, strategy, data):
 
 
 def execute(lease, cid, owner, strategy, model, question, *, bridge_factory=AnalystBridge, backtest=run_diagnostic):
-    root = assistant_root() / cid
     deadline = time.monotonic() + TURN_TIMEOUT
-    bridge = None
+    update_reply = partial(store.update_reply, cid, owner, strategy, lease=lease)
 
     def checkpoint():
         lease.checkpoint()
@@ -155,43 +158,33 @@ def execute(lease, cid, owner, strategy, model, question, *, bridge_factory=Anal
         if time.monotonic() >= deadline:
             raise TimeoutError("本轮分析超时，请缩小问题范围后重试")
 
-    def update(*, terminal=False, **values):
-        def change(value):
-            if value.get("active_job") != lease.task_id:
-                raise TaskOwnershipError("analysis reply ownership lost")
-            value["messages"][-1].update(values)
-            if terminal:
-                value.pop("active_job", None)
-
-        return store.mutate(
-            cid, owner, strategy, change, lease=lease, terminal=terminal and values.get("status") != "complete"
-        )
-
     def event(value):
         kind = value.get("kind")
         if kind == "session":
-
-            def capture(payload):
-                payload["thread_id"] = str(value["thread_id"])
-                payload["runtime_version"] = str(value.get("runtime_version") or "")
-
-            store.mutate(cid, owner, strategy, capture, lease=lease)
+            store.record_model_session(
+                cid,
+                owner,
+                strategy,
+                lease=lease,
+                thread_id=str(value["thread_id"]),
+                runtime_version=str(value.get("runtime_version") or ""),
+            )
         elif kind == "reply" and isinstance(value.get("text"), str):
-            update(text=value["text"][:MAX_TEXT])
+            update_reply(text=value["text"][:MAX_TEXT])
         elif kind == "stage":
-            update(activity="正在分析策略与回测证据")
+            update_reply(activity="正在分析策略与回测证据")
 
     try:
+        root = assistant_root() / cid
         prompt = question
         count = 0
         while True:
             checkpoint()
-            payload = store.get(cid, owner, strategy)
+            payload = store.read_active_turn(cid, owner, strategy, lease=lease)
             settings = WebWorkerSettings.from_environment()
             memory = codex_worker_memory_bytes()
             _wait_for_memory(lease, memory + settings.parent_reserve_bytes, settings, checkpoint=checkpoint)
-            bridge = bridge_factory()
-            try:
+            with closing(bridge_factory()) as bridge:
                 result = bridge.call(
                     "analysis",
                     root=str(root),
@@ -204,11 +197,8 @@ def execute(lease, cid, owner, strategy, model, question, *, bridge_factory=Anal
                     checkpoint=checkpoint,
                     on_event=event,
                 )
-            finally:
-                bridge.close()
-                bridge = None
             checkpoint()
-            payload = store.get(cid, owner, strategy)
+            payload = store.read_active_turn(cid, owner, strategy, lease=lease)
             pending = [
                 path
                 for path in sorted((root / "analysis/requests").glob("*.json"), key=lambda item: item.name.casefold())
@@ -218,7 +208,7 @@ def execute(lease, cid, owner, strategy, model, question, *, bridge_factory=Anal
                 text = result.get("response")
                 if not isinstance(text, str) or not text.strip():
                     raise RuntimeError("Codex 未返回有效回答")
-                update(terminal=True, text=text[:MAX_TEXT], status="complete", activity="")
+                update_reply(text=text[:MAX_TEXT], status="complete")
                 break
             feedback = []
             for path in pending[:10]:
@@ -230,17 +220,15 @@ def execute(lease, cid, owner, strategy, model, question, *, bridge_factory=Anal
                     dates = validate_dates(json.loads(read_task_file(path, root / "analysis", 4096)))
                     if count > MAX_BACKTESTS:
                         raise ValueError("本轮诊断回测次数已达上限，请根据已有结果回答")
-                    update(text="", activity="正在运行原策略的独立诊断回测")
+                    update_reply(text="", activity="正在运行原策略的独立诊断回测")
                     summary = backtest(root, path.stem, dates, lease, checkpoint)
-                    feedback.append(summary)
                 except (ValueError, OSError) as exc:
-                    feedback.append({"request_id": path.stem, "status": "rejected", "error": str(exc)[:1000]})
+                    summary = {"request_id": path.stem, "status": "rejected", "error": str(exc)[:1000]}
 
-                def record(value):
-                    value["processed_requests"].append(path.stem)
-                    value["messages"][-1]["artifacts"].append(feedback[-1])
-
-                store.mutate(cid, owner, strategy, record, lease=lease)
+                recorded = store.record_diagnostic(
+                    cid, owner, strategy, lease=lease, request_id=path.stem, summary=summary
+                )
+                feedback.append(recorded)
             if len(pending) > 10 or count > MAX_BACKTESTS:
                 raise RuntimeError("诊断请求过多，请新建问题并缩小分析范围")
             prompt = (
@@ -252,17 +240,10 @@ def execute(lease, cid, owner, strategy, model, question, *, bridge_factory=Anal
         pass
     except Exception as exc:
         try:
-            update(
-                terminal=True,
-                status="cancelled" if isinstance(exc, Cancelled) else "error",
-                error=str(exc)[:2000],
-                activity="",
-            )
+            update_reply(status="cancelled" if isinstance(exc, Cancelled) else "error", error=str(exc)[:2000])
         except TaskOwnershipError:
             pass
     finally:
-        if bridge is not None:
-            bridge.close()
         try:
             lease.finish()
         except TaskOwnershipError:

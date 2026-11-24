@@ -8,6 +8,7 @@ import numpy as np
 import pandas as pd
 
 from ..constraints import check_execution_quote, volume_limited_qty
+from ..execution_semantics import EXIT_RETRY_PRICE_TYPE
 from .execution_contracts import (
     BrokerExecutionState,
     find_date_idx,
@@ -29,17 +30,25 @@ class BrokerExitExecutor:
 
     def _try_exit(self, *, code: str, price_type: str, date: pd.Timestamp, date_np: np.datetime64) -> None:
         state = self.state
-        broker = state.broker
-        requested_qty = broker.position_qty(code)
+        requested_qty = state.broker.position_qty(code)
         if requested_qty <= 0:
             return
+        remaining_qty = self._sell_held_position(
+            code=code, price_type=price_type, date=date, date_np=date_np, requested_qty=requested_qty
+        )
+        if remaining_qty > 0:
+            state.pending_exits.add(code)
+
+    def _sell_held_position(
+        self, *, code: str, price_type: str, date: pd.Timestamp, date_np: np.datetime64, requested_qty: int
+    ) -> int:
+        state = self.state
         meta = state.price_meta.get(code)
         if meta is None:
             record_skipped_execution(
                 state, date=date, stock_code=code, side="sell", qty=requested_qty, price=None, reason="missing_price"
             )
-            state.pending_exits[code] = "open"
-            return
+            return requested_qty
         idx = find_date_idx(meta, date_np)
         row = get_price_row(meta, idx)
         price = get_exec_price(meta, idx, price_type)
@@ -54,8 +63,7 @@ class BrokerExitExecutor:
                 price=raw_price,
                 reason="missing_price",
             )
-            state.pending_exits[code] = "open"
-            return
+            return requested_qty
         if price is None:
             record_skipped_execution(
                 state,
@@ -66,8 +74,7 @@ class BrokerExitExecutor:
                 price=raw_price,
                 reason="invalid_price",
             )
-            state.pending_exits[code] = "open"
-            return
+            return requested_qty
 
         constraints = state.constraints
         allowed, reason = check_execution_quote(
@@ -85,8 +92,7 @@ class BrokerExitExecutor:
             record_skipped_execution(
                 state, date=date, stock_code=code, side="sell", qty=requested_qty, price=price, reason=reason
             )
-            state.pending_exits[code] = "open"
-            return
+            return requested_qty
 
         qty = volume_limited_qty(
             requested_qty,
@@ -107,11 +113,9 @@ class BrokerExitExecutor:
                 price=price,
                 reason="volume_limit" if constraints.enable_volume_limit else "qty<=0",
             )
-            state.pending_exits[code] = "open"
-            return
-        broker.sell(trade_date=str(date.date()), stock_code=code, price=price, qty=qty)
-        if broker.position_qty(code) > 0:
-            state.pending_exits[code] = "open"
+            return requested_qty
+        state.broker.sell(trade_date=str(date.date()), stock_code=code, price=price, qty=qty)
+        return state.broker.position_qty(code)
 
     def execute_exit_plans(self, plans: Sequence[TradePlan], *, date: pd.Timestamp, date_np: np.datetime64) -> None:
         exit_map: dict[str, str] = {}
@@ -123,11 +127,11 @@ class BrokerExitExecutor:
 
     def _process_pending_open_exits(self, *, date: pd.Timestamp, date_np: np.datetime64) -> set[str]:
         state = self.state
-        pending_codes = tuple(sorted(state.pending_exits, key=str.casefold))
+        pending_codes = state.pending_exits.copy()
         state.pending_exits.clear()
-        for code in pending_codes:
-            self._try_exit(code=code, price_type="open", date=date, date_np=date_np)
-        return set(pending_codes)
+        for code in sorted(pending_codes, key=str.casefold):
+            self._try_exit(code=code, price_type=EXIT_RETRY_PRICE_TYPE, date=date, date_np=date_np)
+        return pending_codes
 
     def process_open_exits(self, *, date: pd.Timestamp, date_np: np.datetime64) -> None:
         state = self.state

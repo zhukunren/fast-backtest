@@ -26,6 +26,7 @@ if TYPE_CHECKING:
 
 from backtest.decisions import Decision
 from backtest.result import ExecutionArtifacts
+from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.enums import EngineId, normalize_portfolio_engine
 from core.exceptions import DataValidationError
 
@@ -415,15 +416,17 @@ class EngineRuntimeConfig:
     portfolio: PortfolioConfig
     transaction_cost: TransactionCostConfig
     trade_constraints: TradeConstraintConfig
+    require_buy_eligibility: bool = False
 
     @classmethod
-    def from_app_config(cls, cfg: AppConfig) -> EngineRuntimeConfig:
+    def from_app_config(cls, cfg: AppConfig, *, require_buy_eligibility: bool = False) -> EngineRuntimeConfig:
         return cls(
             run=cfg.run,
             performance=cfg.performance,
             portfolio=cfg.portfolio,
             transaction_cost=cfg.transaction_cost,
             trade_constraints=cfg.trade_constraints,
+            require_buy_eligibility=require_buy_eligibility,
         )
 
 
@@ -478,6 +481,18 @@ class EngineRequest:
     execution_policy: ExecutionPolicy
     risk_policy: RiskControlSpec
     services: EngineServices
+
+    def __post_init__(self) -> None:
+        if not self.engine_spec.runtime_config.require_buy_eligibility:
+            return
+        quotes = self.decision.quote_store
+        eligibility = quotes.columns.get(COL_UNIVERSE_ELIGIBLE)
+        if eligibility is None:
+            raise DataValidationError(
+                f"engine QuoteStore is missing required buy eligibility column {COL_UNIVERSE_ELIGIBLE}"
+            )
+        if eligibility.dtype != bool or eligibility.shape != (quotes.index.row_count,):
+            raise DataValidationError("engine QuoteStore requires one boolean buy eligibility value per quote row")
 
 
 @dataclass(frozen=True, slots=True)

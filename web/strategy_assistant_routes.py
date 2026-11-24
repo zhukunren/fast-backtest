@@ -42,7 +42,7 @@ DIAGNOSTIC_FILES = frozenset(WEB_CACHE_ARTIFACT_SPECS) - {"meta.json"}
 def diagnostic_files(root: Path, payload: dict) -> dict[str, Path]:
     """Expose host-produced summaries and public cache payloads, never worker/config files."""
     files = {}
-    for request_id in sorted(set(payload.get("processed_requests", ())), key=str.casefold):
+    for request_id in sorted(store.recorded_diagnostic_ids(payload), key=str.casefold):
         if not re.fullmatch(r"[0-9a-f]{32}", request_id):
             continue
         run = root / "runs" / request_id

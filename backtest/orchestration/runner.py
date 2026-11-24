@@ -186,15 +186,16 @@ class BacktestOrchestrator:
 
         self.ctx.check_cancelled()
         with self.timer.measure("engine_run"):
+            request = self._engine_request(decision)
             if nested_stage is None:
                 result = compose_engine(self.engine_id, catalog=self.engine_catalog, execution=self.ctx.execution).run(
-                    self._engine_request(decision)
+                    request
                 )
             else:
                 with self.timer.measure(nested_stage):
                     result = compose_engine(
                         self.engine_id, catalog=self.engine_catalog, execution=self.ctx.execution
-                    ).run(self._engine_request(decision))
+                    ).run(request)
             if result.engine_id != self.engine_id:
                 raise DataValidationError("engine result belongs to a different prepared execution")
             if result.execution is None:
@@ -210,7 +211,9 @@ class BacktestOrchestrator:
             engine_spec=EngineSpec(
                 engine_id=self.engine_id,
                 calculation=self.ctx.execution.calculation,
-                runtime_config=EngineRuntimeConfig.from_app_config(self.cfg),
+                runtime_config=EngineRuntimeConfig.from_app_config(
+                    self.cfg, require_buy_eligibility=self.ctx.prepared.require_buy_eligibility
+                ),
                 strategy_spec=self.ctx.spec,
                 supports_reentry_rebalance=self.ctx.execution.profile.supports_reentry_rebalance,
             ),

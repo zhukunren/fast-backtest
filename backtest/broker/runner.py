@@ -71,7 +71,7 @@ class _BrokerExecution:
     max_gross_exposure: float
     max_single_position_pct: float
     max_positions: int
-    pending_exits: dict[str, str] = field(default_factory=dict)
+    pending_exits: set[str] = field(default_factory=set)
     filled_entry_cycles: set[int] = field(default_factory=set)
     daily_rows: list[dict[str, Any]] = field(default_factory=list)
     daily_position_snapshots: list[dict[str, Any]] = field(default_factory=list)

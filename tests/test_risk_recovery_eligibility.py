@@ -1,6 +1,7 @@
 """Cross-engine risk restoration on a trading day when membership changes."""
 
 from dataclasses import replace
+from types import MappingProxyType
 
 import numpy as np
 import pandas as pd
@@ -10,9 +11,12 @@ from backtest.constraints import RiskQuotePolicy
 from backtest.decisions import DecisionBatch, DecisionIdentity
 from backtest.engines.contracts import EngineRequest, EngineRuntimeConfig, EngineServices, EngineSpec, RunSpec
 from backtest.engines.registry import default_engine_catalog
+from backtest.result import LedgerExecutionArtifacts
 from config import apply_config_overrides, get_config
+from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.exceptions import DataValidationError
 from core.execution_policy import ExecutionPolicy
+from core.panel_storage import PricePanel
 from data.universe_utils import annotate_historical_st
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
 from tests_support.panel_native_fixtures import make_panel_selection
@@ -21,6 +25,7 @@ from tests_support.slot_broker_engine import DummyStrategy
 pytestmark = pytest.mark.integration
 DATES = pd.bdate_range("2024-01-02", periods=7)
 CODE = "600001.SH"
+RISK_REPLAY_ENGINES = ("broker", "slot", "slot_broker")
 
 
 def _run_recovery(engine, recovery_name, *, filter_st=True, volume=1_000_000.0, volume_limit=False, no_trade_day=True):
@@ -78,7 +83,10 @@ def _run_recovery(engine, recovery_name, *, filter_st=True, volume=1_000_000.0, 
     request = EngineRequest(
         RunSpec(str(DATES[0].date()), str(DATES[-1].date())),
         EngineSpec(
-            engine, execution.calculation, EngineRuntimeConfig.from_app_config(cfg), get_strategy_spec(module=strategy)
+            engine,
+            execution.calculation,
+            EngineRuntimeConfig.from_app_config(cfg, require_buy_eligibility=filter_st),
+            get_strategy_spec(module=strategy),
         ),
         DecisionBatch(DecisionIdentity("risk_recovery"), selection, panel.quote_store(), DATES),
         ExecutionPolicy("next_open", "next_open", True, False),
@@ -116,25 +124,38 @@ def test_volume_capacity_is_independent_of_no_trade_day_filter(engine, missing_d
     assert pd.to_datetime(limited.trade_date).tolist() == ([DATES[missing_day]] if volume_limit else [])
 
 
-@pytest.mark.parametrize("engine", ["broker", "slot_broker"])
+def _assert_risk_account(execution, *, buy_day):
+    if isinstance(execution, LedgerExecutionArtifacts):
+        fills = execution.risk_fills_df
+        assert fills.side.tolist() == ["sell", "buy"]
+        assert pd.to_datetime(fills.trade_date).tolist() == [DATES[2], buy_day]
+        assert fills.qty.tolist() == [5000, 4800]
+        assert fills.price.tolist() == pytest.approx([9.8, 10.1])
+        assert fills.cash_after.tolist() == pytest.approx([49000.0, 520.0])
+        assert fills.shares_after.tolist() == [5000, 9800]
+    else:
+        (slot,) = execution.processed_frames.values()
+        assert pd.to_datetime(slot.loc[slot.risk_sell_count.eq(1), "trade_date"]).tolist() == [DATES[2]]
+        assert pd.to_datetime(slot.loc[slot.risk_buy_count.eq(1), "trade_date"]).tolist() == [buy_day]
+        recovery = slot.loc[pd.to_datetime(slot.trade_date).eq(DATES[4])].iloc[0]
+        assert (recovery.shares, recovery.cash) == pytest.approx(
+            (9800, 520.0) if buy_day == DATES[4] else (5000, 49000.0)
+        )
+    assert execution.equity_curve.sum_net_value.tolist() == pytest.approx([1.0, 1.0, 0.98, 0.98, 0.995, 0.995, 0.995])
+
+
+@pytest.mark.parametrize("engine", RISK_REPLAY_ENGINES)
 @pytest.mark.parametrize(("recovery_name", "filter_st"), [("Normal", True), ("*ST Later", True), ("*ST Later", False)])
 def test_risk_restoration_obeys_execution_day_eligibility(engine, recovery_name, filter_st):
     execution = _run_recovery(engine, recovery_name, filter_st=filter_st)
-    fills = execution.risk_fills_df
     blocked = filter_st and recovery_name == "*ST Later"
-    assert fills.side.tolist() == ["sell", "buy"]
-    assert pd.to_datetime(fills.trade_date).tolist() == [DATES[2], DATES[5] if blocked else DATES[4]]
-    assert fills.qty.tolist() == [5000, 4800]
-    assert fills.price.tolist() == pytest.approx([9.8, 10.1])
-    assert fills.cash_after.tolist() == pytest.approx([49000.0, 520.0])
-    assert fills.shares_after.tolist() == [5000, 9800]
-    assert execution.equity_curve.sum_net_value.tolist() == pytest.approx([1.0, 1.0, 0.98, 0.98, 0.995, 0.995, 0.995])
+    _assert_risk_account(execution, buy_day=DATES[5] if blocked else DATES[4])
     events = execution.risk_control_events_df
     rejected = events.loc[events["reason"].eq("execution_ineligible")]
     assert pd.to_datetime(rejected.trade_date).tolist() == ([DATES[4]] if blocked else [])
 
 
-@pytest.mark.parametrize("engine", ["broker", "slot_broker"])
+@pytest.mark.parametrize("engine", RISK_REPLAY_ENGINES)
 @pytest.mark.parametrize(("day_index", "filter_st"), [(4, True), (2, True), (4, False)])
 def test_lost_eligibility_in_a_risk_quote(engine, day_index, filter_st, monkeypatch):
     date = DATES[day_index]
@@ -164,8 +185,22 @@ def test_lost_eligibility_in_a_risk_quote(engine, day_index, filter_st, monkeypa
         with pytest.raises(DataValidationError, match="buy_eligible"):
             _run_recovery(engine, "*ST Later", filter_st=filter_st)
     else:
-        fills = _run_recovery(engine, "*ST Later", filter_st=filter_st).risk_fills_df
-        assert pd.to_datetime(fills.trade_date).tolist() == [DATES[2], DATES[5] if filter_st else DATES[4]]
+        execution = _run_recovery(engine, "*ST Later", filter_st=filter_st)
+        _assert_risk_account(execution, buy_day=DATES[5] if filter_st else DATES[4])
+
+
+@pytest.mark.parametrize("invalid", [np.ones(len(DATES), dtype=int), np.ones(len(DATES) - 1, dtype=bool)])
+def test_engine_rejects_an_invalid_buy_eligibility_column(invalid, monkeypatch):
+    original = PricePanel.quote_store
+
+    def with_invalid_eligibility(panel, columns=None):
+        quotes = original(panel, columns)
+        malformed = {**quotes.columns, COL_UNIVERSE_ELIGIBLE: invalid}
+        return replace(quotes, columns=MappingProxyType(malformed))
+
+    monkeypatch.setattr(PricePanel, "quote_store", with_invalid_eligibility)
+    with pytest.raises(DataValidationError, match="boolean buy eligibility value per quote row"):
+        _run_recovery("broker", "*ST Later")
 
 
 @pytest.mark.parametrize("invalid", [None, np.nan, 1, "False"])
