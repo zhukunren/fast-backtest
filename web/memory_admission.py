@@ -5,8 +5,12 @@ from __future__ import annotations
 import math
 import os
 import sys
+import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
+
+from web.worker_memory import available_memory_bytes
 
 _MIB = 1024**2
 _CGROUP_ROOT = Path("/sys/fs/cgroup")
@@ -135,3 +139,39 @@ def memory_admission(available_bytes: int | None) -> MemoryAdmission:
         return MemoryAdmission(0, serial_only=True, reason="可用物理内存低于启动底线")
     credit = min(settings.swap_budget_bytes, max(0, swap_free - settings.swap_reserve_bytes))
     return MemoryAdmission(available, swap_credit_bytes=credit, serial_only=True)
+
+
+def wait_for_worker_memory(
+    lease,
+    required_bytes: int,
+    activity=None,
+    *,
+    resource_wait_sec: float,
+    checkpoint: Callable[[], None],
+    wait_until_available: bool = False,
+    measure_available: Callable[[], int | None] = available_memory_bytes,
+) -> None:
+    deadline = time.monotonic() + resource_wait_sec
+    waiting = False
+    while True:
+        checkpoint()
+        available = measure_available()
+        admission = memory_admission(available)
+        if admission.budget_bytes is not None and admission.budget_bytes >= required_bytes:
+            return
+        available_text = "未知" if available is None else f"{available // 1024**2} MiB"
+        if admission.serial_only:
+            available_text += f"，swap 准入额度 {admission.swap_credit_bytes // 1024**2} MiB"
+            if admission.reason:
+                available_text += f"（{admission.reason}）"
+        if not wait_until_available and (available is None or time.monotonic() >= deadline):
+            raise MemoryError(
+                f"可用内存不足以预留策略 worker 与父进程：需要 {required_bytes // 1024**2} MiB，当前 {available_text}"
+            )
+        if wait_until_available:
+            lease.update_metadata(status="waiting_memory")
+        lease.set_current(f"等待可用内存：需要 {required_bytes // 1024**2} MiB，当前 {available_text}")
+        if activity is not None and not waiting:
+            activity.add("waiting", f"等待可用内存：需要 {required_bytes // 1024**2} MiB，当前 {available_text}")
+            waiting = True
+        time.sleep(0.2)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  buildRangeSummary,
   clamp,
   computeSelectionValueRange,
   computeSliceMetrics,
@@ -57,6 +58,25 @@ describe('chart selection metrics', () => {
     expect(computeSliceMetrics([-2, -1], 0, 1)).toEqual({ returnRate: -0.5, maxDrawdown: 0 })
     expect(computeSliceMetrics([0, 1], 0, 1)).toBeNull()
     expect(computeSliceMetrics([1], 0, 0)).toBeNull()
+  })
+
+  it('shares the initial NAV only with intervals starting at the first observation', () => {
+    const dates = ['a', 'b', 'c']
+    const values = [0.9, 0.95, 0.99]
+    for (const start of [0, 1]) {
+      const selected = computeSliceMetrics(values, start, 2, 1)!
+      const summary = buildRangeSummary(dates, values, { startIndex: start, endIndex: 2 }, 1)!
+      expect(summary.returnRate).toBe(selected.returnRate)
+      expect(summary.maxDrawdown).toBe(selected.maxDrawdown)
+      expect(selected.returnRate).toBeCloseTo(start === 0 ? -0.01 : 0.99 / 0.95 - 1)
+      expect(selected.maxDrawdown).toBeCloseTo(start === 0 ? -0.1 : 0)
+    }
+    for (const initial of [null, 0, -1, NaN, Infinity]) {
+      expect(computeSliceMetrics(values, 0, 2, initial)?.returnRate).toBeCloseTo(0.1)
+    }
+    // A single observation is useful in the summary, while a drag needs two endpoints.
+    expect(buildRangeSummary(['a'], [0.9], { startIndex: 0, endIndex: 0 }, 1)?.returnRate).toBeCloseTo(-0.1)
+    expect(computeSliceMetrics([0.9], 0, 0, 1)).toBeNull()
   })
 
   it('formats percentages and clamps interaction indices', () => {

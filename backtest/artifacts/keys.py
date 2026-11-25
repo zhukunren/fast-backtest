@@ -31,6 +31,7 @@ __all__ = [
     "TARGET_WEIGHT_PROGRAM",
     "TARGET_WEIGHT_TARGETS",
     "TRADING_FRAMES",
+    "WEB_CACHE_BENCHMARK",
     "WEB_CACHE_DAILY_HOLDINGS",
     "WEB_CACHE_MARKET_STATE",
     "WEB_CACHE_META",
@@ -74,6 +75,7 @@ TARGET_WEIGHT_TARGETS = "target_weight_targets"
 TRADING_FRAMES = "trading_frames"
 
 # Web cache artifacts
+WEB_CACHE_BENCHMARK = "web_cache_benchmark"
 WEB_CACHE_DAILY_HOLDINGS = "web_cache_daily_holdings"
 WEB_CACHE_MARKET_STATE = "web_cache_market_state"
 WEB_CACHE_META = "web_cache_meta"

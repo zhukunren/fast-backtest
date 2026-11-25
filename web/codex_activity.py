@@ -17,9 +17,15 @@ class RunActivity:
         self.sequence = 0
 
     def add(self, kind: str, text: str, *, key: str = "") -> None:
+        values = self.record(kind, text, key=key)
+        if values:
+            self.lease.update_metadata(**values)
+
+    def record(self, kind: str, text: str, *, key: str = "") -> dict:
+        """Collect an activity update for the caller's lease transaction."""
         text = text[:MAX_ACTIVITY_TEXT]
         if not text:
-            return
+            return {}
         now = datetime.now(timezone.utc).isoformat()
         if key and self.entries and (self.entries[-1]["key"], self.entries[-1]["iteration"]) == (key, self.iteration):
             self.entries[-1].update(text=text, at=now)
@@ -30,7 +36,7 @@ class RunActivity:
             )
         while len(self.entries) > MAX_ACTIVITIES or sum(len(item["text"]) for item in self.entries) > MAX_HISTORY_TEXT:
             self.entries.pop(0)
-        self.lease.update_metadata(activities=list(self.entries), activity_updated_at=now)
+        return {"activities": list(self.entries), "activity_updated_at": now}
 
     def sdk_event(self, event: dict) -> None:
         kind = event.get("kind")

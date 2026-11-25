@@ -52,7 +52,7 @@ pytestmark = pytest.mark.unit
 def test_legacy_modes_resolve_to_explicit_financial_and_report_policies(engine, mode, model, calculation, report):
     route = resolve_execution(engine, mode)
     assert (route.calculation.account_model, route.calculation.kind, route.report_kind) == (model, calculation, report)
-    assert route.profile is ENGINE_REGISTRY[engine].profiles[mode]
+    assert route.profile is ENGINE_REGISTRY[engine].definition.profiles[mode]
     assert route.data_scope == "universe"
     assert route.run_mode == mode
     assert route.decision_source == ("config" if engine == "fixed_rebalance" else "strategy")
@@ -91,19 +91,19 @@ def test_report_sources_cannot_silently_change_the_financial_model(calculation, 
 
 
 def test_registration_detaches_profiles_and_derives_capabilities():
-    supplied = dict(ENGINE_REGISTRY["slot_broker"].profiles)
     original = ENGINE_REGISTRY["slot_broker"]
-    registration = replace(original, definition=replace(original.definition, profiles=supplied))
+    supplied = dict(original.definition.profiles)
+    definition = replace(original.definition, profiles=supplied)
     supplied.clear()
-    assert registration.supported_modes == {"curve", "assess"}
-    assert registration.execution_kinds == {"vectorized", "ledger"}
-    assert registration.requires_strategy is True
+    assert definition.supported_modes == {"curve", "assess"}
+    assert definition.execution_kinds == {"vectorized", "ledger"}
+    assert definition.requires_strategy is True
     with pytest.raises(TypeError):
-        registration.profiles["curve"] = registration.profiles["assess"]
+        definition.profiles["curve"] = definition.profiles["assess"]
     with pytest.raises((FrozenInstanceError, TypeError, AttributeError)):
-        registration.requires_strategy = False
+        definition.requires_strategy = False
     with pytest.raises(FrozenInstanceError):
-        registration.profiles["curve"].calculation.kind = "segments"
+        definition.profiles["curve"].calculation.kind = "segments"
 
 
 def _assert_exact(actual, expected):

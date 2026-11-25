@@ -22,7 +22,7 @@ from core.execution_policy import get_execution_policy
 from strategies.api import BaseStrategy
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
 from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
-from tests_support.panel_native_fixtures import make_quote_store
+from tests_support.panel_native_fixtures import make_quote_store, run_broker_portfolio_from_frames
 
 
 class RegressionStrategy(BaseStrategy):
@@ -93,6 +93,77 @@ def test_slot_partial_fill_uses_max_affordable_quantity():
     assert abs(float(out["cash"].iloc[1]) - 0.1) < 1e-12
 
 
+@pytest.mark.parametrize(
+    ("initial_cash", "allow_partial_fill", "slot_requested", "slot_filled", "broker_filled"),
+    [
+        (2005.0, False, 100, 100, 0),
+        (2005.0, True, 100, 100, 100),
+        (2025.0, False, 200, 0, 0),
+        (2025.0, True, 200, 100, 100),
+    ],
+)
+def test_broker_and_slot_preserve_buy_sizing_prices_at_cash_limit(
+    initial_cash, allow_partial_fill, slot_requested, slot_filled, broker_filled
+):
+    code = "600000.SH"
+    with _with_env(
+        PORTFOLIO_INITIAL_CAPITAL=str(initial_cash),
+        PORTFOLIO_LOT_SIZE="100",
+        PORTFOLIO_ALLOW_PARTIAL_FILL="1" if allow_partial_fill else "0",
+        TC_ENABLE="1",
+        TC_MIN_COMMISSION="10",
+        TC_SLIPPAGE_BPS="100",
+        EXEC_SELL_TIMING="next_open",
+    ):
+        cfg = get_config()
+        policy = get_execution_policy(cfg)
+        dates = pd.bdate_range("2024-01-02", periods=3)
+        frame = pd.DataFrame(
+            {
+                "trade_date": dates,
+                "stock_code": code,
+                "open": 10.0,
+                "high": 10.0,
+                "low": 10.0,
+                "close": 10.0,
+                "volume": 10_000.0,
+                "direction": ["buy", "", ""],
+            }
+        )
+        slot = build_position_and_returns_cash_result(
+            frame, initial_capital=initial_cash, execution_policy=policy, cfg=cfg
+        )
+        signals = frame.loc[:0, ["trade_date", "stock_code", "direction"]].assign(score=1.0)
+        strategy = RegressionStrategy()
+        broker = run_broker_portfolio_from_frames(
+            signals,
+            dates,
+            price_frames={code: frame},
+            cfg=cfg,
+            spec=get_strategy_spec(module=strategy),
+            execution_policy=policy,
+            risk_cfg=get_strategy_risk_config(module=strategy),
+        )
+
+    for result, cash, requested, filled in (
+        (slot, slot.frame["cash"].iloc[-1], slot_requested, slot_filled),
+        (broker, broker.merged_df["cash"].iloc[-1], 200, broker_filled),
+    ):
+        order = result.orders_df.iloc[0]
+        assert order["qty"] == requested
+        if not filled:
+            assert result.fills_df.empty
+            assert order["reason"] == "insufficient_cash"
+            assert cash == pytest.approx(initial_cash)
+            continue
+        fill = result.fills_df.iloc[0]
+        assert fill["qty"] == filled
+        assert fill["price"] == pytest.approx(10.1)
+        assert fill["commission"] == pytest.approx(10.0)
+        assert fill["slippage_cost"] == pytest.approx(10.0)
+        assert cash == pytest.approx(initial_cash - 10.1 * filled - 10.0)
+
+
 def test_slot_cash_first_daily_return_matches_first_net_value_after_entry_cost():
     with _with_env(EXEC_BUY_TIMING="signal_close", TC_ENABLE="1", TC_COMMISSION_RATE="0.01", TC_MIN_COMMISSION="0"):
         cfg = get_config()
@@ -137,6 +208,47 @@ def test_slot_trade_return_aggregates_partial_sell_roundtrip():
 
     assert abs(float(out["net_value"].iloc[-1]) - 1.5) < 1e-12
     assert abs(float(out["trade_return"].iloc[-1]) - 0.5) < 1e-12
+
+
+def test_slot_sell_without_a_valid_cost_keeps_the_position_for_retry(monkeypatch):
+    from backtest.costs import calculate_execution_cost
+    from backtest.netvalue import cash_execution
+
+    def calculate_cost(raw_price, **kwargs):
+        if kwargs["side"] == "sell" and kwargs["cost_enabled"] and raw_price == 10.0:
+            return None
+        return calculate_execution_cost(raw_price, **kwargs)
+
+    monkeypatch.setattr(cash_execution, "calculate_execution_cost", calculate_cost)
+    with _with_env(TC_ENABLE="1"):
+        cfg = get_config()
+        dates = pd.bdate_range("2024-01-02", periods=4)
+        prices = [10.0, 10.0, 10.0, 11.0]
+        frame = pd.DataFrame(
+            {
+                "trade_date": dates,
+                "stock_code": "AAA.SZ",
+                "open": prices,
+                "high": prices,
+                "low": prices,
+                "close": prices,
+                "volume": 1000.0,
+                "direction": ["buy", "", "sell", ""],
+            }
+        )
+        result = build_position_and_returns_cash_result(
+            frame, initial_capital=1000.0, execution_policy=get_execution_policy(cfg), cfg=cfg
+        )
+
+    assert result.frame["shares"].tolist() == [0, 100, 100, 0]
+    assert result.frame["cash"].tolist() == [1000.0, 0.0, 0.0, 1100.0]
+    sells = result.orders_df.loc[result.orders_df["side"].eq("sell")]
+    assert sells["status"].tolist() == ["rejected", "filled"]
+    assert sells["reason"].tolist() == ["notional<=0", ""]
+    assert sells["filled_qty"].tolist() == [0, 100]
+    fills = result.fills_df.loc[result.fills_df["side"].eq("sell")]
+    assert fills["trade_date"].tolist() == [dates[-1]]
+    assert fills["exec_price_type"].tolist() == ["open"]
 
 
 def test_slot_trade_summary_marks_open_remainder_to_market_at_window_end():

@@ -39,7 +39,7 @@ def _headers(token):
 
 
 def _seed_task():
-    lease = service._state(TASK).start_task(total=1, task_id=TASK)
+    lease = service.runs.run_state(TASK).start_task(total=1, task_id=TASK)
     assert lease is not None
     lease.update_metadata(owner_id="alice", request={}, status="generating", iteration=0)
     return lease
@@ -92,7 +92,7 @@ def test_owner_filter_precedes_list_limit_and_ties_keep_state_key_order(identiti
 
     def seed(index, owner):
         task_id = "codex-" + f"{index:032x}"
-        service._state(task_id).replace(
+        service.runs.run_state(task_id).replace(
             {"task_id": task_id, "owner_id": owner, "running": False, "status": "qualified"}
         )
         return task_id
@@ -112,7 +112,7 @@ def test_owner_filter_precedes_list_limit_and_ties_keep_state_key_order(identiti
 def test_foreign_cancel_cannot_mutate_expired_record_and_owner_cancel_does_not_revive_it(identities, monkeypatch):
     lease = _seed_task()
     lease.stop_heartbeat()
-    path = service._state(TASK).task_store.path
+    path = service.runs.run_state(TASK).task_store.path
 
     def raw_record():
         with sqlite3.connect(path) as connection:

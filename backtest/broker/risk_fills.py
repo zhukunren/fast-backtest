@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from functools import partial
 from typing import Any
 
 import pandas as pd
@@ -12,30 +13,19 @@ from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 
 from ..constraints import RiskQuotePolicy
-from ..ledger_contracts import validate_risk_event_links
-from ..risk_execution import (
-    affordable_risk_quantity,
-    build_risk_fill_row,
-    constrained_risk_qty,
-    desired_risk_quantities,
-    new_risk_row,
-    risk_buy_preserves_constraints,
-    strategy_buy_rejection,
-)
-from ..risk_fill_metadata import append_risk_event as _append_risk_event
-from .risk_fill_accounting import record_daily_accounting as _record_daily_accounting
+from ..ledger_contracts import Side, validate_risk_event_links
+from ..risk_execution import RiskOrderRules
+from ..risk_ledger import RiskLedgerDayResult, RiskLedgerReplay, group_fills_by_date, prepare_risk_days
 from .risk_fill_primitives import (
     RiskDay,
     RiskLedger,
     build_risk_day,
-    group_fills_by_date,
     normalize_strategy_fills,
     positions_by_date,
     risk_execution_price,
     trade_price,
     valuation_price,
 )
-from .shadow_costs import apply_shadow_strategy_fills as _apply_strategy_fills
 from .shadow_costs import build_shadow_strategy_fills_frame as _strategy_fills_frame
 from .shadow_costs import build_shadow_strategy_rejections_frame as _strategy_rejections_frame
 from .shadow_costs import starting_risk_order_index as _starting_risk_order_index
@@ -51,273 +41,36 @@ class RiskExecutionResult:
     risk_events_df: pd.DataFrame
 
 
-def _buy_preserves_account_constraints(
-    ledger: RiskLedger, day: RiskDay, *, code: str, qty: int, price: float, lot_size: int, cost_cfg: Any
-) -> bool:
-    return risk_buy_preserves_constraints(
-        ledger,
-        day,
-        code=code,
-        qty=qty,
-        price=price,
-        lot_size=lot_size,
-        cost_cfg=cost_cfg,
-        valuation_price=valuation_price,
+def _record_daily_accounting(ledger: RiskLedger, day: RiskDay, accounting: RiskLedgerDayResult) -> None:
+    snapshot_row = accounting.snapshot.to_record()
+    snapshot_row[COL_TRADE_DATE] = snapshot_row.pop("trade_date")
+    for source, totals in (("risk", accounting.risk_totals), ("strategy", accounting.strategy_totals)):
+        snapshot_row.update({f"{source}_{name}": value for name, value in totals.items()})
+    ledger.daily_rows.append(snapshot_row)
+    ledger.daily_snapshots.append(
+        {
+            "trade_date": day.trade_date_text,
+            "positions": [
+                {
+                    "stock_code": code,
+                    "qty": int(qty),
+                    "close": float(ledger.last_prices.get(code, 0.0) or 0.0),
+                    "current_quote_valid": trade_price(day, code) > 0,
+                }
+                for code, qty in sorted(ledger.qty.items(), key=lambda item: item[0].casefold())
+                if int(qty) > 0
+            ],
+        }
     )
 
 
-def _affordable_risk_buy_qty(
-    ledger: RiskLedger,
-    *,
-    code: str,
-    qty: int,
-    price: float,
-    lot_size: int,
-    allow_partial_fill: bool,
-    cost_cfg: Any,
-    day: RiskDay,
-) -> int:
-    return affordable_risk_quantity(
-        cash=ledger.cash,
-        code=code,
-        qty=qty,
-        price=price,
-        lot_size=lot_size,
-        allow_partial_fill=allow_partial_fill,
-        cost_cfg=cost_cfg,
-        accepts_quantity=lambda candidate: _buy_preserves_account_constraints(
-            ledger, day, code=code, qty=candidate, price=price, lot_size=lot_size, cost_cfg=cost_cfg
-        ),
-    )
-
-
-def _desired_quantities(ledger: RiskLedger, day: RiskDay, *, lot_size: int, cost_cfg: Any) -> dict[str, int]:
-    return desired_risk_quantities(
-        ledger,
-        day,
-        lot_size=lot_size,
-        valuation_price=valuation_price,
-        trade_price=trade_price,
-        project_sell=lambda code, qty, price: build_risk_fill_row(
-            ledger=ledger, day=day, code=code, side="sell", qty=qty, price=price, cost_cfg=cost_cfg
-        ),
-        failure_message=lambda: f"broker {day.trade_date_text}: 风控目标无法同时满足非负现金与仓位上限。",
-    )
-
-
-def _strategy_buy_guard(ledger: RiskLedger, day: RiskDay) -> Any:
-    cap = max(float(day.effective_ratio), 0.0)
-    if not ledger.risk_reduced_codes or cap >= 1.0 - 1e-12:
-        return None
-
-    def _guard(fill: dict[str, Any], qty: int, cash_delta: float) -> str | None:
-        return strategy_buy_rejection(
-            quantities=ledger.qty,
-            cash=ledger.cash,
-            cap=cap,
-            fill=fill,
-            qty=qty,
-            cash_delta=cash_delta,
-            valuation_price=lambda code: valuation_price(ledger, day, code),
-        )
-
-    return _guard
-
-
-def _apply_risk_sell(
-    ledger: RiskLedger,
-    day: RiskDay,
-    *,
-    code: str,
-    current_qty: int,
-    target_qty: int,
-    price: float,
-    lot_size: int,
-    cost_cfg: Any,
-    trade_constraints: Any,
-) -> None:
-    from ..risk_lot_rules import normalize_risk_sell_qty
-
-    sell_qty = normalize_risk_sell_qty(code, current_qty - target_qty, position_qty=current_qty, lot_size=lot_size)
-    sell_qty = constrained_risk_qty(
-        day,
-        stock_code=code,
-        side="sell",
-        qty=sell_qty,
-        position_qty=current_qty,
-        lot_size=lot_size,
-        trade_constraints=trade_constraints,
-        events=ledger.risk_events,
-    )
-    row = new_risk_row(ledger, day, code=code, side="sell", qty=sell_qty, price=price, cost_cfg=cost_cfg)
-    if row is None:
-        return
-    remaining_qty = current_qty - sell_qty
-    if remaining_qty > 0:
-        ledger.qty[code] = remaining_qty
-    else:
-        ledger.qty.pop(code, None)
-    ledger.append(row)
-    ledger.risk_reduced_codes.add(code)
-    _append_risk_event(
-        ledger.risk_events,
-        day,
-        event_type="reduce",
-        stock_code=code,
-        order_id=str(row.get("order_id") or ""),
-        requested_qty=current_qty - target_qty,
-        filled_qty=int(sell_qty),
-        reason=str(day.risk_reason or "risk reduction"),
-        note=str(row.get("note") or ""),
-    )
-
-
-def _apply_risk_buy(
-    ledger: RiskLedger,
-    day: RiskDay,
-    *,
-    code: str,
-    current_qty: int,
-    target_qty: int,
-    price: float,
-    lot_size: int,
-    allow_partial_fill: bool,
-    cost_cfg: Any,
-    trade_constraints: Any,
-) -> None:
-    qty = _affordable_risk_buy_qty(
-        ledger,
-        code=code,
-        qty=target_qty - current_qty,
-        price=price,
-        lot_size=lot_size,
-        allow_partial_fill=allow_partial_fill,
-        cost_cfg=cost_cfg,
-        day=day,
-    )
-    qty = constrained_risk_qty(
-        day,
-        stock_code=code,
-        side="buy",
-        qty=qty,
-        position_qty=None,
-        lot_size=lot_size,
-        trade_constraints=trade_constraints,
-        events=ledger.risk_events,
-    )
-    if qty <= 0:
-        return
-    row = new_risk_row(ledger, day, code=code, side="buy", qty=qty, price=price, cost_cfg=cost_cfg)
-    if row is None:
-        return
-    ledger.qty[code] = current_qty + qty
-    ledger.append(row)
-    _append_risk_event(
-        ledger.risk_events,
-        day,
-        event_type="recover",
-        stock_code=code,
-        order_id=str(row.get("order_id") or ""),
-        requested_qty=target_qty - current_qty,
-        filled_qty=int(qty),
-        reason="risk recovery",
-        note=str(row.get("note") or ""),
-    )
-
-
-def _reconcile_risk_positions(
-    ledger: RiskLedger,
-    day: RiskDay,
-    *,
-    lot_size: int,
-    allow_partial_fill: bool,
-    cost_cfg: Any,
-    quote_policy: RiskQuotePolicy,
-) -> None:
-    trade_constraints = quote_policy.trade_constraints
-    desired = _desired_quantities(ledger, day, lot_size=lot_size, cost_cfg=cost_cfg)
-    codes = sorted(set(ledger.qty) | set(desired), key=str.casefold)
-    for code in codes:
-        current_qty = int(ledger.qty.get(code, 0) or 0)
-        target_qty = int(desired.get(code, 0) or 0)
-        if target_qty >= current_qty:
-            continue
-        price = risk_execution_price(day, code, trade_constraints=trade_constraints)
-        if not math.isfinite(price) or price <= 0:
-            if trade_constraints is not None:
-                _append_risk_event(
-                    ledger.risk_events,
-                    day,
-                    event_type="reject",
-                    stock_code=code,
-                    requested_qty=current_qty - target_qty,
-                    reason="missing_price",
-                )
-                continue
+def _execution_quote(day: RiskDay, code: str, side: Side, *, quote_policy: RiskQuotePolicy) -> tuple[float, str | None]:
+    price = risk_execution_price(day, code, trade_constraints=quote_policy.trade_constraints)
+    if price <= 0:
+        if quote_policy.trade_constraints is None:
             raise DataValidationError(f"broker {day.trade_date_text}: 风控调仓缺少 {code} 的有效收盘价。")
-        rejection = quote_policy.rejection(day.raw_positions.get(code, {}), stock_code=code, side="sell")
-        if rejection is not None:
-            _append_risk_event(
-                ledger.risk_events,
-                day,
-                event_type="reject",
-                stock_code=code,
-                requested_qty=current_qty - target_qty,
-                reason=rejection,
-            )
-            continue
-        _apply_risk_sell(
-            ledger,
-            day,
-            code=code,
-            current_qty=current_qty,
-            target_qty=target_qty,
-            price=price,
-            lot_size=lot_size,
-            cost_cfg=cost_cfg,
-            trade_constraints=trade_constraints,
-        )
-    for code in codes:
-        current_qty = int(ledger.qty.get(code, 0) or 0)
-        target_qty = int(desired.get(code, 0) or 0)
-        if target_qty <= current_qty:
-            continue
-        price = risk_execution_price(day, code, trade_constraints=trade_constraints)
-        if not math.isfinite(price) or price <= 0:
-            if trade_constraints is not None:
-                _append_risk_event(
-                    ledger.risk_events,
-                    day,
-                    event_type="reject",
-                    stock_code=code,
-                    requested_qty=target_qty - current_qty,
-                    reason="missing_price",
-                )
-                continue
-            raise DataValidationError(f"broker {day.trade_date_text}: 风控调仓缺少 {code} 的有效收盘价。")
-        rejection = quote_policy.rejection(day.raw_positions.get(code, {}), stock_code=code, side="buy")
-        if rejection is not None:
-            _append_risk_event(
-                ledger.risk_events,
-                day,
-                event_type="reject",
-                stock_code=code,
-                requested_qty=target_qty - current_qty,
-                reason=rejection,
-            )
-            continue
-        _apply_risk_buy(
-            ledger,
-            day,
-            code=code,
-            current_qty=current_qty,
-            target_qty=target_qty,
-            price=price,
-            lot_size=lot_size,
-            allow_partial_fill=allow_partial_fill,
-            cost_cfg=cost_cfg,
-            trade_constraints=trade_constraints,
-        )
+        return price, "missing_price"
+    return price, quote_policy.rejection(day.raw_positions.get(code, {}), stock_code=code, side=side)
 
 
 def build_risk_execution_result(
@@ -347,66 +100,32 @@ def build_risk_execution_result(
     fills_by_date = group_fills_by_date(normalized_fills)
     snapshots_by_date = positions_by_date(daily_position_snapshots)
     quote_policy = RiskQuotePolicy(trade_constraints, require_buy_eligibility=require_buy_eligibility)
+    rules = RiskOrderRules(lot_size, allow_partial_fill, cost_cfg, trade_constraints)
+    replay = RiskLedgerReplay(
+        rules,
+        strategy_cost_cfg=cost_cfg,
+        valuation_price=valuation_price,
+        trade_price=trade_price,
+        execution_quote=partial(_execution_quote, quote_policy=quote_policy),
+        mark_column="close",
+        fallback_column="trade_price",
+    )
     ledger = RiskLedger(
         cash=float(initial_cash),
         initial_capital=float(initial_cash),
         next_order_idx=_starting_risk_order_index(normalized_fills),
     )
-    work = df_out.copy()
-    work[COL_TRADE_DATE] = pd.to_datetime(work[COL_TRADE_DATE], errors="coerce").dt.normalize()
-    if work[COL_TRADE_DATE].isna().any():
-        raise DataValidationError("broker 风控净值 trade_date 存在 NaT。")
-    work = work.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
-    raw_util_col = "utilization_rate_raw" if "utilization_rate_raw" in work.columns else "utilization_rate"
-    previous_risk_state = "NORMAL"
-    previous_dd_state = "NORMAL"
+    work, raw_util_col = prepare_risk_days(df_out, invalid_date_message="broker 风控净值 trade_date 存在 NaT。")
     for _, row in work.iterrows():
         trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
         day = build_risk_day(row, raw_positions=snapshots_by_date.get(trade_date, {}), raw_util_col=raw_util_col)
-        if day.risk_state != previous_risk_state or day.dd_state != previous_dd_state:
-            _append_risk_event(
-                ledger.risk_events,
-                day,
-                event_type="state_transition",
-                before_ratio=float(row.get(raw_util_col, 0.0) or 0.0),
-                after_ratio=float(row.get("effective_position_ratio", 0.0) or 0.0),
-                reason=str(day.risk_reason or "risk state transition"),
-                note=str(day.note or ""),
-            )
-        previous_risk_state = day.risk_state
-        previous_dd_state = day.dd_state
-        rejected_start = len(ledger.strategy_rejections)
-        strategy_rows = _apply_strategy_fills(
-            ledger,
-            fills_by_date.get(trade_date, []),
-            cost_cfg=cost_cfg,
-            lot_size=lot_size,
-            allow_partial_fill=allow_partial_fill,
-            buy_guard=_strategy_buy_guard(ledger, day),
-            rejections=ledger.strategy_rejections,
-        )
-        for rejected in ledger.strategy_rejections[rejected_start:]:
-            _append_risk_event(
-                ledger.risk_events,
-                day,
-                event_type="reject",
-                stock_code=str(rejected.get("stock_code") or ""),
-                order_id=str(rejected.get("order_id") or ""),
-                requested_qty=int(rejected.get("requested_qty", rejected.get("qty", 0)) or 0),
-                reason=str(rejected.get("reason") or "risk_rejected"),
-                note="strategy order rejected by risk overlay",
-            )
-        ledger.strategy_rows.extend(strategy_rows)
-        emitted_start = len(ledger.rows)
-        _reconcile_risk_positions(
+        accounting = replay.advance(
             ledger,
             day,
-            lot_size=lot_size,
-            allow_partial_fill=allow_partial_fill,
-            cost_cfg=cost_cfg,
-            quote_policy=quote_policy,
+            fills_by_date.get(trade_date, []),
+            reported_ratios=(row.get(raw_util_col, 0.0), row.get("effective_position_ratio", 0.0)),
         )
-        _record_daily_accounting(ledger, day, emitted_rows=ledger.rows[emitted_start:], strategy_rows=strategy_rows)
+        _record_daily_accounting(ledger, day, accounting)
     risk_events_df = pd.DataFrame(ledger.risk_events) if ledger.risk_events else pd.DataFrame()
     validate_risk_event_links(risk_events_df.to_dict(orient="records"), ledger.rows)
     return RiskExecutionResult(

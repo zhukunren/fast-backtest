@@ -15,11 +15,39 @@ from types import SimpleNamespace
 import pandas as pd
 
 from backtest.risk_control import apply_risk_control, apply_risk_fsm
+from backtest.risk_limits import DrawdownState, RiskState, evaluate_risk_limits
 from core.exceptions import DataValidationError
+from strategies.spec import RiskControlSpec
 
 
 def _assert_close(value: float, expected: float, msg: str, tol: float = 1e-12) -> None:
     assert np.isclose(value, expected, atol=tol, rtol=0), f"{msg}: expected {expected}, got {value}"
+
+
+@pytest.mark.parametrize(
+    ("nav", "drawdown", "enabled", "expected"),
+    [
+        (0.90, -0.10, True, (RiskState.NORMAL, 1.0, DrawdownState.WARNING, 0.8)),
+        (0.80, -0.20, True, (RiskState.REDUCE_80, 0.8, DrawdownState.DANGER, 0.5)),
+        (0.50, -0.30, True, (RiskState.REDUCE_50, 0.5, DrawdownState.LOCK, 0.3)),
+        (0.49, -0.31, True, (RiskState.CLEAR, 0.0, DrawdownState.LOCK, 0.3)),
+        (0.49, -0.31, False, (RiskState.NORMAL, 1.0, DrawdownState.NORMAL, 1.0)),
+    ],
+)
+def test_risk_limit_inclusivity_and_disabled_policies(nav, drawdown, enabled, expected) -> None:
+    policy = RiskControlSpec(
+        enable_nv=enabled,
+        enable_dd=enabled,
+        warn_dd=-0.10,
+        danger_dd=-0.20,
+        lock_dd=-0.30,
+        nv_warn=0.90,
+        nv_danger=0.80,
+        nv_clear=0.50,
+        nv_ratios=(1.0, 0.8, 0.5, 0.0),
+        dd_ratios=(1.0, 0.8, 0.5, 0.3),
+    )
+    assert evaluate_risk_limits(policy, nav=nav, drawdown=drawdown) == expected
 
 
 def test_state_alignment_and_clear_lock() -> None:

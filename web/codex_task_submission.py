@@ -4,9 +4,10 @@ import os
 import threading
 from uuid import uuid4
 
-from web.codex_contract import normalize_request, request_execution
+from web import codex_run_state as runs
 from web.codex_identity import OPERATOR, CodexPrincipal
-from web.codex_runtime_port import CodexRequestError, CodexRuntimePort, pending_strategy_save
+from web.codex_request_contract import normalize_request, request_execution
+from web.codex_run_state import CodexRequestError, pending_strategy_save
 
 
 def start_run(
@@ -14,7 +15,8 @@ def start_run(
     *,
     principal: CodexPrincipal = OPERATOR,
     resume_from: str | None = None,
-    runtime: CodexRuntimePort,
+    execute_run,
+    account_operation,
     conversation_id=None,
     on_start=None,
     context_provider=None,
@@ -30,11 +32,11 @@ def start_run(
         request = normalize_request(data)
     except (ValueError, TypeError, OverflowError) as exc:
         raise CodexRequestError(str(exc)) from exc
-    resumed = _resume_task(resume_from, request, principal, runtime) if resume_from is not None else None
+    resumed = _resume_task(resume_from, request, principal) if resume_from is not None else None
     if not request_execution(request).uses_config_weights:
         if os.environ.get("WEB_CODEX_DEPLOYMENT_MODE", "local") != "local":
             raise CodexRequestError("托管模型认证尚未完成上线验收，不能使用本机操作者登录提供托管策略服务。", 503)
-        account = runtime.account_operation("status")
+        account = account_operation("status")
         if not account.get("authenticated"):
             raise CodexRequestError("请先连接策略研究服务", 409)
         if execution_mode == "project" and not request["model"]:
@@ -43,12 +45,12 @@ def start_run(
             raise CodexRequestError("当前账号不支持所选模型")
     if conversation_id is not None and not callable(on_start):
         raise CodexRequestError("对话关联无效")
-    state = runtime.state("codex-" + "0" * 32)
+    state = runs.run_state("codex-" + "0" * 32)
     from web.codex_isolation_lifecycle import reconcile_pending_sandboxes
 
-    reconcile_pending_sandboxes(state.task_store, "codex-run:")
+    reconcile_pending_sandboxes(state.task_store, runs.PREFIX)
     task_id = "codex-" + uuid4().hex
-    lease = runtime.state(task_id).start_task(total=request["iterations"], task_id=task_id)
+    lease = runs.run_state(task_id).start_task(total=request["iterations"], task_id=task_id)
     if lease is None:
         raise CodexRequestError("正在生成策略、回测或维护，请等待当前任务完成", 409)
     try:
@@ -76,19 +78,19 @@ def start_run(
             lease.update_metadata(conversation_id=conversation_id)
         execution_kwargs = {"context_provider": context_provider} if context_provider is not None else {}
         thread = threading.Thread(
-            target=runtime.execute_run, args=(lease, request), kwargs=execution_kwargs, daemon=True, name=task_id
+            target=execute_run, args=(lease, request), kwargs=execution_kwargs, daemon=True, name=task_id
         )
         thread.start()
     except Exception as exc:
-        runtime.finish(lease, "failed", error=str(exc))
+        runs.finish(lease, "failed", error=str(exc))
         raise
-    return runtime.get_run(task_id, principal=principal)
+    return runs.get_run(task_id, principal=principal)
 
 
-def _resume_task(task_id, request, principal, runtime):
+def _resume_task(task_id, request, principal):
     from web.codex_sdk_config import NATIVE_TOOLS_VERSION
 
-    resumed = runtime.get_run(task_id, principal=principal)
+    resumed = runs.get_run(task_id, principal=principal)
     if resumed.get("owner_id") != principal.user_id:
         raise CodexRequestError("任务不存在", 404)
     if (

@@ -6,9 +6,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from backtest import slot_broker_risk_fills as slot
-from backtest.broker import risk_fills as broker
-from backtest.risk_execution import strategy_buy_rejection
+from backtest.broker.risk_fill_primitives import RiskLedger
+from backtest.risk_execution import RiskOrderRules, reconcile_risk_positions, strategy_buy_guard, strategy_buy_rejection
+from tests_support.slot_broker import cost_config, primitive_day
 
 
 @pytest.mark.parametrize(
@@ -41,40 +41,61 @@ def test_strategy_buy_projection(prices, cash, delta, qty, fill_price, expected)
     assert quantities == original
 
 
-@pytest.mark.parametrize(
-    "module,quantity_key,reduction_key",
-    [(broker, "qty", "risk_reduced_codes"), (slot, "quantities", "has_prior_risk_reduction")],
-)
-def test_engine_guards_keep_activation_and_read_live_ledger(monkeypatch, module, quantity_key, reduction_key):
-    ledger = SimpleNamespace(cash=2000.0, **{quantity_key: {}, reduction_key: False})
+def test_risk_guard_reads_live_ledger_after_risk_reduction():
+    ledger = RiskLedger(cash=2000.0)
     day = SimpleNamespace(effective_ratio=0.5)
-    monkeypatch.setattr(module, "valuation_price" if module is broker else "_valuation_price", lambda *_: 10.0)
-    assert module._strategy_buy_guard(ledger, day) is None
-    setattr(ledger, reduction_key, {"A"} if module is broker else True)
-    guard = module._strategy_buy_guard(ledger, day)
+
+    def valuation_price(_ledger, _day, _code):
+        return 10.0
+
+    assert strategy_buy_guard(ledger, day, has_prior_risk_reduction=False, valuation_price=valuation_price) is None
+    guard = strategy_buy_guard(ledger, day, has_prior_risk_reduction=True, valuation_price=valuation_price)
+    assert guard is not None
     assert guard({"stock_code": "A", "price": 10}, 100, -1000) is None
     ledger.cash = 1000.0
     assert guard({"stock_code": "A", "price": 10}, 100, -1000) == "risk_position_cap"
     day.effective_ratio = 1.0
-    assert module._strategy_buy_guard(ledger, day) is None
+    assert strategy_buy_guard(ledger, day, has_prior_risk_reduction=True, valuation_price=valuation_price) is None
+
+
+def test_risk_reconciliation_funds_buy_with_later_sorting_sell():
+    ledger = RiskLedger(cash=0.0, qty={"600002.SH": 100})
+    day = primitive_day(ratio=1.0)
+    reduced = reconcile_risk_positions(
+        ledger,
+        day,
+        {"600001.SH": 100},
+        rules=RiskOrderRules(lot_size=100, allow_partial_fill=False, cost_cfg=None, trade_constraints=None),
+        execution_quote=lambda _code, _side: (10.0, None),
+        valuation_price=lambda _ledger, _day, _code: 10.0,
+    )
+    assert reduced == {"600002.SH"}
+    assert [(fill["stock_code"], fill["side"], fill["qty"]) for fill in ledger.rows] == [
+        ("600002.SH", "sell", 100),
+        ("600001.SH", "buy", 100),
+    ]
+    assert [event["order_id"] for event in ledger.risk_events] == ["risk_1", "risk_2"]
+    assert ledger.qty == {"600001.SH": 100}
+    assert ledger.cash == 0.0
 
 
 @pytest.mark.parametrize(
-    ("cash", "cash_delta", "qty", "lot_size", "cap", "expected"),
+    ("cash", "minimum_fee", "qty", "lot_size", "cap", "expected"),
     [
-        (2000.0, -1000.0, 100, 1, 0.5, True),
-        (2000.0, -1010.0, 101, 1, 0.5, True),
-        (2000.0, -1020.0, 102, 1, 0.5, False),
-        (2000.0, -1500.0, 150, 100, 0.5, True),
-        (1000.0, -1001.0, 100, 1, 1.0, False),
+        (2000.0, 0.0, 100, 1, 0.5, True),
+        (2000.0, 0.0, 101, 1, 0.5, True),
+        (2000.0, 0.0, 102, 1, 0.5, False),
+        (2000.0, 0.0, 150, 100, 0.5, True),
+        (1000.0, 1.0, 100, 1, 1.0, False),
         (0.0, 0.0, 0, 1, 0.5, False),
     ],
 )
-def test_risk_restoration_keeps_lot_tolerance(monkeypatch, cash, cash_delta, qty, lot_size, cap, expected):
+def test_risk_restoration_projects_fees_and_lot_tolerance_without_fill_history(
+    cash, minimum_fee, qty, lot_size, cap, expected
+):
     from backtest import risk_execution
 
     ledger = SimpleNamespace(cash=cash, qty={})
-    monkeypatch.setattr(risk_execution, "new_risk_row", lambda *a, **kw: {"cash_delta": cash_delta})
     assert (
         risk_execution.risk_buy_preserves_constraints(
             ledger,
@@ -83,7 +104,7 @@ def test_risk_restoration_keeps_lot_tolerance(monkeypatch, cash, cash_delta, qty
             qty=qty,
             price=10.0,
             lot_size=lot_size,
-            cost_cfg=None,
+            cost_cfg=cost_config(enable=bool(minimum_fee), min_commission=minimum_fee),
             valuation_price=lambda *a: 10.0,
         )
         is expected
@@ -92,10 +113,9 @@ def test_risk_restoration_keeps_lot_tolerance(monkeypatch, cash, cash_delta, qty
     assert ledger.qty == {}
 
 
-def test_risk_restoration_rejects_unprojectable_execution(monkeypatch):
+def test_risk_restoration_rejects_unprojectable_execution():
     from backtest import risk_execution
 
-    monkeypatch.setattr(risk_execution, "new_risk_row", lambda *a, **kw: None)
     assert not risk_execution.risk_buy_preserves_constraints(
         SimpleNamespace(cash=1000, qty={}),
         SimpleNamespace(effective_ratio=0.5),

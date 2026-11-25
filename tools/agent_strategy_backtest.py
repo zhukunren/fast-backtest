@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Mapping, Sequence, cast
 
 if TYPE_CHECKING:
+    from backtest.engines.contracts import ResolvedExecution
     from backtest.result import RunResult
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -205,51 +206,19 @@ def parse_override_items(items: Sequence[str]) -> dict[str, Any]:
     return overrides
 
 
-_TARGET_WEIGHT_EXECUTION_OVERRIDES: dict[str, Any] = {
-    "portfolio.engine": "target_weight",
-    "portfolio.force_close_mode": "mark_to_market",
-    "portfolio.position_size_method": "equal",
-    "portfolio.enable_group_diversify": False,
-    "run.signal_available_at": "after_close",
-    "run.exec_buy_timing": "next_open",
-    "run.exec_sell_timing": "next_open",
-    "run.exec_shift_t1": True,
-    "run.exec_allow_intraday": False,
-    "run.exec_allow_after_hours_fixed_price_sell": False,
-    # Daily participation is not observable at the next official open.
-    "trade_constraints.enable_volume_limit": False,
-}
-
-
 def target_weight_execution_overrides(
-    *, run_mode: str, overrides: Mapping[str, Any] | None = None, engine_id: str = "target_weight", execution=None
+    *,
+    run_mode: str,
+    overrides: Mapping[str, Any] | None = None,
+    engine_id: str = "target_weight",
+    execution: ResolvedExecution | None = None,
 ) -> dict[str, Any]:
-    """Merge a supported dynamic execution contract without silent conflicts."""
-    from backtest.engines.contracts import resolve_execution
+    """Keep the CLI helper available without loading the engine at import time."""
+    from backtest.engines.contracts import build_target_weight_overrides
 
-    mode = str(run_mode or "").strip().casefold()
-    if mode not in {"curve", "assess"}:
-        raise ValueError(f"target_weight run_mode must be curve or assess: {run_mode!r}")
-    execution = resolve_execution(engine_id, mode) if execution is None else execution
-    if (
-        not execution.uses_strategy_weights
-        or mode != execution.run_mode
-        or str(engine_id).strip().casefold() != execution.engine_id
-    ):
-        raise ValueError("target-weight execution requires a strategy-owned target-weight engine")
-    expected_overrides = {
-        **_TARGET_WEIGHT_EXECUTION_OVERRIDES,
-        "portfolio.engine": execution.engine_id,
-        "run.run_mode": mode,
-    }
-    supplied = dict(overrides or {})
-    conflicts = sorted(
-        (key for key, expected in expected_overrides.items() if key in supplied and supplied[key] != expected),
-        key=str.casefold,
+    return build_target_weight_overrides(
+        run_mode=run_mode, overrides=overrides, engine_id=engine_id, execution=execution
     )
-    if conflicts:
-        raise ValueError(f"--target-weight-{mode} conflicts with --override values: {conflicts}")
-    return {**expected_overrides, **supplied}
 
 
 def target_weight_curve_overrides(overrides: Mapping[str, Any] | None = None) -> dict[str, Any]:

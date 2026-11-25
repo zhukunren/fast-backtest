@@ -4,6 +4,7 @@ import {
   computed,
   defineAsyncComponent,
   onBeforeUnmount,
+  onBeforeMount,
   onMounted,
   ref,
   watch,
@@ -119,11 +120,13 @@ function handleNavigation(event: MouseEvent) {
   window.scrollTo({ top: 0 })
 }
 
+onBeforeMount(() => {
+  startCacheExportTracking()
+  startWorkspaceTracking()
+})
 onMounted(() => {
   syncRoute()
   initTheme()
-  startCacheExportTracking()
-  startWorkspaceTracking()
   window.addEventListener('popstate', syncRoute)
   document.addEventListener('click', handleNavigation)
 })

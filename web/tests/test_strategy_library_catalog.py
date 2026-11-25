@@ -506,9 +506,6 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     catalog_page_source = (root / "frontend" / "src" / "features" / "catalog" / "StrategyLibraryPage.vue").read_text(
         encoding="utf-8"
     )
-    catalog_polling_source = (
-        root / "frontend" / "src" / "features" / "catalog" / "useCatalogBacktestPolling.ts"
-    ).read_text(encoding="utf-8")
     workbench_style_source = (
         root / "frontend" / "src" / "features" / "detail" / "strategy-repository-detail.css"
     ).read_text(encoding="utf-8")
@@ -569,14 +566,11 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "StrategyResearchAside" in catalog_page_source
     assert 'class="repository-detail-tabs"' in detail_source
     assert "fetchLogTail" not in catalog_page_source
-    assert "startBacktestRun" in catalog_polling_source
-    assert "fetchBacktestStatus" in catalog_polling_source
     assert 'class="catalog-run-all"' in catalog_page_source
     assert '@run="openBacktestDialog(item)"' in catalog_page_source
     assert 'class="backtest-dialog"' in catalog_page_source
     assert catalog_page_source.count('type="date"') == 2
     assert "date_overrides" in catalog_page_source
-    assert "stopPolling" in catalog_polling_source
     assert "CompareToolbar" in catalog_page_source
     assert "log-service-card" not in catalog_page_source
     assert "strategy-record" in card_source

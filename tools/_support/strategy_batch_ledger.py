@@ -12,6 +12,8 @@ from pathlib import Path
 from statistics import median
 from typing import Iterable
 
+SUCCESSFUL_BATCH_STATUSES = frozenset({"completed", "no_signal"})
+
 
 def source_path(module: str, root: Path) -> Path:
     candidate = Path(module)
@@ -164,7 +166,7 @@ class BatchLedger:
         completed = failed = 0
         with self.connection:
             for task_id, result in results:
-                success = result.get("status") in {"completed", "no_signal"}
+                success = result.get("status") in SUCCESSFUL_BATCH_STATUSES
                 encoded = json.dumps(result, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
                 cursor = self.connection.execute(
                     "UPDATE tasks SET state=?, result_json=? WHERE id=? AND state='running'",

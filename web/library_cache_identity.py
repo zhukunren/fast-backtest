@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import hashlib
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from config import get_config
 from config.config_cache import compute_env_fingerprint
+from core.exceptions import ConfigurationError
 from web.library_metadata import (
     _WEB_BACKTEST_END,
     _WEB_BACKTEST_START,
@@ -51,7 +54,39 @@ def _cache_override_value(key: Any, value: Any) -> str:
     return text
 
 
-def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
+@dataclass(slots=True)
+class CacheEnvironmentSignature:
+    config_files: dict[str, Any]
+    fingerprint: str
+    _inherited_engine: str | None = field(default=None, init=False)
+
+    def inherited_engine(self) -> str:
+        if self._inherited_engine is None:
+            try:
+                self._inherited_engine = get_config().portfolio.engine.casefold()
+            except ConfigurationError:
+                self._inherited_engine = ""
+        return self._inherited_engine
+
+
+def _read_cache_environment_signature() -> CacheEnvironmentSignature:
+    config_paths = (
+        _project_root / "config" / "config.ini",
+        _project_root / "config" / "config.local.ini",
+        _project_root / "config.ini",
+        _project_root / "config.local.ini",
+    )
+    files = {
+        str(path.relative_to(_project_root)).replace("\\", "/"): _source_file_signature(path.parent, path)
+        for path in config_paths
+        if path.is_file()
+    }
+    return CacheEnvironmentSignature(files, compute_env_fingerprint())
+
+
+def _cache_static_signature(
+    strat_cfg: dict[str, Any], *, environment: CacheEnvironmentSignature | None = None
+) -> dict[str, Any]:
     segment_flag = strat_cfg.get("run.build_topn_trade_segments_report")
     static = {
         "module": _normalize_module_id(strat_cfg.get("strategy.module")),
@@ -83,21 +118,12 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
             if not str(key).startswith("paths.")
         },
     }
-    config_paths = (
-        _project_root / "config" / "config.ini",
-        _project_root / "config" / "config.local.ini",
-        _project_root / "config.ini",
-        _project_root / "config.local.ini",
-    )
-    static["global_config_files"] = {
-        str(path.relative_to(_project_root)).replace("\\", "/"): _source_file_signature(path.parent, path)
-        for path in config_paths
-        if path.is_file()
-    }
+    environment = environment or _read_cache_environment_signature()
+    static["global_config_files"] = environment.config_files
     # Configuration may also be overridden by environment variables.  Store
     # only the fingerprint so tokens and other secret values never enter the
     # cache metadata while still invalidating a result after an override.
-    static["environment_fingerprint"] = compute_env_fingerprint()
+    static["environment_fingerprint"] = environment.fingerprint
     if "panel.source" in strat_cfg:
         static["panel"] = {"source": str(strat_cfg.get("panel.source") or "").strip()}
     if "panel.daily_fields" in strat_cfg:
@@ -126,11 +152,17 @@ def _cache_static_signature(strat_cfg: dict[str, Any]) -> dict[str, Any]:
         elif key == "normalize_weights":
             value = _parse_bool_text(value)
         fixed_rebalance[key] = value
-    if fixed_rebalance:
-        static["fixed_rebalance"] = fixed_rebalance
     from backtest.engines.contracts import ENGINE_DEFINITIONS
 
-    definition = ENGINE_DEFINITIONS.get(static["portfolio"]["engine"].casefold())
+    engine_key = static["portfolio"]["engine"].casefold()
+    definition = ENGINE_DEFINITIONS.get(engine_key)
+    effective_definition = definition
+    if not engine_key:
+        effective_definition = ENGINE_DEFINITIONS.get(environment.inherited_engine())
+    if effective_definition is not None and effective_definition.uses_config_weights:
+        fixed_rebalance["partial_fill_policy"] = "portfolio.allow_partial_fill"
+    if fixed_rebalance:
+        static["fixed_rebalance"] = fixed_rebalance
     if definition is not None and definition.uses_strategy_weights:
         static["target_weight"] = {
             "execution": {
@@ -178,9 +210,10 @@ def _build_strategy_version_summary(
     source_path: Path | None,
     cached_meta: dict[str, Any] | None,
     cache_status: Any = "",
+    environment: CacheEnvironmentSignature | None = None,
 ) -> dict[str, Any]:
     source_signature = _source_file_signature(directory, source_path)
-    static_signature = _cache_static_signature(strat_cfg)
+    static_signature = _cache_static_signature(strat_cfg, environment=environment)
     config_hash = _stable_payload_hash(
         {"static": static_signature, "configured_window": _configured_backtest_window(strat_cfg)}
     )

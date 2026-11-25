@@ -23,6 +23,10 @@
       "docs/architecture/CURRENT_ARCHITECTURE.md",
       "docs/validation/pydantic.md"
     ],
+    "slot_quote_contracts": ["docs/CHANGE_RECIPES.md", "docs/validation/pydantic.md"],
+    "panel_collection_contracts": ["docs/CHANGE_RECIPES.md", "docs/validation/pydantic.md"],
+    "task_ownership_contracts": ["docs/architecture/MODULE_OWNERSHIP.md", "docs/validation/pydantic.md"],
+    "assistant_turn_contracts": ["docs/CHANGE_RECIPES.md", "docs/validation/pydantic.md"],
     "execution_rules": [
       "docs/CHANGE_RECIPES.md",
       "docs/validation/pydantic.md"
@@ -123,6 +127,13 @@
         "factor_runtime/authoring_tools.py",
         "web/domains/factors/templates.py",
         "web/domains/factors/routes.py",
+        "web/codex_contract.py",
+        "web/codex_process_transport.py",
+        "web/codex_project_process.py",
+        "web/codex_request_contract.py",
+        "web/codex_sdk_process.py",
+        "web/codex_tool_jobs.py",
+        "web/codex_worker_process.py",
         "tests/test_codex_strategy*.py",
         "tests/test_strategy_authoring*.py",
         "tests/test_authoring_capability_guidance.py",
@@ -165,8 +176,13 @@
         "core/panel_storage*.py",
         "core/panel_views.py",
         "quant_runtime/**",
+        "strategies/cross_section_ops.py",
         "strategies/native*.py",
+        "backtest/risk_control.py",
         "backtest/risk_execution.py",
+        "backtest/risk_fill_metadata.py",
+        "backtest/risk_ledger.py",
+        "backtest/risk_limits.py",
         "backtest/costs.py",
         "backtest/slot_broker*.py",
         "data/market_data*.py",
@@ -199,6 +215,34 @@
         "topn"
       ],
       "notes": "TopN is required only when the change can alter selection, portfolio, or net-value output. Changes under backtest/broker or backtest/allocation also require focused ledger/state-transition tests, financial digest coverage, and progressive Mypy."
+    },
+    {
+      "id": "slot_quote_contracts",
+      "label": "slot quote projection and risk replay",
+      "patterns": ["backtest/slot_broker.py", "backtest/slot_broker_risk_fills.py", "backtest/slot_broker_risk_primitives.py"],
+      "local_gates": ["changed_tests"],
+      "test_files": ["tests/test_execution_reference_prices.py", "tests/test_slot_broker_engine.py", "tests/test_slot_broker_shadow_ledger_primitives.py", "tests/test_slot_broker_shadow_ledger_tradability.py"]
+    },
+    {
+      "id": "panel_collection_contracts",
+      "label": "daily panel collection, cancellation and publication",
+      "patterns": ["tools/update_panel_online.py", "tools/_support/panel_daily_*.py", "tools/_support/panel_online_io.py"],
+      "local_gates": ["changed_tests", "offline_smoke", "perf", "hotpath"],
+      "test_files": ["tests/test_update_panel_online.py", "tests/test_server_panel_online.py"]
+    },
+    {
+      "id": "assistant_turn_contracts",
+      "label": "assistant diagnosis budget, cancellation and reply ownership",
+      "patterns": ["web/strategy_assistant_service.py", "web/strategy_assistant_store.py"],
+      "local_gates": ["changed_tests"],
+      "test_files": ["web/tests/test_strategy_assistant.py", "web/tests/test_strategy_assistant_runtime.py"]
+    },
+    {
+      "id": "task_ownership_contracts",
+      "label": "worker ownership and cleanup acknowledgement",
+      "patterns": ["web/task_lease.py", "web/task_coordinator.py", "web/task_store.py", "web/codex_isolation_lifecycle.py"],
+      "local_gates": ["changed_tests"],
+      "test_files": ["tests/test_strategy_execution_trust.py", "tests/test_web_task_coordinator.py"]
     },
     {
       "id": "execution_rules",

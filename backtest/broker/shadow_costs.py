@@ -9,9 +9,9 @@ from typing import Any
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from trading.lot_rules import buy_qty_step, normalize_buy_qty
+from trading.lot_rules import normalize_buy_qty, search_buy_lots
 
-from ..costs import calculate_execution_cost, is_cost_enabled
+from ..costs import ExecutionCost, Side, calculate_execution_cost
 
 _CASH_TOLERANCE = 1e-9
 _BuyGuard = Callable[[dict[str, Any], int, float], str | None]
@@ -22,44 +22,66 @@ def _float_value(value: Any) -> float:
     return float(converted) if pd.notna(converted) else 0.0
 
 
-def _applied_fill_row(
+def _apply_fill(
+    ledger: Any,
     fill: dict[str, Any],
     *,
-    side: str,
-    applied_qty: int,
-    cash_before: float,
+    side: Side,
+    code: str,
+    qty: int,
     cash_delta: float,
     shares_before: int,
-    commission: float | None = None,
-    stamp_tax: float | None = None,
-    fee_cost: float | None = None,
-    reason: str = "",
+    partial_execution: ExecutionCost | None = None,
     constraint_reason: str = "",
 ) -> dict[str, Any]:
+    if partial_execution is not None:
+        qty = partial_execution.qty
+        cash_delta = partial_execution.cash_delta
+    cash_before = float(ledger.cash)
+    shares_after = shares_before + qty if side == "buy" else shares_before - qty
+    if shares_after > 0:
+        ledger.qty[code] = shares_after
+    else:
+        ledger.qty.pop(code, None)
+    ledger.cash += cash_delta
+    price = _execution_price(fill)
+    if price > 0:
+        ledger.last_prices[code] = price
+
     original_qty = max(int(fill.get("qty", 0) or 0), 1)
-    applied_ratio = float(applied_qty) / float(original_qty)
+    applied_ratio = float(qty) / float(original_qty)
     row = {key: value for key, value in fill.items() if key not in {"_seq", "_order_num"}}
     row.update(
         {
             "side": side,
-            "qty": int(applied_qty),
-            "requested_qty": int(original_qty),
-            "filled_qty": int(applied_qty),
+            "qty": qty,
+            "requested_qty": original_qty,
+            "filled_qty": qty,
             "status": "filled",
-            "reason": str(reason or ""),
-            "constraint_reason": str(constraint_reason or ""),
+            "reason": "" if partial_execution is None else "partial_fill",
+            "constraint_reason": constraint_reason,
             "source": str(fill.get("source", "strategy") or "strategy"),
-            "commission": _float_value(fill.get("commission")) * applied_ratio if commission is None else commission,
-            "stamp_tax": _float_value(fill.get("stamp_tax")) * applied_ratio if stamp_tax is None else stamp_tax,
+            "commission": (
+                _float_value(fill.get("commission")) * applied_ratio
+                if partial_execution is None
+                else partial_execution.commission
+            ),
+            "stamp_tax": (
+                _float_value(fill.get("stamp_tax")) * applied_ratio
+                if partial_execution is None
+                else partial_execution.stamp_tax
+            ),
             "slippage_cost": _float_value(fill.get("slippage_cost")) * applied_ratio,
-            "total_cost": _float_value(fill.get("total_cost")) * applied_ratio if fee_cost is None else fee_cost,
+            "total_cost": (
+                _float_value(fill.get("total_cost")) * applied_ratio
+                if partial_execution is None
+                else partial_execution.total_cost
+            ),
             "cash_delta": float(cash_delta),
-            "cash_before": float(cash_before),
+            "cash_before": cash_before,
             "cash_after": float(cash_before + cash_delta),
-            "shares_before": int(shares_before),
-            "shares_after": int(shares_before + applied_qty)
-            if side == "buy"
-            else int(max(shares_before - applied_qty, 0)),
+            "shares_before": shares_before,
+            "shares_after": shares_after,
         }
     )
     return row
@@ -95,71 +117,44 @@ def _execution_price(fill: dict[str, Any]) -> float:
     return price if math.isfinite(price) and price > 0 else 0.0
 
 
-def _partial_fill_costs(
-    fill: dict[str, Any], *, side: str, qty: int, cost_cfg: Any
-) -> tuple[float, float, float, float] | None:
-    price = _execution_price(fill)
-    if qty <= 0 or price <= 0:
-        return None
-    execution = calculate_execution_cost(
-        price, side=side, qty=qty, cfg=cost_cfg, cost_enabled=is_cost_enabled(cost_cfg), execution_price=price
-    )
-    if execution is None:
-        return None
-    return (
-        float(execution.cash_delta),
-        float(execution.commission),
-        float(execution.stamp_tax),
-        float(execution.total_cost),
-    )
+def _buy_rejection(
+    fill: dict[str, Any], *, qty: int, cash_delta: float, cash: float, buy_guard: _BuyGuard | None
+) -> str:
+    if cash + cash_delta < -_CASH_TOLERANCE:
+        return "insufficient_cash"
+    return str(buy_guard(fill, qty, cash_delta) or "") if buy_guard is not None else ""
 
 
-def _max_affordable_buy_qty(
-    fill: dict[str, Any], *, cash: float, cost_cfg: Any, lot_size: int, buy_guard: _BuyGuard | None
-) -> tuple[int, tuple[float, float, float, float] | None, str]:
-    code = str(fill.get("stock_code", "")).strip()
-    requested_qty = max(int(fill.get("qty", 0) or 0), 0)
+def _max_affordable_buy(
+    fill: dict[str, Any],
+    *,
+    code: str,
+    requested_qty: int,
+    price: float,
+    cash: float,
+    cost_cfg: Any,
+    lot_size: int,
+    buy_guard: _BuyGuard | None,
+) -> tuple[ExecutionCost | None, str]:
     upper_qty = normalize_buy_qty(code, requested_qty, lot_size=lot_size)
     if upper_qty <= 0:
-        return 0, None, "below_lot_size"
-    if _execution_price(fill) <= 0:
-        return 0, None, "invalid_price"
-    step = buy_qty_step(code, lot_size=lot_size)
+        return None, "below_lot_size"
 
-    def _candidate(qty: int) -> tuple[tuple[float, float, float, float] | None, str]:
-        costs = _partial_fill_costs(fill, side="buy", qty=qty, cost_cfg=cost_cfg)
-        if costs is None:
+    def candidate(qty: int) -> tuple[ExecutionCost | None, str]:
+        execution = calculate_execution_cost(price, side="buy", qty=qty, cfg=cost_cfg, execution_price=price)
+        if execution is None:
             return None, "invalid_price"
-        cash_delta = costs[0]
-        if float(cash) + cash_delta < -_CASH_TOLERANCE:
-            return costs, "insufficient_cash"
-        if buy_guard is not None:
-            rejection = buy_guard(fill, qty, cash_delta)
-            if rejection:
-                return costs, str(rejection)
-        return costs, ""
+        return execution, _buy_rejection(fill, qty=qty, cash_delta=execution.cash_delta, cash=cash, buy_guard=buy_guard)
 
-    candidate_costs, candidate_reason = _candidate(upper_qty)
-    if not candidate_reason:
-        return upper_qty, candidate_costs, ""
-    left = 0
-    right = upper_qty // step
-    best_qty = 0
-    best_costs: tuple[float, float, float, float] | None = None
-    while left <= right:
-        middle = (left + right) // 2
-        qty = normalize_buy_qty(code, middle * step, lot_size=lot_size)
-        if qty <= 0:
-            left += 1
-            continue
-        costs, reason = _candidate(qty)
-        if not reason:
-            best_qty = qty
-            best_costs = costs
-            left = middle + 1
-        else:
-            right = middle - 1
-    return (best_qty, best_costs, candidate_reason) if best_qty > 0 else (0, None, candidate_reason)
+    full_execution, full_rejection = candidate(upper_qty)
+    if not full_rejection:
+        return full_execution, ""
+
+    def evaluate(qty: int) -> ExecutionCost | None:
+        execution, rejection = candidate(normalize_buy_qty(code, qty, lot_size=lot_size))
+        return None if rejection else execution
+
+    return search_buy_lots(code, upper_qty, lot_size=lot_size, evaluate=evaluate), full_rejection
 
 
 def _reject_shadow_fill(
@@ -189,72 +184,48 @@ def _apply_buy_shadow_fill(
             rejected_rows, fill, side="buy", reason="invalid_cash_delta", cash=cash_before, shares=current_qty
         )
         return
-    full_rejection = (
-        "insufficient_cash"
-        if cash_before + cash_delta < -_CASH_TOLERANCE
-        else str(buy_guard(fill, qty, cash_delta) or "")
-        if buy_guard is not None
-        else ""
-    )
-    if not full_rejection:
-        ledger.qty[code] = current_qty + qty
-        ledger.cash += cash_delta
-        price = _execution_price(fill)
-        if price > 0:
-            ledger.last_prices[code] = price
-        applied_rows.append(
-            _applied_fill_row(
-                fill,
-                side="buy",
-                applied_qty=qty,
-                cash_before=cash_before,
-                cash_delta=cash_delta,
-                shares_before=current_qty,
+    full_rejection = _buy_rejection(fill, qty=qty, cash_delta=cash_delta, cash=cash_before, buy_guard=buy_guard)
+    partial_execution = None
+    constraint_reason = ""
+    if full_rejection:
+        if not allow_partial_fill:
+            _reject_shadow_fill(
+                rejected_rows, fill, side="buy", reason=full_rejection, cash=cash_before, shares=current_qty
             )
-        )
-        return
-    if not allow_partial_fill:
-        _reject_shadow_fill(
-            rejected_rows, fill, side="buy", reason=full_rejection, cash=cash_before, shares=current_qty
-        )
-        return
-    if _execution_price(fill) <= 0:
-        _reject_shadow_fill(
-            rejected_rows, fill, side="buy", reason="invalid_price", cash=cash_before, shares=current_qty
-        )
-        return
-    buy_qty, costs, limiting_reason = _max_affordable_buy_qty(
-        fill, cash=cash_before, cost_cfg=cost_cfg, lot_size=lot_size, buy_guard=buy_guard
-    )
-    if buy_qty <= 0 or costs is None:
-        _reject_shadow_fill(
-            rejected_rows,
+            return
+        price = _execution_price(fill)
+        if price <= 0:
+            _reject_shadow_fill(
+                rejected_rows, fill, side="buy", reason="invalid_price", cash=cash_before, shares=current_qty
+            )
+            return
+        partial_execution, limiting_reason = _max_affordable_buy(
             fill,
-            side="buy",
-            reason=limiting_reason or full_rejection,
+            code=code,
+            requested_qty=qty,
+            price=price,
             cash=cash_before,
-            shares=current_qty,
+            cost_cfg=cost_cfg,
+            lot_size=lot_size,
+            buy_guard=buy_guard,
         )
-        return
-    applied_cash_delta, commission, stamp_tax, fee_cost = costs
-    ledger.qty[code] = current_qty + buy_qty
-    ledger.cash += applied_cash_delta
-    price = _execution_price(fill)
-    if price > 0:
-        ledger.last_prices[code] = price
+        constraint_reason = limiting_reason or full_rejection
+        if partial_execution is None:
+            _reject_shadow_fill(
+                rejected_rows, fill, side="buy", reason=constraint_reason, cash=cash_before, shares=current_qty
+            )
+            return
     applied_rows.append(
-        _applied_fill_row(
+        _apply_fill(
+            ledger,
             fill,
             side="buy",
-            applied_qty=buy_qty,
-            cash_before=cash_before,
-            cash_delta=applied_cash_delta,
+            code=code,
+            qty=qty,
+            cash_delta=cash_delta,
             shares_before=current_qty,
-            commission=commission,
-            stamp_tax=stamp_tax,
-            fee_cost=fee_cost,
-            reason="partial_fill",
-            constraint_reason=limiting_reason or full_rejection,
+            partial_execution=partial_execution,
+            constraint_reason=constraint_reason,
         )
     )
 
@@ -287,56 +258,30 @@ def _apply_sell_shadow_fill(
             shares=current_qty,
         )
         return
-    remaining_qty = current_qty - sell_qty
-    if remaining_qty > 0:
-        ledger.qty[code] = remaining_qty
-    else:
-        ledger.qty.pop(code, None)
-    cash_before = float(ledger.cash)
-    if sell_qty == qty:
-        ledger.cash += cash_delta
+    partial_execution = None
+    constraint_reason = ""
+    if sell_qty < qty:
         price = _execution_price(fill)
-        if price > 0:
-            ledger.last_prices[code] = price
-        applied_rows.append(
-            _applied_fill_row(
-                fill,
-                side="sell",
-                applied_qty=sell_qty,
-                cash_before=cash_before,
-                cash_delta=cash_delta,
-                shares_before=current_qty,
+        partial_execution = calculate_execution_cost(
+            price, side="sell", qty=sell_qty, cfg=cost_cfg, execution_price=price
+        )
+        if partial_execution is None:
+            _reject_shadow_fill(
+                rejected_rows, fill, side="sell", reason="invalid_price", cash=float(ledger.cash), shares=current_qty
             )
-        )
-        return
-    costs = _partial_fill_costs(fill, side="sell", qty=sell_qty, cost_cfg=cost_cfg)
-    if costs is None:
-        _reject_shadow_fill(
-            rejected_rows, fill, side="sell", reason="invalid_price", cash=float(ledger.cash), shares=current_qty
-        )
-        if current_qty > 0:
-            ledger.qty[code] = current_qty
-        else:
-            ledger.qty.pop(code, None)
-        return
-    applied_cash_delta, commission, stamp_tax, fee_cost = costs
-    ledger.cash += applied_cash_delta
-    price = _execution_price(fill)
-    if price > 0:
-        ledger.last_prices[code] = price
+            return
+        constraint_reason = "insufficient_position"
     applied_rows.append(
-        _applied_fill_row(
+        _apply_fill(
+            ledger,
             fill,
             side="sell",
-            applied_qty=sell_qty,
-            cash_before=cash_before,
-            cash_delta=applied_cash_delta,
+            code=code,
+            qty=sell_qty,
+            cash_delta=cash_delta,
             shares_before=current_qty,
-            commission=commission,
-            stamp_tax=stamp_tax,
-            fee_cost=fee_cost,
-            reason="partial_fill",
-            constraint_reason="insufficient_position",
+            partial_execution=partial_execution,
+            constraint_reason=constraint_reason,
         )
     )
 

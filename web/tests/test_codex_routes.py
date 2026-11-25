@@ -117,7 +117,7 @@ def test_capabilities_only_advertises_registered_mode_pairs(monkeypatch):
         ("target_weight", "动态目标权重"),
     ]
     for engine in payload["engines"]:
-        assert set(engine["modes"]) == engine_registration(engine["id"]).supported_modes
+        assert set(engine["modes"]) == engine_registration(engine["id"]).definition.supported_modes
 
 
 @pytest.mark.parametrize("engine", ["slot", "broker", "legacy"])
@@ -172,13 +172,13 @@ def test_delete_record_round_trip_is_authenticated_and_no_store(monkeypatch, tmp
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
     monkeypatch.setenv("WEB_ADMIN_TOKEN", "secret")
     task_id = "codex-" + "b" * 32
-    lease = codex_service._state(task_id).start_task(total=1, task_id=task_id)
+    lease = codex_service.runs.run_state(task_id).start_task(total=1, task_id=task_id)
     lease.update_metadata(status="generating")
     client = app.test_client()
     headers = {"X-Web-Admin-Token": "secret"}
     busy = client.delete("/api/codex/runs/" + task_id, headers=headers)
     assert busy.status_code == 409 and busy.headers["Cache-Control"] == "no-store"
-    codex_service._finish(lease, "unmet")
+    codex_service.runs.finish(lease, "unmet")
     deleted = client.delete("/api/codex/runs/" + task_id, headers=headers)
     assert deleted.status_code == 200 and deleted.headers["Cache-Control"] == "no-store"
     assert deleted.get_json() == {"deleted": True, "task_id": task_id}

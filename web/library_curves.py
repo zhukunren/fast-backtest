@@ -6,7 +6,7 @@ from typing import Any
 
 from config import get_config
 from web.cache_generation import WebCacheSnapshot
-from web.cache_payload_contracts import normalize_net_value_payload
+from web.cache_payload_contracts import normalize_benchmark_fields, normalize_net_value_payload
 from web.library_cache import _cache_current_for_config, _read_snapshot_artifact, _resolve_library_cache_snapshot
 from web.library_metadata import _BENCHMARK_DISPLAY_CODE, _BENCHMARK_NAME, _BENCHMARK_SOURCE_CODES
 
@@ -46,19 +46,15 @@ def _build_benchmark_curves(payload: dict[str, Any]) -> dict[str, Any]:
 def get_library_net_value(
     name: str, *, snapshot: WebCacheSnapshot | None = None, include_benchmark: bool = True
 ) -> dict[str, Any] | None:
+    """Read stored curves. The legacy enrichment flag is accepted for existing callers."""
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None or not _cache_current_for_config(name, snapshot=snapshot):
         return None
-    payload = _read_snapshot_artifact(snapshot, "net_value.json")
+    payload = normalize_net_value_payload(_read_snapshot_artifact(snapshot, "net_value.json"))
     if payload is None:
         return None
-    payload = normalize_net_value_payload(payload)
-    if payload is None:
-        return None
-    enriched = _build_benchmark_curves(payload) if include_benchmark else {}
-    if enriched:
-        payload = dict(payload)
-        payload.update(enriched)
+    benchmark = _read_snapshot_artifact(snapshot, "benchmark.json")
+    payload.update(normalize_benchmark_fields(benchmark, dates=payload["dates"]))
     return payload
 
 

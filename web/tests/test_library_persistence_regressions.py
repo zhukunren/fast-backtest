@@ -77,7 +77,7 @@ def test_run_single_writes_result_metrics_into_cached_meta(tmp_path, monkeypatch
     patch_library(
         monkeypatch,
         "_publish_cache",
-        lambda run_result, meta, strategy_dir: captured.update(
+        lambda run_result, meta, strategy_dir, **kwargs: captured.update(
             {"run_result": run_result, "meta": meta, "strategy_dir": strategy_dir}
         ),
     )
@@ -312,7 +312,7 @@ def test_export_cache_removes_stale_payload_files_when_new_run_has_no_payloads(t
     assert not (cache_dir / "position_changes.json").exists()
 
 
-def test_run_single_persists_library_outputs_when_artifacts_exist(tmp_path, monkeypatch):
+def test_run_single_passes_resolved_output_config_to_publication(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo"
     strategy_dir.mkdir(parents=True, exist_ok=True)
@@ -338,11 +338,12 @@ def test_run_single_persists_library_outputs_when_artifacts_exist(tmp_path, monk
             outcome=SimpleNamespace(ctx=SimpleNamespace(cfg=cfg)),
         ),
     )
-    patch_library(monkeypatch, "_publish_cache", lambda artifacts, meta, strategy_dir: None)
     patch_library(
         monkeypatch,
-        "_persist_library_outputs",
-        lambda run_result, cfg_arg: captured.update({"run_result": run_result, "cfg": cfg_arg}),
+        "_publish_cache",
+        lambda run_result, meta, strategy_dir, *, output_cfg: captured.update(
+            {"run_result": run_result, "cfg": output_cfg}
+        ),
     )
 
     result = library._run_single("demo")
@@ -359,6 +360,11 @@ def test_run_single_does_not_publish_success_cache_when_output_persistence_fails
     (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
     (strategy_dir / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
     fake_result = curve_result(equity_curve=pd.DataFrame({"sum_net_value": [1.0]}), duration_sec=1.0)
+    cfg = SimpleNamespace(
+        paths=SimpleNamespace(
+            **{name: tmp_path / "output" / name for name in library_cache_publication._OUTPUT_PATH_NAMES}
+        )
+    )
     published: list[object] = []
     failures: list[str] = []
 
@@ -374,7 +380,7 @@ def test_run_single_does_not_publish_success_cache_when_output_persistence_fails
             error=None,
             meta={},
             run_result=fake_result,
-            outcome=SimpleNamespace(ctx=SimpleNamespace(cfg=SimpleNamespace(paths=SimpleNamespace()))),
+            outcome=SimpleNamespace(ctx=SimpleNamespace(cfg=cfg)),
         ),
     )
     patch_library(
@@ -382,7 +388,9 @@ def test_run_single_does_not_publish_success_cache_when_output_persistence_fails
         "_persist_library_outputs",
         lambda *args, **kwargs: (_ for _ in ()).throw(OSError("disk unavailable")),
     )
-    patch_library(monkeypatch, "_publish_cache", lambda *args, **kwargs: published.append(args))
+    monkeypatch.setattr(
+        library_cache_publication, "install_prepared_web_cache", lambda prepared: published.append(prepared)
+    )
     monkeypatch.setattr(
         library_cache_publication, "_write_failure_cache", lambda _name, **kwargs: failures.append(str(kwargs["error"]))
     )

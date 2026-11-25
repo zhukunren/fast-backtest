@@ -78,7 +78,7 @@ GATE_DESCRIPTIONS = {
     "ruff": "python -m ruff check --force-exclude <changed Python files>",
     "python_format": "python -m ruff format --check <changed Python files; full roots for format configuration>",
     "frontend_format": "npm --prefix web/frontend run format:check",
-    "changed_tests": "python -m pytest <changed test files> -q",
+    "changed_tests": "python -m pytest <changed and mapped test files> -q",
     "execution_contract": "python -m pytest " + " ".join(EXECUTION_CONTRACT_TEST_PATHS) + " -q",
     "docs_contract": "python -m pytest tests/test_documentation_contracts.py -q",
     "config_contract": "python -m pytest tests/test_app_config.py tests/test_config_sections.py tests/test_config_validation.py -q",
@@ -105,6 +105,7 @@ class Rule:
     local_gates: tuple[str, ...]
     notes: str
     authority_docs: tuple[str, ...]
+    test_files: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,6 +117,10 @@ class ValidationPlan:
     unknown_paths: tuple[str, ...]
     authority_docs: tuple[str, ...]
     guidance: tuple[str, ...]
+    test_files: tuple[str, ...]
+
+    def paths_for_gate(self, gate: str) -> tuple[str, ...]:
+        return self.test_files if gate == "changed_tests" else self.changed_paths
 
     @property
     def requires_full_ci(self) -> bool:
@@ -135,6 +140,22 @@ def normalize_repo_path(path: str | Path) -> str:
 
 def _sorted_unique(paths: Iterable[str]) -> tuple[str, ...]:
     return tuple(sorted({normalize_repo_path(path) for path in paths if normalize_repo_path(path)}, key=str.casefold))
+
+
+def _rule_test_files(raw: dict, rule_id: str, local_gates: tuple[str, ...]) -> tuple[str, ...]:
+    files = raw.get("test_files", [])
+    if not isinstance(files, list) or any(
+        not isinstance(path, str)
+        or not path.startswith(("tests/test_", "web/tests/test_"))
+        or not path.endswith(".py")
+        or normalize_repo_path(path) != path
+        or ".." in Path(path).parts
+        for path in files
+    ):
+        raise ValueError(f"invalid test_files for change-impact rule {rule_id!r}")
+    if files and "changed_tests" not in local_gates:
+        raise ValueError(f"change-impact rule {rule_id!r} must run its declared test_files")
+    return _sorted_unique(files)
 
 
 def load_manifest(path: Path = MANIFEST_PATH) -> tuple[tuple[Rule, ...], str, dict[str, tuple[str, ...]]]:
@@ -183,6 +204,7 @@ def load_manifest(path: Path = MANIFEST_PATH) -> tuple[tuple[Rule, ...], str, di
                 local_gates=local_gates,
                 notes=str(raw.get("notes") or ""),
                 authority_docs=authority_docs.get(rule_id, ()),
+                test_files=_rule_test_files(raw, rule_id, local_gates),
             )
         )
 
@@ -222,6 +244,7 @@ def build_plan(paths: Iterable[str], *, manifest_path: Path = MANIFEST_PATH) -> 
     matched_rules: dict[str, tuple[str, ...]] = {}
     unknown_paths: list[str] = []
     gate_set: set[str] = set()
+    related_tests: set[str] = set()
     docs_set: set[str] = set()
     guidance_set: set[str] = set()
     non_strategy_backtest = False
@@ -238,6 +261,7 @@ def build_plan(paths: Iterable[str], *, manifest_path: Path = MANIFEST_PATH) -> 
         matched_rules[path] = tuple(rule.rule_id for rule in matches)
         for rule in matches:
             gate_set.update(rule.local_gates)
+            related_tests.update(rule.test_files)
             non_strategy_backtest |= "strategy_backtest" in rule.local_gates and rule.rule_id != "generated_strategy"
             docs_set.update(rule.authority_docs)
             if rule.notes:
@@ -249,7 +273,11 @@ def build_plan(paths: Iterable[str], *, manifest_path: Path = MANIFEST_PATH) -> 
             declared_python = set(_python_paths(changed_paths))
             if not declared_python or declared_python <= _deleted_strategy_paths():
                 gate_set.discard("python_format")
-    if not _changed_test_paths(changed_paths):
+    for test_file in sorted(related_tests, key=str.casefold):
+        if not _is_file_or_unreadable(test_file):
+            raise ValueError(f"required regression file is missing: {test_file}")
+    test_files = _sorted_unique((*_changed_test_paths(changed_paths), *related_tests))
+    if not test_files:
         gate_set.discard("changed_tests")
     concrete = tuple(path for path in changed_paths if _is_generated_strategy(path) and path.endswith(".py"))
     if "strategy_backtest" in gate_set and concrete and not non_strategy_backtest:
@@ -269,6 +297,7 @@ def build_plan(paths: Iterable[str], *, manifest_path: Path = MANIFEST_PATH) -> 
         unknown_paths=tuple(unknown_paths),
         authority_docs=_sorted_unique(docs_set),
         guidance=tuple(sorted(guidance_set, key=str.casefold)),
+        test_files=test_files,
     )
 
 
@@ -383,12 +412,12 @@ def _python_paths(paths: Iterable[str], *, existing_only: bool = False) -> tuple
     return tuple(result)
 
 
-def _changed_test_paths(paths: Iterable[str]) -> tuple[str, ...]:
+def _changed_test_paths(paths: Iterable[str], *, existing_only: bool = True) -> tuple[str, ...]:
     result: list[str] = []
     for path in _sorted_unique(paths):
         lowered = path.casefold()
         if (lowered.startswith("tests/") or lowered.startswith("web/tests/")) and lowered.endswith(".py"):
-            if _is_file_or_unreadable(path):
+            if not existing_only or _is_file_or_unreadable(path):
                 result.append(path)
     return tuple(result)
 
@@ -425,17 +454,15 @@ def _topn_input_available() -> bool:
 def gate_description(gate: str, paths: Iterable[str]) -> str:
     path_tuple = tuple(paths)
     python_paths = _python_paths(path_tuple, existing_only=True)
-    test_paths = _changed_test_paths(path_tuple)
     if gate == "ruff" and python_paths:
         return "python -m ruff check --force-exclude " + " ".join(python_paths)
     if gate == "python_format" and python_paths and not PYTHON_FORMAT_CONFIG_PATHS.intersection(path_tuple):
         return "python -m ruff format --check " + " ".join(python_paths)
-    if gate == "changed_tests" and test_paths:
-        return "python -m pytest " + " ".join(test_paths) + " -q"
+    if gate == "changed_tests":
+        selected = _changed_test_paths(path_tuple, existing_only=False)
+        return "python -m pytest " + " ".join(selected) + " -q" if selected else "(no selected test files)"
     if gate == "ruff" and not python_paths:
         return "(no changed Python files)"
-    if gate == "changed_tests" and not test_paths:
-        return "(no changed test files)"
     if gate == "strategy_backtest":
         deleted = _deleted_strategy_paths()
         concrete = tuple(
@@ -454,7 +481,7 @@ def _runnable_gate(gate: str, paths: Iterable[str]) -> tuple[list[str], Path] | 
         selected = _python_paths(path_tuple, existing_only=True)
         return ([sys.executable, "-m", "ruff", "check", "--force-exclude", *selected], ROOT) if selected else None
     if gate == "changed_tests":
-        selected = _changed_test_paths(path_tuple)
+        selected = _changed_test_paths(path_tuple, existing_only=False)
         return ([sys.executable, "-m", "pytest", *selected, "-q"], ROOT) if selected else None
     if gate == "python_format":
         from tools._support.quality_gate_plan import ACTIVE_LINT_PATHS
@@ -515,7 +542,7 @@ def _runnable_gate(gate: str, paths: Iterable[str]) -> tuple[list[str], Path] | 
 
 def execute_plan(plan: ValidationPlan, *, heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS) -> int:
     heartbeat_interval(heartbeat_seconds)
-    resolved = [(gate, _runnable_gate(gate, plan.changed_paths)) for gate in plan.local_gates]
+    resolved = [(gate, _runnable_gate(gate, plan.paths_for_gate(gate))) for gate in plan.local_gates]
     manual = [gate for gate, command in resolved if command is None]
     runnable = [(gate, command) for gate, command in resolved if command is not None]
     started = perf_counter()
@@ -542,7 +569,7 @@ def execute_plan(plan: ValidationPlan, *, heartbeat_seconds: float = DEFAULT_HEA
     if manual:
         print("[MANUAL] complete these required validations:")
         for gate in manual:
-            print(f"  - {gate_description(gate, plan.changed_paths)}")
+            print(f"  - {gate_description(gate, plan.paths_for_gate(gate))}")
         return 2
     return 0
 
@@ -557,6 +584,7 @@ def plan_payload(plan: ValidationPlan) -> dict[str, Any]:
         "authority_docs": list(plan.authority_docs),
         "guidance": list(plan.guidance),
         "local_gates": list(plan.local_gates),
+        "test_files": list(plan.test_files),
         "ci_gates": list(plan.ci_gates),
         "requires_local_full_gate": plan.requires_local_full_gate,
         "requires_full_ci": plan.requires_full_ci,
@@ -589,7 +617,7 @@ def print_plan(plan: ValidationPlan) -> None:
         print(f"  - {path} [{', '.join(plan.matched_rules[path])}]")
     print("\nLocal validation:")
     for gate in plan.local_gates:
-        print(f"  - {gate_description(gate, plan.changed_paths)}")
+        print(f"  - {gate_description(gate, plan.paths_for_gate(gate))}")
     print("\nRead first:")
     for path in plan.authority_docs:
         print(f"  - {path}")

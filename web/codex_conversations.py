@@ -6,10 +6,13 @@ import json
 import re
 import threading
 import time
-from contextlib import closing
+from contextlib import contextmanager
+from typing import Any
 from uuid import uuid4
 
 from web.codex_contract import request_execution
+from web.codex_conversation_store import ensure_conversation_schema
+from web.codex_conversation_store import write_conversation as _write
 from web.codex_project_process import CodexBridge
 from web.codex_sdk_process import account_operation, codex_worker_memory_bytes
 from web.task_coordinator import TaskOwnershipError, create_web_progress_state
@@ -21,32 +24,23 @@ MAX_HISTORY = 96000
 
 
 def _store():
-    from web.codex_service import _state
+    from web.codex_run_state import run_state
 
-    return _state("codex-" + "0" * 32)._store
+    return run_state("codex-" + "0" * 32).task_store
 
 
-def _connection():
-    connection = _store()._connect()
-    connection.execute(
-        "CREATE TABLE IF NOT EXISTS codex_conversations "
-        "(id TEXT PRIMARY KEY, payload TEXT NOT NULL, updated_at REAL NOT NULL)"
-    )
-    return connection
+@contextmanager
+def _connection(*, write=False):
+    store = _store()
+    with store.connection(write=write) as connection:
+        ensure_conversation_schema(connection, write=write)
+        yield store, connection
 
 
 def _error(text, status=400):
-    from web.codex_service import CodexRequestError
+    from web.codex_run_state import CodexRequestError
 
     return CodexRequestError(text, status)
-
-
-def _write(connection, payload):
-    payload["updated_at"] = time.time()
-    connection.execute(
-        "INSERT OR REPLACE INTO codex_conversations VALUES (?, ?, ?)",
-        (payload["id"], json.dumps(payload, ensure_ascii=True), payload["updated_at"]),
-    )
 
 
 def _read(connection, conversation_id):
@@ -58,70 +52,49 @@ def _read(connection, conversation_id):
     return json.loads(row["payload"])
 
 
-def _mutate(conversation_id, transform, *, lease=None, reject_cancelled=False):
-    with closing(_connection()) as connection:
-        connection.execute("BEGIN IMMEDIATE")
+def _mutate(conversation_id, transform, *, lease=None, reject_cancelled=False, running_run_id=None):
+    with _connection(write=True) as (store, connection):
         if lease is not None:
-            row = connection.execute(
-                "SELECT * FROM web_task_state WHERE state_key = ?", (lease._state._state_key,)
-            ).fetchone()
-            if (
-                row is None
-                or row["owner_token"] != lease._owner_token
-                or row["task_id"] != lease.task_id
-                or not _store()._row_payload(row).get("running")
-            ):
-                raise TaskOwnershipError("conversation task ownership lost")
-            if reject_cancelled and _store()._row_payload(row).get("cancellation_requested"):
-                from web.codex_service import Cancelled
+            task = lease.read_owned(connection)
+            if reject_cancelled and task.get("cancellation_requested"):
+                from web.codex_run_state import Cancelled
 
                 raise Cancelled("回复已停止")
+        if running_run_id is not None:
+            from web.codex_run_state import read_run_record
+
+            record = read_run_record(store, connection, running_run_id)
+            if record is None or not record.payload.get("running") or record.payload.get("cancellation_requested"):
+                raise _error("任务已结束或正在取消，请重新发送以讨论结果", 409)
         payload = _read(connection, conversation_id)
         transform(payload)
         _write(connection, payload)
-        connection.commit()
     return payload
 
 
 def create_conversation(data=None):
-    from web.codex_service import _run_is_deleted, get_run
+    from web.codex_run_state import get_run, read_run_record
 
     if data is not None and (not isinstance(data, dict) or set(data) - {"task_id"}):
         raise _error("新对话参数无效")
     if data and "task_id" in data and not isinstance(data["task_id"], str):
         raise _error("任务编号无效")
     task = get_run(data["task_id"]) if data and data.get("task_id") else None
-    payload = {"id": "conversation-" + uuid4().hex, "title": "新对话", "messages": [], "run_ids": []}
+    payload: dict[str, Any] = {"id": "conversation-" + uuid4().hex, "title": "新对话", "messages": [], "run_ids": []}
     if task:
         _append(payload, "user", task["request"]["requirement"] or "回测固定组合", task_id=task["task_id"])
         _append(payload, "run", "", task_id=task["task_id"])
         payload["run_ids"].append(task["task_id"])
-    with closing(_connection()) as connection:
-        connection.execute("BEGIN IMMEDIATE")
+    with _connection(write=True) as (store, connection):
         if task:
-            if _run_is_deleted(connection, task["task_id"]):
+            record = read_run_record(store, connection, task["task_id"])
+            if record is None:
                 raise _error("任务不存在", 404)
-            row = connection.execute(
-                "SELECT * FROM web_task_state WHERE state_key = ?", ("codex-run:" + task["task_id"],)
-            ).fetchone()
-            actual = _store()._row_payload(row)
-            if actual.get("conversation_id"):
-                existing = _read(connection, actual["conversation_id"])
-                connection.commit()
-                return existing
-            actual["conversation_id"] = payload["id"]
-            _store()._write_row(
-                connection,
-                state_key=row["state_key"],
-                exclusive_group=row["exclusive_group"],
-                current_key=row["current_key"],
-                owner_token=row["owner_token"],
-                task_id=task["task_id"],
-                payload=actual,
-                updated_at=time.time(),
-            )
+            if record.payload.get("conversation_id"):
+                return _read(connection, record.payload["conversation_id"])
+            record.payload["conversation_id"] = payload["id"]
+            store.write_record(connection, record)
         _write(connection, payload)
-        connection.commit()
     return payload
 
 
@@ -130,7 +103,7 @@ def _chat_state(job):
 
 
 def get_conversation(conversation_id):
-    with closing(_connection()) as connection:
+    with _connection() as (_, connection):
         payload = _read(connection, conversation_id)
     job = payload.get("active_chat")
     if job:
@@ -150,7 +123,7 @@ def get_conversation(conversation_id):
 
 
 def list_conversations():
-    with closing(_connection()) as connection:
+    with _connection() as (_, connection):
         rows = connection.execute("SELECT id FROM codex_conversations ORDER BY updated_at DESC, id LIMIT 30").fetchall()
     return [get_conversation(row["id"]) for row in rows]
 
@@ -170,14 +143,19 @@ def _append(payload, role, text, **values):
 
 
 def bind_run(conversation_id, task_id, request):
-    def bind(payload):
+    from web.codex_run_state import run_is_deleted
+
+    with _connection(write=True) as (_, connection):
+        if run_is_deleted(connection, task_id):
+            raise _error("任务不存在", 404)
+        payload = _read(connection, conversation_id)
         if payload.get("active_chat"):
             raise _error("请等待本轮对话回复完成", 409)
         _append(payload, "user", request["requirement"] or "回测固定组合", task_id=task_id)
         _append(payload, "run", "", task_id=task_id)
         payload["run_ids"].append(task_id)
-
-    return _mutate(conversation_id, bind)
+        _write(connection, payload)
+    return payload
 
 
 def generation_context(conversation_id, task_id):
@@ -220,7 +198,8 @@ def _dialogue(payload):
 
 
 def _prompt(payload):
-    from web.codex_service import get_run, source_for_run
+    from web.codex_run_state import get_run
+    from web.codex_service import source_for_run
 
     context = {}
     if payload["run_ids"]:
@@ -241,7 +220,7 @@ def _prompt(payload):
 
 
 def send_message(conversation_id, data):
-    from web.codex_service import get_run
+    from web.codex_run_state import get_run
 
     if not isinstance(data, dict) or set(data) - {"text", "model"}:
         raise _error("对话参数无效")
@@ -269,17 +248,9 @@ def send_message(conversation_id, data):
                 )
                 if queued + len(text.strip()) > 36000:
                     raise _error("待处理补充要求最多 36000 字符，请等待下一轮读取后再发送", 409)
-                with closing(_store()._connect()) as connection:
-                    # Read only, while the conversation transaction holds the writer lock.
-                    row = connection.execute(
-                        "SELECT payload_json FROM web_task_state WHERE state_key = ?", ("codex-run:" + task_id,)
-                    ).fetchone()
-                actual = json.loads(row["payload_json"]) if row else {}
-                if not actual.get("running") or actual.get("cancellation_requested"):
-                    raise _error("任务已结束或正在取消，请重新发送以讨论结果", 409)
                 _append(value, "user", text.strip(), status="guidance", task_id=task_id)
 
-            return _mutate(conversation_id, guidance)
+            return _mutate(conversation_id, guidance, running_run_id=task_id)
     account = account_operation("status")
     if not account.get("authenticated"):
         raise _error("请先连接策略研究服务", 409)
@@ -326,7 +297,8 @@ def cancel_reply(conversation_id):
 
 def execute_chat(lease, conversation_id, model, prompt, *, bridge_factory=CodexBridge):
     from web.backtest_queue import WebWorkerSettings
-    from web.codex_service import Cancelled, _wait_for_memory
+    from web.codex_run_state import Cancelled
+    from web.memory_admission import wait_for_worker_memory
 
     job = lease.task_id
     bridge = None
@@ -345,7 +317,7 @@ def execute_chat(lease, conversation_id, model, prompt, *, bridge_factory=CodexB
 
     def checkpoint():
         lease.checkpoint()
-        if lease._state.snapshot().get("cancellation_requested"):
+        if _chat_state(job).snapshot().get("cancellation_requested"):
             raise Cancelled("回复已停止")
 
     def event(value):
@@ -357,7 +329,12 @@ def execute_chat(lease, conversation_id, model, prompt, *, bridge_factory=CodexB
     try:
         settings = WebWorkerSettings.from_environment()
         memory = codex_worker_memory_bytes()
-        _wait_for_memory(lease, memory + settings.parent_reserve_bytes, settings, checkpoint=checkpoint)
+        wait_for_worker_memory(
+            lease,
+            memory + settings.parent_reserve_bytes,
+            resource_wait_sec=settings.resource_wait_sec,
+            checkpoint=checkpoint,
+        )
         bridge = bridge_factory()
         response = bridge.call(
             "chat", model=model, prompt=prompt, timeout=300, checkpoint=checkpoint, memory_bytes=memory, on_event=event

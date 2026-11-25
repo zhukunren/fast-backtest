@@ -244,7 +244,7 @@ def test_dynamic_configuration_fields_match_the_canonical_parser():
 
 
 def test_web_queries_use_the_same_details_and_reject_foreign_arguments(monkeypatch):
-    from web.codex_runtime_port import CodexRequestError
+    from web.codex_run_state import CodexRequestError
     from web.codex_tools import StrategyTools
 
     task = {"request": _request()}

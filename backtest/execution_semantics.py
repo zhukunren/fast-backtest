@@ -57,11 +57,18 @@ class ResolvedTradeFlags:
     exit_flags: np.ndarray
 
 
+def resolve_buy_timing(execution_policy) -> str:
+    buy_timing = (
+        str(getattr(execution_policy, "buy_timing", "")).strip().lower() if execution_policy is not None else ""
+    )
+    return buy_timing or "next_open"
+
+
 def resolve_execution_semantics(execution_policy) -> ResolvedExecutionSemantics:
     if execution_policy is None:
         raise DataValidationError("execution_policy 不能为空。")
 
-    buy_timing = str(getattr(execution_policy, "buy_timing", "")).strip().lower() or "next_open"
+    buy_timing = resolve_buy_timing(execution_policy)
     sell_timing = str(getattr(execution_policy, "sell_timing", "")).strip().lower() or "signal_close"
     if buy_timing not in {"next_open", "signal_close"}:
         raise DataValidationError(f"不支持的 buy_timing={buy_timing!r}")
@@ -217,6 +224,26 @@ def build_trade_flags_from_direction(
         runtime=runtime,
     )
     return np.asarray(buy_trade, dtype=bool), np.asarray(sell_trade, dtype=bool)
+
+
+def build_position_requests(
+    direction: pd.Series, *, buy_timing: str, sell_timing: str, allow_intraday: bool, shift_t1_sell: bool = False
+) -> tuple[np.ndarray, np.ndarray, bool]:
+    """Place requests from ordered signal rows on their execution bars."""
+    buy_timing = str(buy_timing).strip().lower() or "next_open"
+    if buy_timing == "signal_close":
+        entry = direction.eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool, copy=True)
+    else:
+        entry = direction.shift(1).eq(DIRECTION_BUY).fillna(False).to_numpy(dtype=bool, copy=True)
+    if str(sell_timing).lower() == "next_open":
+        exit_ = direction.shift(1).eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool, copy=True)
+        allow_intraday = False
+    else:
+        exit_ = direction.eq(DIRECTION_SELL).fillna(False).to_numpy(dtype=bool, copy=True)
+        exit_ = defer_entry_day_signal_close_exits(
+            entry, exit_, allow_intraday=allow_intraday, shift_t1_sell=shift_t1_sell
+        )
+    return entry, exit_, allow_intraday
 
 
 def resolve_entry_execution(
@@ -426,12 +453,14 @@ __all__ = [
     "ResolvedTradeFlags",
     "ResolvedTradeWindow",
     "build_position_transition_flags",
+    "build_position_requests",
     "build_trade_flags_from_direction",
     "exit_attempt_price_type",
     "iterate_trade_windows_from_flags",
     "normalize_direction_array",
     "resolve_trade_flags",
     "resolve_trade_flags_from_frames",
+    "resolve_buy_timing",
     "resolve_entry_execution",
     "resolve_execution_semantics",
     "resolve_exit_execution",

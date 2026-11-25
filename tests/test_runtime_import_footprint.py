@@ -25,6 +25,8 @@ OPTIONAL_MODULES = {
     "backtest.netvalue.cash_execution",
     "backtest.netvalue.cash_lifecycle",
     "backtest.netvalue.cash_quotes",
+    "backtest.risk_control",
+    "backtest.risk_limits",
     "backtest.single_runner",
     "backtest.slot_broker",
     "backtest.slot_broker_risk_fills",

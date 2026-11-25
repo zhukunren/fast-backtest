@@ -306,8 +306,11 @@ def _validate_generation_dir(
     return manifest
 
 
-def _activate_validated_generation(output_root: Path, generation_id: str, manifest_sha256: str) -> Path:
+def _activate_validated_generation(
+    output_root: Path, generation_id: str, manifest_sha256: str, *, pointer_metadata: dict[str, Any] | None = None
+) -> Path:
     pointer = {
+        **(pointer_metadata or {}),
         "artifact_type": "artifact_generation_current",
         "protocol_version": GENERATION_PROTOCOL_VERSION,
         "release_id": RELEASE_ID,
@@ -397,13 +400,15 @@ def resolve_generation(output_root: Path, generation_id: str) -> GenerationSnaps
     return GenerationSnapshot(output_root, RELEASE_ID, generation_id, generation_dir, manifest)
 
 
-def activate_generation(output_root: Path, generation_id: str) -> GenerationSnapshot:
+def activate_generation(
+    output_root: Path, generation_id: str, *, pointer_metadata: dict[str, Any] | None = None
+) -> GenerationSnapshot:
     snapshot = resolve_generation(output_root, generation_id)
     output_root = snapshot.output_root
     generation_id = snapshot.generation_id
     generation_dir = snapshot.generation_dir
     manifest_sha256 = _hash_file(generation_dir / _MANIFEST_NAME)
-    _activate_validated_generation(output_root, generation_id, manifest_sha256)
+    _activate_validated_generation(output_root, generation_id, manifest_sha256, pointer_metadata=pointer_metadata)
     return snapshot
 
 

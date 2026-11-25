@@ -148,9 +148,12 @@ def test_native_tool_result_limit_clears_pending_call(requests):
 def test_experiment_process_always_cleans_up_and_validates_worker_output(monkeypatch, tmp_path, mode):
     import io
 
-    from web import codex_experiment_process as experiments
+    from web import codex_isolation_lifecycle, codex_worker_process
 
     events = []
+    metadata = {}
+    name = "jshs-strategy-" + "a" * 32
+    lease = SimpleNamespace(update_metadata=lambda **values: metadata.update(values))
     process = SimpleNamespace(stdin=None if mode == "pipe" else io.BytesIO(), returncode=1 if mode == "exit" else 0)
     polls = iter([None, 0])
     process.poll = lambda: next(polls, 0)
@@ -162,6 +165,7 @@ def test_experiment_process_always_cleans_up_and_validates_worker_output(monkeyp
 
     def launch(*args, **kwargs):
         assert kwargs["text"] is False
+        assert metadata["active_sandbox_names"] == [name]
         if mode == "launch":
             raise OSError("launch failed")
         return process
@@ -170,20 +174,26 @@ def test_experiment_process_always_cleans_up_and_validates_worker_output(monkeyp
         if mode == "cancel":
             raise InterruptedError("cancelled")
 
-    monkeypatch.setattr(experiments.subprocess, "Popen", launch)
-    monkeypatch.setattr(experiments, "worker_tree_rss", lambda _: 1025 if mode == "memory" else 512)
-    monkeypatch.setattr(experiments, "terminate_worker_tree", lambda _: events.append("terminated"))
-    monkeypatch.setattr(experiments.time, "sleep", lambda _: None)
+    def cleanup(_docker, container):
+        assert container == name
+        events.append("cleaned")
+        return True
+
+    monkeypatch.setattr(codex_worker_process.subprocess, "Popen", launch)
+    monkeypatch.setattr(codex_worker_process, "worker_tree_rss", lambda _: 1025 if mode == "memory" else 512)
+    monkeypatch.setattr(codex_worker_process, "terminate_worker_tree", lambda _: events.append("terminated"))
+    monkeypatch.setattr(codex_isolation_lifecycle, "remove_owned_container", cleanup)
+    monkeypatch.setattr(codex_worker_process.time, "sleep", lambda _: None)
     ticks = iter([0.0, 99.0 if mode == "timeout" else 1.0])
-    monkeypatch.setattr(experiments.time, "monotonic", lambda: next(ticks, 1.0))
+    monkeypatch.setattr(codex_worker_process.time, "monotonic", lambda: next(ticks, 1.0))
 
     def execute():
-        return experiments.run_experiment_process(
+        return codex_worker_process.run_experiment_process(
             tmp_path,
-            {"experiment": {}},
+            {"experiment": {}, "isolated": {"container_name": name}},
             SimpleNamespace(timeout_sec=1, memory_bytes=1024),
+            lease,
             checkpoint=checkpoint,
-            cleanup=lambda: events.append("cleaned"),
         )
 
     errors = {
@@ -203,6 +213,7 @@ def test_experiment_process_always_cleans_up_and_validates_worker_output(monkeyp
         with pytest.raises(errors[mode]):
             execute()
     assert events == (["cleaned"] if mode == "launch" else ["terminated", "cleaned"])
+    assert metadata["isolation_cleanup_pending"] is False
     if process.stdin is not None and mode != "launch":
         assert process.stdin.closed
 
@@ -212,7 +223,7 @@ def bridge_peer(monkeypatch, tmp_path):
     """Real pipes and child cleanup, using a fixed peer instead of a model SDK."""
     import sys
 
-    from web import codex_sdk_process as transport
+    from web import codex_process_transport as transport
 
     monkeypatch.setenv("WEB_CODEX_PYTHON", sys.executable)
     monkeypatch.setenv("WEB_CODEX_HOME", str(tmp_path / "account"))

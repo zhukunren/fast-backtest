@@ -160,7 +160,7 @@ class RuntimeBootstrapService:
 
     def validate_and_log_config(self, ctx: RuntimeContext) -> bool:
         errors, warnings = validate_config(
-            ctx.cfg, engine_catalog=ctx.engine_catalog.registrations, execution=ctx.execution
+            ctx.cfg, engine_catalog=ctx.engine_catalog.definitions, execution=ctx.execution
         )
         panel_cfg = getattr(ctx.cfg, "panel", None)
         pit_root = str(getattr(panel_cfg, "pit_snapshot_root", "") or "").strip()

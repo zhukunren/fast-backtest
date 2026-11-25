@@ -477,6 +477,17 @@ _SPECS = (
         "many",
     ),
     ArtifactSpec(
+        "web_cache_benchmark",
+        "web.strategy_library",
+        ARTIFACT_SCHEMA_VERSION,
+        _WEB_CACHE_WRITER,
+        _WEB_CACHE_READER,
+        GENERATION_RULE_IMMUTABLE_COPY,
+        MEDIA_TYPE_JSON,
+        _exact("cache/benchmark.json"),
+        "optional_one",
+    ),
+    ArtifactSpec(
         "web_cache_daily_holdings",
         "web.strategy_library",
         ARTIFACT_SCHEMA_VERSION,

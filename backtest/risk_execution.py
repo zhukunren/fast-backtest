@@ -1,10 +1,11 @@
-"""Cost and balance projection shared by portfolio and slot risk ledgers."""
+"""Target sizing and order execution shared by portfolio and slot risk ledgers."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable, Mapping
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, Protocol
 
 import pandas as pd
 
@@ -13,13 +14,34 @@ from trading.lot_rules import buy_qty_step, normalize_buy_qty
 
 from .constraints import volume_limited_qty
 from .costs import calculate_execution_cost, is_cost_enabled, max_affordable_execution
-from .risk_fill_metadata import append_risk_event
+from .ledger_contracts import Side
+from .risk_fill_metadata import append_risk_event, new_risk_row
 from .risk_lot_rules import feasible_risk_target_quantity as _feasible_target_quantity
 from .risk_lot_rules import normalize_risk_sell_qty as _normalize_risk_sell_qty
 
 _ValuationPrice = Callable[[Any, Any, str], float]
 _TradePrice = Callable[[Any, str], float]
-_SellProjection = Callable[[str, int, float], Mapping[str, Any] | None]
+_ExecutionQuote = Callable[[str, Side], tuple[float, str | None]]
+_BuyGuard = Callable[[dict[str, Any], int, float], str | None]
+
+
+class _RiskLedger(Protocol):
+    cash: float
+    next_order_idx: int
+    rows: list[dict[str, Any]]
+    risk_events: list[dict[str, Any]]
+
+    @property
+    def qty(self) -> dict[str, int]: ...
+
+
+@dataclass(frozen=True, slots=True)
+class RiskOrderRules:
+    lot_size: int
+    allow_partial_fill: bool
+    cost_cfg: Any
+    trade_constraints: object | None
+    report_unfilled: bool = False
 
 
 def constrained_risk_qty(
@@ -86,6 +108,27 @@ def strategy_buy_rejection(
     return None
 
 
+def strategy_buy_guard(
+    ledger: _RiskLedger, day: Any, *, has_prior_risk_reduction: bool, valuation_price: _ValuationPrice
+) -> _BuyGuard | None:
+    cap = max(float(day.effective_ratio), 0.0)
+    if not has_prior_risk_reduction or cap >= 1.0 - 1e-12:
+        return None
+
+    def guard(fill: dict[str, Any], qty: int, cash_delta: float) -> str | None:
+        return strategy_buy_rejection(
+            quantities=ledger.qty,
+            cash=ledger.cash,
+            cap=cap,
+            fill=fill,
+            qty=qty,
+            cash_delta=cash_delta,
+            valuation_price=lambda code: valuation_price(ledger, day, code),
+        )
+
+    return guard
+
+
 def risk_buy_preserves_constraints(
     ledger: Any,
     day: Any,
@@ -98,10 +141,10 @@ def risk_buy_preserves_constraints(
     valuation_price: _ValuationPrice,
 ) -> bool:
     """Check a risk-restoration buy, allowing one lot of rounding tolerance."""
-    row = new_risk_row(ledger, day, code=code, side="buy", qty=qty, price=price, cost_cfg=cost_cfg)
-    if row is None:
+    execution = calculate_execution_cost(price, side="buy", qty=qty, cfg=cost_cfg)
+    if execution is None:
         return False
-    cash = float(ledger.cash + float(row["cash_delta"]))
+    cash = float(ledger.cash + execution.cash_delta)
     position_value = sum(
         int(current_qty) * valuation_price(ledger, day, current_code)
         for current_code, current_qty in ledger.qty.items()
@@ -113,61 +156,25 @@ def risk_buy_preserves_constraints(
     return position_value / equity <= max(float(day.effective_ratio), 0.0) + tolerance + 1e-12
 
 
-def build_risk_fill_row(
-    *, ledger: Any, day: Any, code: str, side: str, qty: int, price: float, cost_cfg: Any
-) -> dict[str, Any] | None:
-    if qty <= 0 or not math.isfinite(price) or price <= 0:
-        return None
-    execution = calculate_execution_cost(
-        price, side=side, qty=qty, cfg=cost_cfg, cost_enabled=is_cost_enabled(cost_cfg)
-    )
-    if execution is None:
-        return None
-    return {
-        "order_id": f"risk_{ledger.next_order_idx}",
-        "trade_date": day.trade_date_text,
-        "stock_code": code,
-        "side": side,
-        "qty": int(qty),
-        "price": float(execution.execution_price),
-        "commission": float(execution.commission),
-        "stamp_tax": float(execution.stamp_tax),
-        "slippage_cost": float(execution.slippage_cost),
-        "total_cost": float(execution.total_cost),
-        "cash_delta": float(execution.cash_delta),
-        "note": day.note,
-        "source": "risk",
-        "before_ratio": float(day.raw_ratio),
-        "after_ratio": float(day.effective_ratio),
-        "risk_reason": str(day.risk_reason or ""),
-        "risk_state": str(day.risk_state or ""),
-        "dd_state": str(day.dd_state or ""),
-    }
-
-
-def new_risk_row(
-    ledger: Any, day: Any, *, code: str, side: str, qty: int, price: float, cost_cfg: Any
-) -> dict[str, Any] | None:
-    row = build_risk_fill_row(ledger=ledger, day=day, code=code, side=side, qty=qty, price=price, cost_cfg=cost_cfg)
-    if row is None:
-        return None
-    if side == "buy" and any(
-        str(previous.get("stock_code", "")).strip() == code and str(previous.get("side", "")).strip().lower() == "sell"
-        for previous in ledger.rows
-    ):
-        _, separator, suffix = str(row.get("note", "") or "").partition("；")
-        row["risk_reason"] = "风控恢复"
-        row["note"] = f"风控恢复{separator}{suffix}" if separator else "风控恢复"
-    shares_before = int(ledger.qty.get(code, 0) or 0)
-    row.update(
-        {
-            "cash_before": float(ledger.cash),
-            "cash_after": float(ledger.cash + float(row["cash_delta"])),
-            "shares_before": shares_before,
-            "shares_after": shares_before + qty if side == "buy" else max(shares_before - qty, 0),
-        }
-    )
-    return row
+def append_risk_fill(ledger: _RiskLedger, fill: dict[str, Any]) -> None:
+    """Commit a validated shadow fill to the holdings, cash and order sequence."""
+    code = str(fill.get("stock_code", "")).strip()
+    qty = int(fill.get("qty", 0) or 0)
+    side = str(fill.get("side", "")).strip().lower()
+    if not code or qty <= 0 or side not in {"buy", "sell"}:
+        return
+    current_qty = int(ledger.qty.get(code, 0) or 0)
+    remaining_qty = current_qty + qty if side == "buy" else current_qty - qty
+    if remaining_qty < 0:
+        raise DataValidationError("风控成交卖出数量超过影子账本持仓。")
+    cash_after = float(fill["cash_after"])
+    if remaining_qty:
+        ledger.qty[code] = remaining_qty
+    else:
+        ledger.qty.pop(code, None)
+    ledger.cash = cash_after
+    ledger.rows.append(fill)
+    ledger.next_order_idx += 1
 
 
 def affordable_risk_quantity(
@@ -217,7 +224,7 @@ def project_post_sell_account(
     *,
     valuation_price: _ValuationPrice,
     trade_price: _TradePrice,
-    project_sell: _SellProjection,
+    cost_cfg: Any,
 ) -> tuple[float, float, float]:
     cash = float(ledger.cash)
     position_value = 0.0
@@ -226,13 +233,10 @@ def project_post_sell_account(
         sell_qty = int(current_qty) - target_qty
         valuation = valuation_price(ledger, day, code)
         if sell_qty > 0:
-            price = trade_price(day, code)
-            if price <= 0:
+            execution = calculate_execution_cost(trade_price(day, code), side="sell", qty=sell_qty, cfg=cost_cfg)
+            if execution is None:
                 return math.nan, math.nan, math.nan
-            projected = project_sell(code, sell_qty, price)
-            if projected is None:
-                return math.nan, math.nan, math.nan
-            cash += float(projected["cash_delta"])
+            cash += execution.cash_delta
         position_value += target_qty * valuation
     return cash, position_value, cash + position_value
 
@@ -258,14 +262,14 @@ def adjust_targets_for_sell_costs(
     lot_size: int,
     valuation_price: _ValuationPrice,
     trade_price: _TradePrice,
-    project_sell: _SellProjection,
+    cost_cfg: Any,
     failure_message: Callable[[], str],
 ) -> dict[str, int]:
     adjusted = dict(desired)
     max_iterations = sum(max(int(qty), 0) for qty in ledger.qty.values()) + 1
     for _ in range(max_iterations):
         cash, position_value, equity = project_post_sell_account(
-            ledger, day, adjusted, valuation_price=valuation_price, trade_price=trade_price, project_sell=project_sell
+            ledger, day, adjusted, valuation_price=valuation_price, trade_price=trade_price, cost_cfg=cost_cfg
         )
         if not all(math.isfinite(value) for value in (cash, position_value, equity)):
             return adjusted
@@ -311,7 +315,7 @@ def desired_risk_quantities(
     lot_size: int,
     valuation_price: _ValuationPrice,
     trade_price: _TradePrice,
-    project_sell: _SellProjection,
+    cost_cfg: Any,
     failure_message: Callable[[], str],
 ) -> dict[str, int]:
     current_position_value = sum(
@@ -348,6 +352,141 @@ def desired_risk_quantities(
         lot_size=lot_size,
         valuation_price=valuation_price,
         trade_price=trade_price,
-        project_sell=project_sell,
+        cost_cfg=cost_cfg,
         failure_message=failure_message,
     )
+
+
+def affordable_risk_buy_qty(
+    ledger: _RiskLedger,
+    day: Any,
+    *,
+    code: str,
+    qty: int,
+    price: float,
+    rules: RiskOrderRules,
+    valuation_price: _ValuationPrice,
+) -> int:
+    return affordable_risk_quantity(
+        cash=ledger.cash,
+        code=code,
+        qty=qty,
+        price=price,
+        lot_size=rules.lot_size,
+        allow_partial_fill=rules.allow_partial_fill,
+        cost_cfg=rules.cost_cfg,
+        accepts_quantity=lambda qty: risk_buy_preserves_constraints(
+            ledger,
+            day,
+            code=code,
+            qty=qty,
+            price=price,
+            lot_size=rules.lot_size,
+            cost_cfg=rules.cost_cfg,
+            valuation_price=valuation_price,
+        ),
+    )
+
+
+def _prepare_risk_order(
+    ledger: _RiskLedger,
+    day: Any,
+    *,
+    code: str,
+    side: Side,
+    requested_qty: int,
+    current_qty: int,
+    rules: RiskOrderRules,
+    execution_quote: _ExecutionQuote,
+    valuation_price: _ValuationPrice,
+    event_prefix: str,
+) -> tuple[dict[str, Any] | None, str | None]:
+    price, rejection = execution_quote(code, side)
+    if rejection is not None:
+        return None, rejection
+    if side == "sell":
+        qty = _normalize_risk_sell_qty(code, requested_qty, position_qty=current_qty, lot_size=rules.lot_size)
+    else:
+        qty = affordable_risk_buy_qty(
+            ledger, day, code=code, qty=requested_qty, price=price, rules=rules, valuation_price=valuation_price
+        )
+    if qty <= 0:
+        return None, "qty<=0" if rules.report_unfilled else None
+    qty = constrained_risk_qty(
+        day,
+        stock_code=code,
+        side=side,
+        qty=qty,
+        position_qty=current_qty if side == "sell" else None,
+        lot_size=rules.lot_size,
+        trade_constraints=rules.trade_constraints,
+        events=ledger.risk_events,
+        event_prefix=event_prefix,
+    )
+    if qty == 0:
+        return None, None
+    row = new_risk_row(ledger, day, code=code, side=side, qty=qty, price=price, cost_cfg=rules.cost_cfg)
+    return row, "invalid_fill" if row is None and rules.report_unfilled else None
+
+
+def reconcile_risk_positions(
+    ledger: _RiskLedger,
+    day: Any,
+    desired: Mapping[str, int],
+    *,
+    rules: RiskOrderRules,
+    execution_quote: _ExecutionQuote,
+    valuation_price: _ValuationPrice,
+    event_prefix: str = "",
+) -> set[str]:
+    """Reconcile in stable symbol order, applying sells before sizing buys."""
+    reduced: set[str] = set()
+    codes = sorted(set(ledger.qty) | set(desired), key=str.casefold)
+    sides: tuple[Side, Side] = ("sell", "buy")
+    for side in sides:
+        for code in codes:
+            current_qty = int(ledger.qty.get(code, 0) or 0)
+            target_qty = int(desired.get(code, 0) or 0)
+            requested = current_qty - target_qty if side == "sell" else target_qty - current_qty
+            if requested <= 0:
+                continue
+            row, rejection = _prepare_risk_order(
+                ledger,
+                day,
+                code=code,
+                side=side,
+                requested_qty=requested,
+                current_qty=current_qty,
+                rules=rules,
+                execution_quote=execution_quote,
+                valuation_price=valuation_price,
+                event_prefix=event_prefix,
+            )
+            if rejection is not None:
+                append_risk_event(
+                    ledger.risk_events,
+                    day,
+                    event_type="reject",
+                    event_prefix=event_prefix,
+                    stock_code=code,
+                    requested_qty=requested,
+                    reason=rejection,
+                )
+            if row is None:
+                continue
+            append_risk_fill(ledger, row)
+            if side == "sell":
+                reduced.add(code)
+            append_risk_event(
+                ledger.risk_events,
+                day,
+                event_type="reduce" if side == "sell" else "recover",
+                event_prefix=event_prefix,
+                stock_code=code,
+                order_id=str(row.get("order_id") or ""),
+                requested_qty=requested,
+                filled_qty=int(row["qty"]),
+                reason=str(day.risk_reason or "risk reduction") if side == "sell" else "risk recovery",
+                note=str(row.get("note") or ""),
+            )
+    return reduced

@@ -1,14 +1,13 @@
-"""Cost and sizing helpers for net-value cash execution."""
+"""Net-value fee calculation, order sizing and cost summaries."""
 
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 
-from core.constants import FLOAT_TOLERANCE
 from core.exceptions import ConfigurationError
-from trading.lot_rules import normalize_buy_qty
 
-from ..costs import calculate_execution_cost, legacy_cost_rate, max_affordable_execution
+from ..costs import legacy_cost_rate
 
 
 def _trade_cost_rates_from_config(cfg) -> tuple[float, float]:
@@ -43,57 +42,43 @@ def _resolve_slot_like_single_position_ratio(
     return min(float(max_single_position_pct) * slot_count, 1.0)
 
 
-def _calc_order_costs(
-    *, qty: int, exec_price: float, raw_price: float, side: str, cfg, cost_enabled: bool
-) -> tuple[float, float, float, float, float]:
-    if qty <= 0:
-        return 0.0, 0.0, 0.0, 0.0, 0.0
+def _safe_last_value(series: pd.Series) -> float:
+    if series is None or len(series) == 0:
+        return np.nan
+    try:
+        return float(series.iloc[-1])
+    except Exception:
+        return np.nan
 
-    execution = calculate_execution_cost(
-        raw_price, side=side, qty=qty, cfg=cfg, cost_enabled=cost_enabled, execution_price=exec_price
+
+def _build_cost_summary(
+    df: pd.DataFrame, *, buy_exec: pd.Series, sell_exec: pd.Series, pre_net_value: float, post_net_value: float
+) -> dict:
+    buy_cnt = int(pd.to_numeric(buy_exec, errors="coerce").fillna(0).astype(int).sum())
+    sell_cnt = int(pd.to_numeric(sell_exec, errors="coerce").fillna(0).astype(int).sum())
+    cost_drag = np.nan
+    if np.isfinite(pre_net_value) and pre_net_value and np.isfinite(post_net_value):
+        cost_drag = 1.0 - (post_net_value / pre_net_value)
+    cost_rate_sum = (
+        float(pd.to_numeric(df["cost_rate"], errors="coerce").fillna(0.0).sum()) if "cost_rate" in df.columns else 0.0
     )
-    if execution is None:
-        return 0.0, 0.0, 0.0, 0.0, 0.0
-    return (
-        float(execution.notional),
-        float(execution.slippage_cost),
-        float(execution.commission),
-        float(execution.stamp_tax),
-        float(execution.total_cost),
-    )
+    return {
+        "buy_cnt": buy_cnt,
+        "sell_cnt": sell_cnt,
+        "net_value_pre_cost": pre_net_value,
+        "net_value_post_cost": post_net_value,
+        "cost_drag": cost_drag,
+        "cost_rate_sum": cost_rate_sum,
+    }
 
 
-def _max_affordable_buy_qty(
-    *,
-    cash: float,
-    qty_limit: int,
-    lot_size: int,
-    exec_price: float,
-    open_price: float,
-    cfg,
-    cost_enabled: bool,
-    stock_code: str | None = None,
-) -> tuple[int, float, float, float, float, float]:
-    qty_limit = normalize_buy_qty(stock_code, qty_limit, lot_size=lot_size)
-    if cash <= FLOAT_TOLERANCE or qty_limit <= 0 or exec_price <= FLOAT_TOLERANCE:
-        return 0, 0.0, 0.0, 0.0, 0.0, 0.0
-
-    execution = max_affordable_execution(
-        cash=cash,
-        qty_limit=qty_limit,
-        lot_size=lot_size,
-        raw_price=open_price,
-        cfg=cfg,
-        stock_code=stock_code,
-        cost_enabled=cost_enabled,
-    )
-    if execution is None:
-        return 0, 0.0, 0.0, 0.0, 0.0, 0.0
-    return (
-        int(execution.qty),
-        float(execution.notional),
-        float(execution.slippage_cost),
-        float(execution.commission),
-        float(execution.stamp_tax),
-        float(execution.total_cost),
+def _build_frame_cost_summary(
+    df: pd.DataFrame, *, buy_exec: pd.Series, sell_exec: pd.Series, pre_net_value: float
+) -> dict[str, object]:
+    return _build_cost_summary(
+        df,
+        buy_exec=buy_exec,
+        sell_exec=sell_exec,
+        pre_net_value=pre_net_value,
+        post_net_value=_safe_last_value(df["net_value"]) if "net_value" in df.columns else np.nan,
     )

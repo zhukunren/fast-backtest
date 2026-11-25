@@ -9,9 +9,9 @@ import pandas as pd
 
 from core.exceptions import DataValidationError
 
-from ..risk_control import apply_risk_control
+from .cash_accounting import build_position_and_returns_cash_result, iter_position_cash_result
 from .merge_helpers import slot_initial_capital
-from .positions import build_position_and_returns_cash_result, build_position_and_returns_close_result
+from .positions import build_position_and_returns_close_result
 from .result import PositionAccountingResult
 from .slot_rebalance import align_cash_slot_frames, run_rebalanced_slots
 
@@ -28,7 +28,6 @@ def process_trading_frames(
     net_value_runtime=None,
     position_cash_builder=build_position_and_returns_cash_result,
     position_close_builder=build_position_and_returns_close_result,
-    risk_controller=apply_risk_control,
     check_cancelled: Callable[[], None] | None = None,
     trade_days: pd.DatetimeIndex | None = None,
 ) -> tuple[dict[str, pd.DataFrame], dict[str, pd.DataFrame], dict[str, PositionAccountingResult]]:
@@ -37,13 +36,15 @@ def process_trading_frames(
     accounting_results: dict[str, PositionAccountingResult] = {}
     if accounting_mode not in {"close", "cash"}:
         raise DataValidationError(f"unsupported net-value accounting mode: {accounting_mode!r}")
+    risk_enabled = bool(risk_cfg.enabled)
+    if risk_enabled:
+        from ..risk_control import apply_risk_control
+
     cash_accounting = accounting_mode == "cash"
     rebalance = bool(getattr(cfg.portfolio, "rebalance_on_reentry", False))
     if rebalance:
         if not cash_accounting or trade_days is None:
             raise DataValidationError("rebalance_on_reentry requires cash slot accounting and a trade calendar.")
-        from .positions import iter_position_cash_result
-
         trading_dfs = align_cash_slot_frames(
             trading_dfs, trade_days=trade_days, slot_count=int(spec.portfolio_num_j) * int(spec.portfolio_num_i)
         )
@@ -87,8 +88,8 @@ def process_trading_frames(
         processed_df = accounting_result.frame
         accounting_results[name] = accounting_result
         raw_processed[name] = processed_df
-        if risk_cfg.enabled:
-            processed_df = risk_controller(
+        if risk_enabled:
+            processed_df = apply_risk_control(
                 processed_df,
                 allow_intraday=bool(execution_policy.allow_intraday),
                 execution_policy=execution_policy,

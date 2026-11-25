@@ -76,7 +76,7 @@ def test_merge_actual_trade_segment_summary_uses_pre_risk_trade_details():
         patch_target = "backtest.netvalue.merge.build_position_and_returns_cash_result"
     with (
         patch(patch_target, return_value=PositionAccountingResult(frame=processed_before_risk)),
-        patch("backtest.netvalue.merge.apply_risk_control", return_value=processed_after_risk),
+        patch("backtest.risk_control.apply_risk_control", return_value=processed_after_risk),
     ):
         result = merge_net_value_result_from_trading_dfs(
             trading,

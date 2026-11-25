@@ -12,8 +12,10 @@ from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 
 from ..context import BacktestContext
-from ..netvalue.positions import add_position_and_returns_cash, add_position_and_returns_close_auto
+from ..netvalue.cash_accounting import add_position_and_returns_cash
+from ..netvalue.positions import add_position_and_returns_close_auto
 from ..risk_control import apply_risk_control
+from ..risk_limits import evaluate_risk_limits, risk_spec_from_config
 from . import assess_broker_projection as _assess_broker_projection
 from .trade_segment_summary import (
     build_trade_segments_from_processed_df,
@@ -24,20 +26,6 @@ from .trade_segment_summary import (
 build_assess_trades_from_broker_fills = _assess_broker_projection.build_assess_trades_from_broker_fills
 build_actual_trade_segments_from_broker = _assess_broker_projection.build_actual_trade_segments_from_broker
 load_assess_broker_fills = _assess_broker_projection.load_assess_broker_fills
-
-
-def _assess_nv_ratio(
-    value: float, *, enabled: bool, warn: float, danger: float, clear: float, ratios: tuple[float, float, float, float]
-) -> float:
-    if not enabled:
-        return 1.0
-    if value < clear:
-        return ratios[3]
-    if value < danger:
-        return ratios[2]
-    if value < warn:
-        return ratios[1]
-    return ratios[0]
 
 
 def _needs_broker_weight_rebuild(weight_df: object, risk_cfg: object) -> bool:
@@ -246,33 +234,10 @@ def build_assess_summary_from_broker(
         peak = net_value.cummax().clip(lower=1.0)
         drawdown = (net_value / peak - 1.0).fillna(0.0)
 
-        nv_ratios = tuple(float(x) for x in tuple(getattr(risk_cfg, "nv_ratios", (1.0, 0.8, 0.5, 0.3))))
-        dd_ratios = tuple(float(x) for x in tuple(getattr(risk_cfg, "dd_ratios", (1.0, 0.8, 0.5, 0.3))))
-        nv_warn = float(getattr(risk_cfg, "nv_warn", 0.9))
-        nv_danger = float(getattr(risk_cfg, "nv_danger", 0.8))
-        nv_clear = float(getattr(risk_cfg, "nv_clear", 0.5))
-        warn_dd = float(getattr(risk_cfg, "warn_dd", -0.10))
-        danger_dd = float(getattr(risk_cfg, "danger_dd", -0.20))
-        lock_dd = float(getattr(risk_cfg, "lock_dd", -0.30))
-
+        risk_policy = risk_spec_from_config(risk_cfg, enable_nv=enable_nv, enable_dd=enable_dd)
         final_ratios: list[float] = []
-        for nv, dd in zip(net_value.tolist(), drawdown.tolist()):
-            nv_ratio = _assess_nv_ratio(
-                float(nv), enabled=enable_nv, warn=nv_warn, danger=nv_danger, clear=nv_clear, ratios=nv_ratios
-            )
-
-            if enable_dd:
-                if float(dd) <= lock_dd:
-                    dd_ratio = dd_ratios[3]
-                elif float(dd) <= danger_dd:
-                    dd_ratio = dd_ratios[2]
-                elif float(dd) <= warn_dd:
-                    dd_ratio = dd_ratios[1]
-                else:
-                    dd_ratio = dd_ratios[0]
-            else:
-                dd_ratio = 1.0
-
+        for nv, dd in zip(net_value.tolist(), drawdown.tolist(), strict=True):
+            _, nv_ratio, _, dd_ratio = evaluate_risk_limits(risk_policy, nav=float(nv), drawdown=float(dd))
             final_ratios.append(float(min(nv_ratio, dd_ratio)))
 
         out_df = df_in.copy()

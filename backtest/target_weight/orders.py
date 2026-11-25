@@ -13,10 +13,10 @@ import pandas as pd
 
 from backtest.broker.engine import SimpleBroker
 from backtest.constraints import check_execution_quote
-from backtest.costs import calculate_execution_cost, max_affordable_execution
+from backtest.costs import ExecutionCost, calculate_execution_cost, max_affordable_execution
 from backtest.decisions import TargetWeightProgramDecision
 from backtest.portfolio_quotes import AccountMark, mark_account, quote_bar_for_date
-from trading.lot_rules import buy_min_qty, buy_qty_step, normalize_buy_qty, normalize_sell_qty
+from trading.lot_rules import normalize_buy_qty, normalize_sell_qty, search_buy_lots
 
 from .decision import validate_target_weight_trade_constraints
 
@@ -362,33 +362,26 @@ class TargetOrderBook:
         return True
 
     def _risk_limited_qty(self, code: str, qty: int, price: float, mark: AccountMark) -> int:
-        step = buy_qty_step(code, lot_size=self.cfg.portfolio.lot_size)
-        lower = buy_min_qty(code, lot_size=self.cfg.portfolio.lot_size) // step
-        upper, result = qty // step, 0
-        while lower <= upper:
-            middle = (lower + upper) // 2
-            execution = calculate_execution_cost(price, side="buy", qty=middle * step, cfg=self.cfg.transaction_cost)
-            if execution is not None and self._risk_allows_buy(code, execution, mark):
-                result, lower = middle * step, middle + 1
-            else:
-                upper = middle - 1
-        return result
+        def evaluate(candidate_qty: int) -> ExecutionCost | None:
+            execution = calculate_execution_cost(price, side="buy", qty=candidate_qty, cfg=self.cfg.transaction_cost)
+            return execution if execution is not None and self._risk_allows_buy(code, execution, mark) else None
+
+        execution = search_buy_lots(code, qty, lot_size=self.cfg.portfolio.lot_size, evaluate=evaluate)
+        return execution.qty if execution is not None else 0
 
     def _buy_quantities(self, candidates: list[tuple[TargetIntent, int, float]], cash: float) -> dict[str, int]:
-        costs = {
-            intent.intent_id: calculate_execution_cost(price, side="buy", qty=qty, cfg=self.cfg.transaction_cost)
-            for intent, qty, price in candidates
-        }
-        if any(cost is None for cost in costs.values()):
-            raise ValueError("cannot price target buy costs")
-        total_cost = math.fsum(cost.cash_required for cost in costs.values())
+        cash_required = {}
+        for intent, qty, price in candidates:
+            cost = calculate_execution_cost(price, side="buy", qty=qty, cfg=self.cfg.transaction_cost)
+            if cost is None:
+                raise ValueError("cannot price target buy costs")
+            cash_required[intent.intent_id] = cost.cash_required
+        total_cost = math.fsum(cash_required.values())
         gaps = math.fsum(intent.remaining_qty * price for intent, _, price in candidates)
         prepared = {}
         for intent, qty, price in candidates:
             budget = (
-                costs[intent.intent_id].cash_required
-                if total_cost <= cash
-                else cash * (intent.remaining_qty * price / gaps)
+                cash_required[intent.intent_id] if total_cost <= cash else cash * (intent.remaining_qty * price / gaps)
             )
             prepared[intent.intent_id] = max_affordable_execution(
                 cash=budget,

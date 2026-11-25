@@ -259,7 +259,6 @@ try:
         from app.runtime_service import get_runtime_host
         clear_web_cache_generations(library_root / owner_name)
         host = get_runtime_host()
-        host.plan_cache.clear()
         host.execution_cache.clear()
 
     captured.clear()

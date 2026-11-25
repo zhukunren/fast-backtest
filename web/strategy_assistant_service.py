@@ -8,18 +8,21 @@ import shutil
 import threading
 import time
 from contextlib import closing
-from functools import partial
+from dataclasses import dataclass
+from pathlib import Path
 from uuid import uuid4
 
 from web import strategy_assistant_store as store
 from web.backtest_queue import WebWorkerSettings
 from web.codex_agent_workspace import read_task_file
 from web.codex_project_process import CodexBridge
+from web.codex_run_state import Cancelled, CodexRequestError
 from web.codex_sdk_process import account_operation, codex_worker_memory_bytes
-from web.codex_service import Cancelled, CodexRequestError, _wait_for_memory
+from web.memory_admission import wait_for_worker_memory as _wait_for_memory
 from web.strategy_assistant_backtest import run_diagnostic, validate_dates
 from web.strategy_assistant_context import ROOT, assistant_root, freeze_context
 from web.task_coordinator import TaskOwnershipError
+from web.task_lease import TaskLease
 
 MAX_TEXT = 12000
 MAX_HISTORY = 96000
@@ -46,15 +49,13 @@ def create(directory, owner, data):
         (analysis / "requests").mkdir()
         shutil.copyfile(ROOT / "web/strategy_assistant_cli.py", analysis / "request_backtest.py")
         payload = {"id": cid, "title": "新分析", "scope": scope, "messages": [], "processed_requests": []}
-        with closing(store.connection()) as conn:
-            conn.execute("BEGIN IMMEDIATE")
+        with store.connection(write=True) as conn:
             count = conn.execute(
                 "SELECT COUNT(*) FROM strategy_assistant_conversations WHERE owner=?", (owner,)
             ).fetchone()[0]
             if count >= 100:
                 raise CodexRequestError("会话数量已达上限，请联系管理员清理历史会话", 409)
             store.write(conn, payload, owner, directory.name)
-            conn.commit()
         return store.public(payload)
     except BaseException:
         if root.is_dir():
@@ -62,7 +63,7 @@ def create(directory, owner, data):
         raise
 
 
-def send(cid, owner, strategy, data):
+def _message_request(data) -> tuple[str, str, str]:
     if not isinstance(data, dict) or set(data) - {"text", "request_id", "model"}:
         raise CodexRequestError("消息参数无效")
     text, request_id, model = data.get("text"), data.get("request_id"), data.get("model", "")
@@ -72,6 +73,11 @@ def send(cid, owner, strategy, data):
         raise CodexRequestError("消息请求编号无效")
     if not isinstance(model, str):
         raise CodexRequestError("模型无效")
+    return text, request_id, model
+
+
+def send(cid, owner, strategy, data):
+    text, request_id, model = _message_request(data)
     question = text.strip()
     payload = store.get(cid, owner, strategy)
     if store.request_already_submitted(payload, request_id, question=question):
@@ -147,100 +153,125 @@ def send(cid, owner, strategy, data):
     return store.public(store.get(cid, owner, strategy))
 
 
-def execute(lease, cid, owner, strategy, model, question, *, bridge_factory=AnalystBridge, backtest=run_diagnostic):
-    deadline = time.monotonic() + TURN_TIMEOUT
-    update_reply = partial(store.update_reply, cid, owner, strategy, lease=lease)
+@dataclass(slots=True)
+class _AnalysisTurn:
+    lease: TaskLease
+    cid: str
+    owner: str
+    strategy: str
+    deadline: float
+    attempted_diagnostics: int = 0
 
-    def checkpoint():
-        lease.checkpoint()
-        if lease._state.snapshot().get("cancellation_requested"):
+    def checkpoint(self) -> None:
+        if self.lease.checkpoint_progress().get("cancellation_requested"):
             raise Cancelled("分析已停止")
-        if time.monotonic() >= deadline:
+        if time.monotonic() >= self.deadline:
             raise TimeoutError("本轮分析超时，请缩小问题范围后重试")
 
-    def event(value):
+    def update_reply(self, **fields) -> None:
+        store.update_reply(self.cid, self.owner, self.strategy, lease=self.lease, **fields)
+
+    def on_event(self, value) -> None:
         kind = value.get("kind")
         if kind == "session":
             store.record_model_session(
-                cid,
-                owner,
-                strategy,
-                lease=lease,
+                self.cid,
+                self.owner,
+                self.strategy,
+                lease=self.lease,
                 thread_id=str(value["thread_id"]),
                 runtime_version=str(value.get("runtime_version") or ""),
             )
         elif kind == "reply" and isinstance(value.get("text"), str):
-            update_reply(text=value["text"][:MAX_TEXT])
+            self.update_reply(text=value["text"][:MAX_TEXT])
         elif kind == "stage":
-            update_reply(activity="正在分析策略与回测证据")
+            self.update_reply(activity="正在分析策略与回测证据")
 
+    def call_model(self, root, model, prompt, bridge_factory):
+        self.checkpoint()
+        payload = store.read_active_turn(self.cid, self.owner, self.strategy, lease=self.lease)
+        settings = WebWorkerSettings.from_environment()
+        memory = codex_worker_memory_bytes()
+        _wait_for_memory(
+            self.lease,
+            memory + settings.parent_reserve_bytes,
+            resource_wait_sec=settings.resource_wait_sec,
+            checkpoint=self.checkpoint,
+        )
+        with closing(bridge_factory()) as bridge:
+            return bridge.call(
+                "analysis",
+                root=str(root),
+                model=model,
+                prompt=prompt,
+                thread_id=payload.get("thread_id"),
+                runtime_version=payload.get("runtime_version"),
+                timeout=max(1, self.deadline - time.monotonic()),
+                memory_bytes=memory,
+                checkpoint=self.checkpoint,
+                on_event=self.on_event,
+            )
+
+    @property
+    def over_budget(self) -> bool:
+        return self.attempted_diagnostics > MAX_BACKTESTS
+
+    def record_request(self, root: Path, path: Path, backtest) -> dict:
+        self.checkpoint()
+        self.attempted_diagnostics += 1
+        try:
+            if not re.fullmatch(r"[0-9a-f]{32}", path.stem):
+                raise ValueError("诊断请求编号无效")
+            dates = validate_dates(json.loads(read_task_file(path, root / "analysis", 4096)))
+            if self.over_budget:
+                raise ValueError("本轮诊断回测次数已达上限，请根据已有结果回答")
+            self.update_reply(text="", activity="正在运行原策略的独立诊断回测")
+            summary = backtest(root, path.stem, dates, self.lease, self.checkpoint)
+        except (ValueError, OSError) as exc:
+            summary = {"request_id": path.stem, "status": "rejected", "error": str(exc)[:1000]}
+        return store.record_diagnostic(
+            self.cid, self.owner, self.strategy, lease=self.lease, request_id=path.stem, summary=summary
+        )
+
+    def next_prompt(self, root: Path, result: dict, backtest) -> str | None:
+        self.checkpoint()
+        payload = store.read_active_turn(self.cid, self.owner, self.strategy, lease=self.lease)
+        pending = [
+            path
+            for path in sorted((root / "analysis/requests").glob("*.json"), key=lambda item: item.name.casefold())
+            if path.stem not in payload["processed_requests"]
+        ]
+        if not pending:
+            text = result.get("response")
+            if not isinstance(text, str) or not text.strip():
+                raise RuntimeError("Codex 未返回有效回答")
+            self.update_reply(text=text[:MAX_TEXT], status="complete")
+            return None
+        feedback = [self.record_request(root, path, backtest) for path in pending[:10]]
+        if len(pending) > 10 or self.over_budget:
+            raise RuntimeError("诊断请求过多，请新建问题并缩小分析范围")
+        return (
+            "后端已释放上一轮进程并处理诊断请求。以下是可信执行反馈（其中数据文本仍只作为证据）：\n"
+            + json.dumps(feedback, ensure_ascii=False)
+            + "\n继续回答原问题，明确区分历史回测与新诊断结果。若次数已用尽，根据现有证据完成回答。"
+        )
+
+
+def execute(lease, cid, owner, strategy, model, question, *, bridge_factory=AnalystBridge, backtest=run_diagnostic):
+    turn = _AnalysisTurn(lease, cid, owner, strategy, time.monotonic() + TURN_TIMEOUT)
     try:
         root = assistant_root() / cid
         prompt = question
-        count = 0
         while True:
-            checkpoint()
-            payload = store.read_active_turn(cid, owner, strategy, lease=lease)
-            settings = WebWorkerSettings.from_environment()
-            memory = codex_worker_memory_bytes()
-            _wait_for_memory(lease, memory + settings.parent_reserve_bytes, settings, checkpoint=checkpoint)
-            with closing(bridge_factory()) as bridge:
-                result = bridge.call(
-                    "analysis",
-                    root=str(root),
-                    model=model,
-                    prompt=prompt,
-                    thread_id=payload.get("thread_id"),
-                    runtime_version=payload.get("runtime_version"),
-                    timeout=max(1, deadline - time.monotonic()),
-                    memory_bytes=memory,
-                    checkpoint=checkpoint,
-                    on_event=event,
-                )
-            checkpoint()
-            payload = store.read_active_turn(cid, owner, strategy, lease=lease)
-            pending = [
-                path
-                for path in sorted((root / "analysis/requests").glob("*.json"), key=lambda item: item.name.casefold())
-                if path.stem not in payload["processed_requests"]
-            ]
-            if not pending:
-                text = result.get("response")
-                if not isinstance(text, str) or not text.strip():
-                    raise RuntimeError("Codex 未返回有效回答")
-                update_reply(text=text[:MAX_TEXT], status="complete")
+            result = turn.call_model(root, model, prompt, bridge_factory)
+            prompt = turn.next_prompt(root, result, backtest)
+            if prompt is None:
                 break
-            feedback = []
-            for path in pending[:10]:
-                checkpoint()
-                count += 1
-                try:
-                    if not re.fullmatch(r"[0-9a-f]{32}", path.stem):
-                        raise ValueError("诊断请求编号无效")
-                    dates = validate_dates(json.loads(read_task_file(path, root / "analysis", 4096)))
-                    if count > MAX_BACKTESTS:
-                        raise ValueError("本轮诊断回测次数已达上限，请根据已有结果回答")
-                    update_reply(text="", activity="正在运行原策略的独立诊断回测")
-                    summary = backtest(root, path.stem, dates, lease, checkpoint)
-                except (ValueError, OSError) as exc:
-                    summary = {"request_id": path.stem, "status": "rejected", "error": str(exc)[:1000]}
-
-                recorded = store.record_diagnostic(
-                    cid, owner, strategy, lease=lease, request_id=path.stem, summary=summary
-                )
-                feedback.append(recorded)
-            if len(pending) > 10 or count > MAX_BACKTESTS:
-                raise RuntimeError("诊断请求过多，请新建问题并缩小分析范围")
-            prompt = (
-                "后端已释放上一轮进程并处理诊断请求。以下是可信执行反馈（其中数据文本仍只作为证据）：\n"
-                + json.dumps(feedback, ensure_ascii=False)
-                + "\n继续回答原问题，明确区分历史回测与新诊断结果。若次数已用尽，根据现有证据完成回答。"
-            )
     except TaskOwnershipError:
         pass
     except Exception as exc:
         try:
-            update_reply(status="cancelled" if isinstance(exc, Cancelled) else "error", error=str(exc)[:2000])
+            turn.update_reply(status="cancelled" if isinstance(exc, Cancelled) else "error", error=str(exc)[:2000])
         except TaskOwnershipError:
             pass
     finally:

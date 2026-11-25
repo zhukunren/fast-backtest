@@ -5,12 +5,18 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from backtest.slot_broker_risk_execution import affordable_risk_buy_qty, buy_preserves_account_constraints
-from backtest.slot_broker_risk_fills import _strategy_buy_guard, build_slot_broker_risk_fill_result
+from backtest.risk_execution import (
+    RiskOrderRules,
+    affordable_risk_buy_qty,
+    risk_buy_preserves_constraints,
+    strategy_buy_guard,
+)
+from backtest.slot_broker_risk_fills import build_slot_broker_risk_fill_result
 from backtest.slot_broker_risk_primitives import (
     constrained_risk_qty,
     overlay_snapshot_execution_quote,
     risk_trade_rejection,
+    valuation_price,
 )
 from tests_support.slot_broker import cost_config as _cost_config
 from tests_support.slot_broker import primitive_day as _primitive_day
@@ -312,7 +318,9 @@ def test_slot_quote_overlay_copies_execution_fields() -> None:
 def test_slot_buy_constraint_rejects_negative_cash_projection() -> None:
     day = _primitive_day(ratio=1.0)
     state = _primitive_state(cash=0.0)
-    assert not buy_preserves_account_constraints(day, state, stock_code="AAA.SZ", qty=10, lot_size=1, cost_cfg=None)
+    assert not risk_buy_preserves_constraints(
+        state, day, code="AAA.SZ", qty=10, price=10.0, lot_size=1, cost_cfg=None, valuation_price=valuation_price
+    )
 
 
 def test_slot_affordable_buy_qty_respects_cash_and_lot_size() -> None:
@@ -320,7 +328,13 @@ def test_slot_affordable_buy_qty_respects_cash_and_lot_size() -> None:
     state = _primitive_state(cash=105.0)
     assert (
         affordable_risk_buy_qty(
-            day, state, stock_code="AAA.SZ", qty=20, price=10.0, lot_size=10, allow_partial_fill=True, cost_cfg=None
+            state,
+            day,
+            code="AAA.SZ",
+            qty=20,
+            price=10.0,
+            rules=RiskOrderRules(lot_size=10, allow_partial_fill=True, cost_cfg=None, trade_constraints=None),
+            valuation_price=valuation_price,
         )
         == 10
     )
@@ -331,7 +345,13 @@ def test_slot_affordable_buy_qty_rejects_partial_lot_when_disabled() -> None:
     state = _primitive_state(cash=105.0)
     assert (
         affordable_risk_buy_qty(
-            day, state, stock_code="AAA.SZ", qty=15, price=10.0, lot_size=10, allow_partial_fill=False, cost_cfg=None
+            state,
+            day,
+            code="AAA.SZ",
+            qty=15,
+            price=10.0,
+            rules=RiskOrderRules(lot_size=10, allow_partial_fill=False, cost_cfg=None, trade_constraints=None),
+            valuation_price=valuation_price,
         )
         == 0
     )
@@ -340,13 +360,12 @@ def test_slot_affordable_buy_qty_rejects_partial_lot_when_disabled() -> None:
 def test_slot_strategy_guard_is_none_before_risk_reduction() -> None:
     state = _primitive_state()
     day = _primitive_day(ratio=0.5)
-    assert _strategy_buy_guard(state, day) is None
+    assert strategy_buy_guard(state, day, has_prior_risk_reduction=False, valuation_price=valuation_price) is None
 
 
 def test_slot_strategy_guard_rejects_over_cap_recovery_buy() -> None:
     state = _primitive_state(cash=0.0, qty={"AAA.SZ": 100})
-    state.has_prior_risk_reduction = True
     day = _primitive_day(ratio=0.5)
-    guard = _strategy_buy_guard(state, day)
+    guard = strategy_buy_guard(state, day, has_prior_risk_reduction=True, valuation_price=valuation_price)
     assert guard is not None
     assert guard({"stock_code": "AAA.SZ", "price": 10.0}, 100, -1000.0) == "risk_position_cap"

@@ -145,14 +145,14 @@ def test_completed_continuation_updates_the_same_owned_strategy_id(artifacts, mo
     from web.codex_saved_strategies import save_run_artifact
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(artifacts / "tasks.sqlite3"))
-    monkeypatch.setattr(service, "_paths", lambda _: (artifacts / "candidate.py", artifacts))
+    monkeypatch.setattr(service.runs, "paths", lambda _: (artifacts / "candidate.py", artifacts))
     first = _save()
     source = b"x = 2\n"
     digest = hashlib.sha256(source).hexdigest()
     (artifacts / "candidate.py").write_bytes(source)
     (artifacts / "strategy_description.json").write_text(json.dumps({"source": {"sha256": digest}}), encoding="utf-8")
     task_id = "codex-" + "e" * 32
-    service._state(task_id).update_metadata(
+    service.runs.run_state(task_id).update_metadata(
         task_id=task_id,
         owner_id=ALICE.user_id,
         status="qualified",
@@ -163,9 +163,9 @@ def test_completed_continuation_updates_the_same_owned_strategy_id(artifacts, mo
         strategy_id=first["strategy_id"],
         strategy_revision=first["revision"],
     )
-    second = save_run_artifact(task_id, principal=ALICE, runtime=service.runtime_port())
+    second = save_run_artifact(task_id, principal=ALICE)
     assert second["strategy_id"] == first["strategy_id"] and second["revision"] != first["revision"]
-    assert save_run_artifact(task_id, principal=ALICE, runtime=service.runtime_port()) == second
+    assert save_run_artifact(task_id, principal=ALICE) == second
     assert store.load_strategy_revision(ALICE, first["strategy_id"])["source"] == "x = 2\n"
     assert store.load_strategy_revision(ALICE, first["strategy_id"], first["revision"])["source"] == "x = 1\n"
 

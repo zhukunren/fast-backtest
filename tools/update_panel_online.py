@@ -25,7 +25,6 @@ if str(ROOT) not in sys.path:
 
 from config import get_config
 from core.exceptions import DataSourceError, DataValidationError
-from core.research_identity import sha256_file
 from data.tushare_client import create_tushare_client, redact_tushare_error, resolve_required_tushare_token
 from tools._support.panel_build_config import resolve_tushare_timeout
 from tools._support.panel_build_outputs import normalize_panel_frame
@@ -44,7 +43,7 @@ from tools._support.panel_daily_sources import (
     normalize_response,
 )
 from tools._support.panel_name_history import HistoricalNames, normalize_name_history
-from tools._support.panel_online_io import atomic_write_frame, write_manifest
+from tools._support.panel_online_io import atomic_write_frame, write_daily_sidecars, write_manifest
 from tools._support.panel_online_stream import load_existing_metadata, verify_streamed_panel
 
 
@@ -311,14 +310,7 @@ def repair_projection(frame, fields):
     return frame.loc[:, [name for name in frame if name in {"stock_code", "trade_date", *fields}]] if fields else frame
 
 
-def _collect(args, cfg, output, *, mode, start, end, repair_fields, request, manifest, warnings):
-    cancelled = threading.Event()
-    request = request or VendorRequests(cfg, args.tushare_timeout, cancelled=cancelled)
-    checkpoint = QueryCheckpoint(
-        output.parent / f".{output.name}.daily-staging",
-        protocol={"fields": list(DEFAULT_STOCK_COLUMNS), "units": FIELD_SOURCES, "collector": "daily-raw-v1"},
-    )
-    fetch = make_fetch(request, checkpoint, cancelled=cancelled, on_daily=warnings.record)
+def _collection_dates(args, cfg, request, mode, start, end, manifest):
     calendar = fetch_trade_calendar(
         request,
         start=min(start, str(getattr(cfg.tushare, "trade_cal_start", "") or start)),
@@ -333,12 +325,92 @@ def _collect(args, cfg, output, *, mode, start, end, repair_fields, request, man
     dates = calendar.loc[calendar["cal_date"].between(start, end), "cal_date"].tolist()
     if not dates:
         raise DataValidationError("requested interval contains no open trading dates")
+    return calendar, start, dates
+
+
+def _collect_daily_rows(args, fetch, dates, catalog, sink, name_cache, *, mode, repair_fields, cancelled):
+    fields = repair_fields or set(DEFAULT_STOCK_COLUMNS)
+    workers = min(8, max(1, (os.cpu_count() or 2) // 2)) if args.workers == "auto" else int(args.workers)
+    name_repair = mode == "repair" and (not repair_fields or "stock_name" in repair_fields)
+    with ThreadPoolExecutor(max_workers=1) as names_executor:
+        names_future = (
+            names_executor.submit(
+                collect_name_history, fetch, catalog, name_cache, mode=mode, quiet=args.quiet, refresh=name_repair
+            )
+            if "stock_name" in fields
+            else None
+        )
+        seen_codes = set()
+        downloaded_rows = 0
+        completed = 0
+        try:
+            for completed, (date, frame) in enumerate(
+                bounded_dates(
+                    dates,
+                    lambda date: daily_bundle(fetch, date, fields=fields, force=mode != "full"),
+                    workers=workers,
+                    cancelled=cancelled,
+                ),
+                1,
+            ):
+                if names_future is not None and names_future.done() and names_future.exception() is not None:
+                    raise names_future.exception()
+                sink.append(repair_projection(frame, repair_fields), incoming=True)
+                seen_codes.update(frame["stock_code"].astype(str))
+                downloaded_rows += len(frame)
+                report_progress(
+                    args,
+                    "downloading",
+                    completed=completed,
+                    total=len(dates),
+                    unit="trade_dates",
+                    last_trade_date=date,
+                    downloaded_rows=downloaded_rows,
+                )
+            history = names_future.result() if names_future else None
+        except BaseException as exc:
+            cancelled.set()
+            message = str(exc) or type(exc).__name__
+            print(f"[PANEL_UPDATE_ERROR] {message}", file=sys.stderr, flush=True)
+            report_progress(
+                args,
+                "cancelled" if isinstance(exc, (KeyboardInterrupt, CancelledError)) else "failed",
+                completed=completed,
+                total=len(dates),
+                unit="trade_dates",
+                error=message,
+            )
+            if names_future is not None:
+                names_future.cancel()
+            raise
+    if history is not None:
+        extra_codes = seen_codes - set(catalog["stock_code"])
+        if extra_codes:
+            extra = collect_name_history(
+                fetch,
+                pd.DataFrame({"stock_code": sorted(extra_codes, key=str.casefold)}),
+                name_cache,
+                mode="full",
+                quiet=args.quiet,
+            )
+            history = pd.concat([history, extra], ignore_index=True)
+        atomic_write_frame(history, name_cache, dry_run=False)
+    return HistoricalNames(history) if history is not None else None
+
+
+def _collect(args, cfg, output, *, mode, start, end, repair_fields, request, manifest, warnings):
+    cancelled = threading.Event()
+    request = request or VendorRequests(cfg, args.tushare_timeout, cancelled=cancelled)
+    checkpoint = QueryCheckpoint(
+        output.parent / f".{output.name}.daily-staging",
+        protocol={"fields": list(DEFAULT_STOCK_COLUMNS), "units": FIELD_SOURCES, "collector": "daily-raw-v1"},
+    )
+    fetch = make_fetch(request, checkpoint, cancelled=cancelled, on_daily=warnings.record)
+    calendar, start, dates = _collection_dates(args, cfg, request, mode, start, end, manifest)
     old_basic_path = output.parent / "stock_basic.csv"
     old_basic = pd.read_csv(old_basic_path, dtype=str) if old_basic_path.is_file() else pd.DataFrame()
     report_progress(args, "catalog")
     catalog, catalog_status = refresh_security_catalog(fetch, old_basic)
-    fields = repair_fields or set(DEFAULT_STOCK_COLUMNS)
-    workers = min(8, max(1, (os.cpu_count() or 2) // 2)) if args.workers == "auto" else int(args.workers)
     name_cache = checkpoint.root / "name_history.parquet"
     with tempfile.TemporaryDirectory(prefix=".panel-update-", dir=output.parent) as temporary, ExitStack() as resources:
         candidate = Path(temporary)
@@ -354,72 +426,10 @@ def _collect(args, cfg, output, *, mode, start, end, repair_fields, request, man
                 buffer_bytes=args.merge_buffer_mb * 1024**2,
             )
         )
-        name_repair = mode == "repair" and (not repair_fields or "stock_name" in repair_fields)
-        with ThreadPoolExecutor(max_workers=1) as names_executor:
-            names_future = (
-                names_executor.submit(
-                    collect_name_history, fetch, catalog, name_cache, mode=mode, quiet=args.quiet, refresh=name_repair
-                )
-                if "stock_name" in fields
-                else None
-            )
-            seen_codes = set()
-            downloaded_rows = 0
-            completed = 0
-            try:
-                for completed, (date, frame) in enumerate(
-                    bounded_dates(
-                        dates,
-                        lambda date: daily_bundle(fetch, date, fields=fields, force=mode != "full"),
-                        workers=workers,
-                        cancelled=cancelled,
-                    ),
-                    1,
-                ):
-                    if names_future is not None and names_future.done() and names_future.exception() is not None:
-                        raise names_future.exception()
-                    sink.append(repair_projection(frame, repair_fields), incoming=True)
-                    seen_codes.update(frame["stock_code"].astype(str))
-                    downloaded_rows += len(frame)
-                    report_progress(
-                        args,
-                        "downloading",
-                        completed=completed,
-                        total=len(dates),
-                        unit="trade_dates",
-                        last_trade_date=date,
-                        downloaded_rows=downloaded_rows,
-                    )
-                history = names_future.result() if names_future else None
-            except BaseException as exc:
-                cancelled.set()
-                message = str(exc) or type(exc).__name__
-                print(f"[PANEL_UPDATE_ERROR] {message}", file=sys.stderr, flush=True)
-                report_progress(
-                    args,
-                    "cancelled" if isinstance(exc, (KeyboardInterrupt, CancelledError)) else "failed",
-                    completed=completed,
-                    total=len(dates),
-                    unit="trade_dates",
-                    error=message,
-                )
-                if names_future is not None:
-                    names_future.cancel()
-                raise
-        if history is not None:
-            extra_codes = seen_codes - set(catalog["stock_code"])
-            if extra_codes:
-                extra = collect_name_history(
-                    fetch,
-                    pd.DataFrame({"stock_code": sorted(extra_codes, key=str.casefold)}),
-                    name_cache,
-                    mode="full",
-                    quiet=args.quiet,
-                )
-                history = pd.concat([history, extra], ignore_index=True)
-            atomic_write_frame(history, name_cache, dry_run=False)
+        names = _collect_daily_rows(
+            args, fetch, dates, catalog, sink, name_cache, mode=mode, repair_fields=repair_fields, cancelled=cancelled
+        )
         panel = candidate / output.name
-        names = HistoricalNames(history) if history is not None else None
         stats, coverage = sink.finish(
             panel,
             policy="reject",
@@ -438,20 +448,14 @@ def _collect(args, cfg, output, *, mode, start, end, repair_fields, request, man
             )
             if stats.rows != verified.rows or verified.duplicate_keys:
                 raise DataValidationError("written panel disagrees with merged rows")
-        codes = {row["stock_code"] for row in stats.symbol_coverage} - set(catalog["stock_code"])
-        if codes:
-            catalog = pd.concat(
-                [catalog, pd.DataFrame({"stock_code": sorted(codes, key=str.casefold), "metadata_status": "pending"})],
-                ignore_index=True,
-            ).sort_values("stock_code", kind="mergesort")
-        sidecars = {}
-        for name, frame in (("stock_basic", catalog), ("trade_calendar", calendar)):
-            path = candidate / f"{name}.csv"
-            if name == "stock_basic" and catalog_status["status"] == "stale" and not codes:
-                path.write_bytes(old_basic_path.read_bytes())
-            else:
-                frame.to_csv(path, index=False, encoding="utf-8", lineterminator="\n")
-            sidecars[name] = {"file": path.name, "file_sha256": sha256_file(path), "rows": len(frame)}
+        sidecars = write_daily_sidecars(
+            candidate,
+            catalog,
+            calendar,
+            stats.symbol_coverage,
+            previous_basic=old_basic_path,
+            stale=catalog_status["status"] == "stale",
+        )
         write_manifest(
             output=panel,
             stats=stats,

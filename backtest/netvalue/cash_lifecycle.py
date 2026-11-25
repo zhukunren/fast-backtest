@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
@@ -15,24 +14,14 @@ from ..execution_semantics import exit_attempt_price_type
 from .cash_execution import (
     _build_context,
     _CashExecutionContext,
+    _CashExecutionState,
     _execute_buy,
     _execute_sell,
+    _record_unfilled_order,
     _resolve_text,
-    _skip_order,
 )
 from .cash_quotes import CashQuote, CashQuoteResolver, SlotQuote, SlotQuoteHistory
 from .slot_rebalance import CashReentryPoint, finish_cash_steps
-
-
-@dataclass(slots=True)
-class _CashExecutionState:
-    cash: float
-    shares: int
-    pending_sell: bool
-    active_stock_code: str | None
-    cycle_buy_cash: float
-    cycle_sell_cash: float
-    last_sell_attempt_date: str | None = None
 
 
 def _scheduled_quote(ctx: _CashExecutionContext, idx: int, resolver: CashQuoteResolver | None) -> SlotQuote:
@@ -118,33 +107,6 @@ def _resolve_execution_flags(
     return True, False, True
 
 
-def _execute_requested_buy(
-    ctx: _CashExecutionContext,
-    *,
-    idx: int,
-    row: SlotQuote,
-    state: _CashExecutionState,
-    buy_exec: bool,
-    pending_sell_on_buy: bool,
-) -> None:
-    if not buy_exec:
-        return
-    (state.cash, state.shares, state.cycle_buy_cash, state.cycle_sell_cash, state.active_stock_code, buy_filled) = (
-        _execute_buy(
-            ctx,
-            idx=idx,
-            row=row,
-            cash=state.cash,
-            shares=state.shares,
-            cycle_buy_cash=state.cycle_buy_cash,
-            cycle_sell_cash=state.cycle_sell_cash,
-            active_stock_code=state.active_stock_code,
-        )
-    )
-    if buy_filled and pending_sell_on_buy:
-        state.pending_sell = True
-
-
 def _execute_requested_sell(
     ctx: _CashExecutionContext, *, idx: int, row: SlotQuote, state: _CashExecutionState, sell_exec: bool
 ) -> None:
@@ -154,28 +116,18 @@ def _execute_requested_sell(
     price_type = exit_attempt_price_type(ctx.default_sell_price_type, pending=state.pending_sell)
     if not row.quote.tradable:
         raw_price = row.quote.open if price_type == "open" else row.quote.close
-        _skip_order(
+        _record_unfilled_order(
             ctx,
             row=row,
             side="sell",
             qty=state.shares,
             price=raw_price,
             reason="missing_quote",
-            cash=state.cash,
-            shares=state.shares,
+            state=state,
             price_type=price_type,
         )
     else:
-        state.cash, state.shares, state.cycle_buy_cash, state.cycle_sell_cash = _execute_sell(
-            ctx,
-            idx=idx,
-            row=row,
-            cash=state.cash,
-            shares=state.shares,
-            price_type=price_type,
-            cycle_buy_cash=state.cycle_buy_cash,
-            cycle_sell_cash=state.cycle_sell_cash,
-        )
+        _execute_sell(ctx, state=state, idx=idx, row=row, price_type=price_type)
     state.pending_sell = state.shares > 0
     if not state.pending_sell:
         state.active_stock_code = None
@@ -224,14 +176,7 @@ def iter_cash_execution(
 ) -> Generator[CashReentryPoint, None, dict[str, Any]]:
     n = len(open_arr)
     normalized_sell_timing = str(sell_timing).strip().lower()
-    state = _CashExecutionState(
-        cash=float(initial_capital),
-        shares=0,
-        pending_sell=False,
-        active_stock_code=None,
-        cycle_buy_cash=0.0,
-        cycle_sell_cash=0.0,
-    )
+    state = _CashExecutionState(cash=float(initial_capital))
     shares_arr = np.zeros(n, dtype=int) if collect_arrays else None
     cash_arr = np.zeros(n, dtype="float64") if collect_arrays else None
     buy_price = np.full(n, np.nan) if collect_arrays else None
@@ -342,9 +287,10 @@ def iter_cash_execution(
             allow_intraday=allow_intraday,
             normalized_sell_timing=normalized_sell_timing,
         )
-        _execute_requested_buy(
-            ctx, idx=idx, row=row, state=state, buy_exec=buy_exec, pending_sell_on_buy=pending_sell_on_buy
-        )
+        if buy_exec:
+            filled = _execute_buy(ctx, state=state, idx=idx, row=row)
+            if filled and pending_sell_on_buy:
+                state.pending_sell = True
         if synchronize:
             had_position = had_position or state.shares > 0
         _execute_requested_sell(ctx, idx=idx, row=row, state=state, sell_exec=sell_exec)

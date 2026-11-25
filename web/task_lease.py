@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
+from sqlite3 import Connection
 from typing import Any, Callable, Mapping, Protocol
 
 from web.progress_state import cancel_progress, finish_progress, snapshot_progress
@@ -36,7 +37,9 @@ class TaskLeaseBinding:
 class TaskLeaseState(Protocol):
     _current_key: str
 
-    def _checkpoint_lease(self, lease: "TaskLease") -> None: ...
+    def _checkpoint_lease(self, lease: "TaskLease") -> dict[str, Any]: ...
+
+    def _read_owned_lease(self, lease: "TaskLease", connection: Connection) -> dict[str, Any]: ...
 
     def _mutate_lease(self, lease: "TaskLease", transform: Callable[[dict[str, Any]], None]) -> dict[str, Any]: ...
 
@@ -62,6 +65,18 @@ class TaskLease:
 
     def checkpoint(self) -> None:
         self._state._checkpoint_lease(self)
+
+    def checkpoint_progress(self) -> dict[str, Any]:
+        """Return the owned task state from the same transaction that renews this lease."""
+        return self._state._checkpoint_lease(self)
+
+    def read_owned(self, connection: Connection) -> dict[str, Any]:
+        """Check ownership while the caller holds the task database transaction."""
+        return self._state._read_owned_lease(self, connection)
+
+    def matches_owner(self, task_id: str, owner_token: str) -> bool:
+        """Match an already checked task record to this lease identity."""
+        return self.task_id == task_id and self._owner_token == owner_token
 
     def worker_binding(self) -> TaskLeaseBinding:
         return self._state.export_worker_binding(self)
@@ -113,19 +128,21 @@ class TaskLease:
     def replace(self, progress: Mapping[str, Any]) -> None:
         self._state._replace_lease(self, progress)
 
-    def finish(self, *, deep: bool = False) -> dict[str, Any]:
-        payload = self.mutate(lambda progress: finish_progress(progress, current_key=self._state._current_key))
+    def _finish_progress(self, transform: Callable[[dict[str, Any]], None], *, deep: bool) -> dict[str, Any]:
+        payload = self.mutate(transform)
         self._state._stop_heartbeat(self)
         self._state._clear_thread_lease(self)
         return copy.deepcopy(payload) if deep else snapshot_progress(payload)
 
-    def cancel(self, *, reason: str = "", deep: bool = False) -> dict[str, Any]:
-        payload = self.mutate(
-            lambda progress: cancel_progress(progress, current_key=self._state._current_key, reason=reason)
+    def finish(self, *, deep: bool = False) -> dict[str, Any]:
+        return self._finish_progress(
+            lambda progress: finish_progress(progress, current_key=self._state._current_key), deep=deep
         )
-        self._state._stop_heartbeat(self)
-        self._state._clear_thread_lease(self)
-        return copy.deepcopy(payload) if deep else snapshot_progress(payload)
+
+    def cancel(self, *, reason: str = "", deep: bool = False) -> dict[str, Any]:
+        return self._finish_progress(
+            lambda progress: cancel_progress(progress, current_key=self._state._current_key, reason=reason), deep=deep
+        )
 
     def reset(self, *, deep: bool = False) -> dict[str, Any]:
         return self._state._reset_lease(self, deep=deep)

@@ -4,6 +4,8 @@ import csv
 import json
 import sqlite3
 from contextlib import closing
+from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -87,7 +89,140 @@ def test_admission_refusal_keeps_pending_tasks(tmp_path, monkeypatch):
         ledger.close()
 
 
-def test_cli_runs_independent_sources_and_resume_does_not_duplicate_results(tmp_path, monkeypatch):
+@pytest.mark.parametrize("prior_jobs", [0, 1], ids=["new_worker", "reused_worker"])
+def test_submit_failure_is_recorded_when_closing_the_pipe_also_fails(tmp_path, monkeypatch, request, prior_jobs):
+    modules = []
+    for index in range(prior_jobs + 1):
+        source = tmp_path / f"strategy_{index}.py"
+        source.write_text("value = 1\n", encoding="utf-8")
+        modules.append(str(source))
+
+    process = Mock(pid=1)
+    process.poll.return_value = None
+    process.stdin.flush.side_effect = [None] * (prior_jobs + 1) + [BrokenPipeError("submit pipe broke")]
+    process.stdin.close.side_effect = BrokenPipeError("close pipe broke")
+    monkeypatch.setattr(runner.subprocess, "Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(runner, "available_bytes", lambda: 64 * 1024**3)
+    monkeypatch.setattr(batch, "_ACTIVE_CHILD_PROCESSES", set())
+
+    def completed_result(worker, timeout):
+        return batch._result_to_payload(
+            batch.StrategyResult(module=worker.job["module"], status="completed", duration=0, output_dir=tmp_path)
+        )
+
+    monkeypatch.setattr(runner.BatchWorker, "poll", completed_result)
+    started = []
+
+    def start_worker(**kwargs):
+        worker = runner.BatchWorker(**kwargs)
+        request.addfinalizer(worker.log.close)
+        worker.ready_path.touch()
+        started.append(worker)
+        return worker
+
+    ledger_path = tmp_path / "batch.sqlite"
+    cli = batch.BatchCliOptions(tmp_path, False, None, (), 30, 1)
+    with closing(BatchLedger(ledger_path, identity="same", resume=False)) as ledger:
+        ledger.seed(modules, root=tmp_path, resume=False)
+
+        def terminate_worker(owned_process, *, force_tree):
+            assert owned_process is process and force_tree
+            assert ledger.failed == 1
+            process.poll.return_value = 1
+
+        monkeypatch.setattr(batch, "_terminate_process_tree", terminate_worker)
+        with batch.SummaryCsvWriter(tmp_path) as writer:
+            code = runner._supervise(
+                batch_api=batch,
+                ledger=ledger,
+                writer=writer,
+                setup={},
+                cli=cli,
+                output_dir=tmp_path,
+                worker_factory=start_worker,
+            )
+        assert code == 1 and ledger.failed == 1
+        result = list(ledger.results())[-1]
+        assert result["status"] == "failed"
+        assert "submit pipe broke" in result["error"]
+
+    assert len(started) == 1 and started[0].log.closed
+    assert not started[0].ready_path.exists()
+    process.stdin.close.assert_called_once_with()
+    with (tmp_path / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
+        row = list(csv.DictReader(stream))[-1]
+    assert row["status"] == "failed" and row["error"] == result["error"]
+    with closing(BatchLedger(ledger_path, identity="same", resume=True)) as resumed:
+        resumed.seed(modules, root=tmp_path, resume=True)
+        assert resumed.claim() is None
+
+
+@pytest.mark.parametrize("close_error", [False, True], ids=["normal_cleanup", "first_close_raises"])
+def test_fatal_input_change_reaps_all_workers_and_keeps_uncommitted_jobs(tmp_path, monkeypatch, close_error):
+    modules = []
+    for index in range(3):
+        source = tmp_path / f"strategy_{index}.py"
+        source.write_text("value = 1", encoding="utf-8")
+        modules.append(str(source))
+    monkeypatch.setattr(runner, "available_bytes", lambda: 16 * 1024**3)
+    monkeypatch.setattr(runner, "private_tree_bytes", lambda _pid: 0)
+    workers = []
+
+    def launch(*, slot, **kwargs):
+        worker = Mock(slot=slot, job=None, jobs=0, ready_at=None, peak_private_bytes=0)
+        worker.process.poll.return_value = None
+        worker.submit.side_effect = lambda job: setattr(worker, "job", job)
+
+        def poll(_timeout):
+            if slot == 0 and len(workers) == 2:
+                result = batch.StrategyResult(
+                    module=worker.job["module"], status="failed", duration=0, output_dir=tmp_path
+                )
+                return {**batch._result_to_payload(result), "fatal_batch": True}
+            return None
+
+        worker.poll.side_effect = poll
+        if slot == 0 and close_error:
+            worker.close.side_effect = OSError("worker close failed")
+        workers.append(worker)
+        return worker
+
+    database = tmp_path / "batch.sqlite"
+    cli = batch.BatchCliOptions(tmp_path, False, None, (), 30, 2)
+    with (
+        closing(BatchLedger(database, identity="same", resume=False)) as ledger,
+        batch.SummaryCsvWriter(tmp_path) as writer,
+    ):
+        ledger.seed(modules, root=tmp_path, resume=False)
+
+        def supervise():
+            return runner._supervise(
+                batch_api=batch,
+                ledger=ledger,
+                writer=writer,
+                setup={},
+                cli=cli,
+                output_dir=tmp_path,
+                worker_factory=launch,
+            )
+
+        if close_error:
+            with pytest.raises(OSError, match="worker close failed"):
+                supervise()
+        else:
+            assert supervise() == 2
+        assert ledger.finished == ledger.failed == 1
+    assert len(workers) == 2
+    for worker in workers:
+        worker.close.assert_called_once_with()
+    assert json.loads((tmp_path / "checkpoint.json").read_text(encoding="utf-8"))["status"] == "input_changed"
+    with closing(BatchLedger(database, identity="same", resume=True)) as ledger:
+        ledger.seed(modules, root=tmp_path, resume=True)
+        assert [job["module"] for job in ledger.claim_many(3)] == modules[1:]
+
+
+@pytest.mark.parametrize("interrupt_summary", [False, True], ids=["completed", "interrupted_summary"])
+def test_cli_runs_independent_sources_and_resume_does_not_duplicate_results(tmp_path, monkeypatch, interrupt_summary):
     sample = tmp_path / "data"
     materialize_offline_smoke_data(sample)
     strategies = tmp_path / "strategies"
@@ -124,12 +259,34 @@ def test_cli_runs_independent_sources_and_resume_does_not_duplicate_results(tmp_
             "--market-cache-dir",
             str(tmp_path / "shared_market"),
         ]
-        assert batch.main(arguments) == 0
+        if interrupt_summary:
+            write_many = batch.SummaryCsvWriter.write_many
+
+            def interrupt_beta(writer, results):
+                rows = list(results)
+                if any(Path(result.module).stem == "beta" for result in rows):
+                    raise OSError("simulated summary write failure")
+                write_many(writer, rows)
+
+            with monkeypatch.context() as failure:
+                failure.setattr(batch.SummaryCsvWriter, "write_many", interrupt_beta)
+                assert batch.main(arguments) != 0
+            with (output / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
+                assert [Path(row["module"]).stem for row in csv.DictReader(stream)] == ["alpha"]
+            with closing(sqlite3.connect(output / "batch.sqlite")) as connection:
+                assert connection.execute("SELECT state, attempts FROM tasks ORDER BY id").fetchall() == [
+                    ("done", 1),
+                    ("done", 1),
+                ]
+        else:
+            assert batch.main(arguments) == 0
         checkpoint = json.loads((output / "checkpoint.json").read_text(encoding="utf-8"))
+        assert checkpoint["status"] == ("interrupted" if interrupt_summary else "completed")
         assert checkpoint["batch_counters"]["peak_active_tasks"] == 1
-        assert {"worker_ready", "first_task_features", "resident_task_features"} <= checkpoint[
-            "batch_timings_sec"
-        ].keys()
+        if not interrupt_summary:
+            assert {"worker_ready", "first_task_features", "resident_task_features"} <= checkpoint[
+                "batch_timings_sec"
+            ].keys()
         assert batch.main([*arguments, "--resume"]) == 0
     with (output / "summary.csv").open(encoding="utf-8-sig", newline="") as stream:
         rows = list(csv.DictReader(stream))

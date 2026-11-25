@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 import threading
+import time
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
 import pytest
 
 from web import library_catalog, library_queue_runtime, library_runtime
-from web.backtest_queue import BacktestQueueError, WebBacktestQueue, WebWorkerSettings
-from web.task_coordinator import SharedProgressState, SQLiteTaskStore, TaskOwnershipError
+from web.backtest_queue import RUN_PREFIX, BacktestQueueError, WebBacktestQueue, WebWorkerSettings
+from web.task_coordinator import DEFAULT_EXCLUSIVE_GROUP, SharedProgressState, SQLiteTaskStore, TaskOwnershipError
 
 pytestmark = pytest.mark.integration
 
@@ -70,6 +71,93 @@ def test_admission_is_shared_bounded_and_preserves_older_task_ids(owner):
         if owner.get(first.task_id)["running"]:
             first.cancel()
         second.cancel()
+
+
+def test_queue_admission_observes_repository_restart_barrier(owner, monkeypatch):
+    restarting = threading.Event()
+    restarting.set()
+    monkeypatch.setattr("web.task_store.RESTART_PENDING", restarting)
+
+    with pytest.raises(BacktestQueueError, match="repository_restart_pending"):
+        owner.enqueue(["alpha"], WebWorkerSettings())
+    assert owner.latest() is None
+
+    restarting.clear()
+    lease = owner.enqueue(["alpha"], WebWorkerSettings())
+    try:
+        assert owner.get(lease.task_id)["status"] == "queued"
+    finally:
+        lease.cancel()
+
+
+def test_active_lookup_and_slot_claim_decode_only_active_candidates(owner, monkeypatch):
+    store = owner.store
+    with store.connection(write=True) as connection:
+        connection.executemany(
+            "INSERT INTO web_task_state "
+            "(state_key, exclusive_group, current_key, owner_token, task_id, payload_json, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (
+                (
+                    RUN_PREFIX + f"history-{index}",
+                    DEFAULT_EXCLUSIVE_GROUP,
+                    "current",
+                    "finished-owner",
+                    f"history-{index}",
+                    '{"running":false,"status":"completed"}',
+                    index,
+                )
+                for index in range(1000)
+            ),
+        )
+
+    decoded = []
+    connections = []
+    get_payload = SQLiteTaskStore._row_payload
+    connect = SQLiteTaskStore._connect
+
+    def trace_payload(row):
+        decoded.append(row["task_id"])
+        return get_payload(row)
+
+    def trace_connection(store):
+        connection = connect(store)
+        connections.append(connection)
+        return connection
+
+    monkeypatch.setattr(SQLiteTaskStore, "_row_payload", staticmethod(trace_payload))
+    monkeypatch.setattr(SQLiteTaskStore, "_connect", trace_connection)
+    assert owner.latest(active_only=True) is None
+    assert decoded == []
+    assert len(connections) == 1
+
+    settings = WebWorkerSettings()
+    lease = owner.enqueue(["alpha"], settings)
+    lease.stop_heartbeat()
+    slot = None
+    try:
+        decoded.clear()
+        slot = owner.claim_slot(lease, settings, 32 * 1024**3)
+        assert slot is not None
+        assert decoded == [lease.task_id]
+        assert owner.latest(active_only=True)["task_id"] == lease.task_id
+
+        with store.connection(write=True) as connection:
+            connection.execute(
+                "UPDATE web_task_state SET updated_at = 1, payload_json = json_set(payload_json, '$.updated_at', 1) "
+                "WHERE task_id = ?",
+                (lease.task_id,),
+            )
+        assert owner.latest(active_only=True) is None
+        with store.connection() as connection:
+            record = store.read_record(connection, state_key=RUN_PREFIX + lease.task_id, task_id=lease.task_id)
+        assert record is not None
+        assert not record.payload["running"] and record.payload["failed"] and not record.payload["cancelled"]
+    finally:
+        if slot is not None:
+            owner.release_slot(slot)
+        if owner.get(lease.task_id)["running"]:
+            lease.cancel()
 
 
 def test_competing_admission_and_worker_slots_are_atomic(owner):
@@ -235,6 +323,73 @@ def test_expired_slot_is_pruned_and_cancellation_cannot_revive_the_lease(owner):
     finally:
         if owner.get(replacement.task_id)["running"]:
             replacement.cancel()
+
+
+@pytest.mark.parametrize("first_observer", ["get", "slots", "cancel", "worker", "admission"])
+def test_expiry_persists_the_same_terminal_status_from_every_entry(owner, monkeypatch, first_observer):
+    now = 100.0
+    monkeypatch.setattr("web.task_store.time", SimpleNamespace(time=lambda: now, sleep=time.sleep))
+    task_id = "web-run-expiring"
+    key = RUN_PREFIX + task_id
+    assert owner.store.try_start(
+        state_key=key,
+        exclusive_group=DEFAULT_EXCLUSIVE_GROUP,
+        current_key="current",
+        owner_token="worker",
+        task_id=task_id,
+        payload={"running": True, "status": "queued", "start_time": now, "finished_at": 0},
+    )
+    now += 31
+    if first_observer == "get":
+        owner.get(task_id)
+    elif first_observer == "slots":
+        owner.slot_count()
+    elif first_observer == "cancel":
+        owner.request_cancel(task_id)
+    elif first_observer == "worker":
+        assert owner.store.mutate(state_key=key, owner_token="worker", task_id=task_id, transform=dict.clear) is None
+    else:
+        assert owner.store.try_start(
+            state_key="maintenance",
+            exclusive_group=DEFAULT_EXCLUSIVE_GROUP,
+            current_key="current",
+            owner_token="other",
+            task_id="maintenance",
+            payload={"running": True},
+        )
+    with owner.store.connection() as connection:
+        row = connection.execute(
+            "SELECT json_extract(payload_json, '$.status'), json_extract(payload_json, '$.running'), "
+            "json_extract(payload_json, '$.failed'), json_extract(payload_json, '$.cancelled'), "
+            "json_extract(payload_json, '$.finished_at'), updated_at FROM web_task_state WHERE state_key = ?",
+            (key,),
+        ).fetchone()
+    assert tuple(row) == ("failed", 0, 1, 0, now, now)
+    assert owner.get(task_id)["status"] == "failed"
+
+
+def test_queue_cancel_does_not_renew_a_legacy_row_heartbeat(owner, monkeypatch):
+    now = 100.0
+    clock = SimpleNamespace(time=lambda: now, sleep=time.sleep)
+    monkeypatch.setattr("web.task_store.time", clock)
+    monkeypatch.setattr("web.backtest_queue.time", clock)
+    task_id = "web-run-legacy"
+    assert owner.store.try_start(
+        state_key=RUN_PREFIX + task_id,
+        exclusive_group=DEFAULT_EXCLUSIVE_GROUP,
+        current_key="current",
+        owner_token="worker",
+        task_id=task_id,
+        payload={"running": True, "status": "queued", "start_time": now},
+    )
+
+    now += 20
+    assert owner.request_cancel(task_id)["status"] == "cancelling"
+    now += 11
+    expired = owner.get(task_id)
+    assert expired["status"] == "failed"
+    assert expired["error"] == "task owner lease expired"
+    assert expired["cancelled"] is False
 
 
 def test_heartbeat_start_failure_releases_admission(owner, monkeypatch):

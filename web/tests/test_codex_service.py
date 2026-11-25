@@ -1,17 +1,18 @@
 from __future__ import annotations
 
 import json
-import queue
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
-import web.codex_sdk_process as sdk_process
 import web.codex_service as service
 from tests_support.authoring_execution import execution_for_request
+from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
+from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
+from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
+from tests_support.codex_authoring_fixtures import selected_request
 from web.codex_contract import (
     authoring_prompt,
     execution_overrides,
@@ -27,64 +28,11 @@ TASK = "codex-" + "a" * 32
 
 
 @pytest.fixture
-def request_data():
-    return normalize_request(
-        {
-            "requirement": "daily momentum",
-            "start_date": "20240101",
-            "end_date": "20250101",
-            "iterations": 3,
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-            "min_return": 1,
-            "max_drawdown": 0.3,
-            "min_win_rate": 0.5,
-        }
-    )
-
-
-@pytest.fixture
-def candidate():
-    source = (ROOT / "strategies/templates/iterative_template.py").read_text(encoding="utf-8")
-    explanation = {
-        "summary": "Test explanation",
-        "groups": [{"title": "Rules", "items": [{"title": "Signal", "description": "Daily signal"}]}],
-    }
-    description = {
-        "profile": {
-            key: "Test strategy"
-            for key in ("title", "summary", "buy_logic", "sell_logic", "position_text", "style_label")
-        },
-        "runtime": {},
-        "buy": ["signal"],
-        "sell": ["signal"],
-        "indicators": [{"name": "score", "formula": "close"}],
-        "investor_explanation": {"buy": explanation, "sell": explanation},
-    }
-    return {"source": source, "description": json.dumps(description)}
-
-
-@pytest.fixture
-def summary(request_data):
-    return {
-        "ok": True,
-        "status": "completed",
-        "objective": {"passed": True},
-        "request": {"start_time": "20240101", "end_time": "20250101"},
-        "strategy_spec": {"portfolio_num_j": 1, "portfolio_num_i": 1},
-        "metrics": {"cum_return": 1.2, "max_drawdown": 0.2, "actual_segment_win_rate": 0.6},
-        "execution_contract": execution_overrides(request_data),
-        "audit": {"status": "pass"},
-        "contract_check": {"ok": True},
-    }
-
-
-@pytest.fixture
 def task(monkeypatch, tmp_path, request_data):
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
-    monkeypatch.setattr(service, "_paths", lambda task_id: (tmp_path / "strategy.py", tmp_path / "run"))
+    monkeypatch.setattr(service.runs, "paths", lambda task_id: (tmp_path / "strategy.py", tmp_path / "run"))
     monkeypatch.setattr(service, "available_memory_bytes", lambda: 10 * 1024**3)
-    state = service._state(TASK)
+    state = service.runs.run_state(TASK)
     lease = state.start_task(total=3, task_id=TASK)
     lease.update_metadata(
         request=request_data, owner_id="operator", iteration=0, status="starting", cancellation_requested=False
@@ -128,6 +76,8 @@ def native_bridge(candidate, *, calls=None, prompts=None):
     [
         {"iterations": 1.5},
         {"iterations": True},
+        {"iterations": 0},
+        {"iterations": 41},
         {"max_drawdown": float("nan")},
         {"min_win_rate": 2},
         {"end_date": "20240100"},
@@ -138,6 +88,16 @@ def native_bridge(candidate, *, calls=None, prompts=None):
 def test_request_rejects_invalid_or_unbounded_conditions(request_data, patch):
     with pytest.raises((ValueError, TypeError)):
         normalize_request({**request_data, **patch})
+
+
+def test_request_defaults_to_twenty_valid_backtests(request_data):
+    request_data.pop("iterations")
+    assert normalize_request(request_data)["iterations"] == 20
+
+
+@pytest.mark.parametrize("iterations", [1, 20, 40])
+def test_request_accepts_valid_backtest_budget_boundaries(request_data, iterations):
+    assert normalize_request({**request_data, "iterations": iterations})["iterations"] == iterations
 
 
 @pytest.mark.parametrize(
@@ -156,16 +116,6 @@ def test_request_rejects_invalid_or_unbounded_conditions(request_data, patch):
 def test_mode_selection_rejects_incompatible_or_ignored_parameters(request_data, patch):
     with pytest.raises(ValueError):
         normalize_request({**request_data, **patch})
-
-
-def selected_request(request_data, engine, mode="curve", **parameters):
-    data = {**request_data, "portfolio_engine": engine, "run_mode": mode, "min_win_rate": None}
-    if engine in {"fixed_rebalance", "target_weight"} or mode == "single":
-        data.pop("portfolio_num_j")
-        data.pop("portfolio_num_i")
-    if mode in {"assess", "single"}:
-        data.update(min_return=None, max_drawdown=None)
-    return normalize_request({**data, **parameters})
 
 
 @pytest.mark.parametrize("weights", [{"300001.SZ": 0.5}, {"300001.SZ": float("nan")}, {"300001.BJ": 1}, {}])
@@ -207,10 +157,11 @@ def test_dynamic_metadata_and_actual_construction_cannot_change_conditions(candi
     assert not valid_backtest(summary, request)
 
 
-def test_fixed_configuration_runs_once_without_sdk_or_account(task, request_data, summary, monkeypatch):
+@pytest.mark.parametrize("backend", ["isolated_preview", "trusted_project"])
+def test_fixed_configuration_runs_once_without_sdk_or_account(task, request_data, summary, monkeypatch, backend):
     lease, root = task
     request = selected_request(request_data, "fixed_rebalance", target_weights={"300001.SZ": 1})
-    lease.update_metadata(request=request)
+    lease.update_metadata(request=request, execution_backend=backend)
     summary["execution_contract"] = execution_overrides(request)
     calls = []
 
@@ -222,12 +173,18 @@ def test_fixed_configuration_runs_once_without_sdk_or_account(task, request_data
         return summary
 
     monkeypatch.setattr(service, "account_operation", forbidden)
+    monkeypatch.setattr(service, "_wait_for_memory", lambda *args: calls.append("memory_admission"))
     service.execute_run(lease, request, bridge_factory=forbidden, backtest=backtest)
-    assert calls == [request]
-    assert service.get_run(TASK)["status"] == "qualified"
+    assert calls == (["memory_admission", request] if backend == "trusted_project" else [request])
+    run = service.get_run(TASK)
+    assert run["status"] == "qualified"
+    (result,) = run["results"]
+    assert result["iteration"] == 1 and result["valid"] and result["qualified"]
+    assert result["validated"] is False and result["performance_analysis_allowed"] is True
     assert "target_weights" in (root / "run/config.ini").read_text(encoding="utf-8")
     description = json.loads((root / "run/strategy_description.json").read_text(encoding="utf-8"))
     assert description["authoring"]["method"] == "user_fixed_allocation"
+    assert description["source"]["sha256"] == run["source_hash"]
 
 
 def test_single_validation_stops_without_claiming_portfolio_qualification(task, candidate, request_data, summary):
@@ -433,22 +390,22 @@ def test_install_rejects_source_changed_after_backtest(task):
     (root / "run").mkdir()
     (root / "run/candidate.py").write_text("changed", encoding="utf-8")
     lease.update_metadata(execution_backend="isolated_preview")
-    service._finish(lease, "qualified", source_hash="0" * 64)
+    service.runs.finish(lease, "qualified", source_hash="0" * 64)
     with pytest.raises(service.CodexRequestError, match="变化"):
         service.install_run(TASK)
 
 
 def test_task_uses_shared_maintenance_exclusion(task):
-    state = service._state("codex-" + "b" * 32)
+    state = service.runs.run_state("codex-" + "b" * 32)
     assert state.start_task(total=1) is None
-    maintenance = service.create_web_progress_state(state_key="maintenance", current_key="current")
+    maintenance = service.runs.create_web_progress_state(state_key="maintenance", current_key="current")
     assert maintenance.start_task(total=1) is None
 
 
 def test_cancel_wins_when_target_completion_is_committed(task):
     lease, _ = task
     service.cancel_run(TASK)
-    service._finish(lease, "qualified")
+    service.runs.finish(lease, "qualified")
     run = service.get_run(TASK)
     assert run["status"] == "cancelled" and not run["running"]
     with pytest.raises(service.CodexRequestError):
@@ -458,7 +415,7 @@ def test_cancel_wins_when_target_completion_is_committed(task):
 def test_cancellation_authorization_and_worker_completion_are_one_ordered_transaction(task, monkeypatch):
     lease, _ = task
     authorizing, release, completing = threading.Event(), threading.Event(), threading.Event()
-    original_authorize = service._authorize_task
+    original_authorize = service.runs._authorize_task
 
     def authorize(payload, principal):
         original_authorize(payload, principal)
@@ -467,9 +424,9 @@ def test_cancellation_authorization_and_worker_completion_are_one_ordered_transa
 
     def complete():
         completing.set()
-        service._finish(lease, "qualified")
+        service.runs.finish(lease, "qualified")
 
-    monkeypatch.setattr(service, "_authorize_task", authorize)
+    monkeypatch.setattr(service.runs, "_authorize_task", authorize)
     with ThreadPoolExecutor(max_workers=2) as pool:
         cancelled = pool.submit(service.cancel_run, TASK)
         assert authorizing.wait(timeout=5)
@@ -492,63 +449,3 @@ def test_account_failure_never_starts_task(monkeypatch, request_data):
     monkeypatch.setattr(service, "account_operation", lambda op: {"authenticated": False})
     with pytest.raises(service.CodexRequestError, match="连接策略研究服务"):
         service.start_run(request_data)
-
-
-@pytest.mark.parametrize("failure", ["send", "timeout", "identity", "result", "cancel"])
-def test_sdk_transport_closes_process_on_send_or_response_failure(monkeypatch, failure):
-    bridge = sdk_process.CodexBridge.__new__(sdk_process.CodexBridge)
-    bridge.lock = threading.Lock()
-    bridge.responses = queue.Queue()
-    bridge.process = SimpleNamespace(pid=1, poll=lambda: None)
-    closed = []
-    bridge.close = lambda: closed.append(True)
-    monkeypatch.setattr(sdk_process, "uuid4", lambda: SimpleNamespace(hex="request"))
-    import psutil
-
-    monkeypatch.setattr(
-        psutil,
-        "Process",
-        lambda pid: SimpleNamespace(memory_info=lambda: SimpleNamespace(rss=0), children=lambda **kwargs: []),
-    )
-
-    def send(payload):
-        if failure == "send":
-            raise BrokenPipeError("pipe closed")
-
-    def checkpoint():
-        if failure == "cancel":
-            raise service.Cancelled("cancelled")
-
-    bridge._send = send
-    if failure == "identity":
-        bridge.responses.put({"id": "foreign", "ok": True, "result": {}})
-    if failure == "result":
-        bridge.responses.put({"id": "request", "ok": True, "result": []})
-    with pytest.raises((OSError, RuntimeError, TimeoutError)):
-        bridge.call("generate", timeout=0 if failure == "timeout" else 1, checkpoint=checkpoint)
-    assert closed == [True]
-
-
-@pytest.mark.parametrize("response", [b"[]\n", b"not JSON\n", b"1234567890\n"])
-def test_sdk_transport_reports_malformed_and_oversized_responses(monkeypatch, response):
-    from io import BytesIO
-
-    bridge = sdk_process.CodexBridge.__new__(sdk_process.CodexBridge)
-    bridge._closed = False
-    bridge.responses = queue.Queue(maxsize=4)
-    bridge.process = SimpleNamespace(stdout=BytesIO(response))
-    monkeypatch.setattr(sdk_process, "MAX_RESPONSE_BYTES", 10)
-    bridge._read()
-    assert "transport_error" in bridge.responses.get_nowait()
-
-
-def test_worker_memory_monitor_accepts_exit_and_keeps_live_memory_protection(monkeypatch):
-    import psutil
-
-    def vanished(pid):
-        raise psutil.NoSuchProcess(pid)
-
-    monkeypatch.setattr(psutil, "Process", vanished)
-    assert sdk_process.worker_tree_rss(SimpleNamespace(pid=1, poll=lambda: 0)) is None
-    with pytest.raises(RuntimeError, match="memory monitoring"):
-        sdk_process.worker_tree_rss(SimpleNamespace(pid=1, poll=lambda: None))

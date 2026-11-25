@@ -1,14 +1,11 @@
 from __future__ import annotations
 
-import inspect
 import os
 import threading
 from dataclasses import dataclass
-from typing import Any, Callable, TypeVar
+from typing import Any
 
 from .runtime_request import ResourceRequest
-
-_CallbackResult = TypeVar("_CallbackResult")
 
 
 class RuntimeHostError(RuntimeError):
@@ -38,24 +35,6 @@ def _available_memory_bytes() -> int | None:
         return max(0, int(psutil.virtual_memory().available))
     except Exception:
         return None
-
-
-def _invoke(callback: Callable[..., _CallbackResult], argument: object) -> _CallbackResult:
-    """Call a zero-argument or one-argument callback without masking failures."""
-
-    try:
-        signature = inspect.signature(callback)
-    except (TypeError, ValueError):
-        return callback(argument)
-    positional = [
-        parameter
-        for parameter in signature.parameters.values()
-        if parameter.kind in (inspect.Parameter.POSITIONAL_ONLY, inspect.Parameter.POSITIONAL_OR_KEYWORD)
-    ]
-    has_varargs = any(parameter.kind == inspect.Parameter.VAR_POSITIONAL for parameter in signature.parameters.values())
-    if positional or has_varargs:
-        return callback(argument)
-    return callback()
 
 
 class CancellationToken:

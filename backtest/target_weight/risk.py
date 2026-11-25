@@ -8,12 +8,7 @@ from collections.abc import Mapping
 import pandas as pd
 
 from backtest.ledger_contracts import RiskEvent
-from backtest.risk_control import (
-    _dd_ratio_from_state,
-    _dd_state_from_drawdown,
-    _nv_ratio_from_state,
-    _nv_state_from_equity,
-)
+from backtest.risk_limits import evaluate_risk_limits
 from core.exceptions import DataValidationError
 from strategies.spec import RiskControlSpec
 
@@ -41,16 +36,13 @@ class TargetWeightRisk:
         assert policy is not None
         self.peak = max(self.peak, equity)
         nav, drawdown = equity / self.initial_capital, equity / self.peak - 1.0
-        nv_state = _nv_state_from_equity(nav, policy.nv_warn, policy.nv_danger, policy.nv_clear)
-        dd_state = _dd_state_from_drawdown(drawdown, policy.warn_dd, policy.danger_dd, policy.lock_dd)
-        nv_ratio = _nv_ratio_from_state(nv_state, policy.nv_ratios) if policy.enable_nv else 1.0
-        dd_ratio = _dd_ratio_from_state(dd_state, policy.dd_ratios) if policy.enable_dd else 1.0
+        nv_state, nv_ratio, dd_state, dd_ratio = evaluate_risk_limits(policy, nav=nav, drawdown=drawdown)
         previous = self.cap
         self.cap = min(1.0, nv_ratio, dd_ratio)
         self.cap_reduced = self.cap < previous - 1e-12
         state = {
-            "risk_state": nv_state.name if policy.enable_nv else "NORMAL",
-            "dd_state": dd_state.name if policy.enable_dd else "NORMAL",
+            "risk_state": nv_state.name,
+            "dd_state": dd_state.name,
             "nv_position_ratio": nv_ratio,
             "dd_position_ratio": dd_ratio,
             "final_position_ratio": self.cap,

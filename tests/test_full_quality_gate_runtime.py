@@ -207,25 +207,26 @@ def test_identity_collection_requires_explicit_git_and_python_success(missing_pa
     assert quality_gate_runtime.identity_collection_ok(identity) is False
 
 
-def test_full_quality_gate_summary_extracts_coverage_and_multiple_pytest_states() -> None:
-    summary = full_quality_gate.summarize_command_output(
-        "2 failed, 1373 passed, 4 skipped in 10.0s\nTOTAL 100 20 80%\n"
+def test_full_quality_gate_reads_coverage_json(tmp_path: Path) -> None:
+    report = tmp_path / "coverage.json"
+    report.write_text(json.dumps({"totals": {"percent_covered": 80.0}}), encoding="utf-8")
+    spec = quality_gate_runtime.GateCommand("full_v1_tests", ("pytest", f"--cov-report=json:{report}"))
+    summary, error = full_quality_gate.summarize_gate_step(
+        spec, returncode=0, stdout="1373 passed, 4 skipped in 10.0s\nTOTAL 100 1 99%\n", stderr=""
     )
 
-    assert summary == {"pytest": {"failed": 2, "passed": 1373, "skipped": 4}, "coverage_percent": 80.0}
+    assert not error
+    assert summary == {"pytest": {"passed": 1373, "skipped": 4}, "coverage_percent": 80.0}
+    failed, error = full_quality_gate.summarize_gate_step(spec, returncode=1, stdout="1 failed", stderr="")
+    assert not error
+    assert failed == {"pytest": {"failed": 1}, "coverage_percent": 80.0}
+    report.unlink()
+    _, error = full_quality_gate.summarize_gate_step(spec, returncode=0, stdout="", stderr="")
+    assert "invalid structured coverage evidence" in error
 
 
-def test_full_quality_gate_summary_extracts_grouped_raw_coverage_counts() -> None:
-    summary = full_quality_gate.summarize_command_output(
-        "\n".join(
-            [
-                "[OK] grouped coverage: group=overall files=10 statement=80/100 (80.00%) branch=35/50 (70.00%) combined=115/150 (76.67%)",
-                "[OK] grouped coverage: group=data_cache files=2 statement=18/20 (90.00%) branch=7/10 (70.00%) combined=25/30 (83.33%)",
-            ]
-        )
-    )
-
-    assert summary["grouped_coverage"] == {
+def test_full_quality_gate_reads_grouped_coverage_json(tmp_path: Path) -> None:
+    expected = {
         "overall": {
             "file_count": 10,
             "statement": {"covered": 80, "total": 100, "percent": 80.0},
@@ -239,6 +240,28 @@ def test_full_quality_gate_summary_extracts_grouped_raw_coverage_counts() -> Non
             "combined": {"covered": 25, "total": 30, "percent": 83.33},
         },
     }
+
+    def scope(name: str) -> dict:
+        metrics = dict(expected[name])
+        return {"file_count": metrics.pop("file_count"), "metrics": metrics}
+
+    report = tmp_path / "grouped-coverage.json"
+    report.write_text(
+        json.dumps(
+            {
+                "ok": True,
+                "schema_version": 1,
+                "overall": scope("overall"),
+                "groups": [{"name": "data_cache", **scope("data_cache"), "files": ["data/file.py"]}],
+            }
+        ),
+        encoding="utf-8",
+    )
+    spec = quality_gate_runtime.GateCommand("grouped_coverage_audit", ("audit", "--json-out", str(report)))
+    summary, error = full_quality_gate.summarize_gate_step(spec, returncode=0, stdout="", stderr="")
+
+    assert not error
+    assert summary == {"grouped_coverage": expected}
 
 
 def test_full_quality_gate_summary_extracts_elapsed_and_process_tree_rss() -> None:

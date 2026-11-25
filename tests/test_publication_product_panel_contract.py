@@ -23,7 +23,7 @@ MIGRATED_PRODUCTS = frozenset(
         "codex_fresh_accel_chase_breakout",
     }
 )
-KEY_AND_OHLCV = ("trade_date", "stock_code", "open", "high", "low", "close", "volume")
+PRICE_COLUMNS = ("open", "high", "low", "close", "pre_close", "up_limit", "down_limit")
 
 
 def _canonical_cases() -> tuple[tuple[str, str], ...]:
@@ -47,7 +47,7 @@ PRODUCT_CASES = _canonical_cases()
 
 def _assert_price_contract(expected: pd.DataFrame, actual: pd.DataFrame) -> None:
     assert len(actual) == len(expected)
-    pd.testing.assert_frame_equal(actual.loc[:, KEY_AND_OHLCV], expected.loc[:, KEY_AND_OHLCV], check_exact=True)
+    pd.testing.assert_frame_equal(actual.loc[:, expected.columns], expected, check_exact=True)
 
 
 @pytest.mark.parametrize(("product_name", "module_name"), PRODUCT_CASES, ids=[name for name, _ in PRODUCT_CASES])
@@ -65,7 +65,7 @@ def test_publication_products_expose_stateless_panel_contract(product_name: str,
     _assert_price_contract(panel, first_features)
 
     changed_panel = panel.copy()
-    changed_panel.loc[:, ["open", "high", "low", "close"]] *= 1.01
+    changed_panel.loc[:, PRICE_COLUMNS] *= 1.01
     run_panel_strategy(strategy, changed_panel, spec=spec)
     repeated_features = run_panel_strategy(strategy, panel, spec=spec).feature_frame()
     pd.testing.assert_frame_equal(first_features, repeated_features, check_exact=True)

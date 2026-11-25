@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-from collections import defaultdict
 from dataclasses import dataclass, field
 from typing import Any, cast
 
@@ -13,18 +12,14 @@ from core.constants import COL_TRADE_DATE
 
 from ..constraints import RiskQuotePolicy, has_execution_state
 from ..risk_execution import constrained_risk_qty as _constrained_risk_qty
-from ..risk_fill_metadata import resolve_risk_reason as _resolve_risk_reason
+from ..risk_fill_metadata import risk_day_labels
+from ..risk_ledger import normalize_fill_columns, ordered_strategy_fills
 
 
 def normalize_strategy_fills(fills_df: pd.DataFrame) -> pd.DataFrame:
-    normalized = fills_df.copy() if isinstance(fills_df, pd.DataFrame) else pd.DataFrame()
+    normalized = normalize_fill_columns(fills_df, require_cash_delta=True)
     if normalized.empty:
         return normalized
-    normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="coerce").dt.normalize()
-    normalized["stock_code"] = normalized["stock_code"].astype(str).str.strip()
-    normalized["side"] = normalized["side"].astype(str).str.strip().str.lower()
-    normalized["qty"] = pd.to_numeric(normalized["qty"], errors="coerce").fillna(0).astype(int)
-    normalized["cash_delta"] = pd.to_numeric(normalized["cash_delta"], errors="coerce")
     normalized["_seq"] = pd.Series(range(len(normalized)), index=normalized.index, dtype="int64")
     order_num = (
         normalized["order_id"].astype(str).str.extract(r"(\d+)$", expand=False)
@@ -32,19 +27,7 @@ def normalize_strategy_fills(fills_df: pd.DataFrame) -> pd.DataFrame:
         else pd.Series(index=normalized.index, dtype="object")
     )
     normalized["_order_num"] = pd.to_numeric(order_num, errors="coerce")
-    if "source" in normalized.columns:
-        source = normalized["source"].astype(str).str.strip().str.lower()
-        normalized = normalized.loc[~source.eq("risk")].copy()
-    return normalized.sort_values(["trade_date", "_order_num", "_seq"], kind="mergesort").reset_index(drop=True)
-
-
-def group_fills_by_date(fills_df: pd.DataFrame) -> dict[pd.Timestamp, list[dict[str, Any]]]:
-    grouped: dict[pd.Timestamp, list[dict[str, Any]]] = defaultdict(list)
-    for _, row in fills_df.iterrows():
-        trade_date = row.get("trade_date")
-        if pd.notna(trade_date):
-            grouped[pd.Timestamp(trade_date).normalize()].append(cast(dict[str, Any], row.to_dict()))
-    return grouped
+    return ordered_strategy_fills(normalized, sequence_columns=("_order_num", "_seq"))
 
 
 def positions_by_date(snapshots: list[dict[str, Any]]) -> dict[pd.Timestamp, dict[str, dict[str, Any]]]:
@@ -112,12 +95,6 @@ class RiskLedger:
     daily_snapshots: list[dict[str, Any]] = field(default_factory=list)
     risk_events: list[dict[str, Any]] = field(default_factory=list)
     next_order_idx: int = 1
-    risk_reduced_codes: set[str] = field(default_factory=set)
-
-    def append(self, row: dict[str, Any]) -> None:
-        self.rows.append(row)
-        self.next_order_idx += 1
-        self.cash += float(row["cash_delta"])
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,20 +121,13 @@ def build_risk_day(row: pd.Series, *, raw_positions: dict[str, dict[str, Any]], 
     effective_ratio = float_value(row.get("effective_position_ratio"), default=raw_ratio)
     risk_state = str(row.get("risk_state", "") or "").strip()
     dd_state = str(row.get("dd_state", "") or "").strip()
-    reason = _resolve_risk_reason(
-        before_ratio=raw_ratio, after_ratio=effective_ratio, risk_state=risk_state, dd_state=dd_state
+    reason, note = risk_day_labels(
+        raw_ratio=raw_ratio,
+        effective_ratio=effective_ratio,
+        risk_state=risk_state,
+        dd_state=dd_state,
+        position_label="组合仓位",
     )
-    ratio_note = (
-        f"风控调仓 组合仓位 {raw_ratio:.4f} -> {effective_ratio:.4f}"
-        if raw_ratio > 1e-12 or effective_ratio > 1e-12
-        else "风控调仓"
-    )
-    state_note = "；".join(
-        part
-        for part in (f"净值风控 {risk_state}" if risk_state else "", f"回撤风控 {dd_state}" if dd_state else "")
-        if part
-    )
-    note = f"{reason}；{ratio_note}；{state_note}" if state_note else f"{reason}；{ratio_note}"
     return RiskDay(
         trade_date=trade_date,
         trade_date_text=trade_date.strftime("%Y-%m-%d"),
@@ -217,7 +187,6 @@ __all__ = [
     "build_risk_day",
     "constrained_risk_qty",
     "float_value",
-    "group_fills_by_date",
     "has_execution_state",
     "normalize_strategy_fills",
     "positions_by_date",

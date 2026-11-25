@@ -11,7 +11,9 @@ import pickle
 import subprocess
 import sys
 import time
-from dataclasses import asdict, replace
+from collections.abc import Callable, Sequence
+from contextlib import ExitStack
+from dataclasses import asdict, dataclass, field, replace
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -20,7 +22,7 @@ from backtest.orchestration.mode_runners import StageTimer
 from core.output_lock import output_run_lock
 from core.process_resources import private_tree_bytes
 from core.research_identity import stable_hash
-from tools._support.strategy_batch_ledger import BatchLedger
+from tools._support.strategy_batch_ledger import SUCCESSFUL_BATCH_STATUSES, BatchLedger
 
 
 def _validate_output_directory(path: Path, *, root: Path, resume: bool) -> Path:
@@ -134,9 +136,9 @@ class BatchWorker:
         self.process.stdin.flush()
 
     def submit(self, job: dict) -> None:
-        self.result_path.unlink(missing_ok=True)
         self.job = job
         self.started = time.monotonic()
+        self.result_path.unlink(missing_ok=True)
         self.send(job)
 
     def failure(self, message: str, *, timeout: bool = False) -> dict:
@@ -198,7 +200,11 @@ class BatchWorker:
             self.batch_api._terminate_process_tree(self.process, force_tree=True)
             self.batch_api._ACTIVE_CHILD_PROCESSES.discard(self.process)
             if self.process.stdin is not None:
-                self.process.stdin.close()
+                try:
+                    self.process.stdin.close()
+                except BrokenPipeError:
+                    # Closing can flush writes buffered before the worker exited.
+                    pass
             self.log.close()
             self.result_path.unlink(missing_ok=True)
             self.ready_path.unlink(missing_ok=True)
@@ -221,34 +227,134 @@ def _poll_completed(workers, *, timeout_sec, checkpoint_path):
     return completed
 
 
-def _record_completed(completed, *, workers, ledger, writer, batch_api, output_dir, max_jobs, timer) -> bool:
-    with timer.measure("ledger_commit"):
-        ledger.complete_many((worker.job["id"], payload) for worker, payload in completed)
-    with timer.measure("summary_write"):
-        writer.write_many(
-            batch_api._result_from_payload(payload, module=worker.job["module"], fallback_output=output_dir)
-            for worker, payload in completed
+@dataclass(slots=True)
+class _BatchWorkerPool:
+    ledger: BatchLedger
+    writer: Any
+    batch_api: Any
+    output_dir: Path
+    timer: StageTimer
+    counters: dict[str, int]
+    workers: list[BatchWorker] = field(default_factory=list, init=False)
+
+    @property
+    def active_count(self) -> int:
+        return sum(worker.job is not None for worker in self.workers)
+
+    def _commit_results(self, results: Sequence[tuple[dict, dict]]) -> None:
+        # Resume rebuilds the CSV from committed ledger rows after an interrupted write.
+        with self.timer.measure("ledger_commit"):
+            self.ledger.complete_many((job["id"], payload) for job, payload in results)
+        self.counters["result_transactions"] += 1
+        with self.timer.measure("summary_write"):
+            self.writer.write_many(
+                self.batch_api._result_from_payload(payload, module=job["module"], fallback_output=self.output_dir)
+                for job, payload in results
+            )
+
+    def _retire(self, worker: BatchWorker) -> None:
+        worker.close()
+        self.workers.remove(worker)
+
+    def close(self) -> None:
+        # Try every owned process even if an earlier close raises.
+        with ExitStack() as cleanup:
+            for worker in reversed(self.workers):
+                cleanup.callback(self._retire, worker)
+
+    def _fail_dispatch(self, job: dict, payload: dict, worker: BatchWorker | None) -> None:
+        try:
+            self._commit_results([(job, payload)])
+        finally:
+            if worker is not None:
+                self._retire(worker)
+
+    def collect_results(self, *, timeout: float, max_jobs: int) -> bool:
+        """Publish one poll batch and report a fatal input change to the supervisor."""
+        completed = _poll_completed(self.workers, timeout_sec=timeout, checkpoint_path=self.ledger.path)
+        self.counters["peak_worker_private_bytes"] = max(
+            self.counters["peak_worker_private_bytes"],
+            max((worker.peak_private_bytes for worker in self.workers), default=0),
         )
-    for worker, payload in completed:
-        if worker.jobs == 0 and worker.ready_at is not None:
-            timer.add_many({"worker_ready": worker.ready_at - worker.created})
-        timings = payload.get("timings_sec") or {}
-        if "batch_panel_build_features" in timings:
-            stage = "resident_task_features" if worker.jobs else "first_task_features"
-            timer.add_many({stage: timings["batch_panel_build_features"]})
-        worker.job = None
-        if payload.get("fatal_batch"):
-            return True
-        worker.jobs += 1
-        if (
-            worker.jobs >= max_jobs
-            or payload["status"] not in {"completed", "no_signal"}
-            or worker.process.poll() is not None
-        ):
-            with timer.measure("worker_recycle"):
-                worker.close()
-            workers.remove(worker)
-    return False
+        if not completed:
+            return False
+        self._commit_results([(worker.job, payload) for worker, payload in completed])
+        for worker, payload in completed:
+            if worker.jobs == 0 and worker.ready_at is not None:
+                self.timer.add_many({"worker_ready": worker.ready_at - worker.created})
+            timings = payload.get("timings_sec") or {}
+            if "batch_panel_build_features" in timings:
+                stage = "resident_task_features" if worker.jobs else "first_task_features"
+                self.timer.add_many({stage: timings["batch_panel_build_features"]})
+            worker.job = None
+            if payload.get("fatal_batch"):
+                return True
+            worker.jobs += 1
+            if (
+                worker.jobs >= max_jobs
+                or payload["status"] not in SUCCESSFUL_BATCH_STATUSES
+                or worker.process.poll() is not None
+            ):
+                with self.timer.measure("worker_recycle"):
+                    self._retire(worker)
+        return False
+
+    def dispatch_to_idle(self) -> None:
+        idle = []
+        for worker in self.workers.copy():
+            if worker.job is None:
+                if worker.process.poll() is None:
+                    idle.append(worker)
+                else:
+                    self._retire(worker)
+        if not idle:
+            return
+        with self.timer.measure("ledger_claim"):
+            claimed = self.ledger.claim_many(len(idle))
+        self.counters["claim_transactions"] += int(bool(claimed))
+        with self.timer.measure("task_dispatch"):
+            for worker, job in zip(idle, claimed, strict=False):
+                try:
+                    worker.submit(job)
+                except Exception as exc:
+                    worker.job = job
+                    self._fail_dispatch(job, worker.failure(f"worker submission failed: {exc}"), worker)
+
+    def start_next(
+        self, *, limit: int, memory_bytes: int, setup: dict, worker_factory: Callable[..., BatchWorker]
+    ) -> None:
+        with self.timer.measure("ledger_claim"):
+            job = self.ledger.claim()
+        if job is None:
+            return
+        self.counters["claim_transactions"] += 1
+        used_slots = {worker.slot for worker in self.workers}
+        slot = next(slot for slot in range(limit) if slot not in used_slots)
+        worker = None
+        try:
+            with self.timer.measure("worker_launch"):
+                worker = worker_factory(
+                    slot=slot,
+                    setup=setup,
+                    directory=self.output_dir / "_workers" / str(slot),
+                    memory_bytes=memory_bytes,
+                    batch_api=self.batch_api,
+                )
+            self.workers.append(worker)
+            self.counters["workers_started"] += 1
+            with self.timer.measure("task_dispatch"):
+                worker.submit(job)
+        except Exception as exc:
+            payload = self.batch_api._result_to_payload(
+                self.batch_api.StrategyResult(
+                    module=job["module"],
+                    status="failed",
+                    duration=0,
+                    output_dir=self.output_dir,
+                    error=f"worker startup failed: {exc}",
+                )
+            )
+            self._fail_dispatch(job, payload, worker)
 
 
 def _supervise(
@@ -268,7 +374,6 @@ def _supervise(
     timer = StageTimer(enabled=True) if timer is None else timer
     limit = min(resolve_worker_count(cli.outer_workers, default=1), max(1, ledger.total))
     memory_bytes = cli.worker_memory_mb * 1024**2
-    workers: list[BatchWorker] = []
     last_checkpoint = 0.0
     last_report = 0.0
     counters = {
@@ -279,125 +384,40 @@ def _supervise(
         "result_transactions": 0,
         "historical_cost_hints": historical_cost_hints,
     }
+    pool = _BatchWorkerPool(
+        ledger=ledger, writer=writer, batch_api=batch_api, output_dir=output_dir, timer=timer, counters=counters
+    )
 
     def checkpoint(status, **extra):
         ledger.checkpoint(status=status, batch_timings_sec=timer.snapshot(), batch_counters=dict(counters), **extra)
 
     try:
         while ledger.finished < ledger.total:
-            completed = _poll_completed(workers, timeout_sec=cli.timeout_sec, checkpoint_path=ledger.path)
-            counters["peak_worker_private_bytes"] = max(
-                counters["peak_worker_private_bytes"], max((worker.peak_private_bytes for worker in workers), default=0)
-            )
-            if completed:
-                counters["result_transactions"] += 1
-                fatal = _record_completed(
-                    completed,
-                    workers=workers,
-                    ledger=ledger,
-                    writer=writer,
-                    batch_api=batch_api,
-                    output_dir=output_dir,
-                    max_jobs=cli.worker_max_jobs,
-                    timer=timer,
-                )
-                if fatal:
-                    checkpoint("input_changed")
-                    print("[ERROR] Batch market inputs changed; pending tasks were not executed.")
-                    return 2
-            idle = []
-            for worker in list(workers):
-                if worker.job is None:
-                    if worker.process.poll() is not None:
-                        worker.close()
-                        workers.remove(worker)
-                        continue
-                    idle.append(worker)
-            if idle:
-                with timer.measure("ledger_claim"):
-                    claimed = ledger.claim_many(len(idle))
-                counters["claim_transactions"] += int(bool(claimed))
-                with timer.measure("task_dispatch"):
-                    for worker, job in zip(idle, claimed, strict=False):
-                        try:
-                            worker.submit(job)
-                        except Exception as exc:
-                            worker.job = job
-                            payload = worker.failure(f"worker submission failed: {exc}")
-                            with timer.measure("ledger_commit"):
-                                ledger.complete(job["id"], payload)
-                            counters["result_transactions"] += 1
-                            with timer.measure("summary_write"):
-                                writer.write(
-                                    batch_api._result_from_payload(
-                                        payload, module=job["module"], fallback_output=output_dir
-                                    )
-                                )
-                            worker.close()
-                            workers.remove(worker)
+            if pool.collect_results(timeout=cli.timeout_sec, max_jobs=cli.worker_max_jobs):
+                checkpoint("input_changed")
+                print("[ERROR] Batch market inputs changed; pending tasks were not executed.")
+                return 2
+            pool.dispatch_to_idle()
             if ledger.finished >= ledger.total:
                 break
-            active_tasks = sum(worker.job is not None for worker in workers)
-            if len(workers) < limit and ledger.finished + active_tasks < ledger.total:
-                # Reserve both existing workers' unallocated headroom and the
-                # new process. Never bypass admission for the first worker.
-                headroom = sum(max(0, memory_bytes - private_tree_bytes(w.process.pid)) for w in workers)
+            if len(pool.workers) < limit and ledger.finished + pool.active_count < ledger.total:
+                # Reserve the new process and each existing worker's unallocated headroom.
+                headroom = sum(max(0, memory_bytes - private_tree_bytes(w.process.pid)) for w in pool.workers)
                 required = 1024**3 + memory_bytes + headroom
                 available = available_bytes()
                 if available >= required:
-                    with timer.measure("ledger_claim"):
-                        job = ledger.claim()
-                    if job is not None:
-                        counters["claim_transactions"] += 1
-                        slot = next(i for i in range(limit) if all(w.slot != i for w in workers))
-                        worker = None
-                        try:
-                            with timer.measure("worker_launch"):
-                                worker = worker_factory(
-                                    slot=slot,
-                                    setup=setup,
-                                    directory=output_dir / "_workers" / str(slot),
-                                    memory_bytes=memory_bytes,
-                                    batch_api=batch_api,
-                                )
-                            counters["workers_started"] += 1
-                            with timer.measure("task_dispatch"):
-                                worker.submit(job)
-                            workers.append(worker)
-                        except Exception as exc:
-                            if worker is not None:
-                                worker.close()
-                            payload = batch_api._result_to_payload(
-                                batch_api.StrategyResult(
-                                    module=job["module"],
-                                    status="failed",
-                                    duration=0,
-                                    output_dir=output_dir,
-                                    error=f"worker startup failed: {exc}",
-                                )
-                            )
-                            with timer.measure("ledger_commit"):
-                                ledger.complete(job["id"], payload)
-                            counters["result_transactions"] += 1
-                            with timer.measure("summary_write"):
-                                writer.write(
-                                    batch_api._result_from_payload(
-                                        payload, module=job["module"], fallback_output=output_dir
-                                    )
-                                )
-                elif not workers:
+                    pool.start_next(limit=limit, memory_bytes=memory_bytes, setup=setup, worker_factory=worker_factory)
+                elif not pool.workers:
                     checkpoint("blocked_memory", available_bytes=available, required_bytes=required)
                     print("[WARN] Memory admission refused; pending tasks retained for --resume.")
                     return 2
-            counters["peak_active_tasks"] = max(
-                counters["peak_active_tasks"], sum(worker.job is not None for worker in workers)
-            )
+            counters["peak_active_tasks"] = max(counters["peak_active_tasks"], pool.active_count)
             if time.monotonic() - last_checkpoint >= 1:
-                checkpoint("running", active_workers=len(workers))
+                checkpoint("running", active_workers=len(pool.workers))
                 last_checkpoint = time.monotonic()
             if time.monotonic() - last_report >= 10:
                 print(
-                    f"[BATCH] completed={ledger.finished}/{ledger.total} failed={ledger.failed} workers={len(workers)}",
+                    f"[BATCH] completed={ledger.finished}/{ledger.total} failed={ledger.failed} workers={len(pool.workers)}",
                     flush=True,
                 )
                 last_report = time.monotonic()
@@ -411,8 +431,7 @@ def _supervise(
         checkpoint("interrupted")
         raise
     finally:
-        for worker in workers:
-            worker.close()
+        pool.close()
 
 
 def run_resident_batch(cli, targets: list[str], output_dir: Path, *, batch_api: Any) -> int:

@@ -10,9 +10,11 @@ from typing import Any
 from uuid import uuid4
 
 from web.memory_admission import MemoryAdmissionSettings, memory_admission
-from web.progress_state import snapshot_progress, start_progress
+from web.progress_state import snapshot_progress
 from web.task_coordinator import DEFAULT_EXCLUSIVE_GROUP, SharedProgressState
-from web.task_store import SQLiteTaskStore, _expire_payload
+from web.task_lease import TaskLease
+from web.task_store import SQLiteTaskStore, TaskRecord
+from web.worker_memory import available_memory_bytes as available_memory_bytes
 
 RUN_PREFIX = "backtest-run:"
 
@@ -87,15 +89,6 @@ class WebWorkerSettings:
         return physical, commit
 
 
-def available_memory_bytes() -> int | None:
-    try:
-        import psutil
-
-        return max(0, int(psutil.virtual_memory().available))
-    except Exception:
-        return None
-
-
 class WebBacktestQueue:
     """Run rows share maintenance exclusion; slots are global across WSGI processes."""
 
@@ -107,35 +100,7 @@ class WebBacktestQueue:
             store=self.store, state_key=RUN_PREFIX + task_id, current_key="current", include_task_metadata=True
         )
 
-    def _active_rows(self, connection) -> list[tuple[Any, dict[str, Any]]]:
-        rows = connection.execute(
-            "SELECT * FROM web_task_state WHERE exclusive_group = ? ORDER BY updated_at, state_key",
-            (DEFAULT_EXCLUSIVE_GROUP,),
-        ).fetchall()
-        active = []
-        now = time.time()
-        for row in rows:
-            payload = self.store._row_payload(row)
-            if not payload.get("running"):
-                continue
-            if self.store._is_stale(row, payload, now=now):
-                payload = _expire_payload(payload, current_key=row["current_key"], now=now)
-                payload["status"] = "failed"
-                self.store._write_row(
-                    connection,
-                    state_key=row["state_key"],
-                    exclusive_group=row["exclusive_group"],
-                    current_key=row["current_key"],
-                    owner_token=row["owner_token"],
-                    task_id=row["task_id"],
-                    payload=payload,
-                    updated_at=now,
-                )
-            else:
-                active.append((row, payload))
-        return active
-
-    def enqueue(self, names: list[str], settings: WebWorkerSettings):
+    def enqueue(self, names: list[str], settings: WebWorkerSettings) -> TaskLease:
         from strategies.isolation.client import IsolationExecutionError
         from web.codex_isolation_lifecycle import reconcile_pending_sandboxes
 
@@ -143,45 +108,32 @@ class WebBacktestQueue:
             reconcile_pending_sandboxes(self.store, RUN_PREFIX, skip_running=True)
         except IsolationExecutionError as exc:
             raise BacktestQueueError(str(exc), status_code=503) from exc
-        task_id = "web-run-" + uuid4().hex
-        state = self._state(task_id)
-        lease = state._new_lease(task_id)
-        payload = start_progress(total=len(names), current_key="current", include_task_metadata=True, task_id=task_id)
-        payload.update(status="queued", names=list(names), queued_at=time.time(), cancellation_requested=False)
-        connection = self.store._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            active = self._active_rows(connection)
-            if any(not str(row["state_key"]).startswith(RUN_PREFIX) for row, _ in active):
+
+        def admit(active: list[TaskRecord]) -> None:
+            if any(not record.state_key.startswith(RUN_PREFIX) for record in active):
                 raise BacktestQueueError("maintenance_or_legacy_backtest_running")
             if len(active) >= settings.capacity:
                 raise BacktestQueueError("backtest_queue_full", status_code=429)
-            if sum(int(item.get("total", 0)) for _, item in active) + len(names) > settings.target_capacity:
+            if sum(int(record.payload.get("total", 0)) for record in active) + len(names) > settings.target_capacity:
                 raise BacktestQueueError("backtest_target_capacity_exceeded", status_code=429)
-            occupied = {name for _, item in active for name in item.get("names", [])}
+            occupied = {name for record in active for name in record.payload.get("names", [])}
             if occupied.intersection(names):
                 raise BacktestQueueError("strategy_already_queued_or_running")
-            self.store._write_row(
-                connection,
-                state_key=RUN_PREFIX + task_id,
-                exclusive_group=DEFAULT_EXCLUSIVE_GROUP,
-                current_key="current",
-                owner_token=lease._owner_token,
-                task_id=task_id,
-                payload=payload,
-                updated_at=time.time(),
-            )
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
-        try:
-            state._start_heartbeat(lease)
-        except Exception:
-            lease.cancel(reason="heartbeat_start_failed")
-            raise
+
+        task_id = "web-run-" + uuid4().hex
+        lease = self._state(task_id).start_task(
+            total=len(names),
+            task_id=task_id,
+            initial_metadata={
+                "status": "queued",
+                "names": list(names),
+                "queued_at": time.time(),
+                "cancellation_requested": False,
+            },
+            admit=admit,
+        )
+        if lease is None:
+            raise BacktestQueueError("repository_restart_pending")
         return lease
 
     def get(self, task_id: str) -> dict[str, Any] | None:
@@ -195,59 +147,33 @@ class WebBacktestQueue:
         return snapshot_progress(payload)
 
     def latest(self, *, active_only: bool = False) -> dict[str, Any] | None:
-        connection = self.store._connect()
-        try:
-            rows = connection.execute(
-                "SELECT task_id FROM web_task_state WHERE state_key LIKE ? ORDER BY updated_at DESC, state_key",
-                (RUN_PREFIX + "%",),
-            ).fetchall()
-        finally:
-            connection.close()
-        for row in rows:
-            payload = self.get(row["task_id"])
-            if payload and (not active_only or payload.get("running")):
+        if active_only:
+            payload = self.store.latest_running_payload(state_key_prefix=RUN_PREFIX)
+            return snapshot_progress(payload) if payload is not None else None
+        for task_id in self.store.list_task_ids(state_key_prefix=RUN_PREFIX, limit=-1):
+            payload = self.get(task_id)
+            if payload:
                 return payload
         return None
 
     def request_cancel(self, task_id: str) -> dict[str, Any] | None:
-        connection = self.store._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute(
-                "SELECT * FROM web_task_state WHERE state_key = ?", (RUN_PREFIX + task_id,)
-            ).fetchone()
-            if row is None:
-                connection.commit()
-                return None
-            payload = self.store._row_payload(row)
-            if payload.get("running"):
-                now = time.time()
-                if self.store._is_stale(row, payload, now=now):
-                    payload = _expire_payload(payload, current_key=row["current_key"], now=now)
-                    payload["status"] = "failed"
-                else:
-                    payload["cancellation_requested"] = True
-                    payload["status"] = "cancelling"
-                self.store._write_row(
-                    connection,
-                    state_key=row["state_key"],
-                    exclusive_group=row["exclusive_group"],
-                    current_key=row["current_key"],
-                    owner_token=row["owner_token"],
-                    task_id=task_id,
-                    payload=payload,
-                    updated_at=time.time(),
-                )
-            connection.commit()
-            return self.get(task_id)
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+        if not self.store.request_cancel(
+            state_key=RUN_PREFIX + task_id,
+            task_id=task_id,
+            authorize=None,
+            status="cancelling",
+            expire_before_request=True,
+        ):
+            return None
+        return self.get(task_id)
 
     def claim_slot(
-        self, lease, settings: WebWorkerSettings, available_bytes: int | None, *, available_commit: int | None = None
+        self,
+        lease: TaskLease,
+        settings: WebWorkerSettings,
+        available_bytes: int | None,
+        *,
+        available_commit: int | None = None,
     ) -> str | None:
         # With measured commit headroom, reserve the full private allocation
         # budget plus physical startup memory. Windows may page cold memory.
@@ -259,62 +185,49 @@ class WebBacktestQueue:
             return None
         if available_commit is not None and commit is not None and available_commit < commit:
             return None
-        connection = self.store._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
+        with self.store.connection(write=True) as connection:
             connection.execute(
                 "CREATE TABLE IF NOT EXISTS web_backtest_slots (slot TEXT PRIMARY KEY, task_id TEXT NOT NULL, owner_token TEXT NOT NULL)"
             )
-            active = self._active_rows(connection)
-            owners = {(row["task_id"], row["owner_token"]) for row, _ in active}
+            active = self.store.running_records(connection, exclusive_group=DEFAULT_EXCLUSIVE_GROUP)
+            owners = {(record.task_id, record.owner_token) for record in active}
             live = self._live_slots(connection, owners)
             physical, commit = settings.required_memory(len(live), commit_aware=available_commit is not None)
             if available_bytes < physical or (
                 available_commit is not None and commit is not None and available_commit < commit
             ):
-                connection.commit()
                 return None
             worker_limit = 1 if admission.serial_only else settings.workers
-            if (lease.task_id, lease._owner_token) not in owners or len(live) >= worker_limit:
-                connection.commit()
+            current = next(
+                (record for record in active if lease.matches_owner(record.task_id, record.owner_token)), None
+            )
+            if current is None or len(live) >= worker_limit:
                 return None
-            current = next(item for row, item in active if row["task_id"] == lease.task_id)
-            if current.get("cancellation_requested"):
-                connection.commit()
+            if current.payload.get("cancellation_requested"):
                 return None
             # Give an earlier waiting request its first slot before this run
             # takes a second slot, while allowing all slots for a lone batch.
             holding = {slot["task_id"] for slot in live}
             waiting = sorted(
                 [
-                    (float(item.get("queued_at", 0)), row["task_id"])
-                    for row, item in active
-                    if row["state_key"].startswith(RUN_PREFIX)
-                    and not item.get("cancellation_requested")
-                    and row["task_id"] not in holding
+                    (float(record.payload.get("queued_at", 0)), record.task_id)
+                    for record in active
+                    if record.state_key.startswith(RUN_PREFIX)
+                    and not record.payload.get("cancellation_requested")
+                    and record.task_id not in holding
                 ]
             )
-            if waiting and waiting[0][1] != lease.task_id:
-                connection.commit()
+            if waiting and waiting[0][1] != current.task_id:
                 return None
             slot = uuid4().hex
             connection.execute(
-                "INSERT INTO web_backtest_slots VALUES (?, ?, ?)", (slot, lease.task_id, lease._owner_token)
+                "INSERT INTO web_backtest_slots VALUES (?, ?, ?)", (slot, current.task_id, current.owner_token)
             )
-            connection.commit()
             return slot
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
 
     def release_slot(self, slot: str) -> None:
-        connection = self.store._connect()
-        try:
+        with self.store.connection(write=True) as connection:
             connection.execute("DELETE FROM web_backtest_slots WHERE slot = ?", (slot,))
-        finally:
-            connection.close()
 
     @staticmethod
     def _live_slots(connection, owners) -> list:
@@ -328,16 +241,9 @@ class WebBacktestQueue:
         return live
 
     def slot_count(self) -> int:
-        connection = self.store._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
+        with self.store.connection(write=True) as connection:
             table = connection.execute("SELECT 1 FROM sqlite_master WHERE name = 'web_backtest_slots'").fetchone()
-            owners = {(row["task_id"], row["owner_token"]) for row, _ in self._active_rows(connection)}
+            active = self.store.running_records(connection, exclusive_group=DEFAULT_EXCLUSIVE_GROUP)
+            owners = {(record.task_id, record.owner_token) for record in active}
             count = len(self._live_slots(connection, owners)) if table else 0
-            connection.commit()
             return count
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()

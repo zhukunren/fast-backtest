@@ -1,162 +1,27 @@
 from __future__ import annotations
 
-from enum import Enum, auto
 from typing import Literal
 
 import numpy as np
 import pandas as pd
+from numpy.typing import NDArray
 
 from core.constants import COL_TRADE_DATE, DIRECTION_BUY, DIRECTION_SELL, RATIO_TOLERANCE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 from core.normalizers import normalize_direction_series
+from core.returns_calculator import compute_daily_returns, compute_exec_flags, compute_positions
+from strategies.spec import RiskControlSpec
 
 from .execution_semantics import resolve_execution_semantics, resolve_trade_flags
+from .risk_limits import DEFAULT_RISK_RATIOS, evaluate_risk_limits
+from .risk_limits import DrawdownState as DrawdownState
+from .risk_limits import RiskState as RiskState
 
-
-class RiskState(Enum):
-    """净值风控 FSM 状态。"""
-
-    NORMAL = auto()
-    REDUCE_80 = auto()
-    REDUCE_50 = auto()
-    CLEAR = auto()
-
-
-class DrawdownState(Enum):
-    """回撤风控 FSM 状态。"""
-
-    NORMAL = auto()
-    WARNING = auto()
-    DANGER = auto()
-    LOCK = auto()
-
-
-_NV_RATIO_DEFAULT = (1.0, 0.8, 0.5, 0.3)
-_DD_RATIO_DEFAULT = (1.0, 0.8, 0.5, 0.3)
 _NV_THRESH_DEFAULT = (0.9, 0.8, 0.5)
 
 DailyReturnScope = Literal["invested", "portfolio"]
 _PORTFOLIO_RATIO_INPUT_COL = "__risk_portfolio_position_ratio_input__"
-
-
-def _nv_state_from_equity(equity: float, warn_nv: float, danger_nv: float, clear_nv: float) -> RiskState:
-    if equity < clear_nv:
-        return RiskState.CLEAR
-    if equity < danger_nv:
-        return RiskState.REDUCE_50
-    if equity < warn_nv:
-        return RiskState.REDUCE_80
-    return RiskState.NORMAL
-
-
-def _nv_ratio_from_state(state: RiskState, ratios: tuple[float, float, float, float]) -> float:
-    normal, reduce_80, reduce_50, clear = ratios
-    if state == RiskState.NORMAL:
-        return normal
-    if state == RiskState.REDUCE_80:
-        return reduce_80
-    if state == RiskState.REDUCE_50:
-        return reduce_50
-    return clear
-
-
-def _dd_state_from_drawdown(dd: float, warn_dd: float, danger_dd: float, lock_dd: float) -> DrawdownState:
-    if dd <= lock_dd:
-        return DrawdownState.LOCK
-    if dd <= danger_dd:
-        return DrawdownState.DANGER
-    if dd <= warn_dd:
-        return DrawdownState.WARNING
-    return DrawdownState.NORMAL
-
-
-def _dd_ratio_from_state(state: DrawdownState, ratios: tuple[float, float, float, float]) -> float:
-    normal, warning, danger, lock = ratios
-    if state == DrawdownState.NORMAL:
-        return normal
-    if state == DrawdownState.WARNING:
-        return warning
-    if state == DrawdownState.DANGER:
-        return danger
-    return lock
-
-
-def _build_position(entry: np.ndarray, exit_: np.ndarray, *, allow_intraday: bool = True) -> np.ndarray:
-    pos = np.zeros(len(entry), dtype=int)
-    prev = 0
-    for i in range(len(entry)):
-        if prev == 0 and entry[i]:
-            if exit_[i] and (not allow_intraday):
-                pos[i] = 1
-            else:
-                pos[i] = 0 if exit_[i] else 1
-        elif prev == 1 and exit_[i]:
-            pos[i] = 0
-        else:
-            pos[i] = prev
-        prev = pos[i]
-    return pos
-
-
-def _compute_daily_return(
-    open_s: pd.Series,
-    close_s: pd.Series,
-    entry: np.ndarray,
-    exit_: np.ndarray,
-    position: np.ndarray,
-    *,
-    allow_intraday: bool = True,
-    buy_timing: str | None = None,
-    sell_timing: str | None = None,
-) -> np.ndarray:
-    open_arr = pd.to_numeric(open_s, errors="coerce").to_numpy(dtype="float64", copy=False)
-    close_arr = pd.to_numeric(close_s, errors="coerce").to_numpy(dtype="float64", copy=False)
-    n = len(open_arr)
-    prev_close = np.roll(close_arr, 1)
-    if n > 0:
-        prev_close[0] = 0.0
-
-    oc_return = np.zeros(n, dtype="float64")
-    oc_mask = open_arr != 0
-    if oc_mask.any():
-        oc_return[oc_mask] = close_arr[oc_mask] / open_arr[oc_mask] - 1.0
-
-    cc_return = np.zeros(n, dtype="float64")
-    cc_mask = prev_close != 0
-    if cc_mask.any():
-        cc_return[cc_mask] = close_arr[cc_mask] / prev_close[cc_mask] - 1.0
-    if n > 0:
-        cc_return[0] = 0.0
-
-    prev_pos = np.roll(position, 1)
-    if n > 0:
-        prev_pos[0] = 0
-
-    buy_timing = str(buy_timing or "").strip().lower() or "next_open"
-    if allow_intraday:
-        mask_intraday = (prev_pos == 0) & entry & exit_
-        mask_open_only = (prev_pos == 0) & entry & (~exit_)
-    else:
-        mask_intraday = np.zeros(n, dtype=bool)
-        mask_open_only = (prev_pos == 0) & entry
-    mask_hold = (prev_pos == 1) & (~exit_)
-    mask_close = (prev_pos == 1) & exit_
-
-    daily = np.zeros(n, dtype="float64")
-    if buy_timing == "signal_close":
-        daily[mask_open_only | mask_intraday] = 0.0
-    else:
-        daily[mask_open_only | mask_intraday] = oc_return[mask_open_only | mask_intraday]
-    if str(sell_timing or "").lower() == "next_open":
-        daily[mask_hold] = cc_return[mask_hold]
-        oc_prev = np.zeros(n, dtype="float64")
-        if cc_mask.any():
-            oc_prev[cc_mask] = open_arr[cc_mask] / prev_close[cc_mask] - 1.0
-        daily[mask_close] = oc_prev[mask_close]
-    else:
-        daily[mask_hold | mask_close] = cc_return[mask_hold | mask_close]
-    return daily
 
 
 def _rebuild_daily_return(
@@ -166,14 +31,14 @@ def _rebuild_daily_return(
     exit_: np.ndarray,
     position: np.ndarray,
     allow_intraday: bool,
-    buy_timing: str | None,
-    sell_timing: str | None,
+    buy_timing: str,
+    sell_timing: str,
 ) -> np.ndarray:
-    open_s = pd.to_numeric(df["open"], errors="raise")
-    close_s = pd.to_numeric(df["close"], errors="raise")
-    daily_returns = _compute_daily_return(
-        open_s,
-        close_s,
+    open_arr = pd.to_numeric(df["open"], errors="raise").to_numpy(dtype="float64", copy=False)
+    close_arr = pd.to_numeric(df["close"], errors="raise").to_numpy(dtype="float64", copy=False)
+    daily_returns = compute_daily_returns(
+        open_arr,
+        close_arr,
         entry,
         exit_,
         position,
@@ -307,24 +172,43 @@ def apply_risk_fsm(
     仓位，必须同时传入原组合的 ``portfolio_position_ratio``。此时仅在风控上限
     低于原组合仓位时按相对敞口缩放，避免把组合收益再次乘以原仓位率。
     """
-    if nv_ratios is None:
-        nv_ratios = _NV_RATIO_DEFAULT
-    if dd_ratios is None:
-        dd_ratios = _DD_RATIO_DEFAULT
-    if nv_warn is None:
-        nv_warn = _NV_THRESH_DEFAULT[0]
-    if nv_danger is None:
-        nv_danger = _NV_THRESH_DEFAULT[1]
-    if nv_clear is None:
-        nv_clear = _NV_THRESH_DEFAULT[2]
+    policy = RiskControlSpec(
+        enable_nv=enable_nv,
+        enable_dd=enable_dd,
+        warn_dd=warn_dd,
+        danger_dd=danger_dd,
+        lock_dd=lock_dd,
+        nv_warn=_NV_THRESH_DEFAULT[0] if nv_warn is None else nv_warn,
+        nv_danger=_NV_THRESH_DEFAULT[1] if nv_danger is None else nv_danger,
+        nv_clear=_NV_THRESH_DEFAULT[2] if nv_clear is None else nv_clear,
+        nv_ratios=DEFAULT_RISK_RATIOS if nv_ratios is None else nv_ratios,
+        dd_ratios=DEFAULT_RISK_RATIOS if dd_ratios is None else dd_ratios,
+    )
+    return run_risk_fsm(
+        daily_returns,
+        buy_exec,
+        sell_exec,
+        position,
+        policy=policy,
+        daily_return_scope=daily_return_scope,
+        portfolio_position_ratio=portfolio_position_ratio,
+    )
+
+
+def run_risk_fsm(
+    daily_returns: np.ndarray,
+    buy_exec: np.ndarray,
+    sell_exec: np.ndarray,
+    position: np.ndarray,
+    *,
+    policy: RiskControlSpec,
+    daily_return_scope: DailyReturnScope = "invested",
+    portfolio_position_ratio: np.ndarray | None = None,
+) -> dict[str, np.ndarray]:
+    """Apply a resolved risk policy to the account returns and execution flags."""
     raw_portfolio_ratio = _normalize_portfolio_position_ratio(
         daily_returns, daily_return_scope=daily_return_scope, portfolio_position_ratio=portfolio_position_ratio
     )
-
-    nv_state = RiskState.NORMAL
-    dd_state = DrawdownState.NORMAL
-    nv_ratio = 1.0
-    dd_ratio = 1.0
 
     equity = 1.0
     peak = 1.0
@@ -335,15 +219,15 @@ def apply_risk_fsm(
     ratio_tol = RATIO_TOLERANCE
 
     n = len(daily_returns)
-    risk_state = np.empty(n, dtype=object)
-    nv_position_ratio = np.zeros(n, dtype="float64")
-    dd_state_list = np.empty(n, dtype=object)
-    dd_position_ratio = np.zeros(n, dtype="float64")
-    final_position_ratio = np.zeros(n, dtype="float64")
-    equity_final = np.zeros(n, dtype="float64")
-    cash_equity = np.zeros(n, dtype="float64")
-    invested_equity = np.zeros(n, dtype="float64")
-    drawdown = np.zeros(n, dtype="float64")
+    risk_state: NDArray[np.object_] = np.empty(n, dtype=object)
+    nv_position_ratio: NDArray[np.float64] = np.zeros(n, dtype="float64")
+    dd_state_list: NDArray[np.object_] = np.empty(n, dtype=object)
+    dd_position_ratio: NDArray[np.float64] = np.zeros(n, dtype="float64")
+    final_position_ratio: NDArray[np.float64] = np.zeros(n, dtype="float64")
+    equity_final: NDArray[np.float64] = np.zeros(n, dtype="float64")
+    cash_equity: NDArray[np.float64] = np.zeros(n, dtype="float64")
+    invested_equity: NDArray[np.float64] = np.zeros(n, dtype="float64")
+    drawdown: NDArray[np.float64] = np.zeros(n, dtype="float64")
 
     for i in range(n):
         raw_ratio = float(raw_portfolio_ratio[i]) if raw_portfolio_ratio is not None else None
@@ -367,19 +251,7 @@ def apply_risk_fsm(
         dd = equity / peak - 1.0
         drawdown[i] = dd
 
-        if enable_nv:
-            nv_state = _nv_state_from_equity(equity, nv_warn, nv_danger, nv_clear)
-            nv_ratio = _nv_ratio_from_state(nv_state, nv_ratios)
-        else:
-            nv_state = RiskState.NORMAL
-            nv_ratio = 1.0
-        if enable_dd:
-            dd_state = _dd_state_from_drawdown(dd, warn_dd, danger_dd, lock_dd)
-            dd_ratio = _dd_ratio_from_state(dd_state, dd_ratios)
-        else:
-            dd_state = DrawdownState.NORMAL
-            dd_ratio = 1.0
-
+        nv_state, nv_ratio, dd_state, dd_ratio = evaluate_risk_limits(policy, nav=equity, drawdown=dd)
         next_ratio = nv_ratio if nv_ratio < dd_ratio else dd_ratio
 
         if pending_reduce:
@@ -516,40 +388,23 @@ def apply_risk_control(
     if "position" in out.columns:
         position = pd.to_numeric(out["position"], errors="raise").fillna(0).astype(int).to_numpy()
     else:
-        position = _build_position(entry, exit_, allow_intraday=allow_intraday)
+        position = compute_positions(entry, exit_, allow_intraday=allow_intraday)
         out["position"] = position
 
     inferred_exec = _infer_full_exec_flags_from_trade_prices(out, position=position)
-    if inferred_exec is not None:
+    if inferred_exec is None:
+        buy_exec, sell_exec = compute_exec_flags(entry, exit_, position, allow_intraday=allow_intraday)
+    else:
         buy_exec, sell_exec = inferred_exec
-    else:
-        prev_pos = np.roll(position, 1)
-        if len(prev_pos) > 0:
-            prev_pos[0] = 0
-        buy_exec = (prev_pos == 0) & entry
-        if allow_intraday:
-            sell_exec = ((prev_pos == 1) & exit_) | ((prev_pos == 0) & entry & exit_)
-        else:
-            sell_exec = (prev_pos == 1) & exit_
 
-    rebuilt_daily_returns = None
-    if "daily_return" in out.columns:
-        daily_returns = pd.to_numeric(out["daily_return"], errors="coerce").to_numpy(dtype="float64", copy=True)
-        missing_mask = np.isnan(daily_returns)
-        if missing_mask.any():
-            rebuilt_daily_returns = _rebuild_daily_return(
-                out,
-                entry=entry,
-                exit_=exit_,
-                position=position,
-                allow_intraday=allow_intraday,
-                buy_timing=buy_timing,
-                sell_timing=sell_timing,
-            )
-            daily_returns = daily_returns.copy()
-            daily_returns[missing_mask] = rebuilt_daily_returns[missing_mask]
-    else:
-        daily_returns = _rebuild_daily_return(
+    daily_returns = (
+        pd.to_numeric(out["daily_return"], errors="coerce").to_numpy(dtype="float64", copy=True)
+        if "daily_return" in out.columns
+        else np.full(len(out), np.nan, dtype="float64")
+    )
+    missing_mask = np.isnan(daily_returns)
+    if missing_mask.any():
+        rebuilt_daily_returns = _rebuild_daily_return(
             out,
             entry=entry,
             exit_=exit_,
@@ -558,6 +413,7 @@ def apply_risk_control(
             buy_timing=buy_timing,
             sell_timing=sell_timing,
         )
+        daily_returns[missing_mask] = rebuilt_daily_returns[missing_mask]
     if not np.isfinite(daily_returns).all():
         bad_cols = [COL_TRADE_DATE, "open", "close", SIGNAL_COL_DIRECTION, "position", "daily_return", "cost_rate"]
         invalid_mask = ~np.isfinite(daily_returns)

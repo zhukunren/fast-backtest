@@ -42,7 +42,7 @@ import { useCompareSelection } from '../catalog/useCompareSelection'
 import { buildDailyReturns } from '../../utils/chartDayDetails'
 
 import { formatPercent, formatPlainNumber, metricTrendClass, normalizeDateKey, readNumber } from './detailFormatters'
-import { useDetailBacktestPolling } from './useDetailBacktestPolling'
+import { useDetailBacktest } from './useDetailBacktest'
 import { safeWorkspaceReturnTarget } from '../../app/researchRoutes'
 import { DETAIL_PAGE_CONTEXT_KEY, type DetailPageContext } from './detailPageContext'
 
@@ -364,7 +364,7 @@ const {
   backtestActionMessage,
   rerunCurrentStrategy,
   reset: resetBacktestTracking,
-} = useDetailBacktestPolling({
+} = useDetailBacktest({
   name: () => props.name,
   loadPage: handlePageLoad,
   hasError: () => Boolean(dataState.error.value),

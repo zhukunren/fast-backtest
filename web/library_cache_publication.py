@@ -5,20 +5,36 @@ from __future__ import annotations
 import json
 import math
 import os
+import shutil
 import tempfile
 import threading
 import time
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack, contextmanager
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, TypeVar
 from uuid import uuid4
 
+from backtest.artifacts import ArtifactSource
 from backtest.reporting.market_state import compute_market_state_from_net_value_payload, summarize_market_state_payload
 from backtest.result import CurvePayload, RunResult, TargetWeightExecutionArtifacts
-from core.artifact_schema import MARKET_STATE_SCHEMA_VERSION, RUN_METADATA_SCHEMA_VERSION, artifact_schema_fields
+from core.artifact_schema import (
+    ARTIFACT_SCHEMA_VERSION,
+    MARKET_STATE_SCHEMA_VERSION,
+    RUN_METADATA_SCHEMA_VERSION,
+    artifact_schema_fields,
+)
+from core.output_lock import output_run_lock
 from web.cache_compatibility import build_projected_meta, copy_projected_artifacts, resolve_compatible_previous_cache
-from web.cache_generation import publish_web_cache_generation
+from web.cache_generation import (
+    PreparedWebCacheGeneration,
+    WebCachePointerIdentity,
+    install_prepared_web_cache,
+    invalidate_current_web_cache_if_expected,
+    prepare_web_cache_generation,
+)
 from web.exporter import (
     build_daily_holdings_payload,
     build_net_value_payload,
@@ -29,6 +45,44 @@ from web.exporter import (
 from web.library_catalog import invalidate_library_catalog_cache
 from web.library_curves import _build_benchmark_curves
 from web.library_metadata import LIBRARY_ROOT, _local_source_file_name
+from web.task_lease import current_task_lease
+
+_T = TypeVar("_T")
+_OUTPUT_PATH_NAMES = (
+    "signal_data",
+    "stock_data",
+    "trade_data",
+    "return_date",
+    "return_date_with_returns",
+    "net_value_unique_date",
+)
+
+
+def _publish_with_task_lease(action: Callable[[], _T], *, failure: bool = False) -> _T:
+    lease = current_task_lease()
+    return action() if lease is None else lease.publish(action, failure=failure)
+
+
+def _activate_prepared_cache(
+    prepared: PreparedWebCacheGeneration, output_files: tuple[tuple[Path, Path], ...] = (), *, failure: bool = False
+) -> None:
+    def install() -> None:
+        for staged, destination in output_files:
+            staged.replace(destination)
+        install_prepared_web_cache(prepared)
+
+    with output_run_lock(prepared.strategy_dir, run_id=prepared.generation.generation_id, purpose="web_cache_publish"):
+        _publish_with_task_lease(install, failure=failure)
+    invalidate_library_catalog_cache()
+
+
+def _hide_cache_if_unchanged(strategy_dir: Path, expected: WebCachePointerIdentity) -> None:
+    with output_run_lock(strategy_dir, purpose="web_cache_hide_failed"):
+        hidden = _publish_with_task_lease(
+            lambda: invalidate_current_web_cache_if_expected(strategy_dir, expected), failure=True
+        )
+    if hidden:
+        invalidate_library_catalog_cache()
 
 
 def _write_json_atomic(path: Path, payload: Any, *, default: Any | None = None) -> None:
@@ -88,17 +142,20 @@ def _export_cache(run_result: RunResult, meta: dict[str, Any], cache_dir: Path, 
     _write_json_atomic(cache_dir / "meta.json", meta, default=str)
 
     _write_json_or_remove(cache_dir / "net_value.json", nv_data)
-
-    market_state_nv_data = dict(nv_data) if isinstance(nv_data, dict) else None
-    if market_state_nv_data is not None:
-        benchmark_data = _build_benchmark_curves(market_state_nv_data)
-        if benchmark_data:
-            market_state_nv_data.update(benchmark_data)
-    market_state = (
-        compute_market_state_from_net_value_payload(market_state_nv_data, name=strategy_name or cache_dir.parent.name)
-        if isinstance(market_state_nv_data, dict)
-        else None
-    )
+    benchmark = None
+    market_state = None
+    if isinstance(nv_data, dict):
+        benchmark_fields = _build_benchmark_curves(nv_data)
+        if benchmark_fields:
+            benchmark = {
+                **artifact_schema_fields("benchmark_curves", ARTIFACT_SCHEMA_VERSION),
+                "dates": nv_data["dates"],
+                **benchmark_fields,
+            }
+        market_state = compute_market_state_from_net_value_payload(
+            {**nv_data, **benchmark_fields}, name=strategy_name or cache_dir.parent.name
+        )
+    _write_json_or_remove(cache_dir / "benchmark.json", benchmark)
     if isinstance(market_state, dict):
         market_state = {**market_state, **artifact_schema_fields("market_state", MARKET_STATE_SCHEMA_VERSION)}
     _write_json_or_remove(cache_dir / "market_state.json", market_state)
@@ -129,7 +186,12 @@ def _cache_generation_id(meta: dict[str, Any], run_result: RunResult | None = No
     return f"web_{stamp}_{uuid4().hex[:8]}"
 
 
-def _publish_cache(run_result: RunResult, meta: dict[str, Any], strategy_dir: Path) -> None:
+def _publish_cache(
+    run_result: RunResult, meta: dict[str, Any], strategy_dir: Path, *, output_cfg: Any | None = None
+) -> None:
+    lease = current_task_lease()
+    if lease is not None:
+        lease.checkpoint()
     strategy_dir.mkdir(parents=True, exist_ok=True)
     compatibility = resolve_compatible_previous_cache(strategy_dir, meta)
     projected_meta = dict(meta)
@@ -143,7 +205,10 @@ def _publish_cache(run_result: RunResult, meta: dict[str, Any], strategy_dir: Pa
             previous_generation_id=compatibility.snapshot.generation_id,
             strategy_source_sha256=source_sha256,
         )
-    with tempfile.TemporaryDirectory(prefix=".web-cache-", dir=str(strategy_dir)) as temp_dir:
+    with (
+        _stage_library_outputs(run_result, output_cfg) as output_files,
+        tempfile.TemporaryDirectory(prefix=".web-cache-", dir=strategy_dir) as temp_dir,
+    ):
         materialized = Path(temp_dir)
         _export_cache(run_result, projected_meta, materialized, strategy_name=strategy_dir.name)
         if compatibility is not None:
@@ -154,32 +219,28 @@ def _publish_cache(run_result: RunResult, meta: dict[str, Any], strategy_dir: Pa
         # visible to the catalog and detail APIs.  Failed results use the
         # separate failure publication path below and replace the current
         # state so stale successful metrics cannot remain visible.
-        publish_web_cache_generation(
-            strategy_dir, _cache_generation_id(projected_meta, run_result), materialized, activate=True
-        )
-        invalidate_library_catalog_cache()
+        generation_id = _cache_generation_id(projected_meta, run_result)
+        with prepare_web_cache_generation(strategy_dir, generation_id, materialized) as prepared:
+            _activate_prepared_cache(prepared, output_files)
 
 
-def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
-    if not isinstance(run_result, RunResult) or cfg is None:
-        return
-    from backtest.reporting.artifact_outputs import write_run_result_outputs
-
+def _library_output_paths(cfg: Any) -> dict[str, Path]:
     paths_cfg = getattr(cfg, "paths", None)
-    required_paths = (
-        "signal_data",
-        "stock_data",
-        "trade_data",
-        "return_date",
-        "return_date_with_returns",
-        "net_value_unique_date",
-    )
-    missing_paths = [name for name in required_paths if getattr(paths_cfg, name, None) is None]
+    missing_paths = [name for name in _OUTPUT_PATH_NAMES if getattr(paths_cfg, name, None) is None]
     if missing_paths:
         raise ValueError(f"Web output configuration is missing required paths: {', '.join(missing_paths)}")
-    for name in required_paths:
-        Path(getattr(paths_cfg, name)).mkdir(parents=True, exist_ok=True)
+    paths = {name: Path(getattr(paths_cfg, name)) for name in _OUTPUT_PATH_NAMES}
+    for path in paths.values():
+        path.mkdir(parents=True, exist_ok=True)
+    return paths
 
+
+def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> tuple[ArtifactSource, ...]:
+    if not isinstance(run_result, RunResult) or cfg is None:
+        return ()
+    from backtest.reporting.artifact_outputs import write_run_result_outputs
+
+    paths = _library_output_paths(cfg)
     backtest_cfg = getattr(cfg, "backtest", None)
     output_cfg = SimpleNamespace(
         backtest=SimpleNamespace(
@@ -191,16 +252,46 @@ def _persist_library_outputs(run_result: RunResult, cfg: Any | None) -> None:
             topn_candidate_factor=float(getattr(getattr(cfg, "run", None), "topn_candidate_factor", 1.0) or 1.0)
         ),
         portfolio=SimpleNamespace(engine=str(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"))),
-        paths=SimpleNamespace(
-            signal_data=Path(paths_cfg.signal_data),
-            stock_data=Path(paths_cfg.stock_data),
-            trade_data=Path(paths_cfg.trade_data),
-            return_date=Path(paths_cfg.return_date),
-            return_date_with_returns=Path(paths_cfg.return_date_with_returns),
-            net_value_unique_date=Path(paths_cfg.net_value_unique_date),
-        ),
+        paths=SimpleNamespace(**paths),
     )
-    write_run_result_outputs(cfg=output_cfg, result=run_result)
+    return write_run_result_outputs(cfg=output_cfg, result=run_result)
+
+
+@contextmanager
+def _stage_library_outputs(run_result: RunResult, cfg: Any | None) -> Iterator[tuple[tuple[Path, Path], ...]]:
+    if cfg is None:
+        yield ()
+        return
+    destinations = _library_output_paths(cfg)
+    output_root = destinations["signal_data"].parent
+    with ExitStack() as stack:
+        stage_root = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix=".web-outputs-", dir=output_root)))
+        staging_cfg = SimpleNamespace(
+            paths=SimpleNamespace(**{name: stage_root / name for name in destinations}),
+            backtest=getattr(cfg, "backtest", None),
+            run=getattr(cfg, "run", None),
+            portfolio=getattr(cfg, "portfolio", None),
+        )
+        same_volume_staging: dict[Path, Path] = {}
+        replacements: dict[Path, Path] = {}
+        for artifact in _persist_library_outputs(run_result, staging_cfg):
+            relative = artifact.path.relative_to(stage_root)
+            if len(relative.parts) == 1:
+                destination = output_root / relative
+            else:
+                destination = destinations[relative.parts[0]].joinpath(*relative.parts[1:])
+            parent = destination.parent
+            parent.mkdir(parents=True, exist_ok=True)
+            prepared_dir = same_volume_staging.get(parent)
+            if prepared_dir is None:
+                prepared_dir = Path(
+                    stack.enter_context(tempfile.TemporaryDirectory(prefix=".web-outputs-ready-", dir=parent))
+                )
+                same_volume_staging[parent] = prepared_dir
+            staged = prepared_dir / f"{uuid4().hex}-{destination.name}"
+            shutil.move(artifact.path, staged)
+            replacements[destination] = staged
+        yield tuple((staged, destination) for destination, staged in replacements.items())
 
 
 def _enrich_meta_with_run_result(meta: dict[str, Any], run_result: RunResult, *, status: str) -> dict[str, Any]:
@@ -279,8 +370,8 @@ def _write_failure_cache(
     with tempfile.TemporaryDirectory(prefix=".web-cache-", dir=str(strategy_dir)) as temp_dir:
         materialized = Path(temp_dir)
         _write_json_atomic(materialized / "meta.json", failure_meta, default=str)
-        publish_web_cache_generation(strategy_dir, _cache_generation_id(failure_meta), materialized, activate=True)
-        invalidate_library_catalog_cache()
+        with prepare_web_cache_generation(strategy_dir, _cache_generation_id(failure_meta), materialized) as prepared:
+            _activate_prepared_cache(prepared, failure=True)
 
 
 def _normalize_library_cache_meta(

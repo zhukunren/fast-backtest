@@ -1,18 +1,15 @@
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
-from dataclasses import replace
 
 import pytest
 
+from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
+from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
+from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
 from web import codex_service as service
 from web.codex_identity import CodexPrincipal
 from web.codex_tools import StrategyTools
-from web.tests import test_codex_service as common
-
-candidate = common.candidate
-request_data = common.request_data
-summary = common.summary
 
 TASK = "codex-" + "b" * 32
 
@@ -20,8 +17,8 @@ TASK = "codex-" + "b" * 32
 @pytest.fixture
 def tools(monkeypatch, tmp_path, request_data, candidate):
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
-    monkeypatch.setattr(service, "_paths", lambda task: (tmp_path / "strategy.py", tmp_path / "run"))
-    lease = service._state(TASK).start_task(total=3, task_id=TASK)
+    monkeypatch.setattr(service.runs, "paths", lambda task: (tmp_path / "strategy.py", tmp_path / "run"))
+    lease = service.runs.run_state(TASK).start_task(total=3, task_id=TASK)
     lease.update_metadata(
         request=request_data, owner_id="alice", execution_backend="isolated_preview", cancellation_requested=False
     )
@@ -32,8 +29,9 @@ def tools(monkeypatch, tmp_path, request_data, candidate):
         service.WebWorkerSettings.from_environment(),
         StrategyExecutionPlan(request_execution(request_data), isolated=True),
     )
-    runtime = replace(service.runtime_port(), worker_settings=settings)
-    tools = StrategyTools(task_id=TASK, principal=CodexPrincipal("alice"), lease=lease, runtime=runtime)
+    tools = StrategyTools(
+        task_id=TASK, principal=CodexPrincipal("alice"), lease=lease, backtest=service._backtest, settings=settings
+    )
     revision = tools.call("read_candidate", {})["revision"]
     tools.call("patch_candidate", {**candidate, "expected_revision": revision})
     yield tools
@@ -67,7 +65,7 @@ def blocking_backtest(monkeypatch, result, tools):
             lease.checkpoint()
         return result
 
-    tools.jobs.runtime = replace(tools.jobs.runtime, backtest=execute)
+    tools.jobs.backtest = execute
     return entered, release, calls
 
 
@@ -79,7 +77,7 @@ def test_async_duplicate_submission_reserves_and_executes_once(tools, monkeypatc
     assert entered.wait(1) and responses[0]["job_id"] == responses[1]["job_id"]
     assert all(result["status"] == "running" for result in responses)
     assert service.get_run(TASK)["backtest_used"] == 1 and len(calls) == 1
-    assert calls[0][0] != service._paths(TASK)[0]
+    assert calls[0][0] != service.runs.paths(TASK)[0]
     with pytest.raises(service.CodexRequestError, match="locked"):
         tools.call("patch_candidate", {**candidate, "expected_revision": args["expected_revision"]})
     with pytest.raises(service.CodexRequestError, match="conflict"):
@@ -93,7 +91,13 @@ def test_async_duplicate_submission_reserves_and_executes_once(tools, monkeypatc
 @pytest.mark.parametrize("same_key", (True, False))
 def test_independent_controllers_cannot_double_reserve_or_execute(tools, monkeypatch, summary, same_key):
     entered, release, calls = blocking_backtest(monkeypatch, summary, tools)
-    other = StrategyTools(task_id=TASK, principal=tools.principal, lease=tools.lease, runtime=tools.jobs.runtime)
+    other = StrategyTools(
+        task_id=TASK,
+        principal=tools.principal,
+        lease=tools.lease,
+        backtest=tools.jobs.backtest,
+        settings=tools.jobs.settings,
+    )
     barrier = threading.Barrier(2)
     args = arguments(tools)
 
@@ -143,16 +147,14 @@ def test_changed_source_cannot_publish_even_if_snapshot_backtest_passes(tools, m
     entered, release, _calls = blocking_backtest(monkeypatch, summary, tools)
     job = tools.call("run_backtest", arguments(tools))
     assert entered.wait(1)
-    service._paths(TASK)[0].write_text("externally changed", encoding="utf-8")
+    service.runs.paths(TASK)[0].write_text("externally changed", encoding="utf-8")
     release.set()
     assert wait_job(tools, job["job_id"])["status"] == "failed"
     assert not service.get_run(TASK).get("tool_qualified")
 
 
 def test_invalid_financial_result_consumes_budget_and_remains_unqualified(tools, monkeypatch, summary):
-    tools.jobs.runtime = replace(
-        tools.jobs.runtime, backtest=lambda *args: {**summary, "contract_check": {"ok": False}}
-    )
+    tools.jobs.backtest = lambda *args: {**summary, "contract_check": {"ok": False}}
     for attempt in range(3):
         job = tools.call("run_backtest", arguments(tools, str(attempt)))
         result = wait_job(tools, job["job_id"])["result"]
@@ -167,7 +169,7 @@ def test_foreign_job_and_reconnected_unknown_job_are_not_executed(tools, monkeyp
     job = tools.call("run_backtest", arguments(tools))
     assert entered.wait(1)
     replacement = StrategyTools(
-        task_id=TASK, principal=tools.principal, lease=tools.lease, runtime=service.runtime_port()
+        task_id=TASK, principal=tools.principal, lease=tools.lease, backtest=service._backtest, settings=None
     )
     assert replacement.jobs.get(job["job_id"])["status"] == "outcome_unconfirmed"
     assert replacement.call("run_backtest", arguments(tools))["status"] == "outcome_unconfirmed"
@@ -175,7 +177,7 @@ def test_foreign_job_and_reconnected_unknown_job_are_not_executed(tools, monkeyp
     with pytest.raises(service.CodexRequestError):
         tools.call("get_job", {"job_id": "foreign"})
     foreign = StrategyTools(
-        task_id=TASK, principal=CodexPrincipal("bob"), lease=tools.lease, runtime=service.runtime_port()
+        task_id=TASK, principal=CodexPrincipal("bob"), lease=tools.lease, backtest=service._backtest, settings=None
     )
     with pytest.raises(service.CodexRequestError):
         foreign.call("get_job", {"job_id": job["job_id"]})

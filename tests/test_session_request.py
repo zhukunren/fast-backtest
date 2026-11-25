@@ -167,10 +167,17 @@ def test_explicit_request_is_not_reparsed_by_the_session(tmp_path, monkeypatch):
         host.close()
 
 
-@pytest.mark.parametrize("session_bound", [False, True])
-def test_host_and_execution_receive_the_same_prepared_descriptor(tmp_path, monkeypatch, session_bound):
+def test_host_passes_descriptor_through_to_execution_without_resolving_its_plan(tmp_path, monkeypatch):
     cfg = _config(tmp_path)
-    descriptor = _descriptor(session_bound=session_bound)
+
+    class Descriptor:
+        strategy = object()
+
+        @property
+        def plan(self):
+            pytest.fail("the host tried to resolve the execution-owned plan")
+
+    descriptor = Descriptor()
     runtime = RuntimeRequest.for_session(
         cfg, run_id="prepared-run", output_policy=ArtifactPolicy.NONE, descriptor=descriptor
     )
@@ -179,17 +186,16 @@ def test_host_and_execution_receive_the_same_prepared_descriptor(tmp_path, monke
 
     def execute(request, *, resources, **kwargs):
         observed.append((request, resources))
-        return resources.compiled_plan
+        return request.descriptor
 
     monkeypatch.setattr(service, "_run_backtest_session_impl", execute)
     try:
         actual = service.run_backtest_session(SessionRequest(runtime), runtime_host=host, print_summary=False)
-        assert actual is descriptor.plan
+        assert actual is descriptor
         request, resources = observed[0]
         assert resources.request is request.runtime
         assert resources.request.descriptor is request.descriptor is descriptor
         assert request.runtime.run_id == runtime.run_id
-        assert host.plan_cache.stats()["entries"] == (0 if session_bound else 1)
         assert host.budget.stats()["used_memory_bytes"] == 0
     finally:
         host.close()

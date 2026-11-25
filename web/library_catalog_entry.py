@@ -2,17 +2,20 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
 from web import library_cache, library_cache_identity
 from web.library_analysis import _coerce_finite_float as parse_metric
 from web.library_analysis import derive_comparable_metrics, normalize_drawdown_metric
+from web.library_cache_identity import CacheEnvironmentSignature
 from web.library_metadata import (
     _STATUS_LABELS,
     _WEB_BACKTEST_END,
     _WEB_BACKTEST_START,
     LIBRARY_ROOT,
+    StrategyConfigSnapshot,
     _build_strategy_profile,
     _family_info,
     _is_local_strategy_module,
@@ -21,31 +24,38 @@ from web.library_metadata import (
     _normalize_yyyymmdd_text,
     _parse_bool_text,
     _parse_int_text,
-    _parse_strategy_config,
-    _parse_strategy_notes,
     _pretty_name,
+    _read_strategy_config_snapshot,
     _relative_source_path,
     _resolve_library_strategy_file,
     _split_csv_text,
 )
 
 
-def build_library_entry(directory: Path) -> dict[str, Any]:
+def build_library_entry(
+    directory: Path,
+    *,
+    configuration: StrategyConfigSnapshot | None = None,
+    environment: CacheEnvironmentSignature | None = None,
+) -> dict[str, Any]:
     """Project one strategy directory into the catalog/detail entry shape."""
-    cfg_path = directory / "config.ini"
-    cfg = _parse_strategy_config(cfg_path)
-    notes = _parse_strategy_notes(cfg_path)
+    configuration = configuration or _read_strategy_config_snapshot(directory / "config.ini")
+    cfg = configuration.values
+    notes = configuration.notes
     module = cfg.get("strategy.module", "").strip()
     family, family_label = _family_info(module)
 
     source_path = _resolve_library_strategy_file(directory, module)
     source_snapshot = _local_source_file_name(directory, source_path) if _is_local_strategy_module(module) else None
     snapshot, generation_diag = library_cache._resolve_library_cache_context(directory.name)
-    cache_diag = library_cache._diagnose_library_cache(
-        directory.name, snapshot=snapshot, generation_diag=generation_diag
-    )
     raw_cached_meta = (
         library_cache._read_cached_meta_raw(directory.name, snapshot=snapshot) if snapshot is not None else None
+    )
+    cache_diag = library_cache._diagnose_library_cache(
+        directory.name,
+        snapshot=snapshot,
+        generation_diag=generation_diag,
+        inputs=library_cache.LibraryCacheInputs(configuration.error, raw_cached_meta),
     )
     cached_meta = raw_cached_meta if cache_diag.get("cache_status") in {"valid", "failed"} else None
     # A published generation is the historical result shown by the Web
@@ -119,6 +129,7 @@ def build_library_entry(directory: Path) -> dict[str, Any]:
         source_path=source_path,
         cached_meta=raw_cached_meta,
         cache_status=cache_diag.get("cache_status"),
+        environment=environment,
     )
 
     evaluation_identity = (
@@ -274,11 +285,14 @@ def sort_library_entries(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return entries
 
 
-def scan_library_entries(library_root: Path = LIBRARY_ROOT) -> list[dict[str, Any]]:
+def scan_library_entries(
+    library_root: Path = LIBRARY_ROOT, *, configurations: Mapping[Path, StrategyConfigSnapshot] | None = None
+) -> list[dict[str, Any]]:
     if not library_root.is_dir():
         return []
 
     entries: list[dict[str, Any]] = []
+    environment = None
     for directory in sorted(library_root.iterdir(), key=lambda path: path.name.casefold()):
         try:
             if not directory.is_dir() or directory.name.startswith(("_", ".")):
@@ -286,7 +300,10 @@ def scan_library_entries(library_root: Path = LIBRARY_ROOT) -> list[dict[str, An
             cfg_path = directory / "config.ini"
             if not cfg_path.is_file():
                 continue
-            entries.append(build_library_entry(directory))
+            if environment is None:
+                environment = library_cache_identity._read_cache_environment_signature()
+            configuration = configurations.get(cfg_path) if configurations is not None else None
+            entries.append(build_library_entry(directory, configuration=configuration, environment=environment))
         except OSError:
             # A single unreadable strategy directory must not block the catalog.
             continue

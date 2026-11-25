@@ -9,7 +9,7 @@ from typing import Any
 from backtest.result import RunResult
 from config import get_config
 from web import library_cache_publication, library_evaluation_identity
-from web.cache_generation import clear_web_cache_generations
+from web.cache_generation import WebCachePointerIdentity, clear_web_cache_generations, read_web_cache_pointer_identity
 from web.execution import execute_web_backtest
 from web.exporter import use_web_payload_projection
 from web.library_cache_identity import _build_cache_config_signature
@@ -27,14 +27,6 @@ from web.library_metadata import (
 from web.log_service import log_event
 from web.run_config import build_library_run_overrides
 from web.task_coordinator import TaskOwnershipError
-from web.task_lease import current_task_lease
-
-
-def _publish_with_task_lease(action, *, failure: bool = False):
-    """Publish only while the batch worker still owns its SQLite lease."""
-
-    lease = current_task_lease()
-    return action() if lease is None else lease.publish(action, failure=failure)
 
 
 def _build_library_cache_meta(
@@ -73,7 +65,14 @@ def _build_library_cache_meta(
 
 
 def _failure_publication_error(
-    name: str, module: str, strategy_dir: Path, message: str, error: Exception, *, context: str = ""
+    name: str,
+    module: str,
+    strategy_dir: Path,
+    message: str,
+    error: Exception,
+    *,
+    previous_current: WebCachePointerIdentity | None,
+    context: str = "",
 ) -> str:
     log_event(
         "ERROR",
@@ -85,12 +84,15 @@ def _failure_publication_error(
         exception_type=type(error).__name__,
     )
     try:
-        clear_web_cache_generations(strategy_dir)
+        if previous_current is not None:
+            library_cache_publication._hide_cache_if_unchanged(strategy_dir, previous_current)
+    except TaskOwnershipError:
+        raise
     except Exception as clear_exc:
         log_event(
             "ERROR",
             "backtest_strategy",
-            f"Failed to clear stale Web cache after {context}failure publication error",
+            f"Failed to hide stale Web cache after {context}failure publication error",
             name=name,
             module=module,
             error=str(clear_exc),
@@ -117,6 +119,7 @@ def _publish_failure_state(
         or {"start_time": strat_cfg.get("backtest.start_time", ""), "end_time": strat_cfg.get("backtest.end_time", "")}
     )
     message = str(error or "回测失败")
+    previous_current = read_web_cache_pointer_identity(strategy_dir)
     try:
         failure_meta = _build_library_cache_meta(
             name,
@@ -127,16 +130,15 @@ def _publish_failure_state(
             strategy_dir=strategy_dir,
             source_path=source_path,
         )
-        _publish_with_task_lease(
-            lambda: library_cache_publication._write_failure_cache(
-                name, module=module, status="failed", error=message, meta=failure_meta
-            ),
-            failure=True,
+        library_cache_publication._write_failure_cache(
+            name, module=module, status="failed", error=message, meta=failure_meta
         )
     except TaskOwnershipError:
         raise
     except Exception as cache_exc:
-        message = _failure_publication_error(name, module, strategy_dir, message, cache_exc, context="batch ")
+        message = _failure_publication_error(
+            name, module, strategy_dir, message, cache_exc, previous_current=previous_current, context="batch "
+        )
     return message
 
 
@@ -232,17 +234,17 @@ def _run_single(
 
     def _record_failure(*, status: str, error: str | None, initial_meta: dict[str, Any] | None = None) -> str:
         message = str(error or "回测失败")
+        previous_current = read_web_cache_pointer_identity(strategy_dir)
         try:
-            _publish_with_task_lease(
-                lambda: library_cache_publication._write_failure_cache(
-                    name, module=module, status=status, error=message, meta=_failure_meta_base(initial_meta)
-                ),
-                failure=True,
+            library_cache_publication._write_failure_cache(
+                name, module=module, status=status, error=message, meta=_failure_meta_base(initial_meta)
             )
         except TaskOwnershipError:
             raise
         except Exception as cache_exc:
-            message = _failure_publication_error(name, module, strategy_dir, message, cache_exc)
+            message = _failure_publication_error(
+                name, module, strategy_dir, message, cache_exc, previous_current=previous_current
+            )
         return message
 
     result: dict[str, Any] = {"name": name, "module": module, "status": "failed", "duration_sec": 0.0, "error": None}
@@ -336,11 +338,8 @@ def _run_single(
             outcome_context = getattr(getattr(execution, "outcome", None), "ctx", None)
             output_cfg = getattr(outcome_context, "cfg", None)
             with use_web_payload_projection(getattr(execution, "payload_projection", None), release_after=True):
-                _publish_with_task_lease(
-                    lambda: (
-                        library_cache_publication._persist_library_outputs(execution.run_result, output_cfg),
-                        library_cache_publication._publish_cache(execution.run_result, meta, strategy_dir),
-                    )
+                library_cache_publication._publish_cache(
+                    execution.run_result, meta, strategy_dir, output_cfg=output_cfg
                 )
     except TaskOwnershipError:
         raise

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from contextlib import closing
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -305,6 +305,44 @@ def test_native_thread_resumes_after_real_gateway_feedback_and_across_questions(
     assert store.get(cid, "customer", "alpha")["messages"][-1]["status"] == "complete"
 
 
+def test_diagnostic_budget_exhaustion_records_rejections_and_finishes_the_turn(setup, monkeypatch):
+    monkeypatch.setattr(service, "MAX_BACKTESTS", 1)
+    cid = create(setup)["id"]
+    service.send(cid, "customer", "alpha", {"text": "核对成交", "request_id": "diagnostic-budget"})
+    execute, args = setup.calls.pop()
+    first, second = "a" * 32, "b" * 32
+    requests = iter((first, second))
+    closed, executed = [], []
+
+    class Bridge:
+        def call(self, op, **kwargs):
+            self.request_id = next(requests)
+            (Path(kwargs["root"]) / "analysis/requests" / (self.request_id + ".json")).write_text(
+                "{}", encoding="utf-8"
+            )
+            return {"response": "已提交"}
+
+        def close(self):
+            closed.append(self.request_id)
+
+    def diagnostic(root, run_id, dates, lease, checkpoint):
+        assert closed[-1] == run_id
+        checkpoint()
+        executed.append(run_id)
+        return {"status": "completed", "kind": "diagnostic_backtest"}
+
+    execute(*args, bridge_factory=Bridge, backtest=diagnostic)
+    payload = store.get(cid, "customer", "alpha")
+    reply = payload["messages"][-1]
+    assert closed == [first, second] and executed == [first]
+    assert payload["processed_requests"] == [first, second]
+    assert [item["status"] for item in reply["artifacts"]] == ["completed", "rejected"]
+    assert "已达上限" in reply["artifacts"][1]["error"]
+    assert (reply["status"], reply["error"]) == ("error", "诊断请求过多，请新建问题并缩小分析范围")
+    assert not payload.get("active_job")
+    assert not store.state(args[0].task_id).snapshot()["running"]
+
+
 @pytest.mark.parametrize("cancel_at_commit", [False, True])
 def test_cancel_checks_lease_and_rejects_late_reply(setup, monkeypatch, cancel_at_commit):
     cid = create(setup)["id"]
@@ -337,6 +375,27 @@ def test_cancel_checks_lease_and_rejects_late_reply(setup, monkeypatch, cancel_a
     lease = args[0]
     with pytest.raises(TaskOwnershipError):
         store.mutate(cid, "customer", "alpha", lambda value: value.update(title="stale"), lease=lease)
+
+
+def test_expired_analysis_lease_cannot_commit_reply_before_reconciliation(setup, monkeypatch):
+    cid = create(setup)["id"]
+    service.send(cid, "customer", "alpha", {"text": "分析", "request_id": "question-expiry"})
+    _, args = setup.calls.pop()
+    lease = args[0]
+    lease.stop_heartbeat()
+    expiry = time.time() + store.state(lease.task_id).task_store.lease_timeout_sec + 1
+    monkeypatch.setattr("web.task_store.time", SimpleNamespace(time=lambda: expiry, sleep=time.sleep))
+
+    with pytest.raises(TaskOwnershipError, match="ownership lost"):
+        store.update_reply(cid, "customer", "alpha", lease=lease, status="complete", text="晚到回答")
+
+    with store.connection() as conn:
+        pending = store.read(conn, cid, "customer", "alpha")
+    assert pending["active_job"] == lease.task_id
+    assert pending["messages"][-1]["status"] == "streaming"
+    recovered = store.get(cid, "customer", "alpha")
+    assert "active_job" not in recovered
+    assert recovered["messages"][-1]["status"] == "error"
 
 
 def test_close_failure_finishes_the_reply_and_releases_the_lease(setup):
@@ -415,7 +474,7 @@ def test_replaced_active_turn_refuses_late_activity(setup, monkeypatch, stage):
 
     target(*args, bridge_factory=Bridge, backtest=backtest)
 
-    with closing(store.connection()) as conn:
+    with store.connection() as conn:
         result = store.read(conn, cid, "customer", "alpha")
     assert result["active_job"] == new_job
     assert result["thread_id"] == "replacement-thread" and "runtime_version" not in result
@@ -596,13 +655,10 @@ def test_diagnostic_summaries_and_result_files_are_downloadable_only_by_the_owne
 
     monkeypatch.setattr("web.strategy_assistant_backtest._wait_for_memory", lambda *a, **k: None)
     summary = run_diagnostic(root, identity, {}, None, lambda: None, worker_factory=Worker)
-    conn = store.connection()
-    try:
+    with store.connection() as conn:
         owner = conn.execute("SELECT owner FROM strategy_assistant_conversations WHERE id=?", (cid,)).fetchone()[
             "owner"
         ]
-    finally:
-        conn.close()
 
     def save_recorded_diagnostic(value):
         value["processed_requests"].append(identity)

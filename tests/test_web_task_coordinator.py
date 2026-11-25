@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import subprocess
 import sys
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -249,6 +251,53 @@ def test_shared_progress_is_visible_from_another_python_process(tmp_path: Path) 
     assert payload["running"] is True
     assert payload["task_id"] == "cross-process-task"
     assert payload["current"] == "strategy_library.generated.demo"
+
+
+def test_existing_database_repairs_only_lease_expiry_and_preserves_heartbeat(tmp_path):
+    path = tmp_path / "old-tasks.sqlite3"
+    expired = {
+        "running": False,
+        "failed": True,
+        "cancelled": False,
+        "error": "task owner lease expired",
+        "finished_at": 45.0,
+        "isolation_cleanup_pending": True,
+    }
+    records = {
+        "queued": dict(expired, status="queued"),
+        "no_status": expired,
+        "active": dict(expired, running=True, status="running"),
+        "cancelled": dict(expired, cancelled=True, status="cancelled"),
+        "other_error": dict(expired, status="custom", error="worker error"),
+    }
+    with closing(sqlite3.connect(path)) as conn, conn:
+        conn.execute(
+            "CREATE TABLE web_task_state (state_key TEXT PRIMARY KEY, exclusive_group TEXT, current_key TEXT, "
+            "owner_token TEXT, task_id TEXT, payload_json TEXT, updated_at REAL)"
+        )
+        conn.executemany(
+            "INSERT INTO web_task_state VALUES (?, 'test', 'current', 'old-owner', ?, ?, 45)",
+            [(name, name, json.dumps(payload)) for name, payload in records.items()] + [("invalid", "invalid", "{")],
+        )
+
+    def reopen():
+        with SQLiteTaskStore(path, lease_timeout_sec=30).connection() as conn:
+            return conn.execute(
+                "SELECT state_key, payload_json, updated_at, owner_token FROM web_task_state ORDER BY state_key"
+            ).fetchall()
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        snapshots = list(workers.map(lambda _: reopen(), range(2)))
+    assert snapshots[0] == snapshots[1] == reopen()
+    for name, raw, updated_at, owner_token in snapshots[0]:
+        assert (updated_at, owner_token) == (45.0, "old-owner")
+        if name == "invalid":
+            assert raw == "{"
+            continue
+        expected = dict(records[name])
+        if name in {"queued", "no_status"}:
+            expected["status"] = "failed"
+        assert json.loads(raw) == expected
 
 
 def test_expired_owner_lease_is_recovered_without_stale_writes(tmp_path: Path, lease_clock) -> None:

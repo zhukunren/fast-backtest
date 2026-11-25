@@ -1,5 +1,5 @@
 import { computed, reactive } from 'vue'
-import { fetchBacktestStatus, storeTrackedStrategyRunId } from '../api/backtest'
+import { fetchBacktestStatus } from '../api/backtest'
 import { HttpError } from '../api/http'
 import type { BacktestProgress } from '../types/library'
 import { cacheExportTaskStatus, type CacheExportTask } from '../utils/cacheExportTask'
@@ -84,7 +84,6 @@ export function trackCacheExportTask(runId: string, strategyName: string, progre
   delete tasks[runId]
   tasks[runId] = task
   enabled = true
-  storeTrackedStrategyRunId(taskId)
   persistTasks()
   syncCacheExportTask(task)
   schedule()

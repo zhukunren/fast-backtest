@@ -294,6 +294,7 @@ python -m web
 手机端详情的次要净值操作收在“图表工具”中；策略对比用颜色和线型区分曲线，因子 IC 图提供日期与数值刻度，窄屏因子对比按条目显示指标名称。
 选中后的研究聚焦支持按当前筛选与排序左右切换策略，有可用结果时可在大图逐日查看；净值图支持直接拖动框选、显示区间统计、右键／Esc 清除及放大选区，
 并提供日期精确选择、悬停预览、单击固定日期和独立基准／超额开关。
+全周期从回测首日选起时，区间收益和最大回撤计入首日相对初始净值的变化。后续区间从选中首日净值起算。
 净值工具栏可一键选择历史极端行情区间；绩效页“回测历史”支持两次已保存结果的曲线、指标与配置差异比较。
 点击账本或持仓表的股票代码，可在右侧抽屉查看日 K、成交量及该次回测的逐笔 B/S 成交标记。
 原表格首页、侧栏详情及旧工作台卡片样式已退役。功能区采用开放式指标、图表与表格版式，
@@ -366,6 +367,8 @@ Nginx 静态资源缺失时应回源 Flask，部署片段与发布回归见
 python tools\verify_changed.py           # 输出最小验证计划
 python tools\verify_changed.py --execute # 执行自动化 gates
 ```
+
+槽位报价、任务租约与行情采集的源码改动会自动选中对应专项测试。可用 `--paths` 查看单个文件的回归范围。
 
 本次常驻增量运行时重构按
 [`Luna 可执行方案`](docs/architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md) 的 L00–L21 推进：
@@ -544,6 +547,7 @@ python tools\run_static_allocation_backtest.py `
 ```ini
 [portfolio]
 engine = fixed_rebalance
+allow_partial_fill = 1
 
 [fixed_rebalance]
 target_weights = {"159919.SZ":0.30,"511010.SH":0.15,"511260.SH":0.40,"518880.SH":0.075,"510170.SH":0.075}
@@ -551,7 +555,7 @@ symbol_type = etf
 rebalance_frequency = month_start
 ```
 
-然后运行 `python main.py`
+然后运行 `python main.py`。固定调仓沿用组合的部分成交开关。资金不足以支付已定量买单及其费用时，设为 `1` 允许按可用资金缩量，设为 `0` 则拒绝该订单。
 
 ## 动态目标仓位回测
 

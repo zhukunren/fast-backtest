@@ -1,5 +1,6 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { startWorkspaceTracking, stopWorkspaceTracking, workspaceTasks } from '../../stores/workspaceTasks'
 
 import type {
   DailyHoldingsPayload,
@@ -194,6 +195,7 @@ class TestResizeObserver {
 let originalMatchMediaDescriptor: PropertyDescriptor | undefined
 
 function mountPage() {
+  startWorkspaceTracking()
   return shallowMount(StrategyDetailPage, {
     attachTo: document.body,
     props: { name: 'alpha' },
@@ -248,6 +250,7 @@ async function expandStrategyRules(wrapper: ReturnType<typeof mountPage>) {
 beforeEach(() => {
   vi.clearAllMocks()
   window.sessionStorage.clear()
+  workspaceTasks.value = []
   window.history.replaceState({}, '', '/strategies/alpha')
   window.localStorage.clear()
   document.body.innerHTML = ''
@@ -272,6 +275,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  stopWorkspaceTracking()
   document.body.innerHTML = ''
   if (originalMatchMediaDescriptor) {
     Object.defineProperty(window, 'matchMedia', originalMatchMediaDescriptor)
@@ -592,7 +596,7 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(backtestApi.fetchBacktestStatus).toHaveBeenCalledWith('task-finished')
+    expect(backtestApi.fetchBacktestStatus).toHaveBeenCalledExactlyOnceWith('task-finished', expect.any(AbortSignal))
     expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(2)
     expect(window.sessionStorage.getItem('jshs.strategyRunTaskId')).toBeNull()
     wrapper.unmount()
@@ -999,7 +1003,7 @@ describe('StrategyDetailPage', () => {
     expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(initialDetailCalls + 1)
     expect(wrapper.get('.rerun-command').attributes('disabled')).toBeDefined()
 
-    await vi.advanceTimersByTimeAsync(2000)
+    await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
     expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(initialDetailCalls + 1)
     expect(wrapper.get('.backtest-action-note').text()).toBe('已加载最新回测结果。')

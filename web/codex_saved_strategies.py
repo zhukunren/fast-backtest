@@ -3,29 +3,30 @@
 import hashlib
 import json
 
+from web import codex_run_state as runs
 from web.codex_result_projection import public_error, summary_feedback
-from web.codex_runtime_port import CodexRequestError
+from web.codex_run_state import CodexRequestError
 from web.strategy_artifact_store import save_user_strategy
 
 
-def save_completed_run(task_id, principal, runtime):
-    if runtime.get_run(task_id, principal=principal).get("status") != "qualified":
+def save_completed_run(task_id, principal):
+    if runs.get_run(task_id, principal=principal).get("status") != "qualified":
         return
     try:
-        save_run_artifact(task_id, principal=principal, runtime=runtime)
+        save_run_artifact(task_id, principal=principal)
     except Exception as exc:
-        runtime.state(task_id).update_metadata(save_status="failed", error=public_error(exc))
+        runs.run_state(task_id).update_metadata(save_status="failed", error=public_error(exc))
 
 
-def save_run_artifact(task_id, *, principal, runtime):
-    task = runtime.get_run(task_id, principal=principal)
+def save_run_artifact(task_id, *, principal):
+    task = runs.get_run(task_id, principal=principal)
     if task.get("execution_backend") != "isolated_preview":
         raise CodexRequestError("该历史任务须先经隔离回测，才能保存到个人策略库。", 409)
     if task.get("running") or task.get("status") != "qualified" or task.get("isolation_cleanup_pending"):
         raise CodexRequestError("只有已完成、已清理且真实达标的任务才能保存。", 409)
     if task["request"].get("run_mode", "curve") != "curve":
         raise CodexRequestError("交易评估与单股调试只提供源码和配置，不能保存为组合策略。", 409)
-    _, directory = runtime.paths(task_id)
+    _, directory = runs.paths(task_id)
     with (directory / "candidate.py").open("rb") as handle:
         source = handle.read(200001)
     if len(source) > 200000 or hashlib.sha256(source).hexdigest() != task.get("source_hash"):
@@ -45,13 +46,13 @@ def save_run_artifact(task_id, *, principal, runtime):
         strategy_id=task.get("strategy_id"),
         expected_revision=task.get("strategy_revision"),
     )
-    runtime.state(task_id).update_metadata(
+    runs.run_state(task_id).update_metadata(
         saved_strategy=saved["strategy_id"], saved_revision=saved["revision"], save_status="saved", error=""
     )
     return saved
 
 
-def start_saved_strategy_run(strategy_id, *, principal, runtime):
+def start_saved_strategy_run(strategy_id, *, principal, execute_run):
     import threading
     from uuid import uuid4
 
@@ -64,8 +65,8 @@ def start_saved_strategy_run(strategy_id, *, principal, runtime):
     record = load_strategy_revision(principal, strategy_id)
     request = normalize_request({**record["request"], "iterations": 1})
     task_id = "codex-" + uuid4().hex
-    state = runtime.state(task_id)
-    reconcile_pending_sandboxes(state._store, "codex-run:")
+    state = runs.run_state(task_id)
+    reconcile_pending_sandboxes(state.task_store, runs.PREFIX)
     lease = state.start_task(total=1, task_id=task_id)
     if lease is None:
         raise CodexRequestError("正在回测或维护，请等待当前任务完成。", 409)
@@ -85,10 +86,6 @@ def start_saved_strategy_run(strategy_id, *, principal, runtime):
     )
     candidate = {"source": record["source"], "description": json.dumps(record["description"], ensure_ascii=False)}
     threading.Thread(
-        target=runtime.execute_run,
-        args=(lease, request),
-        kwargs={"replay_candidate": candidate},
-        daemon=True,
-        name=task_id,
+        target=execute_run, args=(lease, request), kwargs={"replay_candidate": candidate}, daemon=True, name=task_id
     ).start()
-    return runtime.get_run(task_id, principal=principal)
+    return runs.get_run(task_id, principal=principal)

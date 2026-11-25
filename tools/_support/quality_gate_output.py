@@ -8,22 +8,12 @@ from collections.abc import Mapping
 from pathlib import Path, PurePosixPath, PureWindowsPath
 from typing import Any
 
+from tools._support.coverage_grouping import METRIC_NAMES
 from tools._support.quality_gate_runtime import GateCommand, host_path_locations
 from tools.test_run_metrics import validate_metrics_payload
 
 _PYTEST_SUMMARY_RE = re.compile(
     r"(?P<count>\d+)\s+(?P<status>passed|failed|skipped|xfailed|xpassed|errors?)\b", flags=re.IGNORECASE
-)
-_COVERAGE_TOTAL_RE = re.compile(r"^TOTAL(?:\s+\d+){2,5}\s+(?P<percent>\d+(?:\.\d+)?)%", flags=re.MULTILINE)
-_GROUPED_COVERAGE_RE = re.compile(
-    r"^\[OK\] grouped coverage:\s+group=(?P<group>[a-z0-9_]+)\s+files=(?P<files>\d+)\s+"
-    r"statement=(?P<statement_covered>\d+)/(?P<statement_total>\d+)\s+"
-    r"\((?P<statement_percent>\d+(?:\.\d+)?)%\)\s+"
-    r"branch=(?P<branch_covered>\d+)/(?P<branch_total>\d+)\s+"
-    r"\((?P<branch_percent>\d+(?:\.\d+)?)%\)\s+"
-    r"combined=(?P<combined_covered>\d+)/(?P<combined_total>\d+)\s+"
-    r"\((?P<combined_percent>\d+(?:\.\d+)?)%\)$",
-    flags=re.MULTILINE,
 )
 _PERF_SMOKE_RE = re.compile(
     r"\bperf_smoke\s+elapsed=(?P<elapsed>\d+(?:\.\d+)?)s\s+"
@@ -204,30 +194,6 @@ def validate_topn_slice_evidence(
     return errors
 
 
-def _grouped_coverage_summary(matches: list[re.Match[str]]) -> dict[str, Any]:
-    grouped: dict[str, Any] = {}
-    for match in matches:
-        grouped[match.group("group")] = {
-            "file_count": int(match.group("files")),
-            "statement": {
-                "covered": int(match.group("statement_covered")),
-                "total": int(match.group("statement_total")),
-                "percent": float(match.group("statement_percent")),
-            },
-            "branch": {
-                "covered": int(match.group("branch_covered")),
-                "total": int(match.group("branch_total")),
-                "percent": float(match.group("branch_percent")),
-            },
-            "combined": {
-                "covered": int(match.group("combined_covered")),
-                "total": int(match.group("combined_total")),
-                "percent": float(match.group("combined_percent")),
-            },
-        }
-    return grouped
-
-
 def summarize_command_output(stdout: str, stderr: str = "") -> dict[str, Any]:
     text = ANSI_ESCAPE_RE.sub("", "\n".join(part for part in (stdout, stderr) if part))
     pytest_counts: dict[str, int] = {}
@@ -236,12 +202,6 @@ def summarize_command_output(stdout: str, stderr: str = "") -> dict[str, Any]:
     summary: dict[str, Any] = {}
     if pytest_counts:
         summary["pytest"] = pytest_counts
-    coverage_matches = list(_COVERAGE_TOTAL_RE.finditer(text))
-    if coverage_matches:
-        summary["coverage_percent"] = float(coverage_matches[-1].group("percent"))
-    grouped_matches = list(_GROUPED_COVERAGE_RE.finditer(text))
-    if grouped_matches:
-        summary["grouped_coverage"] = _grouped_coverage_summary(grouped_matches)
     perf_matches = list(_PERF_SMOKE_RE.finditer(text))
     if perf_matches:
         perf_match = perf_matches[-1]
@@ -273,6 +233,47 @@ def _command_option(command: tuple[str, ...], option: str) -> str:
     if not value:
         raise ValueError(f"command has an empty {option} value")
     return value
+
+
+def _coverage_summary(spec: GateCommand) -> dict[str, Any]:
+    if spec.name == "full_v1_tests":
+        prefix = "--cov-report=json:"
+        path = next((arg.removeprefix(prefix) for arg in spec.command if arg.startswith(prefix)), "")
+        if not path:
+            raise ValueError("pytest coverage JSON path is required")
+        percent = load_json_object(Path(path))["totals"]["percent_covered"]
+        if type(percent) not in (int, float) or not 0 <= percent <= 100:
+            raise ValueError("invalid total coverage percent")
+        return {"coverage_percent": float(percent)}
+
+    payload = load_json_object(Path(_command_option(spec.command, "--json-out")))
+    if payload.get("schema_version") != 1 or payload.get("ok") is not True:
+        raise ValueError("grouped coverage audit JSON must report schema 1 and ok=true")
+    grouped = {}
+    for scope in [{"name": "overall", **payload["overall"]}, *payload["groups"]]:
+        name = scope["name"]
+        if not isinstance(name, str) or re.fullmatch(r"[a-z0-9_]+", name) is None or name in grouped:
+            raise ValueError("invalid or duplicate grouped coverage scope")
+        metrics = {
+            metric: {field: scope["metrics"][metric][field] for field in ("covered", "total", "percent")}
+            for metric in METRIC_NAMES
+        }
+        file_count = scope["file_count"]
+        if type(file_count) is not int or file_count < 0:
+            raise ValueError("invalid grouped coverage file count")
+        for record in metrics.values():
+            covered, total, percent = record["covered"], record["total"], record["percent"]
+            if (
+                type(covered) is not int
+                or type(total) is not int
+                or not 0 <= covered <= total
+                or type(percent) not in (int, float)
+                or not 0 <= percent <= 100
+            ):
+                raise ValueError("invalid grouped coverage counts or percent")
+            record["percent"] = round(float(percent), 2)
+        grouped[name] = {"file_count": file_count, **metrics}
+    return {"grouped_coverage": grouped}
 
 
 def _load_test_run_metrics_summary(spec: GateCommand) -> dict[str, Any]:
@@ -328,6 +329,13 @@ def _load_topn_step_summary(spec: GateCommand) -> dict[str, Any]:
 
 def summarize_gate_step(spec: GateCommand, *, returncode: int, stdout: str, stderr: str) -> tuple[dict[str, Any], str]:
     summary = summarize_command_output(stdout, stderr)
+    if spec.name in {"full_v1_tests", "grouped_coverage_audit"}:
+        try:
+            summary.update(_coverage_summary(spec))
+        except (OSError, UnicodeError, ValueError, KeyError, TypeError) as exc:
+            if returncode == 0:
+                return summary, f"invalid structured coverage evidence: {type(exc).__name__}"
+        return summary, ""
     if returncode != 0:
         return summary, ""
     if spec.name == "topn_slice":

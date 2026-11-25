@@ -22,8 +22,8 @@ def test_saved_source_replays_after_store_reload_without_sdk_or_trusted_install(
     monkeypatch.setenv("WEB_BACKTEST_WORKER_RESERVE_MB", "512")
     monkeypatch.setenv("WEB_BACKTEST_PARENT_RESERVE_MB", "512")
     monkeypatch.setattr(strategy_artifact_store, "cache_root", lambda: tmp_path / "cache")
-    monkeypatch.setattr(codex_service, "cache_root", lambda: tmp_path / "cache")
-    monkeypatch.setattr(codex_service, "temporary_workspace_dir", lambda kind, task: tmp_path / "drafts" / task)
+    monkeypatch.setattr(codex_service.runs, "cache_root", lambda: tmp_path / "cache")
+    monkeypatch.setattr(codex_service.runs, "temporary_workspace_dir", lambda kind, task: tmp_path / "drafts" / task)
     source = (Path(__file__).resolve().parents[1] / "strategy_library/builtin/offline_smoke.py").read_text(
         encoding="utf-8"
     )
@@ -68,7 +68,7 @@ def test_saved_source_replays_after_store_reload_without_sdk_or_trusted_install(
     materialize_offline_smoke_data(sample)
     with offline_smoke_environment(sample):
         result = start_saved_strategy_run(
-            saved["strategy_id"], principal=OPERATOR, runtime=codex_service.runtime_port()
+            saved["strategy_id"], principal=OPERATOR, execute_run=codex_service.execute_run
         )
         deadline = time.monotonic() + 90
         while result.get("running") and time.monotonic() < deadline:

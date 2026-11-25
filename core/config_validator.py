@@ -5,6 +5,7 @@ import re
 from typing import List, Mapping, Tuple
 
 from core.enums import normalize_portfolio_engine
+from core.execution_policy import TARGET_WEIGHT_REQUIREMENTS, TARGET_WEIGHT_RUN_MODES
 
 VALID_FORCE_CLOSE_MODES = ("mark_to_market",)
 VALID_SIGNAL_AVAILABLE_AT = ("after_close", "before_close")
@@ -90,24 +91,15 @@ def _validate_fixed_rebalance_config(cfg, errors: List[str]) -> None:
 
 def _validate_dynamic_target_weight_config(cfg, errors: List[str]) -> None:
     run = cfg.run
-    expected_values = {
-        "signal_available_at": "after_close",
-        "exec_buy_timing": "next_open",
-        "exec_sell_timing": "next_open",
-    }
     run_mode = str(getattr(run, "run_mode", "curve") or "curve").strip().casefold()
-    if run_mode not in {"curve", "assess"}:
+    if run_mode not in TARGET_WEIGHT_RUN_MODES:
         errors.append("target_weight requires run.run_mode=curve/assess.")
-    for name, expected in expected_values.items():
-        actual = str(getattr(run, name, "") or "").strip().casefold()
+    for name, expected in TARGET_WEIGHT_REQUIREMENTS.run_settings().items():
+        value = getattr(run, name, None)
+        actual = _parse_bool(value) if isinstance(expected, bool) else str(value or "").strip().casefold()
         if actual != expected:
-            errors.append(f"target_weight requires run.{name}={expected}.")
-    if _parse_bool(getattr(run, "exec_allow_intraday", False)):
-        errors.append("target_weight requires run.exec_allow_intraday=0.")
-    if not _parse_bool(getattr(run, "exec_shift_t1", False)):
-        errors.append("target_weight requires run.exec_shift_t1=1.")
-    if _parse_bool(getattr(run, "exec_allow_after_hours_fixed_price_sell", False)):
-        errors.append("target_weight requires run.exec_allow_after_hours_fixed_price_sell=0.")
+            display = int(expected) if isinstance(expected, bool) else expected
+            errors.append(f"target_weight requires run.{name}={display}.")
 
 
 def _validate_portfolio_config(
@@ -116,13 +108,13 @@ def _validate_portfolio_config(
     warnings: List[str],
     *,
     engine_catalog: Mapping[str, object],
+    engine_definition=None,
     execution_profile=None,
     execution=None,
 ) -> None:
     try:
         engine = normalize_portfolio_engine(cfg.portfolio.engine)
-        registration = engine_catalog.get(engine)
-        decision_contract = execution if execution is not None else registration
+        decision_contract = execution if execution is not None else engine_definition
         empty_reentry_mode = (
             str(getattr(cfg.portfolio, "empty_reentry_mode", "fill_all") or "").strip().lower() or "fill_all"
         )
@@ -362,19 +354,23 @@ def validate_config(cfg, *, engine_catalog: Mapping[str, object], execution=None
     errors: List[str] = []
     warnings: List[str] = []
     engine = normalize_portfolio_engine(getattr(getattr(cfg, "portfolio", None), "engine", "legacy"))
-    account_model = getattr(engine_catalog.get(engine), "account_model", None)
+    entry = engine_catalog.get(engine)
+    definition = getattr(entry, "definition", entry)
+    account_model = getattr(definition, "account_model", None)
     run_mode = str(getattr(cfg.run, "run_mode", "curve")).strip().casefold()
-    profile = (
-        execution.profile
-        if execution is not None
-        else getattr(engine_catalog.get(engine), "profiles", {}).get(run_mode)
-    )
+    profile = execution.profile if execution is not None else getattr(definition, "profiles", {}).get(run_mode)
     _validate_backtest_dates(cfg, errors)
     _append_runtime_warnings(cfg, errors, warnings)
     _validate_parallel_config(cfg, errors)
     _validate_transaction_cost(cfg, warnings, errors, account_model=account_model)
     _validate_portfolio_config(
-        cfg, errors, warnings, engine_catalog=engine_catalog, execution_profile=profile, execution=execution
+        cfg,
+        errors,
+        warnings,
+        engine_catalog=engine_catalog,
+        engine_definition=definition,
+        execution_profile=profile,
+        execution=execution,
     )
     _validate_trade_constraints(cfg, warnings, errors)
     _validate_execution_policy(cfg, errors)

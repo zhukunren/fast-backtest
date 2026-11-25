@@ -14,11 +14,9 @@ from .contracts import (
     CASH_LEDGER,
     CLOSE_AGGREGATE,
     ENGINE_DEFINITIONS,
-    AccountModel,
     DecisionKind,
     DecisionSource,
     EngineDefinition,
-    ExecutionProfile,
     PortfolioEngine,
     ResolvedExecution,
     resolve_execution,
@@ -36,43 +34,7 @@ class EngineRegistration:
         if not isinstance(self.definition, EngineDefinition):
             raise ValueError("engine registration requires an execution definition")
         if not callable(self.factory):
-            raise ValueError(f"engine {self.engine_id!r} has no callable factory")
-
-    @property
-    def engine_id(self) -> str:
-        return self.definition.engine_id
-
-    @property
-    def api_version(self) -> int:
-        return self.definition.api_version
-
-    @property
-    def decision_kind(self) -> DecisionKind:
-        return self.definition.decision_kind
-
-    @property
-    def decision_source(self) -> DecisionSource:
-        return self.definition.decision_source
-
-    @property
-    def profiles(self) -> Mapping[str, ExecutionProfile]:
-        return self.definition.profiles
-
-    @property
-    def supported_modes(self) -> frozenset[str]:
-        return self.definition.supported_modes
-
-    @property
-    def execution_kinds(self) -> frozenset[str]:
-        return self.definition.execution_kinds
-
-    @property
-    def requires_strategy(self) -> bool:
-        return self.definition.requires_strategy
-
-    @property
-    def account_model(self) -> AccountModel:
-        return self.definition.account_model
+            raise ValueError(f"engine {self.definition.engine_id!r} has no callable factory")
 
 
 def compose_legacy_preset() -> PortfolioEngine:
@@ -116,9 +78,10 @@ def build_engine_registry(registrations: Iterable[EngineRegistration]) -> Mappin
     for registration in registrations:
         if not isinstance(registration, EngineRegistration):
             raise ValueError(f"engine registry contains an invalid registration: {registration!r}")
-        if registration.engine_id in registry:
-            raise ValueError(f"duplicate engine id: {registration.engine_id!r}")
-        registry[registration.engine_id] = registration
+        engine_id = registration.definition.engine_id
+        if engine_id in registry:
+            raise ValueError(f"duplicate engine id: {engine_id!r}")
+        registry[engine_id] = registration
     if not registry:
         raise ValueError("engine registry cannot be empty")
     return MappingProxyType(registry)
@@ -150,11 +113,11 @@ class EngineCatalog:
         if execution is not None:
             self.validate_execution(execution, engine_id=normalized)
         engine = registration.factory()
-        if normalize_portfolio_engine(getattr(engine, "engine_id", None)) != registration.engine_id:
-            raise DataValidationError(f"engine factory identity mismatch for {registration.engine_id!r}")
-        if any(profile.supports_reentry_rebalance for profile in registration.profiles.values()) and not bool(
-            getattr(engine, "supports_reentry_rebalance", False)
-        ):
+        if normalize_portfolio_engine(getattr(engine, "engine_id", None)) != normalized:
+            raise DataValidationError(f"engine factory identity mismatch for {normalized!r}")
+        if any(
+            profile.supports_reentry_rebalance for profile in registration.definition.profiles.values()
+        ) and not bool(getattr(engine, "supports_reentry_rebalance", False)):
             raise DataValidationError("engine factory does not implement declared reentry rebalance support")
         return engine
 
@@ -184,7 +147,8 @@ _REGISTRATIONS = (
     EngineRegistration(ENGINE_DEFINITIONS[EngineId.TARGET_WEIGHT.value], compose_target_weight_preset),
 )
 
-ENGINE_REGISTRY = build_engine_registry(_REGISTRATIONS)
+_DEFAULT_ENGINE_CATALOG = EngineCatalog(_REGISTRATIONS)
+ENGINE_REGISTRY = _DEFAULT_ENGINE_CATALOG.registrations
 ENGINE_IDS = tuple(ENGINE_REGISTRY)
 if ENGINE_IDS != tuple(ENGINE_DEFINITIONS):
     raise ValueError("engine factories must cover every execution definition in declaration order")
@@ -199,7 +163,7 @@ def engine_registration(engine_id: object) -> EngineRegistration:
 
 
 def default_engine_catalog() -> EngineCatalog:
-    return EngineCatalog(ENGINE_REGISTRY.values())
+    return _DEFAULT_ENGINE_CATALOG
 
 
 def compose_engine(

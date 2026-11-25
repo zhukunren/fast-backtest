@@ -8,9 +8,10 @@ import os
 import threading
 from uuid import uuid4
 
+from web import codex_run_state as runs
 from web.codex_contract import qualified, valid_backtest
 from web.codex_result_projection import public_error, summary_feedback
-from web.codex_runtime_port import CodexRequestError
+from web.codex_run_state import CodexRequestError
 from web.task_lease import TaskOwnershipError
 
 
@@ -19,8 +20,9 @@ def _digest(value):
 
 
 class ToolJobs:
-    def __init__(self, lease, principal, checkpoint, runtime):
-        self.runtime = runtime
+    def __init__(self, lease, principal, checkpoint, *, backtest, settings):
+        self.backtest = backtest
+        self.settings = settings
         self.lease, self.principal, self.checkpoint = lease, principal, checkpoint
         self.threads = {}
         self.lock = threading.Lock()
@@ -33,7 +35,7 @@ class ToolJobs:
         self.checkpoint()
 
     def task(self):
-        return self.runtime.get_run(self.lease.task_id, principal=self.principal)
+        return runs.get_run(self.lease.task_id, principal=self.principal)
 
     def _mutate(self, action):
         def owned(payload):
@@ -144,12 +146,10 @@ class ToolJobs:
             self.changed.set()
 
     def _backtest(self, directory, task):
-        settings = self.runtime.worker_settings
+        settings = self.settings
         if settings is None:
             raise ValueError("research jobs require admitted worker settings")
-        result = self.runtime.backtest(
-            directory / "candidate.py", directory, task["request"], self._worker_lease(), settings
-        )
+        result = self.backtest(directory / "candidate.py", directory, task["request"], self._worker_lease(), settings)
         valid = valid_backtest(result, task["request"])
         return {
             **summary_feedback(result, task["request"], valid=valid, qualified=qualified(result, task["request"])),
@@ -172,12 +172,9 @@ class ToolJobs:
 
     def _experiment(self, directory):
         from web.backtest_queue import WebWorkerSettings
-        from web.codex_experiment_process import run_experiment_process
+        from web.codex_worker_process import run_experiment_process
 
         name = "jshs-strategy-" + uuid4().hex
-        self.lease.update_metadata(
-            active_sandbox_name=name, active_sandbox_names=[name], isolation_cleanup_pending=True
-        )
         settings = WebWorkerSettings.from_environment()
         command = {
             "experiment": {
@@ -190,13 +187,7 @@ class ToolJobs:
                 "memory_bytes": settings.memory_bytes,
             },
         }
-        return run_experiment_process(
-            directory,
-            command,
-            settings,
-            checkpoint=self._check,
-            cleanup=lambda: self.runtime.cleanup([name], self.lease),
-        )
+        return run_experiment_process(directory, command, settings, self.lease, checkpoint=self._check)
 
     def _complete(self, job_id, result, source_path):
         def completed(task):

@@ -56,6 +56,7 @@ AUTHORING_TESTS = tuple(
             "web/tests/test_codex_research_runtime.py",
             "web/tests/test_codex_service.py",
             "web/tests/test_codex_project_service.py",
+            "web/tests/test_codex_process_transport.py",
             "web/tests/test_codex_project_session.py",
             "web/tests/test_codex_agent_workspace.py",
             "web/tests/test_codex_sdk_worker.py",

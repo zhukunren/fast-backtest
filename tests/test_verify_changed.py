@@ -130,6 +130,35 @@ def test_build_plan_routes_common_change_surfaces(path: str, expected_gates: set
     assert plan.guidance
 
 
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("web/codex_isolation_lifecycle.py", "tests/test_strategy_execution_trust.py"),
+        ("web/task_store.py", "tests/test_web_task_coordinator.py"),
+        ("web/strategy_assistant_service.py", "web/tests/test_strategy_assistant.py"),
+        ("backtest/slot_broker_risk_primitives.py", "tests/test_slot_broker_shadow_ledger_primitives.py"),
+        ("tools/update_panel_online.py", "tests/test_update_panel_online.py"),
+        ("tools/_support/panel_online_io.py", "tests/test_server_panel_online.py"),
+    ],
+)
+def test_production_only_change_runs_its_named_regressions(source, expected):
+    plan = build_plan([source])
+    assert "changed_tests" in plan.local_gates
+    assert expected in plan_payload(plan)["test_files"]
+    argv, _ = _runnable_gate("changed_tests", plan.paths_for_gate("changed_tests"))
+    assert expected in argv and source not in argv
+
+
+def test_absent_routed_regression_fails_closed(monkeypatch):
+    from tools import verify_changed
+
+    missing = "tests/test_slot_broker_shadow_ledger_primitives.py"
+    exists = verify_changed._is_file_or_unreadable
+    monkeypatch.setattr(verify_changed, "_is_file_or_unreadable", lambda path: path != missing and exists(path))
+    with pytest.raises(ValueError, match=missing):
+        build_plan(["backtest/slot_broker_risk_primitives.py"])
+
+
 def test_unknown_paths_fail_closed_to_local_full_gate() -> None:
     plan = build_plan(["new_product_surface.bin"])
 

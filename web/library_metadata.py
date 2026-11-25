@@ -10,6 +10,7 @@ from __future__ import annotations
 import configparser
 import re
 import sys
+from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -80,40 +81,55 @@ class BacktestWindowError(ValueError):
     status_code = 400
 
 
-def _parse_strategy_config(cfg_path: Path) -> dict[str, str]:
-    """Parse a strategy-local config into flattened ``section.key`` values."""
+@dataclass(frozen=True, slots=True)
+class StrategyConfigSnapshot:
+    values: dict[str, str]
+    notes: dict[str, str]
+    error: str = ""
+
+
+def _read_strategy_config_snapshot(cfg_path: Path) -> StrategyConfigSnapshot:
+    """Read settings, display notes, and validation from one file snapshot."""
+    empty_notes = {"display_title": ""}
+    try:
+        text = cfg_path.read_text(encoding="utf-8")
+    except OSError:
+        return StrategyConfigSnapshot({}, empty_notes)
+    except UnicodeError as exc:
+        return StrategyConfigSnapshot({}, empty_notes, str(exc).splitlines()[0])
+    notes = _strategy_notes(text)
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     try:
-        parser.read(str(cfg_path), encoding="utf-8")
-    except (configparser.Error, OSError, UnicodeError):
-        return {}
+        parser.read_string(text, source=str(cfg_path))
+    except configparser.Error as exc:
+        return StrategyConfigSnapshot({}, notes, str(exc).splitlines()[0] if str(exc).strip() else type(exc).__name__)
     flat: dict[str, str] = {}
     for section in parser.sections():
         for key, value in parser.items(section):
             flat[f"{section}.{key}"] = value
-    return flat
+    return StrategyConfigSnapshot(flat, notes)
+
+
+def _parse_strategy_config(cfg_path: Path) -> dict[str, str]:
+    """Parse a strategy-local config into flattened ``section.key`` values."""
+    return _read_strategy_config_snapshot(cfg_path).values
 
 
 def _strategy_config_parse_error(cfg_path: Path) -> str:
-    if not cfg_path.is_file():
-        return ""
-    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
-    try:
-        parser.read(str(cfg_path), encoding="utf-8")
-    except (configparser.Error, OSError, UnicodeError) as exc:
-        return str(exc).splitlines()[0] if str(exc).strip() else type(exc).__name__
-    return ""
+    return _read_strategy_config_snapshot(cfg_path).error
 
 
 def _parse_strategy_notes(cfg_path: Path) -> dict[str, str]:
     """Read only the explicit administrator display label from ``config.ini``."""
-    display_title = ""
     try:
-        lines = cfg_path.read_text(encoding="utf-8").splitlines()
+        return _strategy_notes(cfg_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError):
         return {"display_title": ""}
 
-    for raw_line in lines:
+
+def _strategy_notes(text: str) -> dict[str, str]:
+    display_title = ""
+    for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line:
             continue

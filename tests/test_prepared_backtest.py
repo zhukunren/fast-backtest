@@ -327,7 +327,7 @@ def _portfolio_inputs(offline_inputs, engine, mode):
 
 def test_prepared_regressions_cover_every_registered_engine_mode():
     registered_modes = {
-        (engine, mode) for engine, registration in ENGINE_REGISTRY.items() for mode in registration.profiles
+        (engine, mode) for engine, registration in ENGINE_REGISTRY.items() for mode in registration.definition.profiles
     }
     assert set(PORTFOLIO_MODE_CASES) == registered_modes
 

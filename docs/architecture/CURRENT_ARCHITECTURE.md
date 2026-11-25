@@ -15,8 +15,13 @@
 3 对原样保留，噪声场景可补至 7 对；原 G3 15 对门槛不变。资源不足保留待验并支持原协议续跑。
 
 Web `/codex` 策略生产由 `web/codex_routes.py`、`codex_service.py` 与独立 SDK worker 所有。
-默认 native 模式通过原生工具研究；固定配置与已保存候选各执行一次回测。`codex_service.execute_run`
-单一拥有资源清理、取消、终态和保存。后端固定条件、预算和 canonical 回测反馈；长实验/回测由后台作业执行。
+默认 native 模式通过原生工具研究。`codex_service.execute_run` 为两种模式提供同一个固定组合执行入口，
+统一校验候选、执行一次回测并写入反馈和产物。已保存候选复用同一入口，项目模式在开始回测前执行内存准入。
+两种模式使用 `codex_run_state.finalize` 检查取消与租约，
+项目模式的结束活动与终态在同一事务中提交。后端固定条件、预算和 canonical 回测反馈，长实验和回测由后台作业执行。
+`web/codex_request_contract.py` 管理固定请求、引擎选择与配置覆盖，`web/codex_contract.py` 管理候选内容、提示与回测反馈。
+原生研究与项目会话的 SDK 桥共用 `web/codex_process_transport.py` 的响应边界、内存监测、超时与进程关闭，
+各桥处理自己的控制消息和进度事件。
 生成与回测/维护共享 SQLite 互斥和租约。新任务始终隔离，合格组合策略保存到仓库外个人产物库；
 Codex 历史任务只读；旧受信安装分支已删除，保存统一经过隔离产物合同。普通产物的目录/批量/缓存/导出全链还需 P5 验收，使用与权限边界见 `web/README.md`。
 
@@ -34,7 +39,9 @@ Codex 历史任务只读；旧受信安装分支已删除，保存统一经过�
 P6 原生基础闭环、无效/未达标修复、恢复/追问和取消已有真实证据；实验复用父 EOF 工作进程，输入队列等待 SDK 确认。
 2026-11-14 当前源码真实模型 8 项、真实隔离专项 54 项及已保存产物回放已通过；完整本地门禁
 随后按用户要求暂停，代码完成、专项通过与完整验收状态分别保留。
-研究控制器通过 `CodexRuntimePort` 接收内部操作，避免与服务入口循环导入。页面消费个人产物响应、隔离重跑与追问/继续接口，
+任务读取、归属检查、产物路径、取消和终态由 `web/codex_run_state.py` 管理。
+删除任务、解除对话关联和绑定已有任务使用 `SQLiteTaskStore` 的记录接口，在各自的写事务中更新任务与对话。
+提交和研究控制器各自接收所需的执行回调和资源设置。页面消费个人产物响应、隔离重跑与追问/继续接口，
 只展示业务能力标志。个人产物写入有进程锁，继续研究以原 revision 为条件更新同一策略；达标自动保存未完成时不能继续。
 当前选择为少量团队成员使用本机 Codex、个人 Plus/Pro 登录；成员权限与任务归属仍独立。
 托管认证尚未实施验收，hosted/未知部署模式拒绝模型任务；本机操作者 OAuth 不作为托管上线依据。
@@ -120,8 +127,7 @@ main.py
 - `backtest/broker/`：`plan.py` 构造静态交易计划，`execution_contracts.py` 持有逐标的 `PriceMeta`
   与执行状态 Protocol，`entry_execution.py` / `exit_execution.py` 分别拥有买卖预检、数量准备和成交提交；
   `risk_portfolio_overlay.py` 返回 typed `RiskOverlayResult`，`result.py` 的 `BrokerResultProjector` 拥有
-  orders/fills/NAV/risk projection；`risk_fill_accounting.py` 单一拥有 broker 风险影子账本的每日会计投影；
-  `risk_fills.py` 拥有该账本的目标规划、数量约束和成交提交，直接调用公共风险成本算法；
+  orders/fills/NAV/risk projection。`risk_fills.py` 将组合报价和成交交给共享的逐日回放，并输出日终及持仓快照。
   `runner.py` 向共享账户阶段提供买卖执行与日末持仓投影，现金、仓位和成交只由 `SimpleBroker` 修改。
 - `backtest/execution_state_machine.py`：`ExecutionStateMachine` 保留通用日期/阶段调度；
   `AccountPhases` / `run_account_days()` 固定真实账户的结算、开盘准备、开盘卖/买、收盘卖/买、
@@ -135,8 +141,11 @@ main.py
   固定调仓与执行状态机严格拒绝乱序或重复日期；`static_allocation_contracts` 保留已有导入入口。
 - `backtest/ledger_contracts.py`：统一拥有 `OrderIntent`、`FillEvent`、`RejectEvent`、`DailySnapshot`、
   `RiskEvent` 及 order/fill/snapshot 账本不变量；P2/P3 的 broker、slot 和风险入口只通过该合同交换事件。
-- `backtest/slot_broker_risk_accounting.py`：单一拥有 slot-broker 风险影子账本的每日快照、现金、持仓价值、
-  成本和策略/风险计数投影；`slot_broker_risk_fills.py` 拥有槽位风险目标规划、策略成交重放、事件和状态迁移。
+- `backtest/risk_ledger.py` 为 broker 和 slot-broker 准备日期及成交输入，并按状态变化、策略成交回放、
+  风控调仓和日终估值的顺序推进账本。组合提供持仓快照投影，槽位提供跨槽资金划转和独立日收益投影。
+- `backtest/risk_limits.py` 读取同一风控配置合同，判定净值、回撤状态及仓位上限。
+  风控状态机、动态目标账户和 Broker 评估共用该判定，各自负责观察与执行时点。
+  风控重建缺失持仓、执行标记或日收益时使用共享收益内核。
 - `backtest/reporting/`：`diagnostic_projection.py` 单一拥有权益/交易/成交摘要、集中度和多起始点窗口
   投影；`diagnostics.py` 负责问题判定、execution 解包与稳定公共报告入口，其他 owner 负责 benchmark、
   market state、artifact 写盘和成交账本投影。
@@ -191,7 +200,7 @@ main.py
 main.py
 -> app.run_application()
 -> app.backtest_session_service.run_backtest_session()
--> app.runtime_service.get_runtime_host() -> RuntimeHost.run(RuntimeRequest)
+-> app.runtime_service.get_runtime_host() -> RuntimeHost.run(RuntimeRequest, runner)
 -> RuntimeBootstrapService
 -> strategies.api.load_strategy_descriptor()
 -> descriptor-owned StrategyPlan / SharedStrategyPlan
@@ -224,10 +233,13 @@ main.py
 会话工作流直接执行计算、诊断和摘要阶段，取消检查与阶段错误标识保持；无单独的阶段转发函数。
 结果摘要的统计、文案与输出统一由 `app/run_summary_service.py` 负责。现金订单的准备、拒单和成交
 归 `backtest/netvalue/cash_execution.py`；影子账本回放与输出归 `backtest/broker/shadow_costs.py`。
+槽位与 broker 直接消费 `backtest.costs.ExecutionCost`。槽位在取得有效费用与现金变动后才记成交，
+卖出拒绝时保留持仓并通过待卖流程重试。
 评估仓位规则直接位于 `backtest/evaluation/assess.py`，产物来源路径映射直接位于
 `backtest/artifacts/generation.py`，上述公共入口和金融口径保持原合同。
-净值的公开入口、各模式计算和 JIT 状态统一位于 `backtest/netvalue/positions.py`；现金执行、报价和数值内核仍独立，
-不再维护五个内部实现分片及每次调用的全局 helper 广播。公开签名、默认/显式 runtime 和 JIT 回退合同保持。
+净值公开入口、收益率计算和 JIT 状态位于 `backtest/netvalue/positions.py`。现金槽位由
+`cash_accounting.py` 投影持仓、资金、净值及成交账本，现金日内执行仍由 `cash_lifecycle.py` 编排。
+收益率与现金槽位共用交易请求和行情准备，旧式收益率依据实际成交列扣费。
 
 会话工作流直接调用 bootstrap 的既有关键字合同：`build_runtime` 接收 `run_id/output_root`，
 `load_strategy_or_fail` 接收 `reload_module`。公开会话总是先形成 `SessionRequest`，显式携带运行身份
@@ -335,24 +347,13 @@ helper 做静态阻断。
 
 ### 3.1 会话状态
 
-- `RuntimeHost.run()` 与 `get_or_compile_plan()` 共用一个计划解析入口。绑定隔离会话的
-  descriptor plan 优先返回，不读取或写入跨请求计划缓存；普通计划依次使用已有缓存、显式
-  factory、请求自带 compiled plan、请求 factory 和 descriptor plan。factory 抛错直接传播，
-  返回空值时不改用另一来源。宿主按不透明对象持有计划和快照，具体语义由消费者拥有；显式 runner
-  的返回类型贯通 `run()`，不将所有业务结果统一擦除为 `Any`。
-- `RuntimeHost` 的运行、公开计划查询与关闭清理共用可重入串行锁：同 identity 并发查询只编译
-  一次；runner 可以查询计划，同宿主嵌套账户运行则立即拒绝。关闭先设置状态并取消活跃运行，
-  空闲宿主的清理等待已开始的查询退出；关闭期间返回的编译结果不再缓存。重复关闭不再次释放租约，
-  清理回调在状态锁外执行，状态读取和取消不等待清理回调。
-- `runtime_lifecycle.reset.reset_runtime_resources()` 唯一拥有缓存与租约的关闭顺序，逐项尝试后
-  返回成功操作；重复租约按对象身份只关闭一次。独立调用默认在收尾后抛出原异常或多异常组，
-  宿主关闭则记录错误并继续收尾，避免清理错误覆盖回测错误。宿主只在执行缓存成功清空后解绑
-  计费；失败缓存保留原计费 owner 和 resident hold，后续真正清空时才释放预算。
-- 宿主在资源预留、快照取得和计划编译之间检查取消；已取消的请求不再启动下一阶段，
-  已取得的快照仍先登记所有权再收尾。资源预检拒绝或取消不能逐出此前请求的已编译计划。
-  失败收尾分别尝试租约关闭、计划逐出和状态重置；清理异常附加到原始异常，不能替换业务错误。
-  显式进程状态重置逐项尝试所有回调及策略收尾，最后抛出原异常或多异常组；资源清理的日志通道
-  自身失效也不能阻断其他资源的释放。
+- `RuntimeHost.run(request, runner)` 串行执行同进程账户会话，给 runner 提供执行缓存、资源预留和取消控制。
+  策略计划由已加载的 descriptor 持有，行情快照由行情准备及对应的读取缓存管理。
+- 宿主在资源预留前和调用 runner 前检查取消。重复关闭只触发一次清理，活跃会话在退出时释放预留，
+  同宿主嵌套运行会立即拒绝。执行缓存成功清空后才解绑计费，清空失败时缓存仍计入预算。
+  宿主记录清理异常，保留原回测异常，并释放显式预留的输入预算。
+- `runtime_lifecycle.reset.reset_runtime_state()` 负责显式进程状态重置，逐项尝试所有回调及策略收尾，
+  再传播原异常或异常组。
 - `BacktestContext` 将宿主取消句柄转换为 `EngineServices.cancellation_check`；引擎只消费零参检查
   回调，不导入应用宿主。共享执行状态机在交易阶段之间检查，动态目标仓位在每日执行与策略决策之间
   检查；信号计算在 feature/market/signal/selection 边界检查，向量化净值在槽位会计与风险处理之间检查。
@@ -453,9 +454,9 @@ execution kinds 都从政策派生。registry 及 profile 映射构建为
 `MappingProxyType`，不扫描目录、环境、安装包或 entry point，也没有 `register_engine()`。配置组合层
 把同一冻结 registry 元数据传给 `core.config_validator`，发布验证与编排层不维护第二份 ID 白名单。
 
-`EngineCatalog` 在装配入口将同一份不可变定义与匹配的工厂冻结在一起；配置检查、作者预检、执行器
-选择和诊断子会话使用该目录。`run_backtest_session(..., engine_catalog=catalog)` 可显式选择静态目录，
-其默认值仍是内置注册表。目录不提供运行期增删接口，准备过程不实例化具体执行器。
+内置 `EngineCatalog` 在模块加载时冻结一次，供配置检查、作者预检、执行器选择和诊断子会话复用。
+`EngineRegistration` 将 definition 和延迟工厂配对，能力字段直接从 definition 读取。
+`run_backtest_session(..., engine_catalog=catalog)` 支持显式传入静态目录。
 
 账户类别只说明金融模型。`ExecutionProfile.supports_reentry_rebalance` 默认关闭，当前只在两个现金
 槽位预设的 curve 模式显式开启。准备阶段检查用户请求；装配阶段将声明与执行器公开的实现能力校验，
@@ -475,7 +476,9 @@ Web 的 `StrategyExecutionPlan` 由解析结果和部署隔离方式确定 sessi
 
 产物要求直接来自 `ctx.execution`。执行与发布边界检查结果类型及身份；FULL generation 的必需文件
 缺失时终止发布、清理暂存并保留旧 current。不能根据实际结果缺少字段反向降低必需产物要求。
-动态执行覆盖保留选定的同类 engine id、冻结政策与原有冲突拒绝。
+`core.execution_policy` 定义动态目标权重的交易时点与账户约束，供配置校验和运行预检共用。
+CLI 和 Web 作者入口通过 `backtest.engines.contracts.build_target_weight_overrides()` 生成配置覆盖，
+保留选定的同类 engine id、冻结政策与原有冲突拒绝。运行预检复验实际准备好的执行策略。
 
 新增复用现有决策/账户合同的预设时，声明新的 engine id、`EngineDefinition` 与 factory 注册，并补充
 该预设的行为测试；公共消费者无需新增名称分支。若向 Web 开放，仍须在 `ENGINE_LABELS` 显式登记
@@ -667,6 +670,8 @@ identity、目录边界和描述 manifest 的 schema/hash 校验；`web/library_
 
 Web API 使用 `web/backtest_queue.py` 在同一 SQLite task store 中持久化独立 task id、有限队列和
 跨本机 WSGI 进程的 worker 槽位；排队及运行请求均与维护任务互斥。同一策略不能重复入队。
+过期任务由 `SQLiteTaskStore` 在准入和槽位事务中核对。队列通过 `SharedProgressState.start_task`
+注册排队租约，并在同一事务内检查维护互斥、容量和策略去重。等待重启期间阻止新请求入队。
 `web/library_queue_runtime.py` 调度 `web/library_worker_process.py` 的独立子进程，并按请求输入顺序
 提交结果；`web/library_worker.py` 在同一请求内复用基础配置、股票列表和一个有界 RuntimeHost。
 进程消息由 `web/library_worker_contract.py` 的 version 1 setup/job/shutdown/result 合同拥有，编码和接收
@@ -675,8 +680,11 @@ Web API 使用 `web/backtest_queue.py` 在同一 SQLite task store 中持久化�
 `LibraryWorkerFactory` Protocol 调度；worker 通过 `TaskLease.worker_binding()` 与
 `SharedProgressState.attach_worker()` 传递所有权，使用公开的 `run_library_strategy` / `publish_library_failure`
 执行和发布失败。状态存储通过 `task_store` 暴露，租约导出和重新附着都检查当前 owner。
-Codex 列表与外部取消的 SQL/授权事务由 task store 所有；业务通过 state 读取原始任务，
-预算、幂等与终态更新通过 `TaskLease.mutate()` 进入已有 owner 事务，不访问私有存储连接。
+Codex 和回测队列共用 task store 的取消事务。事务核对 task id 和调用方权限，保留原心跳时间，包括
+时间戳只保存在 SQLite 列中的旧记录。回测队列在事务内先将已过期的任务记为执行失败，再处理活跃任务的取消。
+业务通过 state 读取任务，预算、幂等与终态更新通过 `TaskLease.mutate()` 进入已有 owner 事务。
+Codex 正式回测与实验通过 `web/codex_worker_process.py` 启动同一种 worker。父端统一结束进程树和关闭管道。
+具名沙箱先登记再启动，进程启动或写诊断报告失败也会确认回收。策略生产、追问和诊断共用内存等待与取消检查。
 追问的 FIFO/序列与队列上限仍由业务回调判定，存储 owner 执行原子的行更新；隔离恢复先按原顺序
 删除具名容器，再在事务内核对 owner 与名称并清除 pending 标志，冲突不提交空事务。
 每次策略执行仍使用新的 session/context，worker 不跨请求复用，每项结束收集循环引用。
@@ -687,7 +695,7 @@ Codex 列表与外部取消的 SQL/授权事务由 task store 所有；业务通
 超时和取消均清理所属进程树，清理完成后释放槽位及维护互斥。配置与 API 见 `web/README.md`。
 
 策略分析助手的模型会话身份、诊断结果和回复状态由 `web.strategy_assistant_store` 写入。
-各项写入在同一事务检查在途任务、租约和取消状态，取消与错误终态按原有租约规则落盘。
+各项写入使用 `TaskLease.read_owned` 在同一事务检查租约时效与所有权，并核对在途任务和取消状态。
 请求编号在 `reserve_turn` 的写入事务内复核。请求已登记时返回已有会话，只有成功登记新请求才启动模型。
 诊断下载使用已登记在回复中的结果。请求去重清单负责调度。
 每轮 SDK 桥在处理诊断回测前关闭，任务退出统一释放持有的租约。
@@ -812,9 +820,9 @@ gate、14/14 Web cache 重建、`legacy + slot_broker` 两个产品 engine 的�
   并仅对 `feature_scope=stock` 执行单股特征隔离；`test_retired_panel_paths.py` 固定无逐股
   fallback、无旧 helper、无跨阶段回调和框架列所有权。真实 Web 21 策略 smoke 是数据支持的运行证据，
   不替代这些确定性合同测试。
-- 类型：严格 V1 contract Mypy（当前 15 个合同文件），以及按 contracts/result、metrics/slot broker、
-  direct broker execution、batch/allocation、reporting diagnostics、data readers、Web backend 纳入的渐进 Mypy（当前 28 个文件）。
-- 维护性：一般框架与产品基础设施执行 1200 行/复杂度 30 硬红线和 500 行/复杂度 15 精确棘轮。
+- 类型：V1 合同和渐进 Mypy 分别由 `config/mypy-v1-contracts.ini` 与 `config/mypy-v1-progressive.ini` 界定范围。
+  渐进检查覆盖净值、现金账本、共享风控执行、Web 队列和任务存储等模块。
+- 维护性：纳入审计范围的代码执行 1200 行/复杂度 30 硬红线。超过 500 行的文件和超过 15 的复杂度计入汇总告警。
   Codex 策略生产面（具体策略、`strategies/authoring/**`、`strategies/templates/**`、
   `strategies/static_check.py`、策略 schema/protocol、canonical authoring/runner 工具和专项测试）
   优先保证策略表达、能力组合与检查完整性，不受 size/complexity 棘轮；精确路径
@@ -858,8 +866,9 @@ Web 详情通过实际页面组件挂载，
 因子实现。因子 CLI 共用该服务合同，默认 Web 主站仍只挂载只读因子工作区。
 
 
-横截面统一后，声明由 `strategies/cross_section_contract.py` 校验，公共样本规则由
-`strategies/cross_section_policy.py` 提供，`strategies/cross_section_ops.py` 复用共有排序和最小二乘原语。
+`strategies/cross_section_contract.py` 统一声明横截面方法及专属字段，直接构造、元数据解析和公共方法目录共用这份声明。
+公共样本规则由 `strategies/cross_section_policy.py` 提供，`strategies/cross_section_ops.py` 复用日期分组、
+排序和最小二乘原语，在同一内核处理缩尾与标准化。
 `strategies/cross_section.py` 在加载时构建 `SharedStrategyPlan.cross_section_plan`；执行仍使用现有
 FeatureGraph 编译器和日期分块执行器，资格掩码随分块传递。旧分散声明和两份执行代码已删除。
 `run.panel_debug_stock` 只控制完整计算后的结果投影；不会改变股票池、决策或成交。

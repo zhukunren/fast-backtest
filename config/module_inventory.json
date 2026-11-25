@@ -44,10 +44,9 @@
         "tests/test_app_entrypoint.py",
         "tests/test_backtest_session_service.py",
         "tests/test_application_diagnostics.py",
-        "tests/test_runtime_host.py",
-        "tests/test_runtime_plan_resolution.py"
+        "tests/test_runtime_host.py"
       ],
-      "notes": "Session bootstrap, configuration binding, strategy loading, and run protocol composition use the embedded resident host. Plan lookup and execution share session-bound isolation and cache resolution. The unused loopback transport was retired; CLI and Web call the shared session directly."
+      "notes": "CLI and Web call the embedded host for session bootstrap, configuration binding, strategy loading, and run protocol composition. Descriptors own strategy plans. The host accounts for resource reservations and the execution cache."
     },
     {
       "id": "v1.backtest",

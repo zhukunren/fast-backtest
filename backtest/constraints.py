@@ -3,7 +3,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 import numpy as np
 
@@ -12,10 +12,17 @@ from core.exceptions import DataValidationError
 from trading.lot_rules import normalize_buy_qty, normalize_sell_qty
 from trading.market_rules import infer_execution_limit_pct, limit_price
 
+if TYPE_CHECKING:
+    from _typeshed import ConvertibleToFloat
+
+
+class _QuoteValues(Protocol):
+    def __getitem__(self, index: int, /) -> object: ...
+
 
 def _finite_number(value: object) -> float | None:
     try:
-        number = float(value)
+        number = float(cast("ConvertibleToFloat", value))
     except (TypeError, ValueError, OverflowError):
         return None
     return number if math.isfinite(number) else None
@@ -170,7 +177,7 @@ class RiskQuotePolicy:
         return None if allowed else reason
 
 
-def _finite_positive_at(values: object, idx: int) -> float:
+def _finite_positive_at(values: _QuoteValues | None, idx: int) -> float:
     if values is None or idx < 0:
         return math.nan
     try:

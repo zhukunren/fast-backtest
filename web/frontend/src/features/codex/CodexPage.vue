@@ -29,7 +29,12 @@ import {
 } from '../../stores/cacheExportStore'
 
 import { useProductionDraft } from './useProductionDraft'
-import { forgetWorkspaceTask, trackProduction, workspaceTasks } from '../../stores/workspaceTasks'
+import {
+  forgetWorkspaceTask,
+  prepareProductionHistoryMerge,
+  trackProduction,
+  workspaceTasks,
+} from '../../stores/workspaceTasks'
 import CodexRunCard from './CodexRunCard.vue'
 import CodexBriefPanel from './CodexBriefPanel.vue'
 import PortfolioRulesDemo from './PortfolioRulesDemo.vue'
@@ -353,6 +358,7 @@ async function refresh(includeAccount = true) {
   if (disposed || refreshing) return
   refreshing = true
   const generation = authGeneration
+  const mergeHistory = prepareProductionHistoryMerge()
   try {
     const [status, history, choices] = await Promise.all([
       includeAccount
@@ -367,8 +373,8 @@ async function refresh(includeAccount = true) {
     account.value = status
     capabilities.value = choices
     capabilitiesReady.value = true
-    runs.value = history.runs.filter((run) => !deletedRunIds.has(run.task_id))
-    runs.value.forEach(trackProduction)
+    const visibleRun = (run: Run) => !deletedRunIds.has(run.task_id)
+    runs.value = mergeHistory(history.runs.filter(visibleRun)).filter(visibleRun)
     if (requestedTask && !requestedTaskLoaded && runs.value.some((run) => run.task_id === requestedTask)) {
       selectedId.value = requestedTask
       requestedTaskLoaded = true

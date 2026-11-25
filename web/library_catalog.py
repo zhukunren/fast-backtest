@@ -5,6 +5,8 @@ from __future__ import annotations
 import json
 import threading
 import time
+from copy import deepcopy
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
@@ -18,11 +20,28 @@ from web.library_catalog_entry import sort_library_entries as _sort_library_entr
 from web.library_catalog_views import build_catalog_evaluation as _build_catalog_evaluation
 from web.library_catalog_views import build_catalog_filters as _build_catalog_filters
 from web.library_catalog_views import build_catalog_overview as _build_catalog_overview
-from web.library_metadata import LIBRARY_ROOT, _parse_strategy_config, _resolve_library_strategy_file
+from web.library_metadata import (
+    LIBRARY_ROOT,
+    StrategyConfigSnapshot,
+    _read_strategy_config_snapshot,
+    _resolve_library_strategy_file,
+)
 
 _LIBRARY_CATALOG_CACHE_TTL_SEC = 2.0
 _library_catalog_cache_lock = threading.Lock()
-_library_catalog_cache: tuple[float, tuple[Any, ...], dict[str, Any]] | None = None
+_ConfigSnapshots = dict[Path, tuple[tuple[int, int] | None, StrategyConfigSnapshot]]
+
+
+@dataclass(frozen=True, slots=True)
+class _CatalogSnapshot:
+    built_at: float
+    signature: tuple[Any, ...]
+    configurations: _ConfigSnapshots
+    catalog: dict[str, Any]
+    summary: dict[str, Any]
+
+
+_library_catalog_cache: _CatalogSnapshot | None = None
 
 # The catalog route is a navigation index. Keep source-level strategy prose in
 # the detail endpoint so a list refresh does not transfer every full manifest.
@@ -39,26 +58,36 @@ def _catalog_path_signature(path: Path) -> tuple[int, int] | None:
     return stat.st_mtime_ns, stat.st_size
 
 
-def _library_catalog_source_signature() -> tuple[Any, ...]:
+def _library_catalog_source_signature(
+    previous_configurations: _ConfigSnapshots,
+) -> tuple[tuple[Any, ...], _ConfigSnapshots]:
     """Track changes that can make a cached catalog entry stale."""
     try:
         root_key = str(LIBRARY_ROOT.resolve())
         directories = sorted(LIBRARY_ROOT.iterdir(), key=lambda path: path.name.casefold())
     except OSError:
-        return (root_key if "root_key" in locals() else str(LIBRARY_ROOT), None)
+        return (str(LIBRARY_ROOT), None), {}
 
     children: list[tuple[Any, ...]] = []
+    configurations: _ConfigSnapshots = {}
     for directory in directories:
         try:
             if not directory.is_dir() or directory.name.startswith(("_", ".")):
                 continue
-            cfg = _parse_strategy_config(directory / "config.ini")
-            source_path = _resolve_library_strategy_file(directory, cfg.get("strategy.module", ""))
+            config_path = directory / "config.ini"
+            config_stamp = _catalog_path_signature(config_path)
+            previous = previous_configurations.get(config_path)
+            if previous is not None and previous[0] == config_stamp:
+                configuration = previous[1]
+            else:
+                configuration = _read_strategy_config_snapshot(config_path)
+            configurations[config_path] = (config_stamp, configuration)
+            source_path = _resolve_library_strategy_file(directory, configuration.values.get("strategy.module", ""))
             children.append(
                 (
                     directory.name,
                     _catalog_path_signature(directory),
-                    _catalog_path_signature(directory / "config.ini"),
+                    config_stamp,
                     _catalog_path_signature(source_path) if source_path is not None else None,
                     _catalog_path_signature(directory / "strategy_description.json"),
                     _catalog_path_signature(web_cache_current_pointer_path(directory)),
@@ -66,7 +95,7 @@ def _library_catalog_source_signature() -> tuple[Any, ...]:
             )
         except OSError:
             children.append((directory.name, "unreadable"))
-    return root_key, tuple(children)
+    return (root_key, tuple(children)), configurations
 
 
 def invalidate_library_catalog_cache() -> None:
@@ -76,9 +105,9 @@ def invalidate_library_catalog_cache() -> None:
         _library_catalog_cache = None
 
 
-def _scan_library_entries() -> list[dict[str, Any]]:
+def _scan_library_entries(configurations: dict[Path, StrategyConfigSnapshot] | None = None) -> list[dict[str, Any]]:
     """Scan using the facade's patchable library root."""
-    return _scan_library_entries_impl(LIBRARY_ROOT)
+    return _scan_library_entries_impl(LIBRARY_ROOT, configurations=configurations)
 
 
 def list_library() -> list[dict[str, Any]]:
@@ -86,29 +115,30 @@ def list_library() -> list[dict[str, Any]]:
     return _scan_library_entries()
 
 
-def get_library_catalog() -> dict[str, Any]:
+def _catalog_snapshot() -> _CatalogSnapshot:
     global _library_catalog_cache
-    now = time.monotonic()
-    source_signature = _library_catalog_source_signature()
     with _library_catalog_cache_lock:
         cached = _library_catalog_cache
-        if cached is not None and now - cached[0] < _LIBRARY_CATALOG_CACHE_TTL_SEC and cached[1] == source_signature:
-            return cast(dict[str, Any], json.loads(json.dumps(cached[2], ensure_ascii=False)))
+        if cached is not None and time.monotonic() - cached.built_at >= _LIBRARY_CATALOG_CACHE_TTL_SEC:
+            cached = None
+        source_signature, configurations = _library_catalog_source_signature(cached.configurations if cached else {})
+        if cached is not None and cached.signature == source_signature:
+            return cached
 
-        entries = _scan_library_entries()
+        entries = _scan_library_entries({path: snapshot for path, (_, snapshot) in configurations.items()})
         overview = _build_catalog_overview(entries)
         overview.pop("_evaluation", None)
         catalog = {"overview": overview, "filters": _build_catalog_filters(entries), "items": entries}
-        _library_catalog_cache = (time.monotonic(), source_signature, catalog)
-        return cast(dict[str, Any], json.loads(json.dumps(catalog, ensure_ascii=False)))
+        canonical = cast(dict[str, Any], json.loads(json.dumps(catalog, ensure_ascii=False)))
+        snapshot = _CatalogSnapshot(
+            time.monotonic(), source_signature, configurations, canonical, _build_catalog_summary(canonical)
+        )
+        _library_catalog_cache = snapshot
+        return snapshot
 
 
-def get_library_catalog_summary() -> dict[str, Any]:
-    """Return the lightweight catalog projection used by list consumers."""
-    catalog = get_library_catalog()
-    items = catalog.get("items")
-    if not isinstance(items, list):
-        items = []
+def _build_catalog_summary(catalog: dict[str, Any]) -> dict[str, Any]:
+    items = catalog["items"]
     return {
         "overview": catalog.get("overview", {}),
         "filters": catalog.get("filters", {}),
@@ -121,6 +151,15 @@ def get_library_catalog_summary() -> dict[str, Any]:
             if isinstance(item, dict)
         ],
     }
+
+
+def get_library_catalog() -> dict[str, Any]:
+    return deepcopy(_catalog_snapshot().catalog)
+
+
+def get_library_catalog_summary() -> dict[str, Any]:
+    """Return the lightweight catalog projection used by list consumers."""
+    return deepcopy(_catalog_snapshot().summary)
 
 
 # ---------------------------------------------------------------------------

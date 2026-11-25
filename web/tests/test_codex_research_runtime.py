@@ -5,25 +5,24 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
+from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
+from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
+from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
 from web import codex_service as service
 from web import strategy_artifact_store
 from web.codex_identity import CodexPrincipal
 from web.codex_research_runtime import ResearchSession
-from web.tests import test_codex_service as common
 
-candidate = common.candidate
-request_data = common.request_data
-summary = common.summary
 TASK = "codex-" + "c" * 32
 
 
 @pytest.fixture
 def research(monkeypatch, tmp_path, request_data):
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
-    monkeypatch.setattr(service, "_paths", lambda task: (tmp_path / "candidate.py", tmp_path / "result"))
+    monkeypatch.setattr(service.runs, "paths", lambda task: (tmp_path / "candidate.py", tmp_path / "result"))
     monkeypatch.setattr(service, "available_memory_bytes", lambda: 10 * 1024**3)
     monkeypatch.setattr(strategy_artifact_store, "cache_root", lambda: tmp_path / "artifacts")
-    lease = service._state(TASK).start_task(total=3, task_id=TASK)
+    lease = service.runs.run_state(TASK).start_task(total=3, task_id=TASK)
     lease.update_metadata(
         request=request_data, owner_id="alice", execution_backend="isolated_preview", cancellation_requested=False
     )
@@ -99,11 +98,8 @@ def test_native_loop_repairs_invalid_or_unmet_then_stops_and_saves_after_cleanup
     assert saved["source_sha256"] == task["source_hash"]
     from web.codex_saved_strategies import save_run_artifact
 
-    service._state(TASK).update_metadata(error="previous save failure")
-    assert (
-        save_run_artifact(TASK, principal=CodexPrincipal("alice"), runtime=service.runtime_port())["revision"]
-        == saved["revision"]
-    )
+    service.runs.run_state(TASK).update_metadata(error="previous save failure")
+    assert save_run_artifact(TASK, principal=CodexPrincipal("alice"))["revision"] == saved["revision"]
     assert service.get_run(TASK)["error"] == ""
     assert len(strategy_artifact_store.list_user_strategies(CodexPrincipal("alice"))) == 1
 
@@ -194,12 +190,12 @@ def test_stale_controller_cleans_up_without_finishing_or_saving_successor(
 
     events, successors, stopped = [], [], []
     base_bridge = research_bridge(candidate, events)
-    original_stop, original_finish = StrategyTools.stop, service._finish
+    original_stop, original_finish = StrategyTools.stop, service.runs.finish
 
     def replace_owner():
         assert not successors
         research.finish()
-        successor = service._state(TASK).start_task(total=1, task_id=TASK)
+        successor = service.runs.run_state(TASK).start_task(total=1, task_id=TASK)
         assert successor is not None
         successor.update_metadata(
             owner_id="alice", request=request_data, status="successor_running", source_hash="successor-source"
@@ -230,7 +226,7 @@ def test_stale_controller_cleans_up_without_finishing_or_saving_successor(
         return original_finish(lease, status, **values)
 
     monkeypatch.setattr(StrategyTools, "stop", stop)
-    monkeypatch.setattr(service, "_finish", finish)
+    monkeypatch.setattr(service.runs, "finish", finish)
     monkeypatch.setattr(service, "_backtest", lambda *args: summary)
     try:
         service.execute_run(research, request_data, bridge_factory=Bridge)
@@ -275,9 +271,9 @@ def test_resume_cannot_cross_owner_tool_contract_or_running_session(monkeypatch,
         "public_contract_version": "web-strategy-authoring-v1",
         **change,
     }
-    monkeypatch.setattr(service, "get_run", lambda *args, **kwargs: previous)
+    monkeypatch.setattr(service.runs, "get_run", lambda *args, **kwargs: previous)
     with pytest.raises(service.CodexRequestError):
-        _resume_task("previous", request_data, CodexPrincipal("alice"), service.runtime_port())
+        _resume_task("previous", request_data, CodexPrincipal("alice"))
 
 
 def test_native_steering_is_durable_ordered_and_retried_after_turn_boundary(research, request_data):
@@ -294,7 +290,7 @@ def test_native_steering_is_durable_ordered_and_retried_after_turn_boundary(rese
             while acknowledgements:
                 callback(acknowledgements.pop(0))
 
-    session = ResearchSession(research, request_data, Bridge(), service.runtime_port())
+    session = ResearchSession(research, request_data, Bridge(), backtest=service._backtest, settings=None)
     try:
         for text in ("first requirement", "second requirement"):
             steer_conversation(TASK, {"message": text}, principal=CodexPrincipal("alice"))
@@ -331,7 +327,7 @@ def test_recovery_keeps_pending_until_cleanup_and_ownership_are_confirmed(monkey
     from web import codex_isolation_lifecycle as lifecycle
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "recovery.sqlite3"))
-    state = service._state(TASK)
+    state = service.runs.run_state(TASK)
     names = ["jshs-strategy-" + "a" * 32, "jshs-strategy-" + "b" * 32]
     state.update_metadata(
         task_id=TASK,
@@ -351,13 +347,13 @@ def test_recovery_keeps_pending_until_cleanup_and_ownership_are_confirmed(monkey
 
     monkeypatch.setattr(lifecycle, "remove_owned_container", remove)
     if case == "success":
-        assert lifecycle.reconcile_pending_sandboxes(state.task_store, service.PREFIX) == 1
+        assert lifecycle.reconcile_pending_sandboxes(state.task_store, service.runs.PREFIX) == 1
         assert removed == names
         assert service.get_run(TASK)["isolation_cleanup_pending"] is False
-        assert lifecycle.reconcile_pending_sandboxes(state.task_store, service.PREFIX) == 0
+        assert lifecycle.reconcile_pending_sandboxes(state.task_store, service.runs.PREFIX) == 0
     else:
         with pytest.raises(IsolationExecutionError):
-            lifecycle.reconcile_pending_sandboxes(state.task_store, service.PREFIX)
+            lifecycle.reconcile_pending_sandboxes(state.task_store, service.runs.PREFIX)
         assert service.get_run(TASK)["isolation_cleanup_pending"] is True
         if case in {"running", "invalid_names"}:
             assert removed == []
@@ -369,7 +365,7 @@ def test_recovery_rechecks_current_owner_and_names_after_removal_before_clearing
     from web import codex_isolation_lifecycle as lifecycle
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "recovery-race.sqlite3"))
-    state = service._state(TASK)
+    state = service.runs.run_state(TASK)
     names = ["jshs-strategy-" + "a" * 32, "jshs-strategy-" + "b" * 32]
     replacement_name = "jshs-strategy-" + "d" * 32
     state.update_metadata(task_id=TASK, running=False, isolation_cleanup_pending=True, active_sandbox_names=names)
@@ -386,7 +382,7 @@ def test_recovery_rechecks_current_owner_and_names_after_removal_before_clearing
 
     monkeypatch.setattr(lifecycle, "remove_owned_container", remove)
     with ThreadPoolExecutor(max_workers=1) as pool:
-        recovery = pool.submit(lifecycle.reconcile_pending_sandboxes, state.task_store, service.PREFIX)
+        recovery = pool.submit(lifecycle.reconcile_pending_sandboxes, state.task_store, service.runs.PREFIX)
         try:
             assert removing.wait(timeout=5)
             # The Docker operation must not hold the SQLite write transaction.
@@ -431,7 +427,7 @@ def test_recovery_never_passes_an_unowned_container_identity_to_docker(monkeypat
     from web import codex_isolation_lifecycle as lifecycle
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "recovery-unowned.sqlite3"))
-    state = service._state(TASK)
+    state = service.runs.run_state(TASK)
     state.update_metadata(
         task_id=TASK, running=False, isolation_cleanup_pending=True, active_sandbox_names=["database-production"]
     )
@@ -441,7 +437,7 @@ def test_recovery_never_passes_an_unowned_container_identity_to_docker(monkeypat
 
     monkeypatch.setattr(isolation_client.subprocess, "run", reject_process)
     with pytest.raises(ValueError, match="invalid owned sandbox identity"):
-        lifecycle.reconcile_pending_sandboxes(state.task_store, service.PREFIX)
+        lifecycle.reconcile_pending_sandboxes(state.task_store, service.runs.PREFIX)
     assert state.read()["isolation_cleanup_pending"] is True
 
 
@@ -451,26 +447,26 @@ def test_resuming_research_reads_only_the_owned_verified_candidate(research, req
 
     previous_id = "codex-" + "d" * 32
     source, description = service.validate_candidate(candidate, request_data)
-    directory = service._paths(TASK)[1]
+    directory = service.runs.paths(TASK)[1]
     directory.mkdir()
     (directory / "candidate.py").write_text(source, encoding="utf-8", newline="\n")
     (directory / "strategy_description.json").write_text(json.dumps(description), encoding="utf-8")
-    service._state(previous_id).update_metadata(
+    service.runs.run_state(previous_id).update_metadata(
         task_id=previous_id,
         running=False,
         owner_id="alice",
         source_hash="0" * 64 if tampered else hashlib.sha256(source.encode()).hexdigest(),
     )
     research.update_metadata(resume_task_id=previous_id)
-    session = ResearchSession(research, request_data, object(), service.runtime_port())
+    session = ResearchSession(research, request_data, object(), backtest=service._backtest, settings=None)
     try:
         if tampered:
             with pytest.raises(ValueError, match="integrity"):
                 session.seed_candidate()
-            assert not service._paths(TASK)[0].exists()
+            assert not service.runs.paths(TASK)[0].exists()
         else:
             session.seed_candidate()
-            assert service._paths(TASK)[0].read_text(encoding="utf-8") == source
+            assert service.runs.paths(TASK)[0].read_text(encoding="utf-8") == source
             assert service.get_run(TASK)["source_hash"] == hashlib.sha256(source.encode()).hexdigest()
     finally:
         session.tools.stop()
@@ -479,7 +475,7 @@ def test_resuming_research_reads_only_the_owned_verified_candidate(research, req
 def test_research_tool_errors_do_not_disclose_private_details_and_deadlines_still_apply(
     research, request_data, monkeypatch
 ):
-    session = ResearchSession(research, request_data, object(), service.runtime_port())
+    session = ResearchSession(research, request_data, object(), backtest=service._backtest, settings=None)
     try:
         assert session.call_tool("private_shell", {}) == {"ok": False, "error": "unknown_strategy_tool"}
 
@@ -503,14 +499,14 @@ def test_saving_rejects_unverified_state_and_changed_artifact_bytes(
     from web.codex_saved_strategies import save_run_artifact
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "save.sqlite3"))
-    monkeypatch.setattr(service, "_paths", lambda _: (tmp_path / "candidate.py", tmp_path))
+    monkeypatch.setattr(service.runs, "paths", lambda _: (tmp_path / "candidate.py", tmp_path))
     source, description = service.validate_candidate(candidate, request_data)
     (tmp_path / "candidate.py").write_bytes(source.encode())
     source_hash = description["source"]["sha256"]
     if fault == "description":
         description["source"]["sha256"] = "0" * 64
     (tmp_path / "strategy_description.json").write_text(json.dumps(description), encoding="utf-8")
-    service._state(TASK).update_metadata(
+    service.runs.run_state(TASK).update_metadata(
         task_id=TASK,
         owner_id="alice",
         status="qualified",
@@ -521,7 +517,7 @@ def test_saving_rejects_unverified_state_and_changed_artifact_bytes(
         source_hash="0" * 64 if fault == "source" else source_hash,
     )
     with pytest.raises(service.CodexRequestError):
-        save_run_artifact(TASK, principal=CodexPrincipal("alice"), runtime=service.runtime_port())
+        save_run_artifact(TASK, principal=CodexPrincipal("alice"))
     assert not service.get_run(TASK).get("saved_strategy")
 
 
@@ -540,13 +536,13 @@ def test_native_continuation_waits_for_a_persisted_save_reference(monkeypatch, r
         "public_contract_version": "web-strategy-authoring-v1",
         "save_status": "saved",
     }
-    monkeypatch.setattr(service, "get_run", lambda *args, **kwargs: previous)
+    monkeypatch.setattr(service.runs, "get_run", lambda *args, **kwargs: previous)
     assert public_run(previous)["can_continue"] is False
     with pytest.raises(service.CodexRequestError, match="保存"):
-        _resume_task(TASK, request_data, CodexPrincipal("alice"), service.runtime_port())
+        _resume_task(TASK, request_data, CodexPrincipal("alice"))
     previous.update(saved_strategy="strategy-owned", saved_revision="revision-owned")
     assert public_run(previous)["can_continue"] is True
-    assert _resume_task(TASK, request_data, CodexPrincipal("alice"), service.runtime_port()) == previous
+    assert _resume_task(TASK, request_data, CodexPrincipal("alice")) == previous
 
 
 @pytest.mark.parametrize("native", [False, True])
@@ -567,7 +563,7 @@ def test_submission_preserves_owned_resume_and_strategy_revision_binding(monkeyp
         SimpleNamespace(Thread=lambda **kwargs: SimpleNamespace(start=lambda: created.append(kwargs))),
     )
     previous_id = "codex-" + "f" * 32
-    service._state(previous_id).update_metadata(
+    service.runs.run_state(previous_id).update_metadata(
         task_id=previous_id,
         request=request_data,
         owner_id=OPERATOR.user_id,

@@ -102,7 +102,7 @@ def test_merge_attaches_slot_broker_risk_fills():
     )
     with (
         patch("backtest.netvalue.merge.build_position_and_returns_cash_result", return_value=accounting_result),
-        patch("backtest.netvalue.merge.apply_risk_control", return_value=risk_processed_df),
+        patch("backtest.risk_control.apply_risk_control", return_value=risk_processed_df),
     ):
         result = merge_net_value_result_from_trading_dfs(
             trading,
@@ -203,7 +203,7 @@ def test_merge_attaches_slot_broker_risk_fills():
     )
     with (
         patch("backtest.netvalue.merge.build_position_and_returns_cash_result", return_value=accounting_result),
-        patch("backtest.netvalue.merge.apply_risk_control", return_value=risk_processed_df),
+        patch("backtest.risk_control.apply_risk_control", return_value=risk_processed_df),
     ):
         no_cost_result = merge_net_value_result_from_trading_dfs(
             trading,

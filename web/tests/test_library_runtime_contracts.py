@@ -38,6 +38,19 @@ def test_library_preserves_explicit_reference_and_buffer_execution_policy(tmp_pa
     assert overrides["trade_constraints.limit_buffer_pct"] == "0.002"
 
 
+@pytest.mark.parametrize(("flag", "enabled"), [("1", True), ("0", False)])
+def test_library_preserves_per_strategy_cash_reentry_rebalance(tmp_path, flag, enabled):
+    from config import apply_config_overrides, get_config
+
+    overrides = run_config.build_library_run_overrides(
+        {"portfolio.engine": "slot_broker", "portfolio.rebalance_on_reentry": flag}, output_root=tmp_path
+    )
+    resolved = apply_config_overrides(get_config(reload=True), overrides)
+
+    assert resolved.run.run_mode == "curve"
+    assert resolved.portfolio.rebalance_on_reentry is enabled
+
+
 def test_resolve_latest_backtest_end_time_clips_to_latest_panel_data(monkeypatch):
     patch_library(monkeypatch, "_today_yyyymmdd", lambda: "20260319")
     patch_library(monkeypatch, "_latest_trade_calendar_day", lambda start_date, end_date: "20260319")
@@ -219,6 +232,18 @@ def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkey
     patch_library(
         monkeypatch, "build_net_value_payload", lambda artifacts_arg: {"dates": ["2024-01-02"], "net_value": [1.0]}
     )
+    patch_library(
+        monkeypatch,
+        "_build_benchmark_curves",
+        lambda payload: {
+            "benchmark_name": "Example",
+            "benchmark_code": "399006.SZ",
+            "benchmark_label": "Example 399006.SZ",
+            "benchmark_source_code": "399006.SZ",
+            "benchmark_net_value": [1.0],
+            "excess_net_value": [1.0],
+        },
+    )
     patch_library(monkeypatch, "build_trades_payload", lambda artifacts_arg: {"records": []})
     patch_library(
         monkeypatch,
@@ -244,6 +269,7 @@ def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkey
     assert writes == [
         "meta.json",
         "net_value.json",
+        "benchmark.json",
         "trades.json",
         "daily_holdings.json",
         "positions.json",

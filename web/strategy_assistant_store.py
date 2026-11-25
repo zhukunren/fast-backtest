@@ -6,10 +6,10 @@ import json
 import re
 import time
 from collections.abc import Callable
-from contextlib import closing, contextmanager
+from contextlib import contextmanager
 from typing import Literal
 
-from web.codex_service import Cancelled, CodexRequestError
+from web.codex_run_state import Cancelled, CodexRequestError
 from web.task_coordinator import TaskOwnershipError, create_web_progress_state
 from web.task_lease import TaskLease
 
@@ -20,16 +20,17 @@ def state(job: str):
     return create_web_progress_state(state_key="strategy-assistant:" + job, current_key="current", include_error=True)
 
 
-def connection():
-    conn = state("store").task_store._connect()
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS strategy_assistant_conversations "
-        "(id TEXT PRIMARY KEY, owner TEXT NOT NULL, strategy TEXT NOT NULL, payload TEXT NOT NULL, updated REAL NOT NULL)"
-    )
-    conn.execute(
-        "CREATE INDEX IF NOT EXISTS assistant_owner ON strategy_assistant_conversations(owner, strategy, updated)"
-    )
-    return conn
+@contextmanager
+def connection(*, write: bool = False):
+    with state("store").task_store.connection(write=write) as conn:
+        conn.execute(
+            "CREATE TABLE IF NOT EXISTS strategy_assistant_conversations "
+            "(id TEXT PRIMARY KEY, owner TEXT NOT NULL, strategy TEXT NOT NULL, payload TEXT NOT NULL, updated REAL NOT NULL)"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS assistant_owner ON strategy_assistant_conversations(owner, strategy, updated)"
+        )
+        yield conn
 
 
 def read(conn, cid: str, owner: str, strategy: str) -> dict:
@@ -55,19 +56,12 @@ def write(conn, payload, owner, strategy):
 
 @contextmanager
 def _write_transaction(*, lease: TaskLease | None = None, allow_cancelled: bool = False):
-    with closing(connection()) as conn:
-        conn.execute("BEGIN IMMEDIATE")
+    with connection(write=True) as conn:
         if lease is not None:
-            row = conn.execute("SELECT * FROM web_task_state WHERE state_key=?", (lease._state._state_key,)).fetchone()
-            if row is None or row["owner_token"] != lease._owner_token or row["task_id"] != lease.task_id:
-                raise TaskOwnershipError("analysis task ownership lost")
-            progress = json.loads(row["payload_json"])
-            if not progress.get("running"):
-                raise TaskOwnershipError("analysis task ownership lost")
+            progress = lease.read_owned(conn)
             if not allow_cancelled and progress.get("cancellation_requested"):
                 raise Cancelled("分析已停止")
         yield conn
-        conn.commit()
 
 
 def mutate(cid, owner, strategy, transform, *, lease=None, allow_cancelled=False):
@@ -138,7 +132,7 @@ def _mutate_active_turn(
 
 def read_active_turn(cid: str, owner: str, strategy: str, *, lease: TaskLease) -> dict:
     """Read the turn currently owned by a background worker."""
-    with closing(connection()) as conn:
+    with connection() as conn:
         payload = read(conn, cid, owner, strategy)
     _require_active_turn(payload, lease)
     return payload
@@ -198,7 +192,7 @@ def update_reply(
 
 
 def get(cid, owner, strategy):
-    with closing(connection()) as conn:
+    with connection() as conn:
         payload = read(conn, cid, owner, strategy)
     job = payload.get("active_job")
     if job and not state(job).snapshot().get("running"):
@@ -212,7 +206,7 @@ def get(cid, owner, strategy):
 
 
 def list_conversations(owner, strategy):
-    with closing(connection()) as conn:
+    with connection() as conn:
         rows = conn.execute(
             "SELECT id FROM strategy_assistant_conversations WHERE owner=? AND strategy=? ORDER BY updated DESC,id LIMIT 30",
             (owner, strategy),

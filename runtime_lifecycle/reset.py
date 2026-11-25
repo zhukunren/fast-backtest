@@ -1,62 +1,8 @@
 from __future__ import annotations
 
-import logging
 from collections.abc import Callable
 
 ResetCallback = Callable[[], object]
-
-
-def reset_runtime_resources(
-    *,
-    execution_cache: object | None = None,
-    plan_cache: object | None = None,
-    leases: tuple[object, ...] = (),
-    raise_on_error: bool = True,
-) -> tuple[str, ...]:
-    """Release resources owned by one resident runtime host.
-
-    This surface deliberately does not touch process-owned database pools or
-    the strategy-module cache.  It is used by ``RuntimeHost`` on failure and
-    shutdown so a request cannot leave a mapped panel, pure-result cache, or
-    compiled-plan cache alive after its owner has gone away. Every cleanup
-    step is attempted before errors are raised; duplicate leases close once.
-    A host can log errors instead and use successful-operation names to
-    retain failed cache ownership.
-    """
-
-    resources: list[tuple[str, object | None, str]] = [
-        ("execution_cache.clear", execution_cache, "clear"),
-        ("plan_cache.clear", plan_cache, "clear"),
-    ]
-    seen_leases: set[int] = set()
-    for lease in leases:
-        if id(lease) not in seen_leases:
-            resources.append((f"lease.close:{type(lease).__name__}", lease, "close"))
-            seen_leases.add(id(lease))
-
-    executed: list[str] = []
-    errors: list[Exception] = []
-    for name, resource, method in resources:
-        try:
-            callback = getattr(resource, method, None)
-            if callable(callback):
-                callback()
-                executed.append(name)
-        except Exception as exc:
-            exc.add_note(f"runtime resource cleanup: {name}")
-            errors.append(exc)
-            if not raise_on_error:
-                try:
-                    logging.getLogger(__name__).warning(
-                        "runtime_resource_cleanup_failed resource=%s", name, exc_info=True
-                    )
-                except Exception as report_error:
-                    exc.add_note(f"runtime cleanup logging failed: {report_error}")
-    if errors and raise_on_error:
-        if len(errors) == 1:
-            raise errors[0]
-        raise ExceptionGroup("runtime resource cleanup failed", errors)
-    return tuple(executed)
 
 
 def _runtime_reset_callbacks(*, clear_strategy_cache: bool) -> tuple[tuple[str, ResetCallback], ...]:
@@ -120,4 +66,4 @@ def reset_runtime_state(*, strategy: object | None = None, clear_strategy_cache:
     return tuple(executed)
 
 
-__all__ = ["reset_runtime_resources", "reset_runtime_state"]
+__all__ = ["reset_runtime_state"]

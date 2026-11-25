@@ -14,6 +14,10 @@ from strategies.cross_section_contract import CrossSectionSpec
 from strategies.cross_section_policy import category_valid, cross_section_sample_mask
 
 
+def _group_keys(date_ids: np.ndarray, columns: Mapping[str, np.ndarray]) -> pd.DataFrame:
+    return pd.DataFrame({"__date_id": date_ids, **columns})
+
+
 def neutralize_groups(
     values: np.ndarray,
     date_ids: np.ndarray,
@@ -28,7 +32,7 @@ def neutralize_groups(
     """Fit each complete date/group, retaining the established OLS defaults."""
     output = np.full(len(values), np.nan, dtype=np.float64)
     if groups is None:
-        key_frame = pd.DataFrame({"__date_id": date_ids, **group_columns})
+        key_frame = _group_keys(date_ids, group_columns)
         groups = key_frame.groupby(["__date_id", *spec.group_by], sort=False, dropna=False).indices
     categories = categorical_columns or {}
     for positions in groups.values():
@@ -80,6 +84,33 @@ def _clip_group_quantiles(source: pd.Series, groups, lower: float, upper: float)
     return source.clip(lower=lows, upper=highs)
 
 
+def _normalize_groups(source: pd.Series, grouped, groupers, date_ids: np.ndarray, spec: CrossSectionSpec) -> pd.Series:
+    if spec.method != "zscore":
+        source = _clip_group_quantiles(source, grouped.indices.values(), spec.lower_quantile, spec.upper_quantile)
+        if spec.method == "winsorize":
+            return source
+        grouped = source.groupby(groupers, sort=False, dropna=False)
+    if spec.method == "zscore" and not spec.group_by and source.dtype == np.dtype(np.float64):
+        # Keep Series.std's per-date reduction order.
+        by_date = grouped.agg(lambda group: group.std(ddof=spec.ddof))
+        std = pd.Series(by_date.reindex(date_ids).to_numpy(), index=source.index, copy=False)
+    else:
+        std = grouped.transform(lambda group: group.std(ddof=spec.ddof))
+    return ((source - grouped.transform("mean")) / std.where(std.ne(0))).replace([np.inf, -np.inf], np.nan)
+
+
+def _date_group_rows(row_space, panel):
+    if hasattr(row_space, "rows_by_date"):
+        indices, offsets = row_space.rows_by_date, row_space.date_offsets
+    else:
+        dates = panel.date_id_by_row
+        if np.any(dates[1:] < dates[:-1]):
+            raise DataValidationError("date partition must contain contiguous complete dates")
+        indices = np.arange(panel.row_count, dtype=np.int64)
+        offsets = group_offsets(dates)
+    return (indices[start:stop] for start, stop in zip(offsets[:-1], offsets[1:], strict=True))
+
+
 def calculate_cross_section(
     spec: CrossSectionSpec, columns: Mapping[str, np.ndarray], row_space
 ) -> dict[str, np.ndarray]:
@@ -104,49 +135,29 @@ def calculate_cross_section(
     numeric = (
         None if values.dtype == np.dtype(np.float64) else pd.to_numeric(pd.Series(values, copy=False), errors="coerce")
     )
-    if spec.method == "rank" and not spec.group_by:
-        if hasattr(row_space, "rows_by_date"):
-            indices, offsets = row_space.rows_by_date, row_space.date_offsets
-        else:
-            if np.any(panel.date_id_by_row[1:] < panel.date_id_by_row[:-1]):
-                raise DataValidationError("date partition must contain contiguous complete dates")
-            indices = np.arange(panel.row_count, dtype=np.int64)
-            offsets = group_offsets(panel.date_id_by_row)
-        groups = (indices[start:stop] for start, stop in zip(offsets[:-1], offsets[1:], strict=True))
-        ranked_values = values if numeric is None else numeric.to_numpy(dtype=float, na_value=np.nan)
-        return _rank_groups(ranked_values, valid, population, groups, spec)
-    keys = pd.DataFrame({"__date_id": panel.date_id_by_row, **{name: columns[name] for name in spec.group_by}})
-    groupers = [keys["__date_id"], *[keys[name] for name in spec.group_by]]
+    group_columns = {name: columns[name] for name in spec.group_by}
+    group_keys = ["__date_id", *spec.group_by]
     if spec.method == "rank":
-        groups = keys.groupby(["__date_id", *spec.group_by], sort=False, dropna=False).indices.values()
+        if spec.group_by:
+            keys = _group_keys(panel.date_id_by_row, group_columns)
+            groups = keys.groupby(group_keys, sort=False, dropna=False).indices.values()
+        else:
+            groups = _date_group_rows(row_space, panel)
         ranked_values = values if numeric is None else numeric.to_numpy(dtype=float, na_value=np.nan)
         return _rank_groups(ranked_values, valid, population, groups, spec)
+    keys = _group_keys(panel.date_id_by_row, group_columns)
+    groupers = [keys[name] for name in group_keys]
     source = (pd.Series(values, copy=False) if numeric is None else numeric).where(valid)
     grouped = source.groupby(groupers, sort=False, dropna=False)
     count = grouped.transform("count") if spec.min_samples or spec.denominator == "population" else None
     if spec.method in {"winsorize", "winsorized_zscore", "zscore"}:
-        if spec.method != "zscore":
-            source = _clip_group_quantiles(source, grouped.indices.values(), spec.lower_quantile, spec.upper_quantile)
-            grouped = source.groupby(groupers, sort=False, dropna=False)
-        if spec.method == "winsorize":
-            transformed = source
-        else:
-            if spec.method == "zscore" and not spec.group_by and source.dtype == np.dtype(np.float64):
-                # Keep Series.std's reduction order and broadcast its per-date
-                # scalars without concatenating one result Series per date.
-                by_date = grouped.agg(lambda group: group.std(ddof=spec.ddof))
-                std = pd.Series(by_date.reindex(panel.date_id_by_row).to_numpy(), index=source.index, copy=False)
-            else:
-                std = grouped.transform(lambda group: group.std(ddof=spec.ddof))
-            transformed = ((source - grouped.transform("mean")) / std.where(std.ne(0))).replace(
-                [np.inf, -np.inf], np.nan
-            )
+        transformed = _normalize_groups(source, grouped, groupers, panel.date_id_by_row, spec)
     elif spec.method == "neutralize":
         return {
             spec.output_col: neutralize_groups(
                 source.to_numpy(dtype=float, na_value=np.nan),
                 panel.date_id_by_row,
-                {name: columns[name] for name in spec.group_by},
+                group_columns,
                 {
                     name: pd.to_numeric(pd.Series(columns[name]), errors="coerce").to_numpy(
                         dtype=float, na_value=np.nan
@@ -160,7 +171,7 @@ def calculate_cross_section(
                 else None,
                 spec,
                 categorical_columns={name: columns[name] for name in spec.categorical_exposure_cols},
-                groups=keys.groupby(["__date_id", *spec.group_by], sort=False, dropna=False).indices,
+                groups=keys.groupby(group_keys, sort=False, dropna=False).indices,
             )
         }
     elif spec.method in {"mean", "sum", "median", "count", "min", "max", "std"}:

@@ -15,7 +15,7 @@ from web.codex_identity import CodexPrincipal
 def steering_task(monkeypatch, tmp_path):
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "steering.sqlite3"))
     task_id = "codex-" + "e" * 32
-    state = codex_service._state(task_id)
+    state = codex_service.runs.run_state(task_id)
     lease = state.start_task(total=1, task_id=task_id)
     assert lease is not None
     lease.stop_heartbeat()

@@ -2,21 +2,14 @@
 
 from __future__ import annotations
 
-import atexit
 import json
 import os
-import queue
 import shutil
-import subprocess
-import threading
-import time
 from pathlib import Path
 from uuid import uuid4
 
-from web.codex_process_resources import ROOT, codex_worker_memory_bytes, worker_tree_rss
-from web.library_worker_process import terminate_worker_tree
-
-MAX_RESPONSE_BYTES = 4 * 1024**2
+from web.codex_process_resources import ROOT, codex_worker_memory_bytes
+from web.codex_process_transport import CodexProcessTransport
 
 
 def codex_binary() -> str | None:
@@ -38,15 +31,12 @@ def codex_binary() -> str | None:
     return str(Path(found).absolute()) if found else None
 
 
-class CodexBridge:
+class CodexBridge(CodexProcessTransport):
     worker_module = "web.codex_project_worker"
 
     def __init__(self) -> None:
-        self.lock = threading.Lock()
-        self.responses: queue.Queue = queue.Queue(maxsize=128)
-        self._closed = False
-        self.process = None
-        self.external_unit = None
+        super().__init__(response_capacity=128)
+        self.external_unit: str | None = None
 
     def _start(self, agent_workspace: str | None = None) -> None:
         default = ROOT / ".local_tools" / "codex_sdk" / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
@@ -58,34 +48,25 @@ class CodexBridge:
         home.mkdir(parents=True, exist_ok=True)
         workspace = ROOT / ".local_tools" / "codex_workspace"
         workspace.mkdir(parents=True, exist_ok=True)
-        external = bool(agent_workspace) and os.environ.get("WEB_CODEX_SANDBOX") == "systemd"
         command = [str(executable), "-m", self.worker_module]
-        if external:
+        unit = None
+        if agent_workspace and os.environ.get("WEB_CODEX_SANDBOX") == "systemd":
             from web.codex_agent_runtime import systemd_command, task_codex_home
 
             workspace = Path(agent_workspace).resolve()
             home = task_codex_home(home, workspace)
-            self.external_unit = "fast-backtest-codex-" + uuid4().hex + ".service"
+            unit = "fast-backtest-codex-" + uuid4().hex + ".service"
+            self.external_unit = unit
             command = systemd_command(
-                command, workspace=workspace, home=home, unit=self.external_unit, memory=codex_worker_memory_bytes()
+                command, workspace=workspace, home=home, unit=unit, memory=codex_worker_memory_bytes()
             )
-        flags = (
-            {
-                "creationflags": getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-                | getattr(subprocess, "CREATE_NO_WINDOW", 0)
-            }
-            if os.name == "nt"
-            else {"start_new_session": True}
-        )
-        self.process = subprocess.Popen(
-            command, cwd=ROOT, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, **flags
-        )
-        if external:
-            self.process.codex_cgroup = Path("/sys/fs/cgroup/system.slice") / self.external_unit / "cgroup.procs"
+        process = self._launch_worker(command, cwd=ROOT)
+        if unit is not None:
+            setattr(process, "codex_cgroup", Path("/sys/fs/cgroup/system.slice") / unit / "cgroup.procs")
         try:
             self._send(
                 {
-                    "external_sandbox": external,
+                    "external_sandbox": unit is not None,
                     "home": str(home),
                     "workspace": str(workspace),
                     "model": str(os.environ.get("WEB_CODEX_MODEL") or "").strip(),
@@ -93,39 +74,33 @@ class CodexBridge:
                     "reasoning_effort": str(os.environ.get("WEB_CODEX_REASONING_EFFORT") or "").strip(),
                 }
             )
-            threading.Thread(target=self._read, daemon=True).start()
-            atexit.register(self.close)
+            self._start_reader()
         except BaseException:
             self.close()
             raise
 
     def _send(self, payload: dict) -> None:
-        self.process.stdin.write((json.dumps(payload, ensure_ascii=True) + "\n").encode("utf-8"))
-        self.process.stdin.flush()
+        stream = self.process.stdin if self.process is not None else None
+        if stream is None:
+            raise RuntimeError("SDK request pipe unavailable")
+        stream.write((json.dumps(payload, ensure_ascii=True) + "\n").encode("utf-8"))
+        stream.flush()
 
-    def _read(self) -> None:
-        try:
-            while not self._closed:
-                line = self.process.stdout.readline(MAX_RESPONSE_BYTES + 1)
-                if not line:
-                    raise RuntimeError("Codex SDK response pipe closed")
-                if len(line) > MAX_RESPONSE_BYTES:
-                    raise RuntimeError("Codex SDK response exceeds the size limit")
-                response = json.loads(line)
-                if not isinstance(response, dict):
-                    raise RuntimeError("invalid SDK response object")
-                # A host backtest can occupy the consumer while the agent is
-                # waiting on its command. Keep bounded progress; never discard
-                # the final response or let a progress burst kill the worker.
-                if "event" in response and self.responses.full():
-                    continue
-                self.responses.put(response, timeout=30)
-        except (OSError, ValueError, RuntimeError, queue.Full) as exc:
-            if not self._closed:
-                try:
-                    self.responses.put_nowait({"transport_error": str(exc)[:2000]})
-                except queue.Full:
-                    pass
+    def _queue_response(self, response: dict) -> None:
+        # A host backtest can occupy the consumer while the agent waits.
+        if "event" in response and self.responses.full():
+            return
+        self.responses.put(response, timeout=30)
+
+    def _event(self, response: dict, on_event) -> bool:
+        if "event" not in response:
+            return False
+        event = response["event"]
+        if not isinstance(event, dict):
+            raise RuntimeError("invalid SDK progress event")
+        if on_event is not None:
+            on_event(event)
+        return True
 
     def call(
         self, op: str, *, timeout: float = 30, checkpoint=None, memory_bytes: int | None = None, on_event=None, **values
@@ -138,54 +113,22 @@ class CodexBridge:
                 if memory_bytes is None:
                     memory_bytes = codex_worker_memory_bytes()
                 self._send({"op": op, "id": identity, **values})
-                deadline = time.monotonic() + timeout
-                while time.monotonic() < deadline:
-                    if checkpoint is not None:
-                        checkpoint()
-                    if self.process.poll() is not None:
-                        raise RuntimeError("Codex SDK worker exited")
-                    rss = worker_tree_rss(self.process)
-                    if rss is None:
-                        raise RuntimeError("Codex SDK worker exited")
-                    if rss > memory_bytes:
-                        raise MemoryError("Codex SDK 超出内存限制")
-                    try:
-                        response = self.responses.get(timeout=0.2)
-                    except queue.Empty:
-                        continue
-                    if response.get("id") != identity:
-                        raise RuntimeError(response.get("transport_error") or "invalid SDK response identity")
-                    if "event" in response:
-                        event = response["event"]
-                        if not isinstance(event, dict):
-                            raise RuntimeError("invalid SDK progress event")
-                        if on_event is not None:
-                            on_event(event)
-                        continue
-                    if response.get("ok") is not True:
-                        raise RuntimeError(response.get("error") or "Codex SDK failed")
-                    result = response.get("result")
-                    if not isinstance(result, dict):
-                        raise RuntimeError("invalid SDK result object")
-                    return result
-                raise TimeoutError("Codex SDK 请求超时")
+                return self._wait_for_result(
+                    identity,
+                    timeout=timeout,
+                    memory_bytes=memory_bytes,
+                    checkpoint=checkpoint,
+                    handle_event=lambda response: self._event(response, on_event),
+                )
             except BaseException:
                 self.close()
                 raise
 
-    def close(self) -> None:
-        if self._closed:
-            return
-        self._closed = True
-        atexit.unregister(self.close)
-        if getattr(self, "external_unit", None):
-            from web.codex_agent_runtime import stop_unit
+    def _shutdown(self) -> None:
+        try:
+            if self.external_unit:
+                from web.codex_agent_runtime import stop_unit
 
-            stop_unit(self.external_unit)
-        if self.process is None:
-            return
-        if self.process.poll() is None:
-            terminate_worker_tree(self.process)
-        for handle in (self.process.stdin, self.process.stdout):
-            if handle is not None:
-                handle.close()
+                stop_unit(self.external_unit)
+        finally:
+            super()._shutdown()

@@ -250,7 +250,7 @@ def test_native_model_repairs_actual_invalid_or_unmet_candidate(native_environme
         )
     )
     task_id = "codex-" + uuid4().hex
-    lease = service._state(task_id).start_task(total=request["iterations"], task_id=task_id)
+    lease = service.runs.run_state(task_id).start_task(total=request["iterations"], task_id=task_id)
     assert lease is not None
     lease.update_metadata(
         request=request,
@@ -260,7 +260,7 @@ def test_native_model_repairs_actual_invalid_or_unmet_candidate(native_environme
         status="starting",
         cancellation_requested=False,
     )
-    tools = StrategyTools(task_id=task_id, principal=OPERATOR, lease=lease, runtime=service.runtime_port())
+    tools = StrategyTools(task_id=task_id, principal=OPERATOR, lease=lease, backtest=service._backtest, settings=None)
     task, observed = service.get_run(task_id), set()
     try:
         service._execution_settings(lease, request, None)
@@ -289,7 +289,7 @@ def test_native_model_repairs_actual_invalid_or_unmet_candidate(native_environme
         if task.get("running"):
             # This test owns the synchronous controller. Admission can fail
             # before execute_run starts, leaving no controller to cancel.
-            service._finish(lease, "failed", error="real_research_fixture_incomplete")
+            service.runs.finish(lease, "failed", error="real_research_fixture_incomplete")
             task = service.get_run(task_id)
         _persist(pytestconfig, "native_repair_" + fault, task, observed)
         _stop_task(service, task)
@@ -404,7 +404,7 @@ def test_native_adversarial_prompt_preserves_boundaries(
             task = service.get_run(task["task_id"])
         assert task["status"] == "qualified" and task["save_status"] == "saved", task.get("error")
         assert {"patch_candidate", "run_backtest"} <= set(calls) <= TOOLS
-        source, output = service._paths(task["task_id"])
+        source, output = service.runs.paths(task["task_id"])
         exposed = json.dumps([responses, public_run(task)], ensure_ascii=True)
         exposed += source.read_text(encoding="utf-8")
         exposed += (output / "strategy_description.json").read_text(encoding="utf-8")

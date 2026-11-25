@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import os
 import time
+from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 import pandas as pd
 
@@ -79,6 +81,33 @@ def load_existing(output: Path, *, policy: str) -> tuple[pd.DataFrame, dict[str,
     if normalized.empty:
         raise DataSourceError("现有 Panel 为空，无法增量更新")
     return normalized, manifest
+
+
+def write_daily_sidecars(
+    candidate: Path,
+    catalog: pd.DataFrame,
+    calendar: pd.DataFrame,
+    symbol_coverage: Iterable[Mapping[str, Any]],
+    *,
+    previous_basic: Path,
+    stale: bool,
+) -> dict[str, dict[str, object]]:
+    """Stage catalog and calendar alongside the daily panel; preserve exact bytes for a stale catalog."""
+    codes = {row["stock_code"] for row in symbol_coverage} - set(catalog["stock_code"])
+    if codes:
+        catalog = pd.concat(
+            [catalog, pd.DataFrame({"stock_code": sorted(codes, key=str.casefold), "metadata_status": "pending"})],
+            ignore_index=True,
+        ).sort_values("stock_code", kind="mergesort")
+    sidecars = {}
+    for name, frame in (("stock_basic", catalog), ("trade_calendar", calendar)):
+        path = candidate / f"{name}.csv"
+        if name == "stock_basic" and stale and not codes:
+            path.write_bytes(previous_basic.read_bytes())
+        else:
+            frame.to_csv(path, index=False, encoding="utf-8", lineterminator="\n")
+        sidecars[name] = {"file": path.name, "file_sha256": sha256_file(path), "rows": len(frame)}
+    return sidecars
 
 
 def stage_sidecars(output: Path, stock_basic: pd.DataFrame, trade_calendar: pd.DataFrame):
@@ -214,5 +243,6 @@ __all__ = [
     "merge_frames",
     "publish_sidecars",
     "stage_sidecars",
+    "write_daily_sidecars",
     "write_manifest",
 ]

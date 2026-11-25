@@ -6,7 +6,6 @@ import os
 
 from flask import Blueprint, jsonify, request
 
-from web.codex_contract import authoring_capabilities
 from web.codex_conversations import (
     bind_run,
     cancel_reply,
@@ -17,6 +16,7 @@ from web.codex_conversations import (
     send_message,
 )
 from web.codex_identity import authorize_codex_request, current_principal
+from web.codex_request_contract import authoring_capabilities
 from web.codex_result_projection import public_error, public_run
 from web.codex_sdk_process import account_operation
 from web.codex_service import (
@@ -164,12 +164,12 @@ def saved_strategy(strategy_id):
 @codex_api.post("/strategies/<strategy_id>/runs")
 def replay_saved_strategy(strategy_id):
     from web.codex_saved_strategies import start_saved_strategy_run
-    from web.codex_service import runtime_port
+    from web.codex_service import execute_run
 
     return jsonify(
         {
             "run": public_run(
-                start_saved_strategy_run(strategy_id, principal=current_principal(), runtime=runtime_port())
+                start_saved_strategy_run(strategy_id, principal=current_principal(), execute_run=execute_run)
             )
         }
     ), 202

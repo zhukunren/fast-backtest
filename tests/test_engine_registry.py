@@ -10,7 +10,7 @@ import pytest
 
 from backtest.engines import ENGINE_IDS, ENGINE_REGISTRY, compose_engine
 from backtest.engines.contracts import ENGINE_DEFINITIONS
-from backtest.engines.registry import EngineRegistration, build_engine_registry
+from backtest.engines.registry import EngineCatalog, EngineRegistration, build_engine_registry, default_engine_catalog
 from core.exceptions import DataValidationError
 
 pytestmark = pytest.mark.unit
@@ -18,10 +18,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_builtin_engine_registry_is_frozen_complete_and_deterministic() -> None:
+    catalog = default_engine_catalog()
+    assert catalog is default_engine_catalog()
+    assert catalog.registrations is ENGINE_REGISTRY
     assert ENGINE_IDS == ("legacy", "slot", "slot_broker", "broker", "fixed_rebalance", "target_weight")
     assert tuple(ENGINE_REGISTRY) == ENGINE_IDS
     assert tuple(ENGINE_DEFINITIONS) == ENGINE_IDS
-    assert [registration.engine_id for registration in ENGINE_REGISTRY.values()] == list(ENGINE_IDS)
+    assert [registration.definition.engine_id for registration in ENGINE_REGISTRY.values()] == list(ENGINE_IDS)
     assert all(registration.definition is ENGINE_DEFINITIONS[name] for name, registration in ENGINE_REGISTRY.items())
     with pytest.raises(TypeError):
         ENGINE_REGISTRY["dynamic"] = ENGINE_REGISTRY["legacy"]  # type: ignore[index]
@@ -64,12 +67,12 @@ def test_builtin_engine_capabilities_and_factory_identities_are_explicit() -> No
     }
     actual = {
         engine_id: (
-            registration.api_version,
-            set(registration.supported_modes),
-            registration.decision_kind,
-            registration.decision_source,
-            set(registration.execution_kinds),
-            registration.requires_strategy,
+            registration.definition.api_version,
+            set(registration.definition.supported_modes),
+            registration.definition.decision_kind,
+            registration.definition.decision_source,
+            set(registration.definition.execution_kinds),
+            registration.definition.requires_strategy,
             registration.factory.__name__,
         )
         for engine_id, registration in ENGINE_REGISTRY.items()
@@ -95,7 +98,7 @@ def test_engine_registry_rejects_duplicates_normalization_and_capability_drift()
     with pytest.raises(ValueError, match="inconsistent capabilities"):
         replace(fixed.definition, decision_source="strategy")
     with pytest.raises(ValueError, match="invalid supported modes"):
-        replace(legacy.definition, profiles={"single": legacy.profiles["curve"]})
+        replace(legacy.definition, profiles={"single": legacy.definition.profiles["curve"]})
 
 
 @pytest.mark.parametrize(
@@ -107,7 +110,7 @@ def test_engine_registry_rejects_duplicates_normalization_and_capability_drift()
         ({"decision_source": "callback"}, "invalid decision source"),
         ({"profiles": {}}, "invalid supported modes"),
         ({"profiles": {"curve": object()}}, "invalid execution profiles"),
-        ({"profiles": {"curve": ENGINE_REGISTRY["legacy"].profiles["assess"]}}, "inconsistent report modes"),
+        ({"profiles": {"curve": ENGINE_REGISTRY["legacy"].definition.profiles["assess"]}}, "inconsistent report modes"),
     ],
 )
 def test_engine_registration_rejects_invalid_field_contracts(changes: dict[str, object], message: str) -> None:
@@ -128,14 +131,14 @@ def test_engine_registration_rejects_inconsistent_execution_capabilities() -> No
     with pytest.raises(ValueError, match="inconsistent execution kinds"):
         replace(
             ENGINE_REGISTRY["fixed_rebalance"].definition,
-            profiles={"curve": ENGINE_REGISTRY["legacy"].profiles["curve"]},
+            profiles={"curve": ENGINE_REGISTRY["legacy"].definition.profiles["curve"]},
         )
     with pytest.raises(ValueError, match="inconsistent capabilities"):
         replace(
             ENGINE_REGISTRY["legacy"].definition,
             profiles={
-                "curve": ENGINE_REGISTRY["broker"].profiles["curve"],
-                "assess": ENGINE_REGISTRY["legacy"].profiles["assess"],
+                "curve": ENGINE_REGISTRY["broker"].definition.profiles["curve"],
+                "assess": ENGINE_REGISTRY["legacy"].definition.profiles["assess"],
             },
         )
     with pytest.raises(ValueError, match="inconsistent capabilities"):
@@ -143,14 +146,14 @@ def test_engine_registration_rejects_inconsistent_execution_capabilities() -> No
     with pytest.raises(ValueError, match="inconsistent capabilities"):
         replace(
             ENGINE_REGISTRY["target_weight"].definition,
-            profiles={"curve": ENGINE_REGISTRY["target_weight"].profiles["curve"]},
+            profiles={"curve": ENGINE_REGISTRY["target_weight"].definition.profiles["curve"]},
         )
     with pytest.raises(ValueError, match="inconsistent execution kinds"):
         replace(
             ENGINE_REGISTRY["target_weight"].definition,
             profiles={
-                "curve": ENGINE_REGISTRY["fixed_rebalance"].profiles["curve"],
-                "assess": ENGINE_REGISTRY["target_weight"].profiles["assess"],
+                "curve": ENGINE_REGISTRY["fixed_rebalance"].definition.profiles["curve"],
+                "assess": ENGINE_REGISTRY["target_weight"].definition.profiles["assess"],
             },
         )
 
@@ -162,16 +165,12 @@ def test_engine_registry_rejects_invalid_items_and_empty_input() -> None:
         build_engine_registry(())
 
 
-def test_compose_engine_rejects_factory_identity_mismatch(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_compose_engine_rejects_factory_identity_mismatch() -> None:
     bad = EngineRegistration(
         definition=replace(ENGINE_DEFINITIONS["legacy"], engine_id="bad"), factory=ENGINE_REGISTRY["legacy"].factory
     )
-    import backtest.engines.registry as registry_module
-
-    monkeypatch.setattr(registry_module, "ENGINE_REGISTRY", {"bad": bad})
-    monkeypatch.setattr(registry_module, "ENGINE_IDS", ("bad",))
     with pytest.raises(DataValidationError, match="factory identity mismatch"):
-        registry_module.compose_engine("bad")
+        compose_engine("bad", catalog=EngineCatalog((bad,)))
 
 
 def test_engine_registry_import_is_quiet_and_keeps_optional_engines_lazy() -> None:

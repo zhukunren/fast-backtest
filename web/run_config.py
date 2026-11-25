@@ -38,6 +38,7 @@ _LIBRARY_OVERRIDE_KEYS: frozenset[str] = frozenset(
         "transaction_cost.include_sell_commission",
         "portfolio.engine",
         "portfolio.empty_reentry_mode",
+        "portfolio.rebalance_on_reentry",
         "portfolio.slot_assignment_mode",
         "portfolio.diversify_group_by",
         "portfolio.max_per_group_per_day",

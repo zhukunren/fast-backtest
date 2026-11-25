@@ -15,7 +15,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, field, is_dataclass
 from pathlib import Path
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Callable, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from core.research_identity import stable_hash
 from core.run_metadata import create_run_id
@@ -117,7 +117,7 @@ class ResourceRequest:
     and scratch.  ``cache_bytes`` is kept separate for diagnostics but is
     included in the single memory reservation.  A zero estimate is allowed
     for callers that cannot know the size in advance; the host still owns all
-    allocations made through its cache and lease handles.
+    allocations made through its execution cache.
     """
 
     memory_bytes: int = 0
@@ -172,13 +172,6 @@ class RuntimeRequest:
     output_policy: Any = None
     output_root: Path | str = field(default_factory=lambda: Path.cwd())
     resource_request: ResourceRequest | Mapping[str, Any] = field(default_factory=ResourceRequest)
-    snapshot_lease: Any = None
-    snapshot_lease_factory: Callable[..., Any] | None = None
-    runner: Callable[..., Any] | None = None
-    execute: Callable[..., Any] | None = None
-    compiled_plan: Any = None
-    plan_factory: Callable[..., Any] | None = None
-    runtime_state_owner: Any = None
     schema_version: int = RUNTIME_REQUEST_SCHEMA_VERSION
 
     def __post_init__(self) -> None:
@@ -219,10 +212,6 @@ class RuntimeRequest:
                 f"{schema_version} (expected {RUNTIME_REQUEST_SCHEMA_VERSION})"
             )
         object.__setattr__(self, "schema_version", schema_version)
-        for name in ("snapshot_lease_factory", "runner", "execute", "plan_factory"):
-            callback = getattr(self, name)
-            if callback is not None and not callable(callback):
-                raise TypeError(f"{name} must be callable when provided")
 
     @property
     def request_id(self) -> str:
@@ -244,17 +233,6 @@ class RuntimeRequest:
             {
                 "schema_version": self.schema_version,
                 "snapshot_lease_identity": _portable_identity(self.snapshot_lease_identity),
-                "descriptor": _portable_identity(self.descriptor),
-                "source_closure": _portable_identity(self.source_closure),
-                "parameters": _portable_identity(self.parameters),
-            }
-        )
-
-    @property
-    def plan_identity(self) -> str:
-        return stable_hash(
-            {
-                "schema_version": self.schema_version,
                 "descriptor": _portable_identity(self.descriptor),
                 "source_closure": _portable_identity(self.source_closure),
                 "parameters": _portable_identity(self.parameters),
@@ -293,7 +271,6 @@ class RuntimeRequest:
         descriptor: Any = None,
         source_closure: Any = None,
         resource_request: ResourceRequest | Mapping[str, Any] | None = None,
-        runner: Callable[..., Any] | None = None,
     ) -> "RuntimeRequest":
         panel = getattr(cfg, "panel", None)
         strategy = getattr(cfg, "strategy", None)
@@ -322,7 +299,6 @@ class RuntimeRequest:
             output_policy=output_policy,
             output_root=output_root,
             resource_request=resource_request or ResourceRequest(),
-            runner=runner,
         )
 
 

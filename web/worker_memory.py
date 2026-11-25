@@ -1,10 +1,19 @@
-"""Windows commit headroom for bounded, pagefile-backed Web workers."""
+"""Memory measurements for bounded Web workers."""
 
 from __future__ import annotations
 
 import os
 
 _WINDOWS = os.name == "nt"
+
+
+def available_memory_bytes() -> int | None:
+    try:
+        import psutil
+
+        return max(0, int(psutil.virtual_memory().available))
+    except Exception:
+        return None
 
 
 def _windows_available_commit_bytes() -> int:

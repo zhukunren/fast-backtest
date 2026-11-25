@@ -21,6 +21,42 @@ class ExecutionPolicy:
         }
 
 
+@dataclass(frozen=True, slots=True)
+class _TargetWeightRequirements:
+    execution_policy: ExecutionPolicy
+    signal_available_at: str
+    allow_after_hours_fixed_price_sell: bool
+    force_close_mode: str
+    position_size_method: str
+    enable_group_diversify: bool
+    enable_volume_limit: bool
+
+    def run_settings(self) -> dict[str, str | bool]:
+        return {
+            "signal_available_at": self.signal_available_at,
+            "exec_buy_timing": self.execution_policy.buy_timing,
+            "exec_sell_timing": self.execution_policy.sell_timing,
+            "exec_allow_intraday": self.execution_policy.allow_intraday,
+            "exec_shift_t1": self.execution_policy.shift_t1_sell,
+            "exec_allow_after_hours_fixed_price_sell": self.allow_after_hours_fixed_price_sell,
+        }
+
+
+TARGET_WEIGHT_RUN_MODES = frozenset({"curve", "assess"})
+TARGET_WEIGHT_REQUIREMENTS = _TargetWeightRequirements(
+    execution_policy=ExecutionPolicy(
+        buy_timing="next_open", sell_timing="next_open", shift_t1_sell=True, allow_intraday=False
+    ),
+    signal_available_at="after_close",
+    allow_after_hours_fixed_price_sell=False,
+    force_close_mode="mark_to_market",
+    position_size_method="equal",
+    enable_group_diversify=False,
+    # Daily participation is not observable at the next official open.
+    enable_volume_limit=False,
+)
+
+
 def _normalize_timing(value: str, *, field: str, allowed: set[str]) -> str:
     raw = str(value or "").strip().lower()
     if raw in allowed:

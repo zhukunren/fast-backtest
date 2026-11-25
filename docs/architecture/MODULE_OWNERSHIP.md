@@ -39,11 +39,18 @@ Last verified: 2026-11-10
 | fixed_rebalance | 目标权重、开盘冻结目标数量与执行阶段；仅 curve，无普通信号选股链 |
 | target_weight | 策略目标权重、实际账户反馈与下一开盘执行；标准 session/CLI 支持受限 `curve/assess`，Web reference 仅 curve |
 
-前三种共用 `VectorizedPreset`；风险成交、可负担数量、卖后账户投影与目标数量规划归属
-`backtest.risk_execution`。broker/slot 分别提供估值、成交及卖出费用投影，买入 guard 与
-close/mark_price 政策独立；broker/分段评估共用加权统计。费用只记一次，slippage 已计入执行价。
-每种账户的风险目标适配和成交提交辅助归入各自 `risk_fills` 模块；状态结构、公共算法与日终会计投影保持独立。
-`backtest.netvalue.positions` 直接拥有收盘、下一开盘、现金计算及 `NetValueRuntime`；入口不再向实现分片写回全局钩子。
+前三种共用 `VectorizedPreset`。broker 和 slot 的影子账本共用 `backtest.risk_execution` 的目标数量、
+先卖后买、可负担数量、成交量限制、成交提交与买入仓位校验。资金试算直接读取成交费用与现金变动，
+`backtest.risk_fill_metadata` 负责成交记录和风险事件。`backtest.risk_ledger` 准备输入并统一推进状态变化、
+策略成交回放、风控调仓、收盘估值及费用归集。各账户提供报价和标记价格，组合负责持仓快照，
+槽位负责现金划转与日收益投影。槽位成交记录包含槽位标识、证券名称和成交阶段。
+broker/分段评估共用加权统计。broker 与现金槽位使用 `ExecutionCost` 的成交价、费用和现金变动。
+滑点计入成交价，佣金与印花税按实际成交扣除一次。槽位买卖共用成交记录及费用归集，费用计算失败会记录拒单并保留持仓。
+`backtest.netvalue.positions` 拥有收益率计算及 `NetValueRuntime`，`backtest.netvalue.cash_accounting` 拥有现金槽位的结果投影。
+两者共用按日期准备的行情和交易请求。旧式收益率的费用以实际成交价格列确定扣费时点，费率归 `backtest.costs`。
+风控重建持仓、成交标记和缺失日收益时调用 `core.returns_calculator`。槽位与 Broker 的风控状态机、
+动态目标账户和评估补算均从 `backtest.risk_limits` 取得净值和回撤对应的仓位上限。
+净值合并在风控启用时加载状态机，Broker 执行和评估补算在入口解析四档比例。
 
 ## 保留的独立语义
 
@@ -140,8 +147,14 @@ Web catalog 在同一 generation snapshot 内复用已读取的 metadata，字�
 既有 client/storage；已移除 runner/runtime 模块及其双向字段同步桥。
 离线 smoke 与 owner 捕获共用现有 smoke owner 的策略加载、配置及准备上下文，各自保留重载、
 动态目标政策、reset 边界、执行控制、产物发布和报告口径。
-Codex 任务列表、取消、追问与隔离恢复由现有 task store/state 公共操作承接，预算、幂等及终态变更
-经租约的 owner 事务。既有写操作共用显式回滚的事务上下文，外部追问与恢复保留原来的关闭/隐式回滚政策。
+`web/codex_run_state.py` 负责 Codex 任务状态、任务归属、产物路径和两种运行模式的终态。
+预算、幂等和终态变更经租约事务提交，项目模式的结束活动随终态写入。
+`web/codex_service.py` 负责固定配置与候选单次回测的校验、反馈和产物。项目模式在回测前提供内存准入回调。
+`SQLiteTaskStore` 管理任务记录、过期判定和租约准入。任务删除、对话绑定和分析助手回复通过其事务保留跨表原子性。
+沙箱名称、同一 worker 的部分回收和已停任务的完整回收由 `web.codex_isolation_lifecycle` 维护。回收前和确认时均核对任务及 owner，外部移除发生在写事务之外。worker 的确认保留原心跳，待清理标记继续占用维护互斥。助手的单轮诊断预算、模型会话和反馈顺序归 `web.strategy_assistant_service`。
+回测队列在租约准入事务中检查自己的容量和去重规则，并使用存储层核对槽位对应的在途任务。
 进度状态统一由 `SharedProgressState`、SQLite 和租约拥有；`progress_state` 只保留共用的进度字段构造与更新函数。
+正式回测和实验共用 `web.codex_worker_process` 的进程与管道管理，具名沙箱在启动前由
+`web.codex_isolation_lifecycle` 登记，并在退出时核实回收。策略生产、追问和分析助手共用内存等待逻辑。
 验收比较器在 `rewrite_acceptance_compare` 内拥有报告解析、差异定位和性能结论；汇总表的结构发现、
 DDL 生成与目标结构校验由 `summary_table_schema` 所有，不再分别维护单调用 support/target 模块。

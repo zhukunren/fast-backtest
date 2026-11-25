@@ -179,7 +179,7 @@ def test_real_broken_link_fails_closed_and_owned_container_is_removed(image):
 
 def test_expired_control_lease_recovers_only_its_persisted_sandbox(image, monkeypatch, tmp_path):
     from web.codex_isolation_lifecycle import reconcile_pending_sandboxes
-    from web.codex_service import PREFIX, _state
+    from web.codex_run_state import PREFIX, run_state
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
     with DockerStrategySession(image=image) as survivor, DockerStrategySession(image=image) as orphan:
@@ -187,7 +187,7 @@ def test_expired_control_lease_recovers_only_its_persisted_sandbox(image, monkey
         survivor.call("load", source=source)
         orphan.call("load", source=source)
         task_id = "codex-" + uuid4().hex
-        state = _state(task_id)
+        state = run_state(task_id)
         lease = state.start_task(total=1, task_id=task_id)
         lease.update_metadata(active_sandbox_name=orphan.name, isolation_cleanup_pending=True)
         with pytest.raises(IsolationExecutionError, match="pending"):
@@ -313,7 +313,8 @@ def test_actual_web_worker_isolation_cleanup_and_cancellation(image, monkeypatch
     from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
     from web import codex_service as service
     from web.backtest_queue import WebWorkerSettings
-    from web.codex_contract import normalize_request, qualified, valid_backtest
+    from web.codex_contract import normalize_request, qualified, request_execution, valid_backtest
+    from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
     monkeypatch.setenv("WEB_CODEX_SANDBOX_IMAGE", image)
@@ -330,7 +331,7 @@ def test_actual_web_worker_isolation_cleanup_and_cancellation(image, monkeypatch
         }
     )
     task_id = "codex-" + uuid4().hex
-    lease = service._state(task_id).start_task(total=1, task_id=task_id)
+    lease = service.runs.run_state(task_id).start_task(total=1, task_id=task_id)
     lease.update_metadata(
         request=request, execution_backend="isolated_preview", artifact_storage_version=2, cancellation_requested=False
     )
@@ -343,19 +344,15 @@ def test_actual_web_worker_isolation_cleanup_and_cancellation(image, monkeypatch
         encoding="utf-8",
         newline="\n",
     )
+    settings = CodexWorkerSettings.bind(
+        WebWorkerSettings(memory_bytes=512 * 1024**2, timeout_sec=60),
+        StrategyExecutionPlan(request_execution(request), isolated=True),
+    )
     results = []
 
     def run_worker():
         try:
-            results.append(
-                service._backtest(
-                    source,
-                    tmp_path / "result",
-                    request,
-                    lease,
-                    WebWorkerSettings(memory_bytes=512 * 1024**2, timeout_sec=60),
-                )
-            )
+            results.append(service._backtest(source, tmp_path / "result", request, lease, settings))
         except BaseException as error:
             results.append(error)
 
@@ -395,7 +392,7 @@ def test_actual_web_worker_isolation_cleanup_and_cancellation(image, monkeypatch
         assert valid_backtest(results[0], request) and qualified(results[0], request)
     task = service.get_run(task_id)
     assert task.get("isolation_cleanup_pending") is False and task.get("active_sandbox_name") is None
-    service._finish(lease, "cancelled" if cancel else "qualified")
+    service.runs.finish(lease, "cancelled" if cancel else "qualified")
     assert service.get_run(task_id)["running"] is False
 
 

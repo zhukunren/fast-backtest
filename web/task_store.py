@@ -6,12 +6,28 @@ import json
 import sqlite3
 import threading
 import time
-from collections.abc import Callable, Iterator, Mapping
-from contextlib import closing, contextmanager
+from collections.abc import Callable, Mapping
+from contextlib import AbstractContextManager, closing
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from web.restart_state import RESTART_PENDING
+from web.task_transactions import task_write_transaction
+
+# Filter definite terminal rows. Legacy payloads that SQLite cannot classify
+# still go through the existing decoder and lease checks.
+_ACTIVE_CANDIDATE = """
+CASE
+    WHEN json_valid(payload_json) = 0 THEN 1
+    WHEN json_type(payload_json) <> 'object' THEN 1
+    ELSE coalesce(json_extract(payload_json, '$.running'), 0) <> 0
+        OR coalesce(json_extract(payload_json, '$.isolation_cleanup_pending'), 0) <> 0
+END
+"""
+_ACTIVE_GROUP_INDEX = "web_task_state_active_group_idx"
+_ACTIVE_RECENT_INDEX = "web_task_state_active_recent_idx"
+_LEASE_EXPIRED = "task owner lease expired"
 
 
 def _json_default(value: object) -> object:
@@ -49,7 +65,7 @@ def _payload_updated_at(payload: Mapping[str, Any], fallback: float) -> float:
         return float(fallback)
 
 
-def _expire_payload(payload: dict[str, Any], *, current_key: str, now: float) -> dict[str, Any]:
+def _expire_payload(payload: dict[str, Any], *, current_key: str, now: float) -> None:
     payload["running"] = False
     payload[current_key] = ""
     # Lease expiry is an execution failure, not a user cancellation.  Keeping
@@ -57,7 +73,8 @@ def _expire_payload(payload: dict[str, Any], *, current_key: str, now: float) ->
     # successful or intentionally cancelled task.
     payload["cancelled"] = False
     payload["failed"] = True
-    payload["error"] = "task owner lease expired"
+    payload["status"] = "failed"
+    payload["error"] = _LEASE_EXPIRED
     started = float(payload.get("start_time", 0.0) or 0.0)
     payload["elapsed_sec"] = round(max(now - started, 0.0), 1) if started > 0 else 0.0
     if "updated_at" in payload:
@@ -66,7 +83,14 @@ def _expire_payload(payload: dict[str, Any], *, current_key: str, now: float) ->
         payload["finished_at"] = now
     if "task_age_sec" in payload:
         payload["task_age_sec"] = payload["elapsed_sec"]
-    return payload
+
+
+@dataclass(frozen=True, slots=True)
+class TaskRecord:
+    state_key: str
+    task_id: str
+    owner_token: str = field(repr=False)
+    payload: dict[str, Any]
 
 
 class SQLiteTaskStore:
@@ -90,18 +114,12 @@ class SQLiteTaskStore:
         self._ensure_schema(connection)
         return connection
 
-    @contextmanager
-    def _write_transaction(self) -> Iterator[sqlite3.Connection]:
-        connection = self._connect()
-        try:
-            connection.execute("BEGIN IMMEDIATE")
-            yield connection
-            connection.commit()
-        except Exception:
-            connection.rollback()
-            raise
-        finally:
-            connection.close()
+    def connection(self, *, write: bool = False) -> AbstractContextManager[sqlite3.Connection]:
+        """Share the task database and transaction with a domain's own records."""
+        return self._write_transaction() if write else closing(self._connect())
+
+    def _write_transaction(self) -> AbstractContextManager[sqlite3.Connection]:
+        return task_write_transaction(self._connect)
 
     def _ensure_schema(self, connection: sqlite3.Connection) -> None:
         if self._schema_ready:
@@ -136,7 +154,42 @@ class SQLiteTaskStore:
                 ON web_task_state (exclusive_group)
                 """,
             )
+            self._execute_schema_statement(
+                connection,
+                f"CREATE INDEX IF NOT EXISTS {_ACTIVE_GROUP_INDEX} "
+                f"ON web_task_state (exclusive_group, updated_at, state_key) WHERE {_ACTIVE_CANDIDATE}",
+            )
+            self._execute_schema_statement(
+                connection,
+                f"CREATE INDEX IF NOT EXISTS {_ACTIVE_RECENT_INDEX} "
+                f"ON web_task_state (updated_at DESC, state_key) WHERE {_ACTIVE_CANDIDATE}",
+            )
+            self._repair_legacy_expiry(connection)
             self._schema_ready = True
+
+    def _repair_legacy_expiry(self, connection: sqlite3.Connection) -> None:
+        """Repair old expiry records once, preserving their lease and history timestamps."""
+        self._execute_schema_statement(
+            connection, "CREATE TABLE IF NOT EXISTS web_task_state_migrations (name TEXT PRIMARY KEY)"
+        )
+        migration = ("expired_status_v1",)
+        if connection.execute("SELECT 1 FROM web_task_state_migrations WHERE name = ?", migration).fetchone():
+            return
+        with connection:
+            connection.execute("BEGIN IMMEDIATE")
+            claimed = connection.execute("INSERT OR IGNORE INTO web_task_state_migrations(name) VALUES (?)", migration)
+            if claimed.rowcount:
+                connection.execute(
+                    """
+                    UPDATE web_task_state SET payload_json = json_set(payload_json, '$.status', 'failed')
+                    WHERE CASE WHEN json_valid(payload_json) THEN
+                        json_extract(payload_json, '$.running') = 0 AND json_extract(payload_json, '$.failed') = 1
+                        AND coalesce(json_extract(payload_json, '$.cancelled'), 0) = 0
+                        AND json_extract(payload_json, '$.error') = ? AND json_extract(payload_json, '$.status') IS NOT 'failed'
+                    ELSE 0 END
+                    """,
+                    (_LEASE_EXPIRED,),
+                )
 
     @staticmethod
     def _execute_schema_statement(connection: sqlite3.Connection, statement: str) -> None:
@@ -192,8 +245,54 @@ class SQLiteTaskStore:
         )
 
     def _is_stale(self, row: sqlite3.Row, payload: Mapping[str, Any], *, now: float) -> bool:
+        if not payload.get("running"):
+            return False
         updated_at = _payload_updated_at(payload, float(row["updated_at"]))
-        return bool(payload.get("running")) and now - updated_at > self.lease_timeout_sec
+        return now - updated_at > self.lease_timeout_sec
+
+    @staticmethod
+    def _write_payload(
+        connection: sqlite3.Connection,
+        row: sqlite3.Row | Mapping[str, Any],
+        payload: Mapping[str, Any],
+        *,
+        updated_at: float | None,
+    ) -> None:
+        connection.execute(
+            "UPDATE web_task_state SET payload_json = ?, updated_at = coalesce(?, updated_at) "
+            "WHERE state_key = ? AND task_id = ? AND owner_token = ?",
+            (_encode_payload(payload), updated_at, row["state_key"], row["task_id"], row["owner_token"]),
+        )
+
+    def _expire_row(
+        self, connection: sqlite3.Connection, row: sqlite3.Row, payload: dict[str, Any], *, now: float
+    ) -> None:
+        _expire_payload(payload, current_key=str(row["current_key"]), now=now)
+        self._write_payload(connection, row, payload, updated_at=now)
+
+    def _active_group_records(self, connection: sqlite3.Connection, *, exclusive_group: str) -> list[TaskRecord]:
+        rows = connection.execute(
+            f"SELECT * FROM web_task_state INDEXED BY {_ACTIVE_GROUP_INDEX} "
+            f"WHERE exclusive_group = ? AND ({_ACTIVE_CANDIDATE}) ORDER BY updated_at, state_key",
+            (exclusive_group,),
+        ).fetchall()
+        now = time.time()
+        active = []
+        for row in rows:
+            payload = self._row_payload(row)
+            if self._is_stale(row, payload, now=now):
+                self._expire_row(connection, row, payload, now=now)
+            if payload.get("running") or payload.get("isolation_cleanup_pending"):
+                active.append(TaskRecord(row["state_key"], row["task_id"], row["owner_token"], payload))
+        return active
+
+    def running_records(self, connection: sqlite3.Connection, *, exclusive_group: str) -> list[TaskRecord]:
+        """Reconcile expired rows and return live workers in the caller's write transaction."""
+        return [
+            record
+            for record in self._active_group_records(connection, exclusive_group=exclusive_group)
+            if record.payload.get("running")
+        ]
 
     def read(self, state_key: str) -> dict[str, Any] | None:
         now = time.time()
@@ -204,63 +303,116 @@ class SQLiteTaskStore:
             connection.close()
         if row is None:
             return None
-        payload = self._row_payload(row)
-        if not self._is_stale(row, payload, now=now):
+        payload, stale = self.snapshot_payload(row, now=now)
+        if not stale:
             return payload
         return self._expire_if_stale(state_key, now=now)
 
-    def is_active_owner(self, *, state_key: str, owner_token: str, task_id: str) -> bool:
-        """Check a worker's owner without renewing the parent's heartbeat."""
-        connection = self._connect()
-        try:
-            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
-        finally:
-            connection.close()
-        if row is None or row["owner_token"] != owner_token or row["task_id"] != task_id:
-            return False
+    def snapshot_payload(self, row: sqlite3.Row, *, now: float) -> tuple[dict[str, Any], bool]:
+        """Decode an observed row and report whether its lease needs rechecking."""
         payload = self._row_payload(row)
-        return bool(
-            payload.get("running")
-            and not payload.get("cancellation_requested")
-            and not payload.get("worker_connection_lost")
-            and not self._is_stale(row, payload, now=time.time())
-        )
+        return payload, self._is_stale(row, payload, now=now)
 
-    def list_task_ids(self, *, state_key_prefix: str, owner_id: str | None = None, limit: int = 30) -> list[str]:
-        """Select task identities before callers read and authorize current payloads."""
-        query = "SELECT task_id FROM web_task_state WHERE state_key LIKE ?"
-        arguments: list[Any] = [state_key_prefix + "%"]
-        if owner_id is not None:
-            query += " AND json_extract(payload_json, '$.owner_id') = ?"
-            arguments.append(owner_id)
-        connection = self._connect()
-        try:
+    def latest_running_payload(self, *, state_key_prefix: str) -> dict[str, Any] | None:
+        """Read the latest live task and recheck possible expiry in a write transaction."""
+        with self.connection() as connection:
             rows = connection.execute(
-                query + " ORDER BY updated_at DESC, state_key LIMIT ?", [*arguments, limit]
-            ).fetchall()
-            return [row["task_id"] for row in rows]
-        finally:
-            connection.close()
-
-    def pending_sandbox_owners(self, *, state_key_prefix: str) -> list[dict[str, str]]:
-        """Read the owner identities against which later cleanup is confirmed."""
-        connection = self._connect()
-        try:
-            rows = connection.execute(
-                "SELECT state_key, task_id, owner_token FROM web_task_state WHERE state_key LIKE ? "
-                "AND json_extract(payload_json, '$.isolation_cleanup_pending') = 1 ORDER BY state_key",
+                f"SELECT * FROM web_task_state INDEXED BY {_ACTIVE_RECENT_INDEX} "
+                f"WHERE state_key LIKE ? AND ({_ACTIVE_CANDIDATE}) ORDER BY updated_at DESC, state_key",
                 (state_key_prefix + "%",),
             ).fetchall()
+
+        now = time.time()
+        for row in rows:
+            snapshot, stale = self.snapshot_payload(row, now=now)
+            payload = self._expire_if_stale(row["state_key"], now=now) if stale else snapshot
+            if payload and payload.get("running"):
+                return payload
+        return None
+
+    def is_active_owner(self, *, state_key: str, owner_token: str, task_id: str) -> bool:
+        """Check a worker's owner without renewing the parent's heartbeat."""
+        with self.connection() as connection:
+            payload = self.read_owned(connection, state_key=state_key, task_id=task_id, owner_token=owner_token)
+        return bool(
+            payload is not None
+            and not payload.get("cancellation_requested")
+            and not payload.get("worker_connection_lost")
+        )
+
+    @staticmethod
+    def _record_row(connection: sqlite3.Connection, *, state_key: str, task_id: str) -> sqlite3.Row | None:
+        return connection.execute(
+            "SELECT * FROM web_task_state WHERE state_key = ? AND task_id = ?", (state_key, task_id)
+        ).fetchone()
+
+    def read_record(
+        self,
+        connection: sqlite3.Connection,
+        *,
+        state_key: str,
+        task_id: str,
+        owner_token: str | None = None,
+        expire_stale: bool = False,
+    ) -> TaskRecord | None:
+        """Read the current identity. Reconcile expiry only inside the caller's write transaction."""
+        if expire_stale and not connection.in_transaction:
+            raise ValueError("lease expiry reconciliation requires a transaction")
+        row = self._record_row(connection, state_key=state_key, task_id=task_id)
+        if row is None or (owner_token is not None and row["owner_token"] != owner_token):
+            return None
+        payload = self._row_payload(row)
+        if expire_stale:
+            now = time.time()
+            if self._is_stale(row, payload, now=now):
+                self._expire_row(connection, row, payload, now=now)
+        return TaskRecord(state_key, task_id, row["owner_token"], payload)
+
+    def write_record(
+        self, connection: sqlite3.Connection, record: TaskRecord, *, preserve_heartbeat: bool = False
+    ) -> None:
+        """Persist a record read in this write transaction. Cleanup acknowledgements can retain its timestamp."""
+        identity = {"state_key": record.state_key, "task_id": record.task_id, "owner_token": record.owner_token}
+        self._write_payload(
+            connection, identity, record.payload, updated_at=None if preserve_heartbeat else time.time()
+        )
+
+    def read_owned(
+        self, connection: sqlite3.Connection, *, state_key: str, task_id: str, owner_token: str
+    ) -> dict[str, Any] | None:
+        """Check ownership in a transaction without advancing the heartbeat."""
+        row = self._record_row(connection, state_key=state_key, task_id=task_id)
+        if row is None or row["owner_token"] != owner_token:
+            return None
+        payload = self._row_payload(row)
+        if not payload.get("running") or self._is_stale(row, payload, now=time.time()):
+            return None
+        return payload
+
+    def list_task_ids(self, *, state_key_prefix: str, limit: int = 30) -> list[str]:
+        """Select task identities in newest-first order."""
+        with self.connection() as connection:
+            rows = connection.execute(
+                "SELECT task_id FROM web_task_state WHERE state_key LIKE ? ORDER BY updated_at DESC, state_key LIMIT ?",
+                (state_key_prefix + "%", limit),
+            )
+            return [row["task_id"] for row in rows]
+
+    def flagged_owners(self, *, state_key_prefix: str, flag: str) -> list[dict[str, str]]:
+        """List identities for a persisted boolean flag. A later mutation must recheck the owner."""
+        with self.connection() as connection:
+            rows = connection.execute(
+                "SELECT state_key, task_id, owner_token FROM web_task_state WHERE state_key LIKE ? "
+                "AND json_extract(payload_json, ?) = 1 ORDER BY state_key",
+                (state_key_prefix + "%", "$." + flag),
+            ).fetchall()
             return [dict(row) for row in rows]
-        finally:
-            connection.close()
 
     def update_task(
         self, *, state_key: str, task_id: str, transform: Callable[[dict[str, Any]], None]
     ) -> dict[str, Any]:
         """Apply an external request to the current row without worker-lease policy."""
-        with closing(self._connect()) as connection:
-            connection.execute("BEGIN IMMEDIATE")
+        with self._write_transaction() as connection:
             row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
             payload = self._row_payload(row)
             transform(payload)
@@ -274,76 +426,7 @@ class SQLiteTaskStore:
                 payload=payload,
                 updated_at=time.time(),
             )
-            connection.commit()
             return payload
-
-    def confirm_sandbox_cleanup(
-        self, *, state_key: str, owner_token: str, names: list[str], conflict_error: Callable[[], Exception]
-    ) -> None:
-        """Clear cleanup markers only for the stopped owner and names that were removed."""
-        with closing(self._connect()) as connection:
-            connection.execute("BEGIN IMMEDIATE")
-            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
-            if row is None or row["owner_token"] != owner_token:
-                raise conflict_error()
-            payload = self._row_payload(row)
-            current_names = payload.get("active_sandbox_names") or [payload.get("active_sandbox_name")]
-            if payload.get("running") or current_names != names:
-                raise conflict_error()
-            payload.update(isolation_cleanup_pending=False, active_sandbox_name=None, active_sandbox_names=[])
-            self._write_row(
-                connection,
-                state_key=row["state_key"],
-                exclusive_group=row["exclusive_group"],
-                current_key=row["current_key"],
-                owner_token=row["owner_token"],
-                task_id=row["task_id"],
-                payload=payload,
-                updated_at=time.time(),
-            )
-            connection.commit()
-
-    def confirm_worker_sandbox_cleanup(
-        self,
-        *,
-        state_key: str,
-        task_id: str,
-        owner_token: str,
-        names: list[str],
-        conflict_error: Callable[[], Exception],
-    ) -> None:
-        """Acknowledge one job without clearing another live worker's ownership."""
-        with self._write_transaction() as connection:
-            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
-            if row is None or row["owner_token"] != owner_token or row["task_id"] != task_id:
-                raise conflict_error()
-            payload = self._row_payload(row)
-            current = payload.get("active_sandbox_names") or []
-            remaining = [name for name in current if name not in names]
-            payload.update(active_sandbox_names=remaining, isolation_cleanup_pending=bool(remaining))
-            self._write_row(
-                connection,
-                state_key=state_key,
-                exclusive_group=row["exclusive_group"],
-                current_key=row["current_key"],
-                owner_token=owner_token,
-                task_id=task_id,
-                payload=payload,
-                updated_at=float(row["updated_at"]),
-            )
-
-    def owned_sandbox_names(
-        self, *, state_key: str, task_id: str, owner_token: str, conflict_error: Callable[[], Exception]
-    ) -> list[str]:
-        """Read ownership without expiring or renewing a worker's parent lease."""
-        with closing(self._connect()) as connection:
-            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
-        if row is None or row["task_id"] != task_id or row["owner_token"] != owner_token:
-            raise conflict_error()
-        names = self._row_payload(row).get("active_sandbox_names") or []
-        if type(names) is not list or not all(isinstance(name, str) for name in names):
-            raise conflict_error()
-        return names
 
     def fail_worker_connection(self, *, state_key: str, task_id: str, owner_token: str) -> None:
         """A live parent's pipe loss is an execution failure, never a user cancel."""
@@ -362,16 +445,7 @@ class SQLiteTaskStore:
             # Keep maintenance exclusion until the coordinator has reaped all
             # workers. This event revokes publication without renewing a lease.
             payload.update(worker_connection_lost=True, failed=True, error="worker control connection lost")
-            self._write_row(
-                connection,
-                state_key=state_key,
-                exclusive_group=row["exclusive_group"],
-                current_key=row["current_key"],
-                owner_token=owner_token,
-                task_id=task_id,
-                payload=payload,
-                updated_at=float(row["updated_at"]),
-            )
+            self._write_payload(connection, row, payload, updated_at=float(row["updated_at"]))
 
     def request_cancel(
         self,
@@ -380,22 +454,26 @@ class SQLiteTaskStore:
         task_id: str,
         authorize: Callable[[dict[str, Any]], None] | None,
         status: str | None = None,
+        expire_before_request: bool = False,
     ) -> bool:
         """Authorize and mark a cancellation request in one write transaction.
 
         A conversation can supply a job ID from its own authorized record. Task-level
-        authorization runs inside this transaction. Cancellation preserves the worker heartbeat,
-        including for legacy rows that store their only timestamp in SQLite.
+        authorization runs inside this transaction. The queue reconciles expired tasks first.
+        A cancellation request preserves the heartbeat, including rows whose timestamp is only in SQLite.
         """
         with self._write_transaction() as connection:
-            row = connection.execute(
-                "SELECT * FROM web_task_state WHERE state_key = ? AND task_id = ?", (state_key, task_id)
-            ).fetchone()
+            row = self._record_row(connection, state_key=state_key, task_id=task_id)
             if row is None:
                 return False
             payload = self._row_payload(row)
             if authorize is not None:
                 authorize(payload)
+            if expire_before_request:
+                now = time.time()
+                if self._is_stale(row, payload, now=now):
+                    self._expire_row(connection, row, payload, now=now)
+                    return True
             if not payload.get("running") or (
                 payload.get("cancellation_requested") and (status is None or payload.get("status") == status)
             ):
@@ -403,16 +481,7 @@ class SQLiteTaskStore:
             payload["cancellation_requested"] = True
             if status is not None:
                 payload["status"] = status
-            self._write_row(
-                connection,
-                state_key=state_key,
-                exclusive_group=row["exclusive_group"],
-                current_key=row["current_key"],
-                owner_token=row["owner_token"],
-                task_id=task_id,
-                payload=payload,
-                updated_at=float(row["updated_at"]),
-            )
+            self._write_payload(connection, row, payload, updated_at=float(row["updated_at"]))
             return True
 
     def _expire_if_stale(self, state_key: str, *, now: float) -> dict[str, Any] | None:
@@ -422,17 +491,7 @@ class SQLiteTaskStore:
                 return None
             payload = self._row_payload(row)
             if self._is_stale(row, payload, now=now):
-                payload = _expire_payload(payload, current_key=str(row["current_key"]), now=now)
-                self._write_row(
-                    connection,
-                    state_key=str(row["state_key"]),
-                    exclusive_group=str(row["exclusive_group"]),
-                    current_key=str(row["current_key"]),
-                    owner_token=str(row["owner_token"]),
-                    task_id=str(row["task_id"]),
-                    payload=payload,
-                    updated_at=now,
-                )
+                self._expire_row(connection, row, payload, now=now)
             return payload
 
     def try_start(
@@ -444,37 +503,18 @@ class SQLiteTaskStore:
         owner_token: str,
         task_id: str,
         payload: Mapping[str, Any],
+        admit: Callable[[list[TaskRecord]], None] | None = None,
     ) -> bool:
-        now = time.time()
+        """Register a lease under the exclusive group or a queue's admission policy."""
         with self._write_transaction() as connection:
-            rows = connection.execute(
-                "SELECT * FROM web_task_state WHERE exclusive_group = ?", (exclusive_group,)
-            ).fetchall()
             if RESTART_PENDING.is_set():
                 return False
-            active = False
-            for row in rows:
-                current = self._row_payload(row)
-                if not bool(current.get("running")):
-                    active = active or bool(current.get("isolation_cleanup_pending"))
-                    continue
-                if self._is_stale(row, current, now=now):
-                    expired = _expire_payload(current, current_key=str(row["current_key"]), now=now)
-                    self._write_row(
-                        connection,
-                        state_key=str(row["state_key"]),
-                        exclusive_group=str(row["exclusive_group"]),
-                        current_key=str(row["current_key"]),
-                        owner_token=str(row["owner_token"]),
-                        task_id=str(row["task_id"]),
-                        payload=expired,
-                        updated_at=now,
-                    )
-                    active = active or bool(expired.get("isolation_cleanup_pending"))
-                else:
-                    active = True
-            if active:
-                return False
+            if admit is None:
+                if self._active_group_records(connection, exclusive_group=exclusive_group):
+                    return False
+            else:
+                admit(self.running_records(connection, exclusive_group=exclusive_group))
+            now = time.time()
             started = dict(payload)
             if "updated_at" in started:
                 started["updated_at"] = now
@@ -500,18 +540,9 @@ class SQLiteTaskStore:
             payload = self._row_payload(row)
             if not bool(payload.get("running")):
                 return None
-            if self._is_stale(row, payload, now=time.time()):
-                payload = _expire_payload(payload, current_key=str(row["current_key"]), now=time.time())
-                self._write_row(
-                    connection,
-                    state_key=str(row["state_key"]),
-                    exclusive_group=str(row["exclusive_group"]),
-                    current_key=str(row["current_key"]),
-                    owner_token=str(row["owner_token"]),
-                    task_id=str(row["task_id"]),
-                    payload=payload,
-                    updated_at=float(payload.get("updated_at") or time.time()),
-                )
+            now = time.time()
+            if self._is_stale(row, payload, now=now):
+                self._expire_row(connection, row, payload, now=now)
                 return None
             transform(payload)
             updated_at = time.time()
@@ -519,16 +550,7 @@ class SQLiteTaskStore:
                 payload["updated_at"] = updated_at
             if not bool(payload.get("running")) and "finished_at" in payload:
                 payload["finished_at"] = updated_at
-            self._write_row(
-                connection,
-                state_key=state_key,
-                exclusive_group=str(row["exclusive_group"]),
-                current_key=str(row["current_key"]),
-                owner_token=owner_token,
-                task_id=task_id,
-                payload=payload,
-                updated_at=updated_at,
-            )
+            self._write_payload(connection, row, payload, updated_at=updated_at)
             return payload
 
     def replace(
@@ -548,19 +570,9 @@ class SQLiteTaskStore:
             row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
             if row is not None:
                 current = self._row_payload(row)
-                stale = bool(current.get("running")) and self._is_stale(row, current, now=now)
+                stale = self._is_stale(row, current, now=now)
                 if stale:
-                    current = _expire_payload(current, current_key=str(row["current_key"]), now=now)
-                    self._write_row(
-                        connection,
-                        state_key=str(row["state_key"]),
-                        exclusive_group=str(row["exclusive_group"]),
-                        current_key=str(row["current_key"]),
-                        owner_token=str(row["owner_token"]),
-                        task_id=str(row["task_id"]),
-                        payload=current,
-                        updated_at=now,
-                    )
+                    self._expire_row(connection, row, current, now=now)
                 if expected_owner_token or expected_task_id:
                     if stale or (
                         str(row["owner_token"]) != expected_owner_token or str(row["task_id"]) != expected_task_id

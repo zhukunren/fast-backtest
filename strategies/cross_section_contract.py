@@ -9,23 +9,6 @@ from numbers import Integral
 from .authoring.fields import is_reserved_field
 from .cross_section_policy import CrossSectionSampleSpec, cross_section_groups, validate_rank_policy
 
-METHODS = frozenset(
-    {
-        "rank",
-        "mean",
-        "sum",
-        "median",
-        "count",
-        "min",
-        "max",
-        "std",
-        "winsorize",
-        "zscore",
-        "winsorized_zscore",
-        "neutralize",
-    }
-)
-
 _COMMON_FIELDS = frozenset({"source_col", "output_col", "method", "group_by", "sample", "min_samples"})
 _METHOD_FIELDS = {
     "rank": {"pct_col", "count_col", "rank_method", "ascending", "denominator"},
@@ -41,6 +24,7 @@ _METHOD_FIELDS = {
     "winsorized_zscore": {"lower_quantile", "upper_quantile", "ddof"},
     "neutralize": {"weight_col", "exposure_cols", "categorical_exposure_cols", "rank_deficiency", "fit_intercept"},
 }
+METHODS = frozenset(_METHOD_FIELDS)
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +52,15 @@ class CrossSectionSpec:
     def __post_init__(self) -> None:
         object.__setattr__(self, "sample", CrossSectionSampleSpec.from_value(self.sample))
         object.__setattr__(self, "group_by", cross_section_groups(self.group_by))
+        self._normalize_columns()
+        if self.method not in METHODS or not self.source_col:
+            raise ValueError("cross_section_specs requires a source_col and a supported method")
+        method_fields = _METHOD_FIELDS[self.method]
+        self._validate_outputs(method_fields)
+        self._validate_statistical_options(method_fields)
+        self._validate_exposures(method_fields)
+
+    def _normalize_columns(self) -> None:
         for name in ("source_col", "output_col", "pct_col", "count_col", "weight_col"):
             value = getattr(self, name)
             if not isinstance(value, str):
@@ -82,43 +75,42 @@ class CrossSectionSpec:
             if len(set(value)) != len(value):
                 raise ValueError(f"duplicate {name}")
             object.__setattr__(self, name, tuple(value))
-        if self.method not in METHODS or not self.source_col:
-            raise ValueError("cross_section_specs requires a source_col and a supported method")
-        if not self.output_names:
+
+    def _validate_outputs(self, method_fields: set[str]) -> None:
+        outputs = self.output_names
+        if not outputs:
             raise ValueError("cross-section operation must declare an output")
-        if self.method != "rank" and (not self.output_col or self.pct_col or self.count_col):
+        if "pct_col" not in method_fields and (not self.output_col or self.pct_col or self.count_col):
             raise ValueError("pct_col/count_col and an omitted output_col are only valid for rank")
-        lowered = [name.casefold() for name in self.output_names]
-        if len(set(lowered)) != len(lowered):
+        if len({name.casefold() for name in outputs}) != len(outputs):
             raise ValueError("cross-section outputs must be distinct")
-        if any(is_reserved_field(name) for name in self.output_names):
+        if any(is_reserved_field(name) for name in outputs):
             raise ValueError("cross-section outputs cannot use framework-owned names")
-        if set(self.output_names) & set(self.input_names):
+        if set(outputs).intersection(self.input_names):
             raise ValueError("cross-section outputs cannot overwrite their inputs")
+
+    def _validate_statistical_options(self, method_fields: set[str]) -> None:
         if not isinstance(self.ascending, bool) or not isinstance(self.fit_intercept, bool):
             raise ValueError("ascending and fit_intercept must be bool")
         if isinstance(self.ddof, bool) or not isinstance(self.ddof, Integral) or self.ddof < 0:
             raise ValueError("ddof must be a non-negative integer")
-        if self.ddof and self.method not in {"std", "zscore", "winsorized_zscore"}:
+        if self.ddof and "ddof" not in method_fields:
             raise ValueError("ddof applies only to standard deviations and z-scores")
         if not 0 <= self.lower_quantile < self.upper_quantile <= 1:
             raise ValueError("cross-section quantiles must satisfy 0 <= lower < upper <= 1")
-        if self.method not in {"winsorize", "winsorized_zscore"} and (self.lower_quantile, self.upper_quantile) != (
-            0.01,
-            0.99,
-        ):
+        if "lower_quantile" not in method_fields and (self.lower_quantile, self.upper_quantile) != (0.01, 0.99):
             raise ValueError("quantile bounds apply only to winsorization")
-        if self.method != "rank" and self.ascending:
+        if "ascending" not in method_fields and self.ascending:
             raise ValueError("ascending applies only to rank")
-        if self.method == "rank":
+        if "rank_method" in method_fields:
             validate_rank_policy(self.rank_method, self.denominator)
         elif self.rank_method != "average":
             raise ValueError("rank_method applies only to rank")
         if self.denominator not in {"valid", "population", "weight_sum"}:
             raise ValueError("denominator must be valid, population or weight_sum")
-        if self.method not in {"rank", "mean"} and self.denominator != "valid":
+        if "denominator" not in method_fields and self.denominator != "valid":
             raise ValueError("denominator applies only to rank percentiles and means")
-        if self.weight_col and self.method not in {"mean", "sum", "neutralize"}:
+        if self.weight_col and "weight_col" not in method_fields:
             raise ValueError("weight_col applies only to mean, sum and neutralize")
         if self.method == "mean" and bool(self.weight_col) != (self.denominator == "weight_sum"):
             raise ValueError("weighted mean requires weight_col and denominator=weight_sum")
@@ -126,6 +118,8 @@ class CrossSectionSpec:
             isinstance(self.min_samples, bool) or not isinstance(self.min_samples, Integral) or self.min_samples < 1
         ):
             raise ValueError("min_samples must be a positive integer")
+
+    def _validate_exposures(self, method_fields: set[str]) -> None:
         if self.rank_deficiency not in {"allow", "nan", "error"}:
             raise ValueError("rank_deficiency must be allow, nan or error")
         exposures = (*self.exposure_cols, *self.categorical_exposure_cols)
@@ -135,11 +129,12 @@ class CrossSectionSpec:
             or (self.weight_col and self.weight_col in exposures)
         ):
             raise ValueError("source, weight and numeric/categorical exposure columns must be distinct")
-        if self.method == "neutralize" and not exposures:
-            raise ValueError("neutralize requires numeric or categorical exposure columns")
-        if self.method == "neutralize" and not self.sample.finite_only:
-            raise ValueError("neutralize requires sample.finite_only=True")
-        if self.method != "neutralize" and (exposures or self.rank_deficiency != "nan" or not self.fit_intercept):
+        if "exposure_cols" in method_fields:
+            if not exposures:
+                raise ValueError("neutralize requires numeric or categorical exposure columns")
+            if not self.sample.finite_only:
+                raise ValueError("neutralize requires sample.finite_only=True")
+        elif exposures or self.rank_deficiency != "nan" or not self.fit_intercept:
             raise ValueError("regression options apply only to neutralize")
 
     @property

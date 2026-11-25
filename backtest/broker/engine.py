@@ -213,7 +213,10 @@ class SimpleBroker:
 
     def _commit_buy(self, trade_date: str, stock_code: str, prepared: PreparedBuy) -> Fill:
         order_id = self._next_order_id()
-        requested_qty = int(prepared.requested_qty or prepared.qty)
+        execution = prepared.execution
+        requested_qty = prepared.requested_qty
+        qty = execution.qty
+        price = execution.execution_price
         self._record_order(
             Order(
                 order_id=order_id,
@@ -221,25 +224,25 @@ class SimpleBroker:
                 stock_code=stock_code,
                 side="buy",
                 qty=requested_qty,
-                price=prepared.exec_price,
+                price=price,
                 status="filled",
-                reason=("partial_fill" if prepared.qty < requested_qty else ""),
+                reason=("partial_fill" if qty < requested_qty else ""),
                 requested_qty=requested_qty,
-                filled_qty=int(prepared.qty),
-                remaining_qty=max(requested_qty - int(prepared.qty), 0),
+                filled_qty=qty,
+                remaining_qty=max(requested_qty - qty, 0),
             )
         )
-        self.cash = float(math.fsum([float(self.cash), -prepared.cash_required]))
+        self.cash = float(math.fsum([float(self.cash), execution.cash_delta]))
 
         pos = self.positions.get(stock_code)
         if pos is None:
-            pos = Position(stock_code=stock_code, qty=0, avg_cost=0.0, last_price=prepared.exec_price)
+            pos = Position(stock_code=stock_code, qty=0, avg_cost=0.0, last_price=price)
             self.positions[stock_code] = pos
-        new_qty = pos.qty + prepared.qty
-        weighted_cost = math.fsum([float(pos.avg_cost) * float(pos.qty), prepared.exec_price * float(prepared.qty)])
+        new_qty = pos.qty + qty
+        weighted_cost = math.fsum([float(pos.avg_cost) * float(pos.qty), price * float(qty)])
         pos.avg_cost = float(weighted_cost / float(new_qty))
         pos.qty = new_qty
-        pos.last_price = prepared.exec_price
+        pos.last_price = price
         pos.last_date = trade_date
 
         fill = Fill(
@@ -247,15 +250,15 @@ class SimpleBroker:
             trade_date=trade_date,
             stock_code=stock_code,
             side="buy",
-            qty=prepared.qty,
-            price=prepared.exec_price,
-            commission=prepared.commission,
-            stamp_tax=prepared.stamp_tax,
-            slippage_cost=prepared.slippage_cost,
-            total_cost=prepared.total_cost,
-            cash_delta=-prepared.cash_required,
+            qty=qty,
+            price=price,
+            commission=execution.commission,
+            stamp_tax=execution.stamp_tax,
+            slippage_cost=execution.slippage_cost,
+            total_cost=execution.total_cost,
+            cash_delta=execution.cash_delta,
             requested_qty=requested_qty,
-            raw_price=prepared.raw_price,
+            raw_price=execution.raw_price,
         )
         self._record_fill(fill)
         return fill

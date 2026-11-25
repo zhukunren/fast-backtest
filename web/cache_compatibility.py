@@ -18,6 +18,7 @@ _ARTIFACT_FILES = (
     "daily_holdings.json",
     "market_state.json",
     "net_value.json",
+    "benchmark.json",
     "position_changes.json",
     "positions.json",
     "trades.json",
@@ -182,6 +183,11 @@ def copy_projected_artifacts(compatibility: WebCacheCompatibility, target_dir: P
     copied: list[str] = []
     target_dir.mkdir(parents=True, exist_ok=True)
     for filename in _ARTIFACT_FILES:
+        target = target_dir / filename
+        if filename == "benchmark.json":
+            if "net_value.json" not in copied:
+                continue
+            target.unlink(missing_ok=True)
         try:
             source = compatibility.snapshot.artifact_path(filename)
             if not source.is_file():
@@ -191,7 +197,7 @@ def copy_projected_artifacts(compatibility: WebCacheCompatibility, target_dir: P
                 continue
             payload = copy.deepcopy(payload)
             payload[PROJECTION_KEY] = copy.deepcopy(marker)
-            (target_dir / filename).write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            target.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
             copied.append(filename)
         except (ArtifactGenerationError, OSError, TypeError, ValueError, KeyError):
             continue

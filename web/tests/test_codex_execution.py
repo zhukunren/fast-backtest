@@ -5,14 +5,14 @@ from uuid import uuid4
 
 import pytest
 
+from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
+from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
 from web import codex_service as service
 from web.codex_contract import fixed_candidate, qualified, single_template, valid_backtest, validate_candidate
 from web.tests import test_codex_service as fixtures
 from web.tests.test_codex_service import ROOT, TASK
 
 task = fixtures.task
-request_data = fixtures.request_data
-candidate = fixtures.candidate
 
 
 @pytest.mark.integration
@@ -98,9 +98,9 @@ def test_web_authoring_runner_produces_real_canonical_summary(task, request_data
         )
         (output / "candidate.py").write_text(source, encoding="utf-8", newline="\n")
         (output / "strategy_description.json").write_text(json.dumps(description), encoding="utf-8")
-        monkeypatch.setattr(service, "_paths", lambda task_id: (source_path, output))
+        monkeypatch.setattr(service.runs, "paths", lambda task_id: (source_path, output))
         lease.update_metadata(request=request)
-        service._finish(lease, "qualified", source_hash=description["source"]["sha256"])
+        service.runs.finish(lease, "qualified", source_hash=description["source"]["sha256"])
         # Trusted, repository-owned runner fixtures are not isolated candidate evidence.
         with pytest.raises(service.CodexRequestError, match="隔离回测"):
             service.install_run(TASK)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -9,12 +10,12 @@ from uuid import uuid4
 import pytest
 
 import web.codex_service as service
+from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
+from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
+from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
 from web.tests import test_codex_project_service as common
 
 project_execution_mode = common.project_execution_mode
-request_data = common.request_data
-candidate = common.candidate
-summary = common.summary
 task = common.task
 deliver_files = common.deliver_files
 ROOT = common.ROOT
@@ -225,7 +226,10 @@ def test_waiting_memory_preserves_request_without_spending_repair_budget(
     lease, _ = task
     executions = []
     session = AgentSession(
-        lease, request_data, runtime=service.runtime_port(), backtest=lambda *args: executions.append(args) or summary
+        lease,
+        request_data,
+        wait_for_memory=service._wait_for_memory,
+        backtest=lambda *args: executions.append(args) or summary,
     )
     session.settings = replace(session.settings, resource_wait_sec=0.001)
     identity = uuid4().hex
@@ -253,7 +257,7 @@ def test_waiting_memory_preserves_request_without_spending_repair_budget(
         resumed = AgentSession(
             lease,
             request_data,
-            runtime=service.runtime_port(),
+            wait_for_memory=service._wait_for_memory,
             backtest=lambda *args: executions.append(args) or summary,
         )
         assert resumed.pending_request_id == identity
@@ -265,14 +269,18 @@ def test_resume_finishes_legacy_pending_submission_before_starting_sdk(task, can
     from web.codex_agent_session import AgentSession
 
     lease, _ = task
-    session = AgentSession(lease, request_data, runtime=service.runtime_port(), backtest=lambda *args: summary)
+    session = AgentSession(
+        lease, request_data, wait_for_memory=service._wait_for_memory, backtest=lambda *args: summary
+    )
     identity = uuid4().hex
     (session.control / "requests" / (identity + ".json")).write_text(json.dumps(candidate))
 
     def forbidden():
         raise AssertionError("恢复已提交回测时不应先启动 SDK")
 
-    resumed = AgentSession(lease, request_data, runtime=service.runtime_port(), backtest=lambda *args: summary)
+    resumed = AgentSession(
+        lease, request_data, wait_for_memory=service._wait_for_memory, backtest=lambda *args: summary
+    )
     assert resumed.run(forbidden) == ("qualified", "")
     assert service.get_run(TASK)["results"][0]["request_id"] == identity
 
@@ -285,7 +293,10 @@ def test_resume_does_not_repeat_backtest_after_result_was_committed(
     lease, _ = task
     executions = []
     session = agent.AgentSession(
-        lease, request_data, runtime=service.runtime_port(), backtest=lambda *args: executions.append(args) or summary
+        lease,
+        request_data,
+        wait_for_memory=service._wait_for_memory,
+        backtest=lambda *args: executions.append(args) or summary,
     )
     identity = uuid4().hex
     session.queue_candidate(identity, candidate)
@@ -302,7 +313,10 @@ def test_resume_does_not_repeat_backtest_after_result_was_committed(
     assert len(executions) == len(service.get_run(TASK)["results"]) == 1
     monkeypatch.setattr(agent, "write_task_json", real_write)
     resumed = agent.AgentSession(
-        lease, request_data, runtime=service.runtime_port(), backtest=lambda *args: executions.append(args) or summary
+        lease,
+        request_data,
+        wait_for_memory=service._wait_for_memory,
+        backtest=lambda *args: executions.append(args) or summary,
     )
     feedback = resumed.process_pending()
     assert feedback["qualified"] and feedback["stop"]
@@ -345,7 +359,7 @@ def test_resume_preserves_workspace_thread_fixed_conditions_and_counters(task, r
         results=[{"iteration": 1, "valid": False}, {"iteration": 2, "valid": True}],
         runtime={"version": "test"},
     )
-    service._finish(lease, "cancelled")
+    service.runs.finish(lease, "cancelled")
     started = []
     monkeypatch.setattr(
         service.threading, "Thread", lambda **kwargs: SimpleNamespace(start=lambda: started.append(kwargs))
@@ -378,7 +392,7 @@ def test_resume_after_session_memory_limit_supplies_feedback_to_same_thread(
         results=[{"iteration": 1, "valid": True}],
         agent_memory_usage=usage,
     )
-    service._finish(lease, "failed", error=error)
+    service.runs.finish(lease, "failed", error=error)
     started = []
     monkeypatch.setenv("WEB_CODEX_WORKER_RESERVE_MB", "2048")
     monkeypatch.setattr(
@@ -420,6 +434,8 @@ def test_resume_after_session_memory_limit_supplies_feedback_to_same_thread(
 def test_backtest_resource_failures_clean_up_owned_worker(task, request_data, monkeypatch, outcome):
     from io import BytesIO
 
+    from web import codex_worker_process
+
     lease, temporary = task
     output = temporary / "probe"
     killed = []
@@ -436,10 +452,10 @@ def test_backtest_resource_failures_clean_up_owned_worker(task, request_data, mo
         if outcome == "host_memory":
             raise MemoryError("host reserve")
 
-    monkeypatch.setattr(service.subprocess, "Popen", start)
-    monkeypatch.setattr(service, "terminate_worker_tree", lambda p: killed.append(p))
-    monkeypatch.setattr(service, "worker_tree_rss", lambda p: 513 * 1024**2)
-    monkeypatch.setattr(service, "_checkpoint", checkpoint)
+    monkeypatch.setattr(subprocess, "Popen", start)
+    monkeypatch.setattr(codex_worker_process, "terminate_worker_tree", lambda p: killed.append(p))
+    monkeypatch.setattr(codex_worker_process, "worker_tree_rss", lambda p: 513 * 1024**2)
+    monkeypatch.setattr(service.runs, "checkpoint", checkpoint)
     from web.codex_contract import request_execution
     from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
 
@@ -453,14 +469,56 @@ def test_backtest_resource_failures_clean_up_owned_worker(task, request_data, mo
         assert result["failure_code"] == "backtest_memory_limit"
         assert result["failure_stage"] == "strategy.py:signals:10"
         assert result["resource_usage"]["peak_rss_bytes"] == 513 * 1024**2
-        assert json.loads((output / "summary.json").read_text()) == result
+        assert json.loads((output / "summary.json").read_text(encoding="utf-8")) == result
     else:
         error = {"cancel": service.Cancelled, "host_memory": MemoryError, "timeout": TimeoutError}[outcome]
         with pytest.raises(error):
             service._backtest(temporary / "strategy.py", output, request_data, lease, settings)
-    assert killed and all(p is process for p in killed)
+    assert killed == [process]
     assert process.stdin.closed
     assert (output / "memory_usage.json").is_file()
+
+
+@pytest.mark.parametrize("failure", ["launch", "diagnostics"])
+def test_worker_failure_releases_registered_sandboxes(task, request_data, monkeypatch, failure):
+    from io import BytesIO
+
+    from web import codex_isolation_lifecycle, codex_worker_process
+    from web.codex_contract import request_execution
+    from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
+
+    lease, root = task
+    lease.update_metadata(execution_backend="isolated_preview")
+    settings = CodexWorkerSettings.bind(
+        service.WebWorkerSettings(), StrategyExecutionPlan(request_execution(request_data), isolated=True)
+    )
+    registered, removed = [], []
+    output = root / "probe"
+    if failure == "diagnostics":
+        (output / "memory_usage.json").mkdir(parents=True)
+
+    def launch(*args, **kwargs):
+        registered.extend(service.get_run(TASK)["active_sandbox_names"])
+        if failure == "launch":
+            raise OSError("worker launch failed")
+        (output / "summary.json").write_text('{"ok": true}', encoding="utf-8")
+        return SimpleNamespace(stdin=BytesIO(), poll=lambda: 0)
+
+    def remove(_docker, name):
+        removed.append(name)
+        return True
+
+    monkeypatch.setenv("WEB_CODEX_SANDBOX_IMAGE", "sha256:" + "a" * 64)
+    monkeypatch.setattr(subprocess, "Popen", launch)
+    monkeypatch.setattr(codex_isolation_lifecycle, "remove_owned_container", remove)
+    monkeypatch.setattr(codex_worker_process, "terminate_worker_tree", lambda _process: None)
+    with pytest.raises(OSError, match="worker launch failed" if failure == "launch" else "memory_usage"):
+        service._backtest(root / "strategy.py", output, request_data, lease, settings)
+
+    assert registered and removed == registered
+    run = service.get_run(TASK)
+    assert run["active_sandbox_names"] == []
+    assert run["isolation_cleanup_pending"] is False
 
 
 @pytest.mark.parametrize("repair", ["source", "budget"])
@@ -489,7 +547,7 @@ def test_agent_memory_feedback_skips_identical_retry_and_allows_repair(
             }
         return summary
 
-    session = AgentSession(lease, request_data, runtime=service.runtime_port(), backtest=backtest)
+    session = AgentSession(lease, request_data, wait_for_memory=service._wait_for_memory, backtest=backtest)
     budget = json.loads((session.control / "task.json").read_text())["memory_budget"]
     assert budget["limit_bytes"] == session.settings.memory_bytes
     assert budget["target_peak_bytes"] < budget["limit_bytes"]
@@ -504,7 +562,7 @@ def test_agent_memory_feedback_skips_identical_retry_and_allows_repair(
     assert "数值精度" in "".join(repair_feedback["steps"])
     assert json.loads((session.workspace / first["summary_path"]).read_text())["memory_repair"] == repair_feedback
     # Recreate the host session to exercise retry protection after resume, too.
-    session = AgentSession(lease, request_data, runtime=service.runtime_port(), backtest=backtest)
+    session = AgentSession(lease, request_data, wait_for_memory=service._wait_for_memory, backtest=backtest)
     duplicate = session.evaluate(candidate)
     assert duplicate["retry_skipped"] and duplicate["valid_runs"] == 0
     assert duplicate["previous_failure_iteration"] == first["iteration"]

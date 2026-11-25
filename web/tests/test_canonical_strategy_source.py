@@ -60,6 +60,42 @@ def test_catalog_reports_local_source_and_invalidates_when_it_changes(tmp_path: 
     assert second["source_sha256"] == hashlib.sha256(source_path.read_bytes()).hexdigest()
     assert second["source_sha256"] != first["source_sha256"]
 
+    alternate = strategy_dir / "renamed.py"
+    alternate.write_text("STRATEGY_META = {'top_n': 3}\n", encoding="utf-8")
+    (strategy_dir / "config.ini").write_text("[strategy]\nmodule = renamed.py\n", encoding="utf-8")
+    assert library_catalog.get_library_catalog_summary()["items"][0]["local_source_file"] == "renamed.py"
+
+
+def test_summary_cache_hit_reuses_configuration_and_projection(tmp_path: Path, monkeypatch) -> None:
+    project_root, strategy_dir = _local_fixture(tmp_path)
+    _patch_library_roots(monkeypatch, project_root, strategy_dir.parent)
+    monkeypatch.setattr(library_catalog, "time", SimpleNamespace(monotonic=lambda: 1.0))
+    library_catalog.invalidate_library_catalog_cache()
+    first = library_catalog.get_library_catalog_summary()
+    assert first["items"][0]["name"] == strategy_dir.name
+    first["items"][0]["name"] = "caller mutation"
+
+    def unexpected_work(*args, **kwargs):
+        raise AssertionError("warm summary performed cold catalog work")
+
+    monkeypatch.setattr(library_catalog, "_read_strategy_config_snapshot", unexpected_work)
+    monkeypatch.setattr(library_catalog, "_build_catalog_evaluation", unexpected_work)
+    monkeypatch.setattr(library_catalog, "get_library_catalog", unexpected_work)
+    monkeypatch.setattr(library_catalog, "json", SimpleNamespace(dumps=unexpected_work))
+    assert library_catalog.get_library_catalog_summary()["items"][0]["name"] == strategy_dir.name
+
+
+def test_fixed_rebalance_cache_policy_applies_to_inherited_engine(monkeypatch) -> None:
+    monkeypatch.setattr(
+        library_cache_identity,
+        "get_config",
+        lambda: SimpleNamespace(portfolio=SimpleNamespace(engine="fixed_rebalance")),
+    )
+    inherited = library_cache_identity._cache_static_signature({"portfolio.allow_partial_fill": "0"})
+    assert inherited["fixed_rebalance"]["partial_fill_policy"] == "portfolio.allow_partial_fill"
+    explicitly_overridden = library_cache_identity._cache_static_signature({"portfolio.engine": "slot"})
+    assert "fixed_rebalance" not in explicitly_overridden
+
 
 def test_runtime_executes_resolved_local_strategy_path(tmp_path: Path, monkeypatch) -> None:
     project_root, strategy_dir = _local_fixture(tmp_path)

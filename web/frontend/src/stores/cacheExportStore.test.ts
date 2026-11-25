@@ -42,7 +42,7 @@ describe('cache export tracking', () => {
   it('tracks the submitted ID and updates the shared task center until verified completion', async () => {
     store.trackCacheExportTask('codex-one', 'strategy-one', initial)
     expect(taskStore.currentBacktestTask.value?.message).toContain('等待执行')
-    expect(api.storeTrackedStrategyRunId).toHaveBeenCalledWith('cache-one')
+    expect(api.storeTrackedStrategyRunId).not.toHaveBeenCalled()
     api.fetchBacktestStatus.mockResolvedValueOnce({
       ...initial,
       status: 'running',

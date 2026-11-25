@@ -103,6 +103,8 @@ ST 过滤时，运行身份记录 panel 的历史名称口径和行情版本。P
 
 ## 规则维护
 
+规则的可选 `test_files` 声明对应的 pytest 文件。规划器把命中的专项与本次改动的测试去重，一起交给 `changed_tests`，JSON 计划中的 `test_files` 列出实际选择。专项文件缺失会导致规划失败。只改槽位报价投影、在线行情采集或 Web 租约实现也会触发这些测试。助手会话和净值图手势分别由 Web 与前端测试覆盖。
+
 `core/array_ops.py`、`core/panel_native.py` 及拆分后的 `panel_contracts`、`panel_storage*`、
 `panel_views`、策略 native 计算、`quant_runtime/**`、
 风险执行/费用和 Web 特征公式同属热路径。共享数值变化须比对两侧输出。引擎风险变化须覆盖注册表中

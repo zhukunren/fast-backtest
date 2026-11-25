@@ -11,7 +11,7 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
-from trading.lot_rules import normalize_buy_qty
+from trading.lot_rules import buy_qty_for_budget
 
 from .broker.engine import BrokerConfig, SimpleBroker
 from .constraints import check_execution_quote, volume_limited_qty
@@ -220,10 +220,9 @@ def _planned_rebalance_delta(
     gap_value = float(target_value) - current_value
     if gap_value > sizing_price:
         try:
-            raw_qty = int(gap_value // sizing_price)
+            qty = buy_qty_for_budget(code, budget=gap_value, sizing_price=sizing_price, lot_size=lot_size)
         except (OverflowError, ValueError):
             return None
-        qty = normalize_buy_qty(code, raw_qty, lot_size=lot_size)
         return ("buy", qty, gap_value) if qty > 0 else None
     return None
 
@@ -311,7 +310,9 @@ def _execute_rebalance_buys(
         available_cash = max(float(broker.cash) - plan.cash_reserve, 0.0)
         if available_cash <= 0:
             break
-        cash_limited_qty = normalize_buy_qty(code, int(available_cash // price), lot_size=int(config.lot_size))
+        cash_limited_qty = buy_qty_for_budget(
+            code, budget=available_cash, sizing_price=price, lot_size=int(config.lot_size)
+        )
         qty = min(planned_qty, cash_limited_qty)
         qty = _constrained_qty(qty=qty, bar=bar, code=code, side="buy", position_qty=None, config=config)
         if qty > 0:
@@ -400,7 +401,7 @@ def run_static_allocation_backtest(
         cfg=BrokerConfig(
             initial_cash=float(config.initial_capital),
             lot_size=int(config.lot_size),
-            allow_partial_fill=True,
+            allow_partial_fill=config.allow_partial_fill,
             cash_buffer_pct=float(config.cash_buffer_pct),
         ),
         cost_cfg=config.cost,

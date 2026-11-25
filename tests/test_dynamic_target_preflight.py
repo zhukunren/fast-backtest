@@ -83,6 +83,24 @@ def test_dynamic_target_preflight_rejects_unsupported_runtime_configuration(upda
         validate_target_weight_context(_context(config_updates=updates))
 
 
+@pytest.mark.parametrize(
+    ("field", "value"),
+    [
+        ("buy_timing", "signal_close"),
+        ("sell_timing", "signal_close"),
+        ("allow_intraday", True),
+        ("shift_t1_sell", False),
+    ],
+)
+def test_dynamic_target_preflight_rechecks_prepared_execution_policy(field: str, value: str | bool) -> None:
+    context = _context()
+    execution_policy = replace(context.execution_policy, **{field: value})
+    prepared = replace(context.prepared, execution_policy=execution_policy)
+
+    with pytest.raises(DataValidationError, match="after_close decisions"):
+        validate_target_weight_context(replace(context, prepared=prepared))
+
+
 def test_dynamic_target_preflight_rejects_daily_volume_participation_limit() -> None:
     with pytest.raises(DataValidationError, match="daily-volume participation"):
         validate_target_weight_context(_context(config_updates={"trade_constraints.enable_volume_limit": True}))

@@ -598,18 +598,18 @@ def test_publish_web_cache_rejects_daily_holdings_without_dates(tmp_path):
         publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
 
 
-def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback(tmp_path, monkeypatch):
+def test_published_net_value_freezes_benchmark_and_excess_curves(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
-    cache_dir = _write_current_strategy_fixture(strategy_dir)
-    cache_dir.mkdir(parents=True, exist_ok=True)
-    (cache_dir / "net_value.json").write_text(
-        json.dumps(
-            {"dates": ["2024-01-02", "2024-01-03", "2024-01-04"], "net_value": [1.0, 1.1, 1.21]}, ensure_ascii=False
-        ),
-        encoding="utf-8",
+    _write_current_strategy_fixture(strategy_dir)
+    result = curve_result(
+        equity_curve=pd.DataFrame(
+            {
+                "trade_date": pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04"]),
+                "sum_net_value": [1.0, 1.1, 1.21],
+            }
+        )
     )
-    publish_web_cache_fixture(library_root / "demo_strategy", flat_cache_dir=cache_dir)
 
     calls: list[str] = []
 
@@ -618,25 +618,29 @@ def test_get_library_net_value_adds_benchmark_and_excess_curves_with_sz_fallback
         assert trade_dates == ["2024-01-02", "2024-01-03", "2024-01-04"]
         assert start_date == "20240102"
         assert end_date == "20240104"
-        if symbol_code != "399006.SZ":
+        if symbol_code != "399006.SH":
             raise FileNotFoundError(f"missing {symbol_code} table")
         return pd.DataFrame({"trade_date": ["2024-01-02", "2024-01-03", "2024-01-04"], "close": [100.0, 105.0, 110.0]})
 
     patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
     patch_library(monkeypatch, "_read_benchmark_daily", fake_read_benchmark_daily)
+    library._publish_cache(result, {"status": "completed"}, strategy_dir)
 
     payload = library.get_library_net_value("demo_strategy")
+    assert library.get_library_net_value("demo_strategy") == payload
 
     assert payload is not None
-    assert calls == ["399006.SZ"]
+    assert calls == ["399006.SZ", "399006.SH"]
     assert payload["benchmark_code"] == "399006.SZ"
-    assert payload["benchmark_source_code"] == "399006.SZ"
+    assert payload["benchmark_source_code"] == "399006.SH"
     assert payload["benchmark_label"] == "创业板指 399006.SZ"
     assert payload["benchmark_net_value"] == [1.0, 1.05, 1.1]
     assert payload["excess_net_value"] == [1.0, 1.047619, 1.1]
+    summary = library.get_library_net_value("demo_strategy", include_benchmark=False)
+    assert summary == payload
 
 
-def test_get_library_net_value_can_skip_catalog_enrichment(tmp_path, monkeypatch):
+def test_legacy_net_value_without_benchmark_reads_original_curve_only(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = _write_current_strategy_fixture(strategy_dir)
@@ -654,6 +658,7 @@ def test_get_library_net_value_can_skip_catalog_enrichment(tmp_path, monkeypatch
     patch_library(monkeypatch, "_build_benchmark_curves", fail_if_benchmark_is_requested)
 
     payload = library.get_library_net_value("demo_strategy", include_benchmark=False)
+    assert library.get_library_net_value("demo_strategy") == payload
 
     assert payload == {
         "artifact_type": "net_value",

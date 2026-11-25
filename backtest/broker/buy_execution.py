@@ -2,13 +2,12 @@
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass
 from typing import Literal
 
 from trading.lot_rules import normalize_buy_qty
 
-from ..costs import calculate_execution_cost, max_affordable_execution
+from ..costs import ExecutionCost, calculate_execution_cost, fit_buy_execution_to_cash
 from .engine_primitives import finite_positive_price
 
 
@@ -29,16 +28,8 @@ class BuyOrderDecision:
 
 @dataclass(frozen=True, slots=True)
 class PreparedBuy:
-    raw_price: float
-    exec_price: float
-    qty: int
-    notional: float
-    commission: float
-    stamp_tax: float
-    total_cost: float
-    slippage_cost: float
-    cash_required: float
-    requested_qty: int | None = None
+    execution: ExecutionCost
+    requested_qty: int
 
 
 def normalize_buy_request(
@@ -60,68 +51,24 @@ def normalize_buy_request(
     return BuyRequest(raw_price, normalized_qty, lot_size)
 
 
-def _prepared_buy(
-    request: BuyRequest,
-    *,
-    exec_price: float,
-    costs: tuple[float, float, float, float],
-    requested_qty: int | None = None,
-) -> PreparedBuy:
-    notional, commission, stamp_tax, total_cost = costs
-    return PreparedBuy(
-        raw_price=request.raw_price,
-        exec_price=float(exec_price),
-        qty=request.qty,
-        notional=float(notional),
-        commission=float(commission),
-        stamp_tax=float(stamp_tax),
-        total_cost=float(total_cost),
-        slippage_cost=max(float(exec_price) - request.raw_price, 0.0) * request.qty,
-        cash_required=float(math.fsum([notional, total_cost])),
-        requested_qty=(request.qty if requested_qty is None else int(requested_qty)),
-    )
-
-
 def prepare_buy_execution(
     request: BuyRequest, *, cash: float, cost_cfg: object, allow_partial_fill: bool, stock_code: str
 ) -> PreparedBuy | BuyOrderDecision:
     execution = calculate_execution_cost(request.raw_price, side="buy", qty=request.qty, cfg=cost_cfg)
     if execution is None:
         return BuyOrderDecision(0, float(request.raw_price), "rejected", "notional<=0")
-    exec_price = float(execution.execution_price)
-    costs = (
-        float(execution.notional),
-        float(execution.commission),
-        float(execution.stamp_tax),
-        float(execution.total_cost),
-    )
-    prepared = _prepared_buy(request, exec_price=exec_price, costs=costs)
-    if prepared.cash_required <= cash:
-        return prepared
-    if not allow_partial_fill:
-        return BuyOrderDecision(request.qty, float(exec_price), "rejected", "insufficient_cash")
-
-    affordable_execution = max_affordable_execution(
-        cash=float(cash),
-        qty_limit=request.qty,
+    affordable_execution = fit_buy_execution_to_cash(
+        execution,
+        cash=cash,
         lot_size=request.lot_size,
-        raw_price=request.raw_price,
+        allow_partial_fill=allow_partial_fill,
         cfg=cost_cfg,
         stock_code=stock_code,
     )
     if affordable_execution is None:
-        return BuyOrderDecision(0, float(exec_price), "rejected", "insufficient_cash")
-    affordable_qty = int(affordable_execution.qty)
-    affordable_costs = (
-        float(affordable_execution.notional),
-        float(affordable_execution.commission),
-        float(affordable_execution.stamp_tax),
-        float(affordable_execution.total_cost),
-    )
-    partial_request = BuyRequest(request.raw_price, affordable_qty, request.lot_size)
-    return _prepared_buy(
-        partial_request, exec_price=exec_price, costs=tuple(affordable_costs), requested_qty=request.qty
-    )
+        rejected_qty = 0 if allow_partial_fill else request.qty
+        return BuyOrderDecision(rejected_qty, execution.execution_price, "rejected", "insufficient_cash")
+    return PreparedBuy(affordable_execution, request.qty)
 
 
 __all__ = ["BuyOrderDecision", "BuyRequest", "PreparedBuy", "normalize_buy_request", "prepare_buy_execution"]

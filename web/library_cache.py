@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from backtest.artifacts import ArtifactGenerationError
 from web.cache_generation import (
     WebCacheSnapshot,
+    read_latest_web_cache_attempt_pointer,
     resolve_current_web_cache,
     web_cache_current_pointer_path,
-    web_cache_latest_attempt_pointer_path,
 )
 from web.library_cache_identity import _cached_meta_window
 from web.library_metadata import LIBRARY_ROOT, _strategy_config_parse_error
@@ -50,17 +51,11 @@ def _resolve_library_cache_snapshot(name: str) -> WebCacheSnapshot | None:
 
 
 def _read_latest_attempt(name: str) -> dict[str, Any]:
-    """Read the atomic attempt sidecar without revalidating cache artifacts."""
-    path = web_cache_latest_attempt_pointer_path(LIBRARY_ROOT / name)
+    """Read the committed attempt without revalidating cache artifacts."""
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, TypeError):
+        return read_latest_web_cache_attempt_pointer(LIBRARY_ROOT / name) or {}
+    except ArtifactGenerationError:
         return {}
-    if not isinstance(payload, dict):
-        return {}
-    if payload.get("artifact_type") != "web_cache_latest_attempt":
-        return {}
-    return payload
 
 
 def _snapshot_artifact_path(snapshot: WebCacheSnapshot, filename: str) -> Path | None:
@@ -115,8 +110,18 @@ def _read_cached_meta_raw(name: str, *, snapshot: WebCacheSnapshot | None = None
     return _read_snapshot_artifact(snapshot, "meta.json")
 
 
+@dataclass(frozen=True, slots=True)
+class LibraryCacheInputs:
+    config_error: str
+    meta: dict[str, Any] | None
+
+
 def _diagnose_library_cache(
-    name: str, *, snapshot: WebCacheSnapshot | None, generation_diag: dict[str, Any]
+    name: str,
+    *,
+    snapshot: WebCacheSnapshot | None,
+    generation_diag: dict[str, Any],
+    inputs: LibraryCacheInputs | None = None,
 ) -> dict[str, Any]:
     directory = LIBRARY_ROOT / name
     cfg_path = directory / "config.ini"
@@ -167,12 +172,12 @@ def _diagnose_library_cache(
         base.update({"cache_status": "invalid", "cache_reason": "缺少 config.ini"})
         return base
 
-    config_error = _strategy_config_parse_error(cfg_path)
+    config_error = inputs.config_error if inputs is not None else _strategy_config_parse_error(cfg_path)
     if config_error:
         base.update({"cache_status": "invalid", "cache_reason": f"config.ini 解析失败：{config_error}"})
         return base
 
-    cached_meta = _read_cached_meta_raw(name, snapshot=snapshot)
+    cached_meta = inputs.meta if inputs is not None else _read_cached_meta_raw(name, snapshot=snapshot)
     window = _cached_meta_window(cached_meta)
     base["cache_actual_start_time"] = window["start_time"]
     base["cache_actual_end_time"] = window["end_time"]

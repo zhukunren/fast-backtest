@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import math
-from collections import defaultdict
 from dataclasses import dataclass, field
-from typing import Any, cast
+from typing import Any
 
 import pandas as pd
 
@@ -14,7 +13,8 @@ from core.invariants import ensure_trade_date_normalized
 
 from .constraints import RiskQuotePolicy
 from .risk_execution import constrained_risk_qty
-from .risk_fill_metadata import resolve_risk_reason as _resolve_risk_reason
+from .risk_fill_metadata import risk_day_labels
+from .risk_ledger import group_fills_by_date, normalize_fill_columns, ordered_strategy_fills
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,7 +39,6 @@ class SlotShadowState:
     cash: float
     initial_capital: float
     next_order_idx: int
-    event_prefix: str = ""
     quantities: dict[str, int] = field(default_factory=dict)
     last_prices: dict[str, float] = field(default_factory=dict)
     rows: list[dict[str, object]] = field(default_factory=list)
@@ -47,7 +46,6 @@ class SlotShadowState:
     strategy_rejections: list[dict[str, object]] = field(default_factory=list)
     daily_rows: list[dict[str, object]] = field(default_factory=list)
     risk_events: list[dict[str, object]] = field(default_factory=list)
-    has_prior_risk_reduction: bool = False
 
     @property
     def qty(self) -> dict[str, int]:
@@ -64,20 +62,13 @@ def build_risk_day_context(
     effective_ratio = float(pd.to_numeric(effective_value, errors="coerce")) if pd.notna(effective_value) else raw_ratio
     risk_state = str(row.get("risk_state", "") or "").strip()
     dd_state = str(row.get("dd_state", "") or "").strip()
-    risk_reason = _resolve_risk_reason(
-        before_ratio=raw_ratio, after_ratio=effective_ratio, risk_state=risk_state, dd_state=dd_state
+    risk_reason, note = risk_day_labels(
+        raw_ratio=raw_ratio,
+        effective_ratio=effective_ratio,
+        risk_state=risk_state,
+        dd_state=dd_state,
+        position_label="槽位仓位",
     )
-    ratio_note = (
-        f"风控调仓 槽位仓位 {raw_ratio:.4f} -> {effective_ratio:.4f}"
-        if raw_ratio > 1e-12 or effective_ratio > 1e-12
-        else "风控调仓"
-    )
-    state_note = "；".join(
-        part
-        for part in (f"净值风控 {risk_state}" if risk_state else "", f"回撤风控 {dd_state}" if dd_state else "")
-        if part
-    )
-    note = f"{risk_reason}；{ratio_note}；{state_note}" if state_note else f"{risk_reason}；{ratio_note}"
     return RiskDayContext(
         slot_id=str(slot_id),
         trade_date=trade_date,
@@ -92,30 +83,51 @@ def build_risk_day_context(
 
 
 def normalize_strategy_slot_fills(df: pd.DataFrame | None) -> dict[pd.Timestamp, list[dict[str, object]]]:
-    if not isinstance(df, pd.DataFrame) or df.empty:
+    normalized = normalize_fill_columns(df, require_cash_delta=False)
+    if normalized.empty:
         return {}
-    normalized = df.copy()
-    normalized["trade_date"] = pd.to_datetime(normalized["trade_date"], errors="coerce").dt.normalize()
-    normalized["stock_code"] = normalized["stock_code"].astype(str).str.strip()
-    normalized["side"] = normalized["side"].astype(str).str.strip().str.lower()
-    normalized["qty"] = pd.to_numeric(normalized["qty"], errors="coerce").fillna(0).astype(int)
-    cash_delta_series = normalized.get("cash_delta")
-    normalized["cash_delta"] = (
-        pd.to_numeric(cash_delta_series, errors="coerce") if cash_delta_series is not None else None
-    )
     if "_slot_event_seq" not in normalized.columns:
         normalized["_slot_event_seq"] = pd.Series(range(1, len(normalized) + 1), index=normalized.index, dtype="int64")
-    if "source" in normalized.columns:
-        source = normalized["source"].astype(str).str.strip().str.lower()
-        normalized = normalized.loc[source.ne("risk")]
-    normalized = normalized.sort_values(["trade_date", "_slot_event_seq"], kind="mergesort").reset_index(drop=True)
-    grouped: dict[pd.Timestamp, list[dict[str, object]]] = defaultdict(list)
-    for _, row in normalized.iterrows():
-        trade_date = row.get("trade_date")
-        if pd.isna(trade_date):
-            continue
-        grouped[pd.Timestamp(trade_date).normalize()].append(cast(dict[str, object], row.to_dict()))
-    return grouped
+    ordered = ordered_strategy_fills(normalized, sequence_columns=("_slot_event_seq",))
+    return group_fills_by_date(ordered)
+
+
+_SLOT_QUOTE_FIELDS = ("open", "high", "low", "volume")
+_SLOT_LIMIT_FIELDS = ("up_limit", "down_limit")
+
+
+def _quote_number(value: Any) -> float | None:
+    number = pd.to_numeric(value, errors="coerce")
+    return float(number) if pd.notna(number) else None
+
+
+def _slot_position_quote(
+    row: Any,
+    shares: int,
+    close: float,
+    previous_close: float | None,
+    *,
+    quote_fields: tuple[str, ...],
+    limit_fields: tuple[str, ...],
+    columns: frozenset[str],
+) -> dict[str, Any]:
+    valid_close = math.isfinite(close) and close > 0
+    item: dict[str, Any] = {"qty": shares, "close": close if valid_close else 0.0}
+    item.update((name, _quote_number(getattr(row, name))) for name in quote_fields)
+    if "pre_close" in columns or previous_close is not None:
+        item["pre_close"] = previous_close
+    item.update((name, _quote_number(getattr(row, name))) for name in limit_fields)
+    if "stock_name" in columns:
+        item["stock_name"] = str(getattr(row, "stock_name", "") or "").strip() or None
+    if "mark_price" in columns:
+        mark = _quote_number(row.mark_price)
+        item["mark_price"] = mark if mark is not None and math.isfinite(mark) and mark > 0 else item["close"]
+    volume = item.get("volume")
+    declared = getattr(row, "current_quote_valid", None)
+    current = bool(declared) if pd.notna(declared) else volume is None or (math.isfinite(volume) and volume > 0)
+    if not current or not valid_close:
+        item["trade_price"] = 0.0
+    return item
 
 
 def build_slot_snapshot_by_date(
@@ -125,72 +137,31 @@ def build_slot_snapshot_by_date(
     snapshots: dict[pd.Timestamp, dict[str, dict[str, Any]]] = {}
     work = ensure_trade_date_normalized(df.copy(), col=COL_TRADE_DATE)
     work = work.sort_values(COL_TRADE_DATE, kind="mergesort").reset_index(drop=True)
-    has_mark_price = "mark_price" in work.columns
-    has_open = "open" in work.columns
-    has_high = "high" in work.columns
-    has_low = "low" in work.columns
-    has_volume = "volume" in work.columns
-    has_pre_close = "pre_close" in work.columns
-    has_stock_name = "stock_name" in work.columns
+    columns = frozenset(work.columns)
+    quote_fields = tuple(name for name in _SLOT_QUOTE_FIELDS if name in columns)
+    limit_fields = tuple(name for name in _SLOT_LIMIT_FIELDS if name in columns)
     last_close_by_code: dict[str, float] = {}
     for row in work.itertuples(index=False):
         trade_date = pd.Timestamp(getattr(row, COL_TRADE_DATE)).normalize()
-        stock_code = str(getattr(row, "stock_code", "") or "").strip()
+        code = str(getattr(row, "stock_code", "") or "").strip()
         shares = int(pd.to_numeric(getattr(row, "shares", 0), errors="coerce") or 0)
-        close_value = pd.to_numeric(getattr(row, "close", 0.0), errors="coerce")
-        close = float(close_value) if pd.notna(close_value) else 0.0
-        open_value = pd.to_numeric(getattr(row, "open", None), errors="coerce") if has_open else None
-        high_value = pd.to_numeric(getattr(row, "high", None), errors="coerce") if has_high else None
-        low_value = pd.to_numeric(getattr(row, "low", None), errors="coerce") if has_low else None
-        volume_value = pd.to_numeric(getattr(row, "volume", None), errors="coerce") if has_volume else None
-        pre_close_value = pd.to_numeric(getattr(row, "pre_close", None), errors="coerce") if has_pre_close else None
-        open_price = float(open_value) if pd.notna(open_value) else None
-        high_price = float(high_value) if pd.notna(high_value) else None
-        low_price = float(low_value) if pd.notna(low_value) else None
-        volume = float(volume_value) if pd.notna(volume_value) else None
-        previous_close = float(pre_close_value) if pd.notna(pre_close_value) else None
-        if not require_pre_close and (
-            previous_close is None or not math.isfinite(previous_close) or previous_close <= 0
-        ):
-            previous_close = last_close_by_code.get(stock_code)
-        stock_name = str(getattr(row, "stock_name", "") or "").strip() or None if has_stock_name else None
-        if stock_code and math.isfinite(close) and close > 0:
-            last_close_by_code[stock_code] = close
-        mark_value = pd.to_numeric(getattr(row, "mark_price", None), errors="coerce")
-        mark_price = float(mark_value) if pd.notna(mark_value) else 0.0
-        if not math.isfinite(mark_price) or mark_price <= 0:
-            mark_price = close if math.isfinite(close) and close > 0 else 0.0
-        if not stock_code or shares <= 0:
-            snapshots[trade_date] = {}
-            continue
-        item: dict[str, Any] = {"qty": shares, "close": close if math.isfinite(close) and close > 0 else 0.0}
-        if has_open:
-            item["open"] = open_price
-        if has_high:
-            item["high"] = high_price
-        if has_low:
-            item["low"] = low_price
-        if has_volume:
-            item["volume"] = volume
-        if has_pre_close or previous_close is not None:
-            item["pre_close"] = previous_close
-        for column_name in ("up_limit", "down_limit"):
-            if column_name in work.columns:
-                value = pd.to_numeric(getattr(row, column_name, None), errors="coerce")
-                item[column_name] = float(value) if pd.notna(value) else None
-        if has_stock_name:
-            item["stock_name"] = stock_name
-        if has_mark_price:
-            item["mark_price"] = mark_price
-        quote_valid_value = getattr(row, "current_quote_valid", None)
-        current_quote_valid = (
-            bool(quote_valid_value)
-            if quote_valid_value is not None and pd.notna(quote_valid_value)
-            else volume is None or (math.isfinite(volume) and volume > 0)
+        close = _quote_number(getattr(row, "close", 0.0))
+        close = 0.0 if close is None else close
+        previous = _quote_number(getattr(row, "pre_close", None))
+        if not require_pre_close and (previous is None or not math.isfinite(previous) or previous <= 0):
+            previous = last_close_by_code.get(code)
+        # Flat rows also supply the last known close for the next observation of this security.
+        if code and math.isfinite(close) and close > 0:
+            last_close_by_code[code] = close
+        snapshots[trade_date] = (
+            {
+                code: _slot_position_quote(
+                    row, shares, close, previous, quote_fields=quote_fields, limit_fields=limit_fields, columns=columns
+                )
+            }
+            if code and shares > 0
+            else {}
         )
-        if not current_quote_valid or not math.isfinite(close) or close <= 0:
-            item["trade_price"] = 0.0
-        snapshots[trade_date] = {stock_code: item}
     return snapshots
 
 

@@ -57,6 +57,7 @@ from core.logging import close_run_logger_safely, get_run_logger
 from core.run_metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
 from runtime_lifecycle.reset import reset_runtime_state
 from strategies.api import load_strategy_descriptor
+from tools._support.strategy_batch_ledger import SUCCESSFUL_BATCH_STATUSES
 
 # ===== 用户配置区域 =====
 # 修改下面的目录路径来指定批量回测的策略目录
@@ -199,10 +200,7 @@ class SummaryCsvWriter:
         return self
 
     def write(self, result: StrategyResult) -> None:
-        if self._handle is None or self._writer is None:
-            raise RuntimeError("summary writer is not open")
-        self._writer.writerow(_result_to_summary_row(result))
-        self._handle.flush()
+        self.write_many((result,))
 
     def write_many(self, results: Iterable[StrategyResult]) -> None:
         if self._writer is None or self._handle is None:
@@ -975,7 +973,7 @@ def _run_child_cli(argv: list[str]) -> int:
             error=str(exc),
         )
     _write_json_atomic(result_path, _result_to_payload(result))
-    return 0 if result.status in {"completed", "no_signal"} else 1
+    return 0 if result.status in SUCCESSFUL_BATCH_STATUSES else 1
 
 
 def _timeout_result(
@@ -1071,7 +1069,7 @@ def _run_strategy_subprocess(
             if result.exit_code is None:
                 result.exit_code = int(return_code)
             result.checkpoint_path = result_path
-            if return_code != 0 and result.status in {"completed", "no_signal"}:
+            if return_code != 0 and result.status in SUCCESSFUL_BATCH_STATUSES:
                 result.status = "failed"
                 result.error = json.dumps({"type": "child_exit", "exit_code": int(return_code)}, sort_keys=True)
             return result

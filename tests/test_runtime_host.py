@@ -12,28 +12,15 @@ from app.runtime_host import (
     ResourceBudgetError,
     RuntimeCancelledError,
     RuntimeHost,
-    RuntimeHostClosedError,
+    RuntimeHostBusyError,
     RuntimeHostError,
-    RuntimePlanCache,
 )
 from app.runtime_request import ResourceRequest, RuntimeRequest, _freeze, _portable_identity
-from app.runtime_resources import CancellationToken, ResourceBudget, _invoke
+from app.runtime_resources import CancellationToken, ResourceBudget
 from app.runtime_resources import RuntimeHostError as ResourceRuntimeHostError
 from app.runtime_service import close_runtime_host, get_runtime_host
+from core.caching.plan_cache import ExecutionCache
 from tests_support.cache_fixtures import make_node_key
-
-
-@dataclass
-class _Lease:
-    value: str
-    close_calls: int = 0
-
-    @property
-    def panel(self) -> str:
-        return f"panel:{self.value}"
-
-    def close(self) -> None:
-        self.close_calls += 1
 
 
 def _request(
@@ -42,12 +29,7 @@ def _request(
     snapshot: str = "panel-v1",
     output_root: Path | None = None,
     resource_request: ResourceRequest | None = None,
-    snapshot_lease_factory=None,
-    snapshot_lease=None,
-    plan_factory=None,
-    compiled_plan=None,
     parameters=None,
-    runtime_state_owner=None,
 ) -> RuntimeRequest:
     return RuntimeRequest(
         run_id=run_id,
@@ -58,11 +40,6 @@ def _request(
         output_policy={"kind": "test", "run_id": run_id},
         output_root=output_root or Path("output") / run_id,
         resource_request=resource_request or ResourceRequest(),
-        snapshot_lease=snapshot_lease,
-        snapshot_lease_factory=snapshot_lease_factory,
-        plan_factory=plan_factory,
-        compiled_plan=compiled_plan,
-        runtime_state_owner=runtime_state_owner,
     )
 
 
@@ -85,189 +62,12 @@ def test_runtime_request_freezes_parameters_and_separates_run_identity(tmp_path:
     with pytest.raises(TypeError):
         request.parameters["new"] = 1  # type: ignore[index]
     assert request.cache_identity != changed.cache_identity
-    assert request.plan_identity != changed.plan_identity
     _ = parameters
-
-
-def test_runtime_host_reuses_snapshot_and_plan_but_isolates_request_state(tmp_path: Path) -> None:
-    host = RuntimeHost(memory_budget_bytes=512)
-    leases: list[_Lease] = []
-    snapshot_calls: list[str] = []
-    plan_calls: list[str] = []
-    observed: list[tuple[str, str, str, str]] = []
-
-    def open_snapshot(request: RuntimeRequest) -> _Lease:
-        snapshot_calls.append(request.run_id)
-        lease = _Lease("panel-v1")
-        leases.append(lease)
-        return lease
-
-    def compile_plan(request: RuntimeRequest) -> dict[str, str]:
-        plan_calls.append(request.run_id)
-        return {"source": str(request.source_closure["sha256"])}
-
-    first = _request(
-        "run-a",
-        output_root=tmp_path / "a",
-        resource_request=ResourceRequest(memory_bytes=64),
-        snapshot_lease_factory=open_snapshot,
-        plan_factory=compile_plan,
-    )
-    second = _request(
-        "run-b",
-        output_root=tmp_path / "b",
-        resource_request=ResourceRequest(memory_bytes=64),
-        snapshot_lease_factory=open_snapshot,
-        plan_factory=compile_plan,
-    )
-
-    def run(resources):
-        observed.append(
-            (
-                resources.request.run_id,
-                str(resources.snapshot),
-                str(resources.compiled_plan),
-                str(resources.request.output_root),
-            )
-        )
-        resources.execution_cache.get_or_compute_node(make_node_key("same-pure-node"), lambda: {})
-        return resources.request.run_id
-
-    assert host.run(first, runner=run) == "run-a"
-    assert host.run(second, runner=run) == "run-b"
-    assert snapshot_calls == ["run-a"]
-    assert plan_calls == ["run-a"]
-    assert [row[0] for row in observed] == ["run-a", "run-b"]
-    assert observed[0][1] == observed[1][1] == "panel:panel-v1"
-    assert observed[0][3] != observed[1][3]
-    assert host.stats()["snapshot_leases"] == 1
-    assert host.stats()["budget"]["active_memory_bytes"] == 0
-    assert host.stats()["budget"]["resident_memory_bytes"] == 64 + host.execution_cache.stats()["memory_bytes"]
-    host.execution_cache.clear()
-    assert host.stats()["budget"]["resident_memory_bytes"] == 64
-    assert leases[0].close_calls == 0
-
-    host.close()
-    assert leases[0].close_calls == 1
-    assert host.stats()["snapshot_leases"] == 0
-    assert host.stats()["budget"]["used_memory_bytes"] == 0
-    assert host.stats()["execution_cache"]["node_entries"] == 0
-
-
-def test_runtime_host_rejects_before_snapshot_or_plan_allocation() -> None:
-    host = RuntimeHost(memory_budget_bytes=8)
-    calls: list[str] = []
-    request = _request(
-        "too-large",
-        resource_request=ResourceRequest(memory_bytes=9),
-        snapshot_lease_factory=lambda _request: calls.append("snapshot"),
-        plan_factory=lambda _request: calls.append("plan"),
-    )
-
-    with pytest.raises(ResourceBudgetError, match="insufficient"):
-        host.run(request, runner=lambda _resources: None)
-
-    assert calls == []
-    stats = host.stats()
-    assert stats["budget"]["used_memory_bytes"] == 0
-    assert stats["budget"]["rejected_reservations"] == 1
-    host.close()
-
-
-def test_resource_rejection_preserves_previously_compiled_plan() -> None:
-    host = RuntimeHost(memory_budget_bytes=8)
-    plan = object()
-    request = _request("rejected-reuse", resource_request=ResourceRequest(memory_bytes=9), compiled_plan=plan)
-    assert host.get_or_compile_plan(request) is plan
-    try:
-        with pytest.raises(ResourceBudgetError):
-            host.run(request, runner=lambda: pytest.fail("rejected request must not execute"))
-        assert host.plan_cache.get(request.plan_identity) is plan
-        assert host.budget.stats()["used_memory_bytes"] == 0
-    finally:
-        host.close()
-
-
-def test_runtime_host_failure_releases_lease_reservation_and_caches() -> None:
-    host = RuntimeHost(memory_budget_bytes=64)
-    lease = _Lease("failed")
-    request = _request(
-        "failed",
-        resource_request=ResourceRequest(memory_bytes=32, cache_bytes=16),
-        snapshot_lease=lease,
-        compiled_plan={"plan": "failed"},
-    )
-
-    with pytest.raises(RuntimeError, match="boom"):
-        host.run(request, runner=lambda _resources: (_ for _ in ()).throw(RuntimeError("boom")))
-
-    stats = host.stats()
-    assert lease.close_calls == 1
-    assert stats["snapshot_leases"] == 0
-    assert stats["budget"]["used_memory_bytes"] == 0
-    assert stats["execution_cache"]["node_entries"] == 0
-    assert stats["plan_cache"]["entries"] == 0
-    host.close()
-
-
-def test_runtime_host_failed_reuse_keeps_resident_plan_and_snapshot(tmp_path: Path) -> None:
-    host = RuntimeHost(memory_budget_bytes=64)
-    lease = _Lease("shared")
-    snapshot_calls: list[str] = []
-    plan_calls: list[str] = []
-
-    def open_snapshot(request: RuntimeRequest) -> _Lease:
-        snapshot_calls.append(request.run_id)
-        return lease
-
-    def compile_plan(request: RuntimeRequest) -> dict[str, str]:
-        plan_calls.append(request.run_id)
-        return {"compiled_for": request.run_id}
-
-    first = _request(
-        "reuse-first",
-        output_root=tmp_path / "first",
-        resource_request=ResourceRequest(memory_bytes=32),
-        snapshot_lease_factory=open_snapshot,
-        plan_factory=compile_plan,
-    )
-    second = _request(
-        "reuse-second",
-        output_root=tmp_path / "second",
-        resource_request=ResourceRequest(memory_bytes=32),
-        snapshot_lease_factory=open_snapshot,
-        plan_factory=compile_plan,
-    )
-    third = _request(
-        "reuse-third",
-        output_root=tmp_path / "third",
-        resource_request=ResourceRequest(memory_bytes=32),
-        snapshot_lease_factory=open_snapshot,
-        plan_factory=compile_plan,
-    )
-
-    assert host.run(first, runner=lambda resources: resources.compiled_plan) == {"compiled_for": "reuse-first"}
-    with pytest.raises(RuntimeError, match="second request failed"):
-        host.run(second, runner=lambda _resources: (_ for _ in ()).throw(RuntimeError("second request failed")))
-
-    after_failure = host.stats()
-    assert after_failure["snapshot_leases"] == 1
-    assert after_failure["plan_cache"]["entries"] == 1
-    assert after_failure["budget"]["resident_memory_bytes"] == 32
-    assert lease.close_calls == 0
-
-    assert host.run(third, runner=lambda resources: resources.compiled_plan) == {"compiled_for": "reuse-first"}
-    assert snapshot_calls == ["reuse-first"]
-    assert plan_calls == ["reuse-first"]
-
-    host.close()
-    assert lease.close_calls == 1
 
 
 def test_runtime_host_cancel_releases_owned_state() -> None:
     host = RuntimeHost(memory_budget_bytes=64)
-    lease = _Lease("cancelled")
-    request = _request("cancelled", resource_request=ResourceRequest(memory_bytes=16), snapshot_lease=lease)
+    request = _request("cancelled", resource_request=ResourceRequest(memory_bytes=16))
 
     def cancel_inside(resources):
         assert host.cancel("cancelled") is True
@@ -276,134 +76,9 @@ def test_runtime_host_cancel_releases_owned_state() -> None:
     with pytest.raises(RuntimeCancelledError):
         host.run(request, runner=cancel_inside)
 
-    assert lease.close_calls == 1
     assert host.stats()["cancelled"] == 1
     assert host.stats()["budget"]["used_memory_bytes"] == 0
     host.close()
-
-
-@pytest.mark.parametrize("stage", ["reservation", "snapshot"])
-@pytest.mark.parametrize("stop", ["cancel", "close"])
-def test_runtime_host_stops_between_initialization_stages(stage: str, stop: str, monkeypatch) -> None:
-    host = RuntimeHost(memory_budget_bytes=64)
-    lease = _Lease("cancelled-initialization")
-    calls: list[str] = []
-    reserve = host.budget.reserve
-
-    def stop_host() -> None:
-        if stop == "cancel":
-            assert host.cancel("initializing")
-        else:
-            host.close()
-
-    def reserve_and_stop(*args, **kwargs):
-        reservation = reserve(*args, **kwargs)
-        stop_host()
-        return reservation
-
-    def open_snapshot():
-        calls.append("snapshot")
-        if stage == "snapshot":
-            stop_host()
-        return lease
-
-    if stage == "reservation":
-        monkeypatch.setattr(host.budget, "reserve", reserve_and_stop)
-    request = _request(
-        "initializing",
-        resource_request=ResourceRequest(memory_bytes=16),
-        snapshot_lease_factory=open_snapshot,
-        plan_factory=lambda: calls.append("plan"),
-    )
-    try:
-        with pytest.raises(RuntimeCancelledError):
-            host.run(request, runner=lambda: calls.append("runner"))
-        assert calls == (["snapshot"] if stage == "snapshot" else [])
-        assert lease.close_calls == int(stage == "snapshot")
-        stats = host.stats()
-        assert stats["cancelled"] == 1
-        assert not stats["active"]
-        assert stats["budget"]["used_memory_bytes"] == 0
-        assert stats["plan_cache"]["entries"] == 0
-    finally:
-        host.close()
-
-
-@pytest.mark.parametrize("failed_cleanup", ["lease", "plan", "state", "all"])
-def test_failed_run_preserves_its_error_and_attempts_remaining_cleanup(failed_cleanup: str, monkeypatch) -> None:
-    host = RuntimeHost(memory_budget_bytes=64)
-    run_error = ValueError("account execution failed")
-    cleanup_error = RuntimeError("cleanup unavailable")
-    calls: list[str] = []
-
-    class Lease:
-        @property
-        def close(self):
-            calls.append("lease")
-            if failed_cleanup in {"lease", "all"}:
-                raise cleanup_error
-            return lambda: None
-
-    remove = host.plan_cache.remove
-
-    def remove_plan(key: str):
-        calls.append("plan")
-        if failed_cleanup in {"plan", "all"}:
-            raise cleanup_error
-        return remove(key)
-
-    def reset_state(**kwargs) -> None:
-        calls.append("state")
-        if failed_cleanup in {"state", "all"}:
-            raise cleanup_error
-
-    monkeypatch.setattr(host.plan_cache, "remove", remove_plan)
-    monkeypatch.setattr("runtime_lifecycle.reset.reset_runtime_state", reset_state)
-    request = _request(
-        "failed-cleanup",
-        resource_request=ResourceRequest(memory_bytes=16),
-        snapshot_lease=Lease(),
-        compiled_plan=object(),
-        runtime_state_owner=SimpleNamespace(),
-    )
-
-    def fail_run():
-        raise run_error
-
-    try:
-        with pytest.raises(ValueError) as raised:
-            host.run(request, runner=fail_run)
-        assert raised.value is run_error
-        assert calls == ["lease", "plan", "state"]
-        assert any("cleanup unavailable" in note for note in run_error.__notes__)
-        assert len(run_error.__notes__) == (3 if failed_cleanup == "all" else 1)
-        assert host.stats()["failed"] == 1
-        assert not host.stats()["active"]
-        assert host.budget.stats()["used_memory_bytes"] == 0
-    finally:
-        host.close()
-
-
-def test_runtime_plan_cache_lru_and_compute_contract() -> None:
-    with pytest.raises(ValueError, match="max_entries"):
-        RuntimePlanCache(max_entries=0)
-    cache = RuntimePlanCache(max_entries=2)
-    with pytest.raises(ValueError, match="must not be blank"):
-        cache.get(" ")
-
-    assert cache.get("missing") is None
-    cache.put("a", 1)
-    cache.put("b", 2)
-    assert cache.get("a") == 1
-    cache.put("c", 3)
-    assert cache.get("b") is None
-    assert cache.get_or_compute("a", lambda: pytest.fail("cache miss")) == 1
-    assert cache.get_or_compute("d", lambda: None) is None
-    cache.put("d", 4)
-    assert cache.remove("missing") is None
-    assert cache.remove("a") == 1
-    cache.clear()
-    assert cache.stats() == {"entries": 0, "hits": 0, "misses": 0}
 
 
 def test_resource_budget_reservation_promotion_expansion_and_cleanup() -> None:
@@ -413,8 +88,6 @@ def test_resource_budget_reservation_promotion_expansion_and_cleanup() -> None:
     assert token.is_cancelled is True
     with pytest.raises(RuntimeCancelledError):
         token.raise_if_cancelled()
-    assert _invoke(lambda: "zero", object()) == "zero"
-    assert _invoke(lambda value: value + 1, 1) == 2
 
     budget = ResourceBudget(memory_bytes=100, cpu_tokens=2)
     reservation = budget.reserve(ResourceRequest(memory_bytes=40, cpu_tokens=1), run_id="budget")
@@ -441,76 +114,6 @@ def test_resource_budget_reservation_promotion_expansion_and_cleanup() -> None:
     active.release()
     with pytest.raises(ResourceBudgetError, match="insufficient"):
         limited.reserve(ResourceRequest(memory_bytes=51), run_id="rejected")
-
-
-def test_runtime_host_validates_inputs_and_resolves_plan_sources(tmp_path: Path) -> None:
-    with pytest.raises(ValueError, match="both"):
-        RuntimeHost(memory_budget_bytes=1, budget=ResourceBudget(memory_bytes=1))
-    with pytest.raises(ValueError, match="cpu_tokens"):
-        RuntimeHost(cpu_tokens=1, budget=ResourceBudget(memory_bytes=1))
-    with pytest.raises(TypeError, match="snapshot_provider"):
-        RuntimeHost(snapshot_provider="not-callable")
-
-    host = RuntimeHost(memory_budget_bytes=64)
-    with pytest.raises(TypeError, match="expects"):
-        host.run(object())  # type: ignore[arg-type]
-    with pytest.raises(TypeError, match="must provide"):
-        host.run(_request("no-callback", output_root=tmp_path))
-    with pytest.raises(TypeError, match="expects"):
-        host.get_or_compile_plan(object())  # type: ignore[arg-type]
-
-    compiled = _request("compiled", output_root=tmp_path, compiled_plan={"v": 1})
-    assert host.get_or_compile_plan(compiled) == {"v": 1}
-    generated = _request("generated", output_root=tmp_path, parameters={"threshold": 0.2})
-    assert host.get_or_compile_plan(generated, factory=lambda: {"v": 2}) == {"v": 2}
-    assert host.get_or_compile_plan(generated, factory=lambda: pytest.fail("cache miss")) == {"v": 2}
-
-    descriptor_request = _request("descriptor", output_root=tmp_path)
-    descriptor_request = RuntimeRequest(
-        **{
-            name: getattr(descriptor_request, name)
-            for name in descriptor_request.__dataclass_fields__
-            if name != "descriptor"
-        },
-        descriptor=type("Descriptor", (), {"plan": {"v": 3}})(),
-    )
-    assert host.run(descriptor_request, runner=lambda resources: resources.compiled_plan) == {"v": 3}
-    host.close()
-    with pytest.raises(RuntimeHostClosedError):
-        host.run(compiled, runner=lambda _resources: None)
-
-
-def test_runtime_host_provider_and_failed_cleanup_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    provider_calls: list[str] = []
-
-    def provider(request: RuntimeRequest) -> _Lease:
-        provider_calls.append(request.run_id)
-        return _Lease("provider")
-
-    host = RuntimeHost(memory_budget_bytes=64, snapshot_provider=provider)
-    request = _request(
-        "provider", output_root=tmp_path, resource_request=ResourceRequest(memory_bytes=8, cache_bytes=8)
-    )
-    assert host.run(request, runner=lambda resources: resources.snapshot) == "panel:provider"
-    assert provider_calls == ["provider"]
-    assert host.stats()["budget"]["resident_memory_bytes"] == 8
-
-    class _BadLease(_Lease):
-        def close(self) -> None:
-            self.close_calls += 1
-            raise RuntimeError("close failed")
-
-    bad = _BadLease("bad")
-    reset_calls: list[object] = []
-    monkeypatch.setattr("runtime_lifecycle.reset.reset_runtime_state", lambda **kwargs: reset_calls.append(kwargs))
-    failed = _request(
-        "failed-cleanup", snapshot="bad-panel", output_root=tmp_path, snapshot_lease=bad, runtime_state_owner=object()
-    )
-    with pytest.raises(RuntimeError, match="boom"):
-        host.run(failed, runner=lambda _resources: (_ for _ in ()).throw(RuntimeError("boom")))
-    assert bad.close_calls == 1
-    assert reset_calls
-    host.close()
 
 
 def test_runtime_host_close_cancels_active_request() -> None:
@@ -606,8 +209,6 @@ def test_runtime_request_freeze_identity_and_validation_edges(tmp_path: Path) ->
         RuntimeRequest(parameters=[], **base)  # type: ignore[arg-type]
     with pytest.raises(ValueError, match="schema_version"):
         RuntimeRequest(schema_version=99, **base)
-    with pytest.raises(TypeError, match="runner"):
-        RuntimeRequest(runner="bad", **base)  # type: ignore[arg-type]
 
     cfg = SimpleNamespace(
         panel=SimpleNamespace(
@@ -623,3 +224,115 @@ def test_runtime_request_freeze_identity_and_validation_edges(tmp_path: Path) ->
     assert session_request.snapshot_identity["panel_path"] == "panel.parquet"
     assert identity["resource_request"]["workers"] == 1
     assert session_request.output_root == (tmp_path / "signals").resolve()
+
+
+def test_host_validates_runtime_request_and_admission_before_calling_runner() -> None:
+    host = RuntimeHost(memory_budget_bytes=64)
+    try:
+        with pytest.raises(TypeError, match="RuntimeRequest"):
+            host.run(object(), runner=lambda _: None)  # type: ignore[arg-type]
+        with pytest.raises(TypeError, match="runner"):
+            host.run(RuntimeRequest(), runner=None)  # type: ignore[arg-type]
+        request = _request("large", resource_request=ResourceRequest(memory_bytes=65))
+        with pytest.raises(ResourceBudgetError, match="insufficient"):
+            host.run(request, runner=lambda _: pytest.fail("unadmitted request executed"))
+        assert host.stats()["failed"] == 1
+        assert host.stats()["budget"]["used_memory_bytes"] == 0
+    finally:
+        host.close()
+
+
+@pytest.mark.parametrize("stop", ["cancel", "close"])
+def test_host_stops_after_admission_before_calling_runner(stop, monkeypatch) -> None:
+    host = RuntimeHost(memory_budget_bytes=64)
+    reserve = host.budget.reserve
+
+    def reserve_and_stop(*args, **kwargs):
+        reservation = reserve(*args, **kwargs)
+        if stop == "cancel":
+            assert host.cancel("initializing")
+        else:
+            host.close()
+        return reservation
+
+    monkeypatch.setattr(host.budget, "reserve", reserve_and_stop)
+    request = _request("initializing", resource_request=ResourceRequest(memory_bytes=16))
+    try:
+        with pytest.raises(RuntimeCancelledError):
+            host.run(request, runner=lambda _: pytest.fail("cancelled request executed"))
+        stats = host.stats()
+        assert stats["cancelled"] == 1
+        assert not stats["active"]
+        assert stats["budget"]["used_memory_bytes"] == 0
+    finally:
+        host.close()
+
+
+def test_nested_run_keeps_outer_request_active(tmp_path: Path) -> None:
+    host = RuntimeHost(memory_budget_bytes=64)
+    outer = _request("outer", output_root=tmp_path)
+    inner = _request("inner", output_root=tmp_path)
+
+    def run_outer(resources):
+        with pytest.raises(RuntimeHostBusyError, match="nested"):
+            host.run(inner, runner=lambda _: pytest.fail("nested account executed"))
+        assert host.stats()["active_run_id"] == resources.request.run_id == "outer"
+        return "outer-completed"
+
+    try:
+        assert host.run(outer, runner=run_outer) == "outer-completed"
+        assert host.stats()["runs"] == host.stats()["completed"] == 1
+    finally:
+        host.close()
+
+
+def test_cache_clear_failure_releases_retained_input_and_preserves_cache_accounting(monkeypatch) -> None:
+    cache = ExecutionCache()
+    host = RuntimeHost(execution_cache=cache, memory_budget_bytes=4096)
+    request = _request("input", resource_request=ResourceRequest(memory_bytes=64))
+    host.run(request, runner=lambda _: None)
+    cache.get_or_compute_node(make_node_key("retained"), lambda: {})
+    retained = cache.stats()["memory_bytes"]
+    assert retained > 0
+    assert host.budget.stats()["resident_memory_bytes"] == retained + 64
+    original_clear = cache.clear
+
+    def fail_clear() -> None:
+        raise RuntimeError("cache clear failed")
+
+    monkeypatch.setattr(cache, "clear", fail_clear)
+    try:
+        host.close()
+        assert host.stats()["input_holds"] == 0
+        assert host.budget.stats()["resident_memory_bytes"] == cache.stats()["memory_bytes"] == retained
+    finally:
+        original_clear()
+        cache.bind_memory_accountant(None)
+    assert host.budget.stats()["used_memory_bytes"] == 0
+
+
+def test_shutdown_cleanup_failure_does_not_replace_the_original_run_error(tmp_path: Path, monkeypatch) -> None:
+    cache = ExecutionCache()
+    host = RuntimeHost(execution_cache=cache, memory_budget_bytes=4096)
+    original_clear = cache.clear
+    run_error = ValueError("account execution failed")
+
+    def fail_clear() -> None:
+        raise RuntimeError("cache clear failed")
+
+    def fail_run(resources) -> None:
+        cache.get_or_compute_node(make_node_key("retained"), lambda: {})
+        host.close()
+        raise run_error
+
+    monkeypatch.setattr(cache, "clear", fail_clear)
+    try:
+        with pytest.raises(ValueError) as raised:
+            host.run(RuntimeRequest(output_root=tmp_path), runner=fail_run)
+        assert raised.value is run_error
+        assert host.closed and not host.stats()["active"]
+        assert host.budget.stats()["resident_memory_bytes"] == cache.stats()["memory_bytes"] > 0
+    finally:
+        original_clear()
+        cache.bind_memory_accountant(None)
+    assert host.budget.stats()["used_memory_bytes"] == 0

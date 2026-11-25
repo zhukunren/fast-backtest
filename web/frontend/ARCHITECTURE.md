@@ -29,7 +29,7 @@ src/
   main.ts                  挂载研究工作区并加载全局样式
   app/                     工作区 shell、路由解析和工作区样式
   features/
-    catalog/               策略目录、筛选、选择和回测轮询
+    catalog/               策略目录、筛选、选择和回测提交
     detail/                策略详情、持仓交易与图表
     compare/               策略对比
     factors/               因子目录、详情与对比
@@ -37,7 +37,7 @@ src/
     admin/                 受限管理操作
   api/                     分业务请求函数、HTTP 错误和鉴权头构造
   components/              多页面共用的展示与交互组件
-  stores/                  任务抽屉状态和主题状态
+  stores/                  任务跟踪、任务抽屉和主题状态
   types/                   业务响应与前端数据类型
   lib/                     共享库接入
   utils/                   格式化、图表和纯数据转换
@@ -55,9 +55,13 @@ feature 内；多个业务确实共享的语义再放入公共目录。
 `pushState` 和 `popstate`；修饰键、新窗口、下载和外部链接保留浏览器行为。
 较重的详情、对比、管理和 Codex 页面通过 `defineAsyncComponent` 加载。
 
-页面状态和请求生命周期归对应 feature；筛选和返回位置按已有 URL query 合同传递。
+页面状态、结果加载和 URL 筛选归对应 feature。`stores/workspaceTasks.ts` 统一跟踪策略回测的任务 ID，
+按工作区节奏查询状态并合并同一任务的在途请求。目录页在整个任务结束后刷新，详情页在当前策略结果到达时刷新。
+同标签页恢复使用任务摘要与任务 ID，回测响应保存在内存中。缓存导出由 `cacheExportStore.ts` 跟踪和恢复。
 `stores/taskStore.ts` 使用 `reactive/computed` 管理当前任务、有限历史和任务抽屉；
 `stores/themeStore.ts` 管理主题，主题偏好写入 `localStorage`。
+
+净值图手势由 `components/useNetValueChartSelection.ts` 管理。指针预览和待选端点在确认前独立于已选区间。日期编辑、鼠标拖选和触屏确认共用一次提交，Esc 和右键清空选区。面板负责 ECharts 坐标转换、绘制和焦点同步。
 
 ## 请求与权限
 

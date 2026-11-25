@@ -19,6 +19,7 @@ from web import (
     library_metadata,
     library_runtime,
 )
+from web.cache_compatibility import WebCacheCompatibility, copy_projected_artifacts
 from web.cache_generation import (
     WEB_CACHE_LAYOUT_VERSION,
     WEB_CACHE_RELEASE_ID,
@@ -56,6 +57,75 @@ def _write_payloads(
         }
         (root / "net_value.json").write_text(json.dumps(payload), encoding="utf-8")
     return root
+
+
+def _write_benchmark(root: Path, date: str) -> None:
+    payload = {
+        **artifact_schema_fields("benchmark_curves", ARTIFACT_SCHEMA_VERSION),
+        "dates": [date],
+        "benchmark_name": "Example",
+        "benchmark_code": "399006.SZ",
+        "benchmark_label": "Example 399006.SZ",
+        "benchmark_source_code": "399006.SH",
+        "benchmark_net_value": [1.0],
+        "excess_net_value": [1.1],
+    }
+    (root / "benchmark.json").write_text(json.dumps(payload), encoding="utf-8")
+
+
+def test_cold_catalog_reads_each_config_and_meta_once_and_shares_global_hash(tmp_path, monkeypatch):
+    library_root = tmp_path / "library"
+    global_config = tmp_path / "config" / "config.ini"
+    global_config.parent.mkdir()
+    global_config.write_text("[portfolio]\nengine = slot\n", encoding="utf-8")
+    from web import library_cache_identity
+
+    monkeypatch.setattr(library_catalog, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library_cache, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library_cache_identity, "_project_root", tmp_path)
+    source = _write_payloads(tmp_path / "source")
+    file_reads = {}
+    for name in ("alpha", "beta"):
+        strategy = library_root / name
+        strategy.mkdir(parents=True)
+        config = strategy / "config.ini"
+        config.write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
+        (strategy / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
+        snapshot = publish_web_cache_generation(strategy, name, source)
+        file_reads[config] = 0
+        file_reads[snapshot.artifact_path("meta.json")] = 0
+
+    read_text = Path.read_text
+    signature = library_cache_identity._source_file_signature
+    global_hashes = []
+    global_engine_reads = []
+
+    def observed_read(path, *args, **kwargs):
+        if path in file_reads:
+            file_reads[path] += 1
+        return read_text(path, *args, **kwargs)
+
+    def observed_signature(directory, path):
+        if path == global_config:
+            global_hashes.append(path)
+        return signature(directory, path)
+
+    def inherited_config():
+        global_engine_reads.append(True)
+        return SimpleNamespace(portfolio=SimpleNamespace(engine="slot"))
+
+    monkeypatch.setattr(Path, "read_text", observed_read)
+    monkeypatch.setattr(library_cache_identity, "_source_file_signature", observed_signature)
+    monkeypatch.setattr(library_cache_identity, "get_config", inherited_config)
+    library_catalog.invalidate_library_catalog_cache()
+    try:
+        items = library_catalog.get_library_catalog_summary()["items"]
+        assert {item["name"] for item in items if item["cache_status"] == "valid"} == {"alpha", "beta"}
+        assert set(file_reads.values()) == {1}
+        assert global_hashes == [global_config]
+        assert global_engine_reads == [True]
+    finally:
+        library_catalog.invalidate_library_catalog_cache()
 
 
 class _ObservedPayload(dict[str, object]):
@@ -143,6 +213,32 @@ def test_web_cache_generation_publishes_verified_current_snapshot(tmp_path: Path
         ("web_cache_meta", "web.strategy_library", 2, True),
         ("web_cache_net_value", "web.strategy_library", 2, False),
     ]
+
+
+def test_web_cache_generation_rejects_benchmark_with_different_dates(tmp_path: Path) -> None:
+    source = _write_payloads(tmp_path / "source")
+    _write_benchmark(source, "2024-01-03")
+
+    with pytest.raises(ArtifactGenerationError, match=r"benchmark\.json dates must match net_value\.json"):
+        publish_web_cache_generation(tmp_path / "strategy", "run-a", source)
+
+
+@pytest.mark.parametrize("previous_has_benchmark", [False, True])
+def test_cache_projection_keeps_benchmark_with_its_net_value(tmp_path: Path, previous_has_benchmark: bool) -> None:
+    strategy_dir = tmp_path / "strategy"
+    previous_source = _write_payloads(tmp_path / "previous")
+    if previous_has_benchmark:
+        _write_benchmark(previous_source, "2024-01-02")
+    previous = publish_web_cache_generation(strategy_dir, "run-a", previous_source)
+    target = _write_payloads(tmp_path / "target")
+    _write_benchmark(target, "2024-01-03")
+
+    copied = copy_projected_artifacts(WebCacheCompatibility(snapshot=previous, previous_meta={}), target)
+    projected = publish_web_cache_generation(strategy_dir, "run-b", target)
+
+    assert "net_value.json" in copied
+    assert ("benchmark.json" in copied) is previous_has_benchmark
+    assert (projected.cache_dir / "benchmark.json").is_file() is previous_has_benchmark
 
 
 @pytest.mark.parametrize("activate", [True, False])
@@ -284,6 +380,9 @@ def test_top_level_completed_status_cannot_bypass_required_net_value(tmp_path: P
     ("filename", "artifact_type", "body", "message"),
     [
         ("trades.json", "trades", {}, "supported data field"),
+        ("trades.json", "trades", {"records": {}, "diagnostics": []}, "field must be a list: records"),
+        ("trades.json", "trades", {"records": [], "diagnostics": []}, "field must be an object: diagnostics"),
+        ("trades.json", "trades", {"latest_signals": {"missing_code": 1}}, "requires boolean missing_code"),
         ("daily_holdings.json", "daily_holdings", {"dates": []}, "holdings_by_date"),
         ("market_state.json", "market_state", {"states": {}}, "observations"),
         ("positions.json", "positions", {"records": {}}, "requires list field"),
@@ -527,14 +626,20 @@ def test_full_web_cache_rebuild_switches_all_library_roots_temporarily(tmp_path:
 def attempt_publication(tmp_path, monkeypatch):
     pointer = tmp_path / "latest_attempt.json"
     writes = []
-    monkeypatch.setattr(
-        cache_generation, "_current_pointer_identity", lambda _path: ("type", 1, "release", "current", "hash")
-    )
+    current = {
+        "artifact_type": "artifact_generation_current",
+        "protocol_version": cache_generation.GENERATION_PROTOCOL_VERSION,
+        "release_id": WEB_CACHE_RELEASE_ID,
+        "generation_id": "current",
+        "manifest_sha256": "a" * 64,
+        "activation_id": "current-activation",
+    }
+    monkeypatch.setattr(cache_generation, "_read_current_pointer", lambda _path: current)
     monkeypatch.setattr(cache_generation, "web_cache_latest_attempt_pointer_path", lambda _path: pointer)
     monkeypatch.setattr(
         cache_generation, "_write_json_atomic", lambda path, payload: writes.append((Path(path), dict(payload)))
     )
-    return SimpleNamespace(strategy_dir=tmp_path, pointer=pointer, writes=writes)
+    return SimpleNamespace(strategy_dir=tmp_path, pointer=pointer, current=current, writes=writes)
 
 
 @pytest.mark.parametrize(
@@ -558,11 +663,9 @@ def test_latest_attempt_error_ignores_non_mapping_extra() -> None:
     assert cache_generation._attempt_error({"extra": ["wrong"], "message": ""}) == ""
 
 
-def test_record_latest_attempt_writes_stable_pointer_payload(attempt_publication, monkeypatch) -> None:
+def test_record_latest_attempt_writes_stable_pointer_payload(attempt_publication) -> None:
     state = attempt_publication
-    monkeypatch.setattr(
-        cache_generation, "_current_pointer_identity", lambda _path: ("type", 1, "release", "generation-0", "hash")
-    )
+    state.current["generation_id"] = "generation-0"
     meta = {
         "status": "completed",
         "evaluation_identity": {"id": "evaluation-1", "context_id": "context-1", "run_kind": "backtest"},
@@ -575,6 +678,7 @@ def test_record_latest_attempt_writes_stable_pointer_payload(attempt_publication
     assert payload["artifact_type"] == "web_cache_latest_attempt"
     assert payload["generation_id"] == "generation-1"
     assert payload["current_generation_id"] == "generation-0"
+    assert payload["current_activation_id"] == "current-activation"
     assert payload["evaluation_id"] == "evaluation-1"
     assert payload["evaluation_context_id"] == "context-1"
     assert payload["run_kind"] == "backtest"
@@ -587,7 +691,7 @@ def test_record_latest_attempt_clears_current_id_when_pointer_is_invalid(attempt
     def missing(_path):
         raise ArtifactGenerationError("missing")
 
-    monkeypatch.setattr(cache_generation, "_current_pointer_identity", missing)
+    monkeypatch.setattr(cache_generation, "_read_current_pointer", missing)
     monkeypatch.setattr(cache_generation, "WEB_CACHE_ATTEMPT_SCHEMA_VERSION", 7)
     monkeypatch.setattr(cache_generation, "WEB_CACHE_RELEASE_ID", "release-7")
     cache_generation._record_latest_attempt(
@@ -642,6 +746,59 @@ def test_published_generation_records_latest_attempt_pointer(tmp_path: Path) -> 
     assert pointer["activated"] is True
     assert pointer["status"] == "completed"
     assert pointer["release_id"] == WEB_CACHE_RELEASE_ID
+
+
+@pytest.mark.parametrize("prepared", [False, True])
+def test_activated_publish_commits_attempt_even_if_compatibility_sidecar_fails(tmp_path, monkeypatch, prepared):
+    strategy_dir = tmp_path / "strategy"
+    publish_web_cache_generation(strategy_dir, "old", _write_payloads(tmp_path / "source-old"))
+    source = _write_payloads(tmp_path / "source-new")
+    write_json = cache_generation._write_json_atomic
+
+    def fail_sidecar(path, payload):
+        if path.name == cache_generation.WEB_CACHE_LATEST_ATTEMPT_FILE:
+            raise OSError("attempt mirror unavailable")
+        return write_json(path, payload)
+
+    with monkeypatch.context() as failed_mirror:
+        failed_mirror.setattr(cache_generation, "_write_json_atomic", fail_sidecar)
+        if prepared:
+            with cache_generation.prepare_web_cache_generation(strategy_dir, "new", source) as publication:
+                snapshot = cache_generation.install_prepared_web_cache(publication)
+        else:
+            snapshot = publish_web_cache_generation(strategy_dir, "new", source)
+    assert snapshot.generation_id == "new"
+    assert resolve_current_web_cache(strategy_dir, force_validate=True).generation_id == "new"
+    assert resolve_latest_web_cache_attempt(strategy_dir)[1]["generation_id"] == "new"
+
+    activate_web_cache_generation(strategy_dir, "old")
+    assert resolve_current_web_cache(strategy_dir).generation_id == "old"
+    assert resolve_latest_web_cache_attempt(strategy_dir)[1]["generation_id"] == "new"
+
+    publish_web_cache_generation(strategy_dir, "history", _write_payloads(tmp_path / "history"), activate=False)
+    assert resolve_latest_web_cache_attempt(strategy_dir)[1]["generation_id"] == "history"
+    assert resolve_current_web_cache(strategy_dir).generation_id == "old"
+
+
+def test_failed_current_commit_leaves_previous_result_and_allows_retry(tmp_path, monkeypatch):
+    strategy_dir = tmp_path / "strategy"
+    publish_web_cache_generation(strategy_dir, "old", _write_payloads(tmp_path / "source-old"))
+    source = _write_payloads(tmp_path / "source-new")
+    write_json = cache_generation._write_json_atomic
+
+    def fail_current(path, payload):
+        if path == web_cache_current_pointer_path(strategy_dir):
+            raise OSError("current pointer unavailable")
+        return write_json(path, payload)
+
+    with monkeypatch.context() as failed_commit:
+        failed_commit.setattr(cache_generation, "_write_json_atomic", fail_current)
+        with pytest.raises(OSError, match="current pointer unavailable"):
+            publish_web_cache_generation(strategy_dir, "new", source)
+    assert resolve_current_web_cache(strategy_dir).generation_id == "old"
+    assert resolve_latest_web_cache_attempt(strategy_dir)[1]["generation_id"] == "old"
+    assert list_web_cache_generations(strategy_dir) == ("old",)
+    assert publish_web_cache_generation(strategy_dir, "new", source).generation_id == "new"
 
 
 def test_failed_generation_does_not_replace_current_latest_pointer(tmp_path: Path) -> None:

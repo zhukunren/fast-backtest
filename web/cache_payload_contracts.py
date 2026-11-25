@@ -11,6 +11,20 @@ from typing import Any, Mapping
 from backtest.artifacts import ArtifactGenerationError, GenerationSnapshot
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION
 
+_BENCHMARK_TEXT_FIELDS = ("benchmark_name", "benchmark_code", "benchmark_label", "benchmark_source_code")
+_BENCHMARK_CURVE_FIELDS = ("benchmark_net_value", "excess_net_value")
+
+_TRADE_FIELDS = {
+    "records": list,
+    "execution_records": list,
+    "order_records": list,
+    "diagnostics": Mapping,
+    "execution_meta": Mapping,
+    "order_meta": Mapping,
+    "fills_ledger": Mapping,
+    "latest_signals": Mapping,
+}
+
 
 def read_payload(path: Path) -> dict[str, Any]:
     try:
@@ -101,7 +115,7 @@ def _normalize_net_value_payload_or_raise(payload: Mapping[str, Any]) -> dict[st
     normalized: dict[str, Any] = dict(payload)
     normalized["dates"] = canonical_dates
     normalized["net_value"] = normalized_values
-    for key in ("drawdown", "utilization", "benchmark_net_value", "excess_net_value"):
+    for key in ("drawdown", "utilization", *_BENCHMARK_CURVE_FIELDS):
         if key in payload:
             normalized[key] = _validate_numeric_series(
                 _require_list(payload, key, filename=filename), filename=filename, key=key, expected_length=len(dates)
@@ -142,6 +156,30 @@ def normalize_net_value_payload(payload: Any) -> dict[str, Any] | None:
 
 def _validate_net_value_payload(payload: Mapping[str, Any]) -> None:
     _normalize_net_value_payload_or_raise(payload)
+
+
+def _normalize_benchmark_fields(payload: Mapping[str, Any], *, date_count: int) -> dict[str, Any]:
+    filename = "benchmark.json"
+    fields: dict[str, Any] = {}
+    for key in _BENCHMARK_TEXT_FIELDS:
+        value = payload.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ArtifactGenerationError(f"Web cache {filename} requires text field: {key}")
+        fields[key] = value
+    for key in _BENCHMARK_CURVE_FIELDS:
+        fields[key] = _validate_numeric_series(
+            _require_list(payload, key, filename=filename), filename=filename, key=key, expected_length=date_count
+        )
+    return fields
+
+
+def normalize_benchmark_fields(payload: Mapping[str, Any] | None, *, dates: list[str]) -> dict[str, Any]:
+    if payload is None or payload.get("dates") != dates:
+        return {}
+    try:
+        return _normalize_benchmark_fields(payload, date_count=len(dates))
+    except ArtifactGenerationError:
+        return {}
 
 
 def _require_finite_number(value: Any, *, filename: str, field: str) -> None:
@@ -196,6 +234,30 @@ def _validate_dynamic_target_weight_payload(payload: Mapping[str, Any], *, dates
             raise ArtifactGenerationError("Web cache daily_holdings.json dynamic target reasons must be a list")
 
 
+def _validate_trade_payload(payload: Mapping[str, Any]) -> None:
+    if not any(key in payload for key in _TRADE_FIELDS):
+        raise ArtifactGenerationError("Web cache trades requires at least one supported data field")
+    for key, field_type in _TRADE_FIELDS.items():
+        if key in payload and not isinstance(payload.get(key), field_type):
+            expected = "a list" if field_type is list else "an object"
+            raise ArtifactGenerationError(f"Web cache trades.json field must be {expected}: {key}")
+    latest_signals = payload.get("latest_signals")
+    if not isinstance(latest_signals, Mapping):
+        return
+    if not isinstance(latest_signals.get("missing_code"), bool):
+        raise ArtifactGenerationError("Web cache trades.json latest_signals requires boolean missing_code")
+    for side in ("buy", "sell"):
+        signal = latest_signals.get(side)
+        if (
+            not isinstance(signal, Mapping)
+            or not isinstance(signal.get("date"), str)
+            or not isinstance(signal.get("items"), list)
+        ):
+            raise ArtifactGenerationError(f"Web cache trades.json latest_signals has invalid {side} summary")
+        if any(not isinstance(item, Mapping) or not str(item.get("code") or "").strip() for item in signal["items"]):
+            raise ArtifactGenerationError(f"Web cache trades.json latest_signals has an invalid {side} item")
+
+
 def _validate_payload_contract(payload: Mapping[str, Any], spec: Any) -> None:
     filename = str(spec.filename)
     if filename == "meta.json":
@@ -205,6 +267,12 @@ def _validate_payload_contract(payload: Mapping[str, Any], spec: Any) -> None:
         return
     if filename == "net_value.json":
         _validate_net_value_payload(payload)
+        return
+    if filename == "benchmark.json":
+        dates = _require_list(payload, "dates", filename=filename)
+        if not dates:
+            raise ArtifactGenerationError(f"Web cache {filename} requires non-empty dates")
+        _normalize_benchmark_fields(payload, date_count=len(dates))
         return
     if filename == "daily_holdings.json":
         dates = _require_list(payload, "dates", filename=filename)
@@ -219,40 +287,7 @@ def _validate_payload_contract(payload: Mapping[str, Any], spec: Any) -> None:
         _require_list(payload, "records", filename=filename)
         return
     if filename == "trades.json":
-        body_fields = {
-            "records": list,
-            "execution_records": list,
-            "order_records": list,
-            "diagnostics": Mapping,
-            "execution_meta": Mapping,
-            "order_meta": Mapping,
-            "fills_ledger": Mapping,
-            "latest_signals": Mapping,
-        }
-        if not any(key in payload for key in body_fields):
-            raise ArtifactGenerationError("Web cache trades requires at least one supported data field")
-        for key in ("records", "execution_records", "order_records"):
-            if key in payload and not isinstance(payload.get(key), list):
-                raise ArtifactGenerationError(f"Web cache {filename} field must be a list: {key}")
-        for key in ("diagnostics", "execution_meta", "order_meta", "fills_ledger", "latest_signals"):
-            if key in payload and not isinstance(payload.get(key), Mapping):
-                raise ArtifactGenerationError(f"Web cache {filename} field must be an object: {key}")
-        latest_signals = payload.get("latest_signals")
-        if isinstance(latest_signals, Mapping):
-            if not isinstance(latest_signals.get("missing_code"), bool):
-                raise ArtifactGenerationError(f"Web cache {filename} latest_signals requires boolean missing_code")
-            for side in ("buy", "sell"):
-                signal = latest_signals.get(side)
-                if (
-                    not isinstance(signal, Mapping)
-                    or not isinstance(signal.get("date"), str)
-                    or not isinstance(signal.get("items"), list)
-                ):
-                    raise ArtifactGenerationError(f"Web cache {filename} latest_signals has invalid {side} summary")
-                if any(
-                    not isinstance(item, Mapping) or not str(item.get("code") or "").strip() for item in signal["items"]
-                ):
-                    raise ArtifactGenerationError(f"Web cache {filename} latest_signals has an invalid {side} item")
+        _validate_trade_payload(payload)
         return
     if filename == "market_state.json":
         _require_object(payload, "states", filename=filename)

@@ -4,7 +4,7 @@ import CodexPage from './CodexPage.vue'
 import capabilityFixture from './codexCapabilities.fixture.json'
 import { cacheExportTasks, stopCacheExportTracking } from '../../stores/cacheExportStore'
 import { clearFinishedTask, currentBacktestTask, registerTaskCompleted } from '../../stores/taskStore'
-import { trackProduction, workspaceTasks } from '../../stores/workspaceTasks'
+import { refreshWorkspaceTasks, taskNotices, trackProduction, workspaceTasks } from '../../stores/workspaceTasks'
 
 const ready = {
   available: true,
@@ -89,6 +89,48 @@ afterEach(() => {
 })
 
 describe('Codex production panel', () => {
+  it('keeps the newer completion in the page and task center when an older history response arrives', async () => {
+    const previousTasks = workspaceTasks.value
+    const previousNotices = taskNotices.value
+    workspaceTasks.value = []
+    taskNotices.value = []
+    const running = productionRecord('late-history', '迟到的历史回包', true)
+    const finished = { ...running, running: false, status: 'qualified' }
+    const historyResponse = (run: typeof running) => new Response(JSON.stringify({ runs: [run] }))
+    const baseFetch = globalThis.fetch
+    let reads = 0
+    let releasePageHistory!: (response: Response) => void
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string, options?: RequestInit) => {
+        if (url !== '/api/codex/runs' || options?.method === 'POST') return baseFetch(url, options)
+        if (++reads === 1)
+          return new Promise<Response>((resolve) => {
+            releasePageHistory = resolve
+          })
+        return historyResponse(finished)
+      }),
+    )
+
+    try {
+      trackProduction(running)
+      wrapper = mount(CodexPage)
+      await vi.waitFor(() => expect(reads).toBe(1))
+      await refreshWorkspaceTasks()
+      expect(workspaceTasks.value[0]).toMatchObject({ status: 'qualified', running: false })
+      expect(taskNotices.value).toHaveLength(1)
+
+      releasePageHistory(historyResponse(running))
+      await flushPromises()
+      expect(workspaceTasks.value[0]).toMatchObject({ status: 'qualified', running: false })
+      expect(wrapper.get('.history-run-meta').text()).toContain('目标达成')
+      expect(taskNotices.value).toHaveLength(1)
+    } finally {
+      workspaceTasks.value = previousTasks
+      taskNotices.value = previousNotices
+    }
+  })
+
   it.each(['preset_a', 'preset_b'])('submits a new-name preset from its advertised policy: %s', async (id) => {
     capabilityResponse = capabilityFixture.extended
     authenticated = id !== 'preset_a'

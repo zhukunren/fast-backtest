@@ -3,6 +3,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pandas as pd
+import pytest
 
 from backtest.decisions import DecisionIdentity, TargetWeightDecision, TargetWeightDecisionArtifacts
 from backtest.engines.contracts import SHARED_REBALANCE, EngineServices
@@ -97,6 +98,47 @@ def test_fixed_rebalance_preset_matches_quote_store_kernel_exactly() -> None:
     assert float(actual.fills_df["commission"].sum()) > 0.0
     assert float(actual.fills_df["stamp_tax"].sum()) > 0.0
     assert float(actual.equity_curve["sum_net_value"].iloc[-1]) == float(expected.merged_df["sum_net_value"].iloc[-1])
+
+
+@pytest.mark.parametrize("allow_partial_fill, filled_qty", [(True, 100), (False, 0)])
+def test_fixed_rebalance_preset_honors_cash_partial_fill_policy(allow_partial_fill, filled_qty) -> None:
+    code = "600000.SH"
+    quotes = make_quote_store({code: _frame(code, [10.0] * 4, [10.0] * 4).iloc[:1]})
+    weights = {code: 1.0}
+    decision = TargetWeightDecision(
+        identity=DecisionIdentity(source="test.fixed_rebalance.partial_fill"),
+        target_weights=weights,
+        symbol_type="stock",
+        rebalance_frequency="daily",
+        rebalance_dates=(),
+        buy_price_col="open",
+        sell_price_col="open",
+        mark_price_col="close",
+        normalize_weights=False,
+        quote_store=quotes,
+        artifacts=TargetWeightDecisionArtifacts(target_weights=weights),
+        trade_days=quotes.trade_days,
+    )
+    runtime = SimpleNamespace(
+        portfolio=SimpleNamespace(
+            initial_capital=2025.0, lot_size=100, cash_buffer_pct=0.0, allow_partial_fill=allow_partial_fill
+        ),
+        transaction_cost=StaticAllocationCostConfig(enable=True, min_commission=10.0, slippage_bps=100.0),
+    )
+    request = SimpleNamespace(
+        run_spec=SimpleNamespace(start_time="20240102", end_time="20240102"),
+        engine_spec=SimpleNamespace(engine_id="fixed_rebalance", calculation=SHARED_REBALANCE, runtime_config=runtime),
+        decision=decision,
+        services=EngineServices(),
+    )
+    execution = FixedRebalancePreset().run(request).execution
+    assert execution.orders_df.iloc[0]["qty"] == 200
+    if filled_qty:
+        assert execution.fills_df["qty"].tolist() == [filled_qty]
+        assert execution.orders_df.iloc[0]["reason"] == "partial_fill"
+    else:
+        assert execution.fills_df.empty
+        assert execution.orders_df.iloc[0]["reason"] == "insufficient_cash"
 
 
 def test_fixed_rebalance_preset_injects_shared_trade_constraints() -> None:

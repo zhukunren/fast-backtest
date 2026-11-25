@@ -3,10 +3,13 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
-from trading.lot_rules import buy_min_qty, buy_qty_step, normalize_buy_qty
+from trading.lot_rules import normalize_buy_qty, search_buy_lots
 from trading.market_rules import round_price_to_tick
+
+if TYPE_CHECKING:
+    from _typeshed import ConvertibleToFloat, ConvertibleToInt
 
 Side = Literal["buy", "sell"]
 
@@ -89,14 +92,20 @@ def _to_float(value: float | int | None, default: float = 0.0) -> float:
         return default
 
 
-def _nonnegative_finite(value: object, default: float | None = None) -> float | None:
+def _finite_float(value: object) -> float | None:
+    # Runtime cost inputs are validated by the same coercions as the builtins.
     try:
-        number = float(value)
+        number = float(cast("ConvertibleToFloat", value))
     except (TypeError, ValueError, OverflowError):
-        return default
-    if not math.isfinite(number) or number < 0:
-        return default
-    return number
+        return None
+    return number if math.isfinite(number) else None
+
+
+def _integer(value: object) -> int | None:
+    try:
+        return int(cast("ConvertibleToInt", value))
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
 def _resolve_tc(cfg):
@@ -226,41 +235,32 @@ def calculate_execution_cost(
     be subtracted a second time from that delta.
     """
 
-    normalized_side = str(side).strip().lower()
-    if normalized_side not in {"buy", "sell"}:
+    side_name = str(side).strip().lower()
+    if side_name not in {"buy", "sell"}:
         raise ValueError(f"unsupported execution side: {side!r}")
-    try:
-        normalized_qty = int(qty)
-    except (TypeError, ValueError, OverflowError):
+    normalized_side = cast(Side, side_name)
+    normalized_qty = _integer(qty)
+    if normalized_qty is None or normalized_qty <= 0:
         return None
-    if normalized_qty <= 0:
-        return None
-    try:
-        raw = float(raw_price)
-    except (TypeError, ValueError, OverflowError):
-        return None
-    if not math.isfinite(raw) or raw <= 0:
+    raw = _finite_float(raw_price)
+    if raw is None or raw <= 0:
         return None
 
     enabled = is_cost_enabled(cfg) if cost_enabled is None else bool(cost_enabled)
     tc = _resolve_tc(cfg)
     slippage_bps = 0.0
     if enabled:
-        slippage_bps_value = _nonnegative_finite(getattr(tc, "slippage_bps", None), default=None)
-        if slippage_bps_value is None:
+        slippage_bps_value = _finite_float(getattr(tc, "slippage_bps", None))
+        if slippage_bps_value is None or slippage_bps_value < 0:
             return None
         slippage_bps = slippage_bps_value
     if execution_price is None:
         try:
-            execution = float(apply_slippage(raw, normalized_side, slippage_bps))
+            execution_price = apply_slippage(raw, normalized_side, slippage_bps)
         except (ArithmeticError, TypeError, ValueError, OverflowError):
             return None
-    else:
-        try:
-            execution = float(execution_price)
-        except (TypeError, ValueError, OverflowError):
-            return None
-    if not math.isfinite(execution) or execution <= 0:
+    execution = _finite_float(execution_price)
+    if execution is None or execution <= 0:
         return None
     notional = float(normalized_qty) * execution
     if not math.isfinite(notional) or notional <= 0:
@@ -316,38 +316,59 @@ def max_affordable_execution(
 ) -> ExecutionCost | None:
     """Return the largest lot-valid buy fill affordable by ``cash``."""
 
+    available_cash = _finite_float(cash)
+    if available_cash is None or available_cash <= 0:
+        return None
+    upper_qty = _integer(qty_limit)
+    if upper_qty is None or upper_qty <= 0:
+        return None
     try:
-        available_cash = float(cash)
-        upper_qty = int(qty_limit)
         lot = max(int(lot_size or 1), 1)
     except (TypeError, ValueError, OverflowError):
-        return None
-    if not math.isfinite(available_cash) or available_cash <= 0 or upper_qty <= 0:
         return None
     upper_qty = normalize_buy_qty(stock_code, upper_qty, lot_size=lot)
     if upper_qty <= 0:
         return None
-    step = buy_qty_step(stock_code, lot_size=lot)
-    left = max(1, buy_min_qty(stock_code, lot_size=lot) // step)
-    right = upper_qty // step
-    best: ExecutionCost | None = None
-    while left <= right:
-        middle = (left + right) // 2
-        candidate_qty = normalize_buy_qty(stock_code, middle * step, lot_size=lot)
+
+    def evaluate(qty: int) -> ExecutionCost | None:
         candidate = calculate_execution_cost(
             raw_price,
             side="buy",
-            qty=candidate_qty,
+            qty=normalize_buy_qty(stock_code, qty, lot_size=lot),
             cfg=cfg,
             cost_enabled=cost_enabled,
             execution_price=execution_price,
         )
-        if candidate is not None and candidate.cash_required <= available_cash:
-            best = candidate
-            left = middle + 1
-        else:
-            right = middle - 1
-    return best
+        return candidate if candidate is not None and candidate.cash_required <= available_cash else None
+
+    return search_buy_lots(stock_code, upper_qty, lot_size=lot, evaluate=evaluate)
+
+
+def fit_buy_execution_to_cash(
+    execution: ExecutionCost,
+    *,
+    cash: float,
+    lot_size: int,
+    allow_partial_fill: bool,
+    cfg: object,
+    stock_code: str | None,
+    cost_enabled: bool | None = None,
+) -> ExecutionCost | None:
+    """Fit a priced buy to available cash, recomputing fees if the lot changes."""
+    if execution.cash_required <= cash:
+        return execution
+    if not allow_partial_fill:
+        return None
+    return max_affordable_execution(
+        cash=cash,
+        qty_limit=execution.qty,
+        lot_size=lot_size,
+        raw_price=execution.raw_price,
+        execution_price=execution.execution_price,
+        cfg=cfg,
+        stock_code=stock_code,
+        cost_enabled=cost_enabled,
+    )
 
 
 def fill_totals(rows: Sequence[Mapping[str, Any]]) -> dict[str, float | int]:
@@ -380,6 +401,7 @@ __all__ = [
     "calc_trade_costs",
     "calculate_execution_cost",
     "fill_totals",
+    "fit_buy_execution_to_cash",
     "get_tc",
     "is_cost_enabled",
     "legacy_cost_rate",

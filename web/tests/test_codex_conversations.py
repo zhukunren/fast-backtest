@@ -4,6 +4,7 @@ import copy
 from concurrent.futures import ThreadPoolExecutor
 from types import SimpleNamespace
 
+import psutil
 import pytest
 
 import web.codex_conversations as conversations
@@ -16,8 +17,9 @@ TASK = "codex-" + "a" * 32
 @pytest.fixture
 def isolated(monkeypatch, tmp_path):
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
-    monkeypatch.setattr(service, "available_memory_bytes", lambda: 10 * 1024**3)
-    monkeypatch.setattr(service, "_paths", lambda task_id: (tmp_path / "source.py", tmp_path / "run"))
+    memory = psutil.virtual_memory()._replace(available=10 * 1024**3)
+    monkeypatch.setattr(psutil, "virtual_memory", lambda: memory)
+    monkeypatch.setattr(service.runs, "paths", lambda task_id: (tmp_path / "source.py", tmp_path / "run"))
     monkeypatch.setattr(
         conversations,
         "account_operation",
@@ -79,7 +81,7 @@ def test_chat_uses_shared_exclusion_and_rejects_overlapping_turns(isolated):
     conversations.send_message(cid, {"text": "first"})
     with pytest.raises(service.CodexRequestError, match="等待本轮"):
         conversations.send_message(cid, {"text": "second"})
-    assert service._state(TASK).start_task(total=1, task_id=TASK) is None
+    assert service.runs.run_state(TASK).start_task(total=1, task_id=TASK) is None
     _, args = isolated.pop()
     args[0].cancel()
     assert not conversations.get_conversation(cid).get("active_chat")
@@ -119,7 +121,7 @@ def test_concurrent_guidance_is_atomic_and_does_not_change_conditions(isolated):
         "start_date": "20240101",
         "min_return": 1.0,
     }
-    state = service._state(TASK)
+    state = service.runs.run_state(TASK)
     lease = state.start_task(total=2, task_id=TASK)
     lease.update_metadata(request=request, status="generating")
     cid = conversations.create_conversation()["id"]
@@ -138,7 +140,7 @@ def test_concurrent_guidance_is_atomic_and_does_not_change_conditions(isolated):
 
 
 def test_chat_includes_actual_results_without_modifying_run(isolated):
-    lease = service._state(TASK).start_task(total=1, task_id=TASK)
+    lease = service.runs.run_state(TASK).start_task(total=1, task_id=TASK)
     lease.update_metadata(
         request={"requirement": "strategy"},
         status="unmet",

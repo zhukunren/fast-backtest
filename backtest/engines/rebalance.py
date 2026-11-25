@@ -36,6 +36,7 @@ class FixedRebalancePreset:
                 initial_capital=float(runtime.portfolio.initial_capital),
                 lot_size=int(runtime.portfolio.lot_size),
                 cash_buffer_pct=float(runtime.portfolio.cash_buffer_pct),
+                allow_partial_fill=bool(getattr(runtime.portfolio, "allow_partial_fill", True)),
                 rebalance_frequency=decision.rebalance_frequency,
                 rebalance_dates=decision.rebalance_dates,
                 buy_price_col=decision.buy_price_col,

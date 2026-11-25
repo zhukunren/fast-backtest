@@ -47,6 +47,7 @@ class StaticAllocationConfig:
     # The execution axis is deliberately supplied by the caller.  It must come
     # from the configured market calendar rather than from the available quote rows.
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | tuple[pd.Timestamp, ...] | None = None
+    allow_partial_fill: bool = True
 
 
 @dataclass(frozen=True, slots=True)

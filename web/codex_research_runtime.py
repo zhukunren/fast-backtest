@@ -4,10 +4,11 @@ import hashlib
 import re
 import time
 
+from web import codex_run_state as runs
 from web.codex_contract import authoring_prompt
 from web.codex_identity import CodexPrincipal
 from web.codex_result_projection import public_error
-from web.codex_runtime_port import CodexRequestError
+from web.codex_run_state import CodexRequestError
 from web.codex_sdk_config import NATIVE_TOOLS_VERSION
 from web.codex_sdk_process import ROOT
 from web.codex_tools import StrategyTools
@@ -18,12 +19,16 @@ class ResearchCompleted(RuntimeError):
 
 
 class ResearchSession:
-    def __init__(self, lease, request, bridge, runtime):
-        self.runtime = runtime
+    def __init__(self, lease, request, bridge, *, backtest, settings):
+        self.settings = settings
         self.lease, self.request, self.bridge = lease, request, bridge
-        task = self.runtime.get_run(lease.task_id)
+        task = runs.get_run(lease.task_id)
         self.tools = StrategyTools(
-            task_id=lease.task_id, principal=CodexPrincipal(task["owner_id"]), lease=lease, runtime=runtime
+            task_id=lease.task_id,
+            principal=CodexPrincipal(task["owner_id"]),
+            lease=lease,
+            backtest=backtest,
+            settings=settings,
         )
         self.deadline = time.monotonic() + 600
         self.delivered = set()
@@ -33,11 +38,11 @@ class ResearchSession:
         self.defer_steer_turn = -1
 
     def seed_candidate(self):
-        previous_id = self.runtime.get_run(self.lease.task_id).get("resume_task_id")
+        previous_id = runs.get_run(self.lease.task_id).get("resume_task_id")
         if previous_id is None:
             return
-        previous = self.runtime.get_run(previous_id, principal=self.tools.principal)
-        previous_directory = self.runtime.paths(previous_id)[1]
+        previous = runs.get_run(previous_id, principal=self.tools.principal)
+        previous_directory = runs.paths(previous_id)[1]
         source_file = previous_directory / "candidate.py"
         if not source_file.is_file() and not previous.get("source_hash"):
             return
@@ -55,10 +60,10 @@ class ResearchSession:
             raise ValueError("previous candidate cannot be resumed")
 
     def checkpoint(self):
-        self.runtime.checkpoint(self.lease)
+        runs.checkpoint(self.lease)
         if time.monotonic() >= self.deadline:
             raise TimeoutError("research deadline exceeded")
-        task = self.runtime.get_run(self.lease.task_id)
+        task = runs.get_run(self.lease.task_id)
         self._forward_steering(task)
         if task.get("tool_qualified") or task.get("tool_validated"):
             raise ResearchCompleted("qualified" if task.get("tool_qualified") else "validated")
@@ -123,12 +128,12 @@ class ResearchSession:
             self.delivered.add(job_id)
         return feedback
 
-    def run(self, settings):
+    def run(self):
         from strategies.authoring.public_contract import iteration_prompt
 
         prompt = authoring_prompt(ROOT, self.request, native_tools=True)
         external = None
-        resume = self.runtime.get_run(self.lease.task_id).get("resume_thread_id")
+        resume = runs.get_run(self.lease.task_id).get("resume_thread_id")
         while True:
             self.checkpoint()
             self.turn_number += 1
@@ -139,7 +144,7 @@ class ResearchSession:
                 external_tool=external,
                 resume_thread_id=resume,
                 timeout=max(1, self.deadline - time.monotonic()),
-                memory_bytes=settings.memory_bytes,
+                memory_bytes=self.settings.memory_bytes,
                 checkpoint=self.checkpoint,
                 on_tool=self.call_tool,
                 on_session=lambda session: self.lease.update_metadata(
@@ -148,7 +153,7 @@ class ResearchSession:
                 on_activity=lambda _event: self.lease.set_current("Codex 正在研究策略"),
             )
             feedback = self.next_feedback()
-            pending_input = self.runtime.get_run(self.lease.task_id).get("steer_messages")
+            pending_input = runs.get_run(self.lease.task_id).get("steer_messages")
             if not feedback and not pending_input:
                 return "unmet"
             prompt = iteration_prompt(feedback, native_tools=True)

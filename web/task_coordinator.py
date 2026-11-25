@@ -9,12 +9,13 @@ import threading
 import time
 from collections.abc import Callable, Mapping
 from pathlib import Path
+from sqlite3 import Connection
 from typing import Any
 from uuid import uuid4
 
 from web.progress_state import empty_progress, snapshot_progress, start_progress
 from web.task_lease import TaskLease, TaskLeaseBinding, TaskOwnershipError, WorkerConnectionLost
-from web.task_store import SQLiteTaskStore
+from web.task_store import SQLiteTaskStore, TaskRecord
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 WEB_ROOT = Path(__file__).resolve().parent
@@ -229,6 +230,14 @@ class SharedProgressState:
         self._clear_thread_lease(lease)
         return TaskOwnershipError(f"task ownership lost for {self._state_key}:{lease.task_id}")
 
+    def _read_owned_lease(self, lease: TaskLease, connection: Connection) -> dict[str, Any]:
+        payload = self._store.read_owned(
+            connection, state_key=self._state_key, task_id=lease.task_id, owner_token=lease._owner_token
+        )
+        if payload is None:
+            raise self._ownership_lost(lease)
+        return payload
+
     def _mutate_lease(self, lease: TaskLease, transform: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
         payload = self._store.mutate(
             state_key=self._state_key, owner_token=lease._owner_token, task_id=lease.task_id, transform=transform
@@ -237,12 +246,12 @@ class SharedProgressState:
             raise self._ownership_lost(lease)
         return payload
 
-    def _checkpoint_lease(self, lease: TaskLease) -> None:
+    def _checkpoint_lease(self, lease: TaskLease) -> dict[str, Any]:
         def check(progress):
             if progress.get("worker_connection_lost"):
                 raise WorkerConnectionLost("worker control connection lost")
 
-        self._mutate_lease(lease, check)
+        return self._mutate_lease(lease, check)
 
     def _replace_lease(self, lease: TaskLease, progress: Mapping[str, Any]) -> None:
         payload = dict(progress)
@@ -315,7 +324,14 @@ class SharedProgressState:
             self._bind_thread_lease(replacement_lease)
             self._start_heartbeat(replacement_lease)
 
-    def start_task(self, *, total: int, task_id: str | None = None) -> TaskLease | None:
+    def start_task(
+        self,
+        *,
+        total: int,
+        task_id: str | None = None,
+        initial_metadata: Mapping[str, Any] | None = None,
+        admit: Callable[[list[TaskRecord]], None] | None = None,
+    ) -> TaskLease | None:
         selected_task_id = str(task_id or "").strip() or f"task-{uuid4().hex}"
         payload = start_progress(
             total=total,
@@ -324,6 +340,8 @@ class SharedProgressState:
             include_task_metadata=self._include_task_metadata,
             task_id=selected_task_id,
         )
+        if initial_metadata:
+            payload.update(initial_metadata)
         lease = self._new_lease(selected_task_id)
         started = self._store.try_start(
             state_key=self._state_key,
@@ -332,10 +350,18 @@ class SharedProgressState:
             owner_token=lease._owner_token,
             task_id=selected_task_id,
             payload=payload,
+            admit=admit,
         )
         if not started:
             return None
-        self._start_heartbeat(lease)
+        try:
+            self._start_heartbeat(lease)
+        except Exception:
+            try:
+                lease.cancel(reason="heartbeat_start_failed")
+            except TaskOwnershipError:
+                pass
+            raise
         return lease
 
     def set_current(self, current: str) -> None:

@@ -9,6 +9,7 @@ import pandas as pd
 
 from backtest.panel_native import ColumnStore, PanelView, PricePanel, QuoteStore, SelectionBatch, apply_cross_section
 from core.constants import DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_BUY_RAW, SIGNAL_COL_DIRECTION, SIGNAL_COL_SELL_RAW
+from trading.market_rules import infer_execution_limit_pct, limit_price
 
 
 def make_partition_panel(n_stocks: int, n_dates: int) -> pd.DataFrame:
@@ -320,6 +321,7 @@ __all__ = [
 
 
 def strategy_contract_panel(*, periods: int = 180) -> pd.DataFrame:
+    """Supply synthetic daily quotes for the public strategy contracts."""
     dates = pd.bdate_range("2024-01-02", periods=periods)
     step = np.arange(periods, dtype=np.float64)
     frames: list[pd.DataFrame] = []
@@ -327,6 +329,10 @@ def strategy_contract_panel(*, periods: int = 180) -> pd.DataFrame:
         close = 12.0 + offset * 3.0 + step * (0.020 + offset * 0.003) + np.sin(step / (4.0 + offset) + offset) * 0.35
         open_ = close * (1.0 + 0.006 * np.cos(step / 5.0 + offset))
         volume = 800_000.0 + offset * 100_000.0 + (step % 13) * 25_000.0
+        pre_close = np.empty_like(close)
+        pre_close[:1] = 12.0 + offset * 3.0
+        pre_close[1:] = close[:-1]
+        up_pct, down_pct = infer_execution_limit_pct(stock_code)
         frames.append(
             pd.DataFrame(
                 {
@@ -341,6 +347,11 @@ def strategy_contract_panel(*, periods: int = 180) -> pd.DataFrame:
                     "net_mf_amount": 500.0 * np.sin(step / 5.0 + offset),
                     "float_share": np.full(periods, 20_000.0 + offset * 1_000.0),
                     "total_share": np.full(periods, 30_000.0 + offset * 1_000.0),
+                    "pre_close": pre_close,
+                    "adj_factor": 1.0,
+                    "stock_name": f"Fixture {stock_code}",
+                    "up_limit": [limit_price(price, up_pct, side="up") for price in pre_close],
+                    "down_limit": [limit_price(price, down_pct, side="down") for price in pre_close],
                 }
             )
         )

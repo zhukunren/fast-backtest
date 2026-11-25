@@ -80,6 +80,20 @@ def test_cancel_targets_one_job_and_does_not_renew_a_legacy_heartbeat(tmp_path, 
     assert state.read() == {"running": True, "status": "streaming"}
 
 
+def test_legacy_payload_with_pending_cleanup_still_blocks_exclusive_admission(tmp_path):
+    store = SQLiteTaskStore(tmp_path / "cleanup.sqlite", lease_timeout_sec=10.0)
+    old = SharedProgressState(store=store, state_key="old", current_key="current")
+    next_state = SharedProgressState(store=store, state_key="next", current_key="current")
+    pending = {"running": False, "isolation_cleanup_pending": True, "legacy_metric": float("nan")}
+    old.replace(pending)
+    assert next_state.start_task(total=1) is None
+
+    old.replace({**pending, "isolation_cleanup_pending": False})
+    lease = next_state.start_task(total=1)
+    assert lease is not None
+    lease.finish()
+
+
 @pytest.mark.parametrize(("method", "path", "service_name", "payload"), _STRATEGY_MUTATIONS)
 def test_strategy_mutation_holds_exclusive_task_lease(
     admin_task_app, monkeypatch, method, path, service_name, payload

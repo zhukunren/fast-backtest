@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
+from typing import TypeVar
 
 STAR_MIN_BUY_QTY = 200
 STAR_BUY_STEP = 1
+
+_BuyResult = TypeVar("_BuyResult")
 
 
 def is_star_market_code(stock_code: str | None) -> bool:
@@ -47,6 +51,32 @@ def normalize_buy_qty(stock_code: str | None, qty: object, *, lot_size: int = 10
     return (q // step) * step
 
 
+def buy_qty_for_budget(stock_code: str | None, *, budget: float, sizing_price: float, lot_size: int = 100) -> int:
+    """Size a buy in market lots using the price selected by its execution policy."""
+    if not math.isfinite(budget) or budget <= 0 or not math.isfinite(sizing_price) or sizing_price <= 0:
+        return 0
+    return normalize_buy_qty(stock_code, int(budget // sizing_price), lot_size=lot_size)
+
+
+def search_buy_lots(
+    stock_code: str | None, qty_limit: int, *, lot_size: int, evaluate: Callable[[int], _BuyResult | None]
+) -> _BuyResult | None:
+    """Return the result for the largest acceptable buy lot under a monotone limit."""
+    step = buy_qty_step(stock_code, lot_size=lot_size)
+    left = buy_min_qty(stock_code, lot_size=lot_size) // step
+    right = qty_limit // step
+    best: _BuyResult | None = None
+    while left <= right:
+        middle = (left + right) // 2
+        candidate = evaluate(middle * step)
+        if candidate is None:
+            right = middle - 1
+        else:
+            best = candidate
+            left = middle + 1
+    return best
+
+
 def normalize_sell_qty(stock_code: str | None, qty: object, *, position_qty: int, lot_size: int = 100) -> int:
     q = min(_to_int_qty(qty), _to_int_qty(position_qty))
     if q <= 0:
@@ -64,8 +94,10 @@ __all__ = [
     "STAR_BUY_STEP",
     "STAR_MIN_BUY_QTY",
     "buy_min_qty",
+    "buy_qty_for_budget",
     "buy_qty_step",
     "is_star_market_code",
     "normalize_buy_qty",
     "normalize_sell_qty",
+    "search_buy_lots",
 ]

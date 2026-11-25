@@ -15,9 +15,9 @@ from core.pit_identity import pit_snapshot_from_root
 from web.backtest_queue import WebWorkerSettings
 from web.cache_generation import resolve_current_web_cache
 from web.codex_agent_workspace import read_task_file
-from web.codex_service import _wait_for_memory
 from web.library_worker_contract import WorkerSetup
 from web.library_worker_process import LibraryWorkerProcess
+from web.memory_admission import wait_for_worker_memory as _wait_for_memory
 from web.research_history import generation_summary
 from web.run_config import _LIBRARY_OVERRIDE_KEYS
 
@@ -122,7 +122,12 @@ def prepare_run(root: Path, run_id: str, dates: dict) -> tuple[Path, dict]:
 def run_diagnostic(root: Path, run_id: str, dates: dict, lease, checkpoint, *, worker_factory=DiagnosticWorker) -> dict:
     library, scope = prepare_run(root, run_id, dates)
     settings = WebWorkerSettings.from_environment()
-    _wait_for_memory(lease, settings.memory_bytes + settings.parent_reserve_bytes, settings, checkpoint=checkpoint)
+    _wait_for_memory(
+        lease,
+        settings.memory_bytes + settings.parent_reserve_bytes,
+        resource_wait_sec=settings.resource_wait_sec,
+        checkpoint=checkpoint,
+    )
     worker = worker_factory(
         library_root=library,
         queue_owner=None,

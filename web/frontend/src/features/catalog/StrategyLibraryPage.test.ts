@@ -1,5 +1,6 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { startWorkspaceTracking, stopWorkspaceTracking, workspaceTasks } from '../../stores/workspaceTasks'
 
 import type { BacktestRunResponse, LibraryCatalogResponse } from '../../types/library'
 import StrategyLibraryPage from './StrategyLibraryPage.vue'
@@ -114,6 +115,7 @@ function deferred<T>() {
 }
 
 function mountPage() {
+  startWorkspaceTracking()
   return mount(StrategyLibraryPage, {
     attachTo: document.body,
     global: {
@@ -133,6 +135,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   window.history.replaceState({}, '', '/')
   window.sessionStorage.clear()
+  workspaceTasks.value = []
   document.body.innerHTML = ''
   libraryApi.fetchLibraryCatalog.mockResolvedValue(catalog)
   backtestApi.fetchBacktestStatus.mockResolvedValue({ running: false })
@@ -140,6 +143,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  stopWorkspaceTracking()
   document.body.innerHTML = ''
   vi.useRealTimers()
 })
@@ -524,17 +528,19 @@ describe('StrategyLibraryPage catalog workflow', () => {
 
     expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(1)
 
-    await vi.advanceTimersByTimeAsync(2000)
+    expect(backtestApi.fetchBacktestStatus).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
     expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(1)
 
-    await vi.advanceTimersByTimeAsync(2000)
+    await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
     expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(2)
 
-    await vi.advanceTimersByTimeAsync(2000)
+    await vi.advanceTimersByTimeAsync(3000)
     await flushPromises()
     expect(libraryApi.fetchLibraryCatalog).toHaveBeenCalledTimes(2)
+    expect(backtestApi.fetchBacktestStatus).toHaveBeenCalledTimes(3)
     wrapper.unmount()
     vi.useRealTimers()
   })

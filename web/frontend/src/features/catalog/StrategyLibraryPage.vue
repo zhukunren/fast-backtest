@@ -38,7 +38,7 @@ import StrategyCard from './components/StrategyCard.vue'
 import StrategyIndexEntry from './components/StrategyIndexEntry.vue'
 import StrategyResearchAside from './components/StrategyResearchAside.vue'
 import StrategyCatalogOverview from './components/StrategyCatalogOverview.vue'
-import { useCatalogBacktestPolling } from './useCatalogBacktestPolling'
+import { useCatalogBacktest } from './useCatalogBacktest'
 import { useCatalogQueryState } from './useCatalogQueryState'
 import { useCompareSelection } from './useCompareSelection'
 import { useCatalogPreviewLayout } from './useCatalogPreviewLayout'
@@ -120,7 +120,7 @@ const {
   statusText: backtestStatusText,
   submit: submitBacktestRun,
   syncStatus: syncBacktestStatus,
-} = useCatalogBacktestPolling({
+} = useCatalogBacktest({
   refreshCatalog: loadCatalog,
   resolveStrategyTitle: (name) => items.value.find((item) => item.name === name)?.title || name,
 })

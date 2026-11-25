@@ -1,6 +1,7 @@
 """Business conversations map only owned, public-contract SDK sessions."""
 
-from web.codex_service import CodexRequestError, _state, get_run, start_run
+from web.codex_run_state import CodexRequestError, get_run, run_state
+from web.codex_service import start_run
 
 
 def continue_conversation(task_id, data, *, principal):
@@ -24,7 +25,7 @@ def steer_conversation(task_id, data, *, principal):
     ):
         raise CodexRequestError("追问只接受 1–6000 字符的 message。")
     get_run(task_id, principal=principal)
-    state = _state(task_id)
+    state = run_state(task_id)
 
     def enqueue(payload):
         if payload.get("status") != "generating" or not payload.get("running"):

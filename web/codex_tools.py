@@ -4,19 +4,19 @@ import hashlib
 import json
 import threading
 
+from web import codex_run_state as runs
 from web.codex_contract import validate_candidate
 from web.codex_result_projection import candidate_feedback
-from web.codex_runtime_port import CodexRequestError
+from web.codex_run_state import CodexRequestError
 from web.codex_tool_contract import TOOLS
 from web.codex_tool_jobs import ToolJobs
 
 
 class StrategyTools:
-    def __init__(self, *, task_id, principal, lease, runtime):
-        self.runtime = runtime
+    def __init__(self, *, task_id, principal, lease, backtest, settings):
         self.task_id, self.principal, self.lease = task_id, principal, lease
         self.stopped = threading.Event()
-        self.jobs = ToolJobs(lease, principal, self.checkpoint, runtime)
+        self.jobs = ToolJobs(lease, principal, self.checkpoint, backtest=backtest, settings=settings)
 
     def stop(self):
         self.stopped.set()
@@ -25,14 +25,14 @@ class StrategyTools:
     def checkpoint(self):
         if self.stopped.is_set():
             raise RuntimeError("research_controller_stopped")
-        self.runtime.checkpoint(self.lease)
+        runs.checkpoint(self.lease)
 
     def call(self, name, arguments):
         if name not in TOOLS or type(arguments) is not dict:
             raise CodexRequestError("unknown_strategy_tool")
-        task = self.runtime.get_run(self.task_id, principal=self.principal)
+        task = runs.get_run(self.task_id, principal=self.principal)
         self.checkpoint()
-        source_path, output = self.runtime.paths(self.task_id)
+        source_path, output = runs.paths(self.task_id)
         if name == "get_job":
             if set(arguments) != {"job_id"}:
                 raise CodexRequestError("tool_arguments_invalid")

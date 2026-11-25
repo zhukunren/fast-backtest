@@ -29,6 +29,7 @@ from backtest.result import ExecutionArtifacts
 from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.enums import EngineId, normalize_portfolio_engine
 from core.exceptions import DataValidationError
+from core.execution_policy import TARGET_WEIGHT_REQUIREMENTS, TARGET_WEIGHT_RUN_MODES
 
 AccountModel = Literal["single_stock", "close_returns", "cash_slots", "shared_cash"]
 CalculationKind = Literal["single", "segments", "aggregate", "ledger", "rebalance"]
@@ -251,9 +252,7 @@ class EngineDefinition:
         if len(models) != 1:
             raise ValueError(f"engine {self.engine_id!r} has inconsistent capabilities")
         if self.decision_kind == "target_weight":
-            expected_modes = (
-                frozenset({"curve", "assess"}) if self.decision_source == "strategy" else frozenset({"curve"})
-            )
+            expected_modes = TARGET_WEIGHT_RUN_MODES if self.decision_source == "strategy" else frozenset({"curve"})
             if self.supported_modes != expected_modes:
                 raise ValueError(f"target-weight engine {self.engine_id!r} has inconsistent capabilities")
             expected_execution = "rebalance" if self.decision_source == "config" else "ledger"
@@ -401,6 +400,44 @@ def resolve_execution(
         profile=definition.profiles[mode],
         api_version=definition.api_version,
     )
+
+
+def build_target_weight_overrides(
+    *,
+    run_mode: str,
+    overrides: Mapping[str, Any] | None = None,
+    engine_id: str = EngineId.TARGET_WEIGHT.value,
+    execution: ResolvedExecution | None = None,
+) -> dict[str, Any]:
+    """Apply the required dynamic execution settings for a resolved engine."""
+    mode = str(run_mode or "").strip().casefold()
+    if mode not in TARGET_WEIGHT_RUN_MODES:
+        raise ValueError(f"target_weight run_mode must be curve or assess: {run_mode!r}")
+    execution = resolve_execution(engine_id, mode) if execution is None else execution
+    if (
+        not execution.uses_strategy_weights
+        or mode != execution.run_mode
+        or str(engine_id).strip().casefold() != execution.engine_id
+    ):
+        raise ValueError("target-weight execution requires a strategy-owned target-weight engine")
+    requirements = TARGET_WEIGHT_REQUIREMENTS
+    expected_overrides = {
+        "portfolio.engine": execution.engine_id,
+        "portfolio.force_close_mode": requirements.force_close_mode,
+        "portfolio.position_size_method": requirements.position_size_method,
+        "portfolio.enable_group_diversify": requirements.enable_group_diversify,
+        **{f"run.{name}": value for name, value in requirements.run_settings().items()},
+        "trade_constraints.enable_volume_limit": requirements.enable_volume_limit,
+        "run.run_mode": mode,
+    }
+    supplied = dict(overrides or {})
+    conflicts = sorted(
+        (key for key, expected in expected_overrides.items() if key in supplied and supplied[key] != expected),
+        key=str.casefold,
+    )
+    if conflicts:
+        raise ValueError(f"--target-weight-{mode} conflicts with --override values: {conflicts}")
+    return {**expected_overrides, **supplied}
 
 
 @dataclass(frozen=True, slots=True)

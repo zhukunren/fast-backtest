@@ -6,6 +6,7 @@ import { computeSliceMetrics, formatPercent, type RangeIndices } from '../utils/
 const props = defineProps<{
   dates: string[]
   values: number[]
+  baselineValue?: number | null
   range: RangeIndices | null
   status: string
 }>()
@@ -30,7 +31,9 @@ watch(
   { immediate: true },
 )
 const metrics = computed(() =>
-  props.range ? computeSliceMetrics(props.values, props.range.startIndex, props.range.endIndex) : null,
+  props.range
+    ? computeSliceMetrics(props.values, props.range.startIndex, props.range.endIndex, props.baselineValue)
+    : null,
 )
 function applyDates() {
   error.value = ''
@@ -121,7 +124,7 @@ function applyDates() {
     </div>
     <p v-else class="chart-analysis-empty">在图中选择两个日期，或输入起止日期后点击“分析区间”。</p>
     <p class="chart-analysis-status" aria-live="polite">
-      {{ status || '收益与回撤按所选首日净值至末日净值计算；非交易日自动取区间内的交易日。' }}
+      {{ status || '区间含回测首日时优先使用初始净值，其余区间以所选首日净值为基准。非交易日自动取区间内的交易日。' }}
     </p>
   </section>
 </template>

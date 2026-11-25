@@ -47,7 +47,7 @@ def command(tmp_path, monkeypatch):
     }
     base = WebWorkerSettings(memory_bytes=512 * 1024**2, parent_reserve_bytes=128 * 1024**2)
     monkeypatch.setattr(codex_service.WebWorkerSettings, "from_environment", staticmethod(lambda: base))
-    monkeypatch.setattr(codex_service, "get_run", lambda *_: {"execution_backend": "isolated_preview"})
+    monkeypatch.setattr(codex_service.runs, "get_run", lambda *_: {"execution_backend": "isolated_preview"})
     monkeypatch.setattr(codex_service, "available_memory_bytes", lambda: 8 * 1024**3)
     monkeypatch.setenv("WEB_CODEX_SANDBOX_IMAGE", IMAGE)
     recorded = {}
@@ -62,8 +62,12 @@ def command(tmp_path, monkeypatch):
     )
     source = tmp_path / "candidate.py"
     source.write_text("# transport fixture\n", encoding="utf-8")
-    payload = codex_service._worker_command(source, tmp_path, request, lease, settings, [], [])
-    assert len(recorded["active_sandbox_names"]) == len(settings.execution_plan.session_roles) == 2
+    from web.codex_worker_process import build_backtest_worker_command
+
+    payload = build_backtest_worker_command(source, tmp_path, request, settings)
+    names = [payload["isolated"][role] for role in ("container_name", "decision_container_name")]
+    assert len(set(names)) == len(settings.execution_plan.session_roles) == 2
+    assert "--allow-outside-generated" not in payload["args"]
     return payload, catalog, settings.execution_plan
 
 
@@ -150,6 +154,8 @@ def test_trusted_worker_forwards_only_the_verified_policy(monkeypatch):
 
 
 def test_cleanup_attempts_every_owned_session_even_if_one_fails(monkeypatch):
+    from web import codex_isolation_lifecycle
+
     names = ["jshs-strategy-" + "a" * 32, "jshs-strategy-" + "b" * 32]
     attempts, metadata = [], {}
 
@@ -157,10 +163,10 @@ def test_cleanup_attempts_every_owned_session_even_if_one_fails(monkeypatch):
         attempts.append(name)
         return name == names[1]
 
-    monkeypatch.setattr("strategies.isolation.client.remove_owned_container", remove)
+    monkeypatch.setattr(codex_isolation_lifecycle, "remove_owned_container", remove)
     lease = SimpleNamespace(update_metadata=lambda **values: metadata.update(values))
     with pytest.raises(RuntimeError, match="sandbox_cleanup_unconfirmed"):
-        codex_service._cleanup_isolated_container(names, lease)
+        codex_isolation_lifecycle.cleanup_codex_sandboxes(lease, names)
     assert attempts == names
     assert metadata["isolation_cleanup_pending"] is True
     assert metadata["active_sandbox_names"] == names

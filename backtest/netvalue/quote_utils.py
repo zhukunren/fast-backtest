@@ -8,8 +8,10 @@ lazy with respect to the optional cash execution engine.
 from __future__ import annotations
 
 import numpy as np
+import pandas as pd
 
-from core.constants import FLOAT_TOLERANCE
+from core.constants import COL_TRADE_DATE, FLOAT_TOLERANCE
+from core.invariants import ensure_trade_date_normalized
 
 
 def is_valid_quote_price(value: object) -> bool:
@@ -59,4 +61,36 @@ def build_last_valid_mark_prices(
     return marks
 
 
-__all__ = ["advance_mark_price", "build_last_valid_mark_prices", "is_valid_quote_price"]
+def prepare_trade_frame(df: pd.DataFrame, *, date_col: str = COL_TRADE_DATE) -> pd.DataFrame:
+    """Normalize row order without truncating dates needed by pending orders."""
+    out = df.copy()
+    if date_col in out.columns:
+        out = ensure_trade_date_normalized(out, col=date_col)
+        if not out[date_col].is_monotonic_increasing:
+            out = out.sort_values(date_col, kind="mergesort")
+        if not isinstance(out.index, pd.RangeIndex):
+            out = out.reset_index(drop=True)
+        return out
+    if not isinstance(out.index, pd.RangeIndex):
+        return out.reset_index(drop=True)
+    return out
+
+
+def numeric_quote_array(df: pd.DataFrame, column: str) -> np.ndarray:
+    return pd.to_numeric(df[column], errors="coerce").to_numpy(dtype="float64", copy=False)
+
+
+def stock_code_array(df: pd.DataFrame) -> np.ndarray | None:
+    if "stock_code" not in df.columns:
+        return None
+    return df["stock_code"].fillna("").astype(str).str.strip().to_numpy(copy=False)
+
+
+__all__ = [
+    "advance_mark_price",
+    "build_last_valid_mark_prices",
+    "is_valid_quote_price",
+    "numeric_quote_array",
+    "prepare_trade_frame",
+    "stock_code_array",
+]

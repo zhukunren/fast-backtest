@@ -2,6 +2,8 @@ import hashlib
 import io
 import json
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from types import SimpleNamespace
 
@@ -34,6 +36,94 @@ def owned_library_run(tmp_path):
         lease.stop_heartbeat()
         if owner.get(lease.task_id).get("running"):
             lease.cancel()
+
+
+def test_stopped_replacement_keeps_its_sandboxes_after_a_stale_recovery_listing(owned_library_run, monkeypatch):
+    owner, lease = owned_library_run
+    binding = lease.worker_binding()
+    lease.update_metadata(active_sandbox_names=["previous-unit"], isolation_cleanup_pending=True)
+    lease.cancel()
+    listed = owner.store.flagged_owners
+
+    def replace_after_listing(**query):
+        original = listed(**query)
+        with owner.store.connection(write=True) as conn:
+            record = owner.store.read_record(conn, state_key=binding.state_key, task_id=binding.task_id)
+            record.payload.update(active_sandbox_names=[], isolation_cleanup_pending=False)
+            owner.store.write_record(conn, record)
+        assert owner.store.try_start(
+            state_key=binding.state_key,
+            exclusive_group="test",
+            current_key="current",
+            task_id="replacement",
+            owner_token="new-owner",
+            payload={"running": True, "active_sandbox_names": ["replacement-unit"], "isolation_cleanup_pending": True},
+        )
+        owner.store.mutate(
+            state_key=binding.state_key,
+            task_id="replacement",
+            owner_token="new-owner",
+            transform=lambda payload: payload.update(running=False),
+        )
+        return original
+
+    monkeypatch.setattr(owner.store, "flagged_owners", replace_after_listing)
+    monkeypatch.setattr(lifecycle, "remove_owned_container", lambda *_: pytest.fail("replacement unit removed"))
+    with pytest.raises(IsolationExecutionError, match="sandbox_owner_changed"):
+        lifecycle.reconcile_pending_sandboxes(owner.store, binding.state_key)
+    assert owner.store.read(binding.state_key)["active_sandbox_names"] == ["replacement-unit"]
+
+
+def test_recovery_keeps_maintenance_excluded_until_acknowledgement(owned_library_run, monkeypatch):
+    owner, lease = owned_library_run
+    binding = lease.worker_binding()
+    names = lifecycle.library_sandbox_names(binding, "a" * 32, 1)
+    lease.update_metadata(active_sandbox_names=names, isolation_cleanup_pending=True)
+    lease.cancel()
+    blocked, release = threading.Event(), threading.Event()
+
+    def remove(_docker, name):
+        blocked.set()
+        assert release.wait(timeout=5)
+        return True
+
+    maintenance = SharedProgressState(store=owner.store, state_key="maintenance", current_key="current")
+    monkeypatch.setattr(lifecycle, "remove_owned_container", remove)
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        recovery = workers.submit(lifecycle.reconcile_pending_sandboxes, owner.store, binding.state_key)
+        try:
+            assert blocked.wait(timeout=5)
+            assert maintenance.start_task(total=1) is None
+        finally:
+            release.set()
+        assert recovery.result(timeout=5) == 1
+    replacement = maintenance.start_task(total=1)
+    assert replacement is not None
+    replacement.cancel()
+
+
+def test_partial_cleanup_of_expired_worker_preserves_the_persisted_heartbeat(owned_library_run, monkeypatch):
+    owner, lease = owned_library_run
+    binding = lease.worker_binding()
+    lease.stop_heartbeat()
+    names = lifecycle.library_sandbox_names(binding, "a" * 32, 1)
+    lease.update_metadata(active_sandbox_names=names, isolation_cleanup_pending=True)
+    with owner.store.connection(write=True) as conn:
+        conn.execute(
+            "UPDATE web_task_state SET updated_at=1, payload_json=json_remove(payload_json, '$.updated_at') "
+            "WHERE state_key=?",
+            (binding.state_key,),
+        )
+    monkeypatch.setattr(lifecycle, "remove_owned_container", lambda *_: True)
+    lifecycle.cleanup_library_sandboxes(binding, names[:1])
+    with owner.store.connection() as conn:
+        row = conn.execute(
+            "SELECT updated_at, payload_json FROM web_task_state WHERE state_key=?", (binding.state_key,)
+        ).fetchone()
+    assert row["updated_at"] == 1
+    payload = json.loads(row["payload_json"])
+    assert "updated_at" not in payload
+    assert payload["isolation_cleanup_pending"] and payload["active_sandbox_names"] == names[1:]
 
 
 def test_library_sandbox_names_bind_owner_worker_job_and_role(owned_library_run):
@@ -430,7 +520,9 @@ def test_unknown_library_python_is_loaded_only_in_a_real_container(pytestconfig,
     monkeypatch.setenv("WEB_CODEX_SANDBOX_IMAGE", image)
     monkeypatch.setenv("WEB_BACKTEST_MEMORY_MB", "512")
     cfg = SimpleNamespace(
-        strategy=SimpleNamespace(module=str(source_path)), portfolio=SimpleNamespace(engine="slot_broker")
+        strategy=SimpleNamespace(module=str(source_path)),
+        portfolio=SimpleNamespace(engine="slot_broker"),
+        run=SimpleNamespace(run_mode="curve"),
     )
     with trust.strategy_execution_port(cfg) as arguments:
         descriptor = arguments

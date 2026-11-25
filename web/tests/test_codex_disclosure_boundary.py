@@ -377,13 +377,13 @@ def test_new_candidate_and_durable_artifacts_are_outside_repository(tmp_path, mo
     from web import codex_service as service
 
     repository = tmp_path / "repository"
-    monkeypatch.setattr(service, "ROOT", repository)
-    monkeypatch.setattr(service, "temporary_workspace_dir", lambda *args: tmp_path / "drafts")
-    monkeypatch.setattr(service, "cache_root", lambda: tmp_path / "cache")
-    monkeypatch.setattr(service, "get_run", lambda task: {"artifact_storage_version": 2})
-    monkeypatch.setattr(service, "_state", lambda task: None)
-    source, artifacts = service._paths("codex-" + "a" * 32)
+    monkeypatch.setattr(service.runs, "ROOT", repository)
+    monkeypatch.setattr(service.runs, "temporary_workspace_dir", lambda *args: tmp_path / "drafts")
+    monkeypatch.setattr(service.runs, "cache_root", lambda: tmp_path / "cache")
+    monkeypatch.setattr(service.runs, "get_run", lambda task: {"artifact_storage_version": 2})
+    monkeypatch.setattr(service.runs, "run_state", lambda task: None)
+    source, artifacts = service.runs.paths("codex-" + "a" * 32)
     assert not source.is_relative_to(repository) and not artifacts.is_relative_to(repository)
-    monkeypatch.setattr(service, "cache_root", lambda: repository / "unsafe_cache")
+    monkeypatch.setattr(service.runs, "cache_root", lambda: repository / "unsafe_cache")
     with pytest.raises(service.CodexRequestError):
-        service._paths("codex-" + "a" * 32)
+        service.runs.paths("codex-" + "a" * 32)

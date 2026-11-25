@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from backtest.netvalue import positions
-from core.exceptions import ConfigurationError
+from core.exceptions import ConfigurationError, DataValidationError
 
 pytestmark = pytest.mark.unit
 
@@ -180,7 +180,7 @@ def test_safe_last_mark_and_cost_summaries_classify_edge_cases() -> None:
     assert no_cost["cost_rate_sum"] == 0.0
 
 
-def test_trade_return_and_exec_flag_inference_cover_price_and_direction_paths() -> None:
+def test_trade_returns_and_cost_flags_use_executed_prices() -> None:
     trade_return = positions._build_trade_return(
         pd.Series([10.0, np.nan, np.nan]), pd.Series([np.nan, 11.0, 12.0]), sell_exec=pd.Series([False, True, True])
     )
@@ -193,19 +193,10 @@ def test_trade_return_and_exec_flag_inference_cover_price_and_direction_paths() 
     assert object_prices.iloc[1] == pytest.approx(0.1)
 
     priced = pd.DataFrame({"buy_price": [10.0, np.nan], "sell_price": [np.nan, 11.0]})
-    close_buy, close_sell = positions._infer_exec_flags_close(priced, allow_intraday=False)
-    assert close_buy.tolist() == [True, False]
-    assert close_sell.tolist() == [False, True]
-    next_buy, next_sell = positions._infer_exec_flags_next_open(priced)
-    assert next_buy.tolist() == close_buy.tolist()
-    assert next_sell.tolist() == close_sell.tolist()
+    buys, sells = positions._executed_order_masks(priced)
+    assert buys.tolist() == [True, False]
+    assert sells.tolist() == [False, True]
 
     directional = pd.DataFrame({"direction": ["buy", "sell", ""], "position": [0, 1, 0]})
-    close_buy, close_sell = positions._infer_exec_flags_close(directional, allow_intraday=True)
-    assert close_buy.tolist() == [False, True, False]
-    assert close_sell.tolist() == [False, True, False]
-    close_buy, close_sell = positions._infer_exec_flags_close(directional, allow_intraday=False)
-    assert close_sell.tolist() == [False, False, False]
-    next_buy, next_sell = positions._infer_exec_flags_next_open(directional)
-    assert next_buy.tolist() == [False, True, False]
-    assert next_sell.tolist() == [False, False, True]
+    with pytest.raises(DataValidationError, match="buy_price and sell_price"):
+        positions._executed_order_masks(directional)

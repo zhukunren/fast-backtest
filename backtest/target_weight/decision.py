@@ -9,13 +9,14 @@ import pandas as pd
 
 from backtest.decisions import DecisionIdentity, TargetWeightProgramDecision
 from core.exceptions import DataValidationError
+from core.execution_policy import TARGET_WEIGHT_REQUIREMENTS
 from strategies.advanced import PortfolioConstructionSpec
 from strategies.target_weights import ResolvedPortfolioPolicy
 
 
 def validate_target_weight_trade_constraints(trade_constraints: object) -> None:
     """Reject daily-volume constraints that are unavailable at the opening phase."""
-    if bool(getattr(trade_constraints, "enable_volume_limit", False)):
+    if bool(getattr(trade_constraints, "enable_volume_limit", False)) != TARGET_WEIGHT_REQUIREMENTS.enable_volume_limit:
         raise DataValidationError("target_weight next_open does not support daily-volume participation limits")
 
 
@@ -41,14 +42,16 @@ def validate_target_weight_context(ctx):
     ):
         raise DataValidationError("target_weight requires a strategy-owned shared-cash account and curve/assess report")
     validate_target_weight_trade_constraints(cfg.trade_constraints)
+    requirements = TARGET_WEIGHT_REQUIREMENTS
     execution = ctx.execution_policy
+    expected = requirements.execution_policy
     if (
-        execution.buy_timing != "next_open"
-        or execution.sell_timing != "next_open"
-        or execution.allow_intraday
-        or not execution.shift_t1_sell
-        or cfg.run.signal_available_at != "after_close"
-        or cfg.run.exec_allow_after_hours_fixed_price_sell
+        execution.buy_timing != expected.buy_timing
+        or execution.sell_timing != expected.sell_timing
+        or bool(execution.allow_intraday) != expected.allow_intraday
+        or bool(execution.shift_t1_sell) != expected.shift_t1_sell
+        or cfg.run.signal_available_at != requirements.signal_available_at
+        or bool(cfg.run.exec_allow_after_hours_fixed_price_sell) != requirements.allow_after_hours_fixed_price_sell
     ):
         raise DataValidationError(
             "target_weight requires after_close decisions, next_open execution and T+1 without intraday/after-hours execution"
@@ -69,12 +72,15 @@ def validate_target_weight_context(ctx):
         raise DataValidationError("target_weight does not yet support position_policy or auxiliary/reference providers")
     if ctx.spec.use_index_timing or ctx.spec.use_board_timing or ctx.spec.require_board_member:
         raise DataValidationError("target_weight does not yet support index/board timing or membership filters")
-    if cfg.portfolio.enable_group_diversify or cfg.portfolio.position_size_method != "equal":
+    if (
+        bool(cfg.portfolio.enable_group_diversify) != requirements.enable_group_diversify
+        or cfg.portfolio.position_size_method != requirements.position_size_method
+    ):
         raise DataValidationError(
             "target_weight allocation cannot be combined with signal grouping or position_size_method overrides"
         )
-    if cfg.portfolio.force_close_mode != "mark_to_market":
-        raise DataValidationError("target_weight requires portfolio.force_close_mode=mark_to_market")
+    if cfg.portfolio.force_close_mode != requirements.force_close_mode:
+        raise DataValidationError(f"target_weight requires portfolio.force_close_mode={requirements.force_close_mode}")
     ResolvedPortfolioPolicy.resolve(cfg.portfolio, advanced.portfolio_construction)
     return descriptor
 

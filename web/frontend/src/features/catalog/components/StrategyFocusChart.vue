@@ -82,8 +82,9 @@ function inspectPointer(event: PointerEvent, commit = false) {
   if (commit) selectedIndex.value = point
   hoverIndex.value = point
 }
+// The catalog loads the complete curve normalized to an initial NAV of one.
 const rangeStats = computed(() =>
-  buildNavSelectionStats(dates.value, values.value, previewBox.value ?? selectedBox.value),
+  buildNavSelectionStats(dates.value, values.value, previewBox.value ?? selectedBox.value, 1),
 )
 const box = computed(() => {
   const range = previewBox.value ?? selectedBox.value

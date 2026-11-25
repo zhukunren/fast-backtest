@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sys
 from dataclasses import replace
 from types import MappingProxyType, SimpleNamespace
 
@@ -35,12 +36,12 @@ def renamed_preset(request, monkeypatch):
         return engine
 
     definitions = {**contracts.ENGINE_DEFINITIONS, definition.engine_id: definition}
-    registrations = registry.build_engine_registry(
+    catalog = registry.EngineCatalog(
         (*registry.ENGINE_REGISTRY.values(), registry.EngineRegistration(definition, factory))
     )
     monkeypatch.setattr(contracts, "ENGINE_DEFINITIONS", MappingProxyType(definitions))
-    monkeypatch.setattr(registry, "ENGINE_REGISTRY", registrations)
-    monkeypatch.setattr(registry, "ENGINE_IDS", tuple(registrations))
+    monkeypatch.setattr(registry, "_DEFAULT_ENGINE_CATALOG", catalog)
+    monkeypatch.setattr(registry, "ENGINE_REGISTRY", catalog.registrations)
     return original.definition, definition
 
 
@@ -151,6 +152,17 @@ def test_new_preset_inherits_web_parameters_and_preserves_selected_identity(rena
     assert after["task_brief"]["required_hooks"] == before["task_brief"]["required_hooks"]
 
 
+def test_web_dynamic_execution_overrides_work_without_the_cli_runner(monkeypatch):
+    monkeypatch.setitem(sys.modules, "tools.agent_strategy_backtest", None)
+    request = codex_contract.normalize_request(_web_request(contracts.ENGINE_DEFINITIONS["target_weight"]))
+
+    overrides = codex_contract.execution_overrides(request)
+
+    assert overrides["run.exec_buy_timing"] == "next_open"
+    assert overrides["run.exec_shift_t1"] is True
+    assert overrides["trade_constraints.enable_volume_limit"] is False
+
+
 def test_new_preset_keeps_real_offline_financial_outputs(renamed_preset, offline_inputs):
     from backtest.context import prepare_backtest
     from backtest.orchestration import run_prepared_backtest
@@ -216,7 +228,7 @@ def test_new_preset_keeps_web_worker_and_sandbox_memory_reservations(renamed_pre
     settings = codex_service.WebWorkerSettings(memory_bytes=100, parent_reserve_bytes=20)
     monkeypatch.setattr(codex_service.WebWorkerSettings, "from_environment", staticmethod(lambda: settings))
     monkeypatch.setattr(codex_service, "available_memory_bytes", lambda: 10_000)
-    monkeypatch.setattr(codex_service, "get_run", lambda _task_id: {"execution_backend": "isolated_preview"})
+    monkeypatch.setattr(codex_service.runs, "get_run", lambda _task_id: {"execution_backend": "isolated_preview"})
     reservations = []
     for definition in (original, renamed):
         recorded = {}

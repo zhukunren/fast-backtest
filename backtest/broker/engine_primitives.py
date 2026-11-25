@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import math
-from typing import Literal
+from typing import TYPE_CHECKING, Literal, cast
 
 from ..costs import apply_slippage
+
+if TYPE_CHECKING:
+    from _typeshed import ConvertibleToFloat
 
 
 def finite_positive_price(value: object) -> float | None:
     try:
-        price = float(value)
+        price = float(cast("ConvertibleToFloat", value))
     except (TypeError, ValueError, OverflowError):
         return None
     return price if math.isfinite(price) and price > 0 else None

@@ -7,7 +7,7 @@ from collections.abc import Mapping, Sequence
 import numpy as np
 import pandas as pd
 
-from trading.lot_rules import normalize_buy_qty
+from trading.lot_rules import buy_qty_for_budget
 
 from ..constraints import check_execution_quote, volume_limited_qty
 from .engine import _finite_positive_price
@@ -93,7 +93,9 @@ class BrokerEntryExecutor:
             return QuantityPreparation(0, "qty<=0")
         if valid_price is None or not np.isfinite(valid_budget) or valid_budget <= 0:
             return QuantityPreparation(0, "qty<=0")
-        requested_qty = normalize_buy_qty(plan.stock_code, int(valid_budget // valid_price), lot_size=state.lot_size)
+        requested_qty = buy_qty_for_budget(
+            plan.stock_code, budget=valid_budget, sizing_price=valid_price, lot_size=state.lot_size
+        )
         if requested_qty <= 0:
             return QuantityPreparation(0, "below_lot_size")
         qty = volume_limited_qty(

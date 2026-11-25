@@ -9,6 +9,7 @@ Last verified: 2026-11-14
 行情复权开关、因子校验及适用引擎见[复权行情配置](configuration/README.md#复权行情)。
 独立槽位全空仓后重新均分现金的开关、触发时点与审计字段见[槽位资金均分](configuration/README.md#全空仓后的槽位资金均分)。
 执行日参考价、真实价格限制与独立研究缓冲见[项目手册](handbook.md)，回归入口见[执行报价验证](validation/pydantic.md#执行报价参考价与研究缓冲2026-11-16)。
+固定调仓的资金不足处理与部分成交开关见[固定配置回测](../README.md#固定配置回测)。
 评估胜率、控仓权重和候补成交的分母见[交易评估统计口径](handbook.md#交易评估统计口径)与[评估统计回归](validation/pydantic.md#交易评估统计回归)。
 对照实验产物的根策略库与 Web 入库范围、来源及复核合同见[策略入库验证](validation/pydantic.md#对照实验策略入库2026-11-16)。
 该开关的资金守恒合同与本机 A/B 性能测量摘要见[槽位重分配验证](validation/pydantic.md#全空仓后的槽位现金重分配2026-11-13)。
@@ -36,8 +37,8 @@ python -m web
 - [当前架构](architecture/CURRENT_ARCHITECTURE.md)（`docs/architecture/CURRENT_ARCHITECTURE.md`）：会话、准备、执行、发布、冻结引擎目录与执行值传递、按模式声明的操作能力、隔离角色计划、新预设完整会话验收、Web 输入协议及数据所有权。
 - [六引擎装配扩展收尾记录](validation/ENGINE_COMPOSITION_CLOSEOUT_2026-11-17.md)：前端能力协议、提交后概览/结果卡/规则演示同步、测试合同修正、完整验收结果及 Windows 符号链接九项、四文件和完整作者门禁本地复验。
 - [架构图与调用图](architecture/DIAGRAMS.md)（`docs/architecture/DIAGRAMS.md`）。
-- [模块所有权](architecture/MODULE_OWNERSHIP.md)：各模块职责、消费者与公共入口；机器清单为 `config/module_inventory.json`。
-- [变更验证路由](CHANGE_RECIPES.md)（`docs/CHANGE_RECIPES.md`）：以 `config/change-impact.json` 和规划器输出为准；覆盖拆分后的 panel、执行与批量热路径及公共作者性能诊断。
+- [模块所有权](architecture/MODULE_OWNERSHIP.md)说明现金成交、净值、共享风控账本、Codex 单次回测及 Web 任务租约与对话事务的职责。机器清单见 `config/module_inventory.json`。
+- [变更验证路由](CHANGE_RECIPES.md)（`docs/CHANGE_RECIPES.md`）：以 `config/change-impact.json` 和规划器输出为准；覆盖槽位报价、任务归属与行情采集的具名专项，以及执行与批量热路径和公共作者性能诊断。
 - [工具说明](../tools/README.md)（`tools/README.md`）与[工具索引](../tools/INDEX.md)：常用 CLI、真实内部调用与研究复算入口；一次性及无消费者工具按 Git 历史取回。
 - [架构目录](architecture/README.md)：当前事实、实施中的计划、未完成验收与长期证据合同。
 - [维护性债务登记](architecture/MAINTAINABILITY_DEBT_REGISTER.md)：现行红线、告警和重开规则。
@@ -55,8 +56,11 @@ python -m web
   用户自行清空旧数据后全量重建，交付阶段不执行真实行情验证或迁移比对；项目已移除 MySQL 依赖，单股与批量回测共用本地行情读取。
 - [V1 主执行链重构](architecture/V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md)：E00–E07 已完成，E08 完整验收按用户要求暂停，代码与证据已保存。
 - [Codex Web 策略隔离](architecture/CODEX_WEB_STRATEGY_ISOLATION_EXECUTION_PLAN_2026-10-12.md)：当前源码的真实模型、容器与金融比较专项已通过，完整门禁暂停；平台、认证与普通用户上线仍单列待验。
+- SDK 桥、固定请求及横截面校验的职责见[当前架构](architecture/CURRENT_ARCHITECTURE.md)，
+  回归覆盖见[架构收口验证](validation/pydantic.md#架构收口验证)。
 - 动态目标仓位的 CLI `curve/assess` 支持实际账户净值和回撤上限，Web 策略库按 `curve` 展示。
   配置与成交时点见[目标权重风控合同](../strategies/templates/reference/target_weight.md#实际账户-navdd-风控)，
+  执行约束与回归覆盖见[验证边界](validation/pydantic.md#动态目标仓位计划的验证边界)，
   各阶段验收范围见[实施记录](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)。
 - [常驻运行时执行与验收记录](architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md)：按用户改定的最终累计收益率范围，冻结 Web29 为 29/29 PASS；停止的性能验收与历史资源证据保留。
 
@@ -105,7 +109,7 @@ python -m web
 
 ## Web 与前端
 
-- [Web 操作与维护](../web/README.md)（`web/README.md`）：策略库、生产面板、研究工作区、维护台和交易日自动更新。
+- [Web 操作与维护](../web/README.md)（`web/README.md`）：策略库与缓存代、基准曲线、生产面板、研究工作区、维护台和交易日自动更新。
 - [前端说明](../web/frontend/README.md)与[前端架构](../web/frontend/ARCHITECTURE.md)：页面行为、构建、发布与修改落点。
 - [Web 安全模型](../web/SECURITY.md)与[Web 子系统索引](../web/docs/README.md)。
 - [主线与服务器集成](architecture/SERVER_MAIN_INTEGRATION_2026-11-09.md)：部署模式与服务器能力保留。

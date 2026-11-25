@@ -12,7 +12,8 @@ from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 from core.invariants import ensure_trade_date_normalized
 
-from ..risk_control import _resolve_effective_position_ratio, apply_risk_fsm
+from ..risk_control import _resolve_effective_position_ratio, run_risk_fsm
+from ..risk_limits import risk_spec_from_config
 from .risk_fills import build_risk_execution_result as _build_risk_execution_result
 from .risk_overlay import daily_return_from_net_value as _daily_return_from_net_value
 from .risk_overlay import risk_execution_flags as _risk_execution_flags
@@ -108,21 +109,17 @@ def apply_risk_overlay(run: Any, df_out: pd.DataFrame, fills_df: pd.DataFrame) -
     daily_returns = (
         pd.to_numeric(df_out["daily_return"], errors="coerce").fillna(0.0).to_numpy(dtype="float64", copy=False)
     )
-    risk_cols = apply_risk_fsm(
+    risk_policy = risk_spec_from_config(
+        risk_cfg,
+        enable_nv=bool(getattr(risk_cfg, "enable_nv", False)),
+        enable_dd=bool(getattr(risk_cfg, "enable_dd", False)),
+    )
+    risk_cols = run_risk_fsm(
         daily_returns,
         buy_exec,
         sell_exec,
         position,
-        enable_nv=bool(getattr(risk_cfg, "enable_nv", False)),
-        enable_dd=bool(getattr(risk_cfg, "enable_dd", False)),
-        warn_dd=float(getattr(risk_cfg, "warn_dd", -0.10)),
-        danger_dd=float(getattr(risk_cfg, "danger_dd", -0.20)),
-        lock_dd=float(getattr(risk_cfg, "lock_dd", -0.30)),
-        nv_warn=float(getattr(risk_cfg, "nv_warn", 0.9)),
-        nv_danger=float(getattr(risk_cfg, "nv_danger", 0.8)),
-        nv_clear=float(getattr(risk_cfg, "nv_clear", 0.5)),
-        nv_ratios=tuple(float(value) for value in getattr(risk_cfg, "nv_ratios", (1.0, 0.8, 0.5, 0.3))),
-        dd_ratios=tuple(float(value) for value in getattr(risk_cfg, "dd_ratios", (1.0, 0.8, 0.5, 0.3))),
+        policy=risk_policy,
         daily_return_scope="portfolio",
         portfolio_position_ratio=raw_position_ratio,
     )

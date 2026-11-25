@@ -12,11 +12,15 @@ import pytest
 
 import web.codex_project_process as sdk_process
 import web.codex_service as service
+from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
+from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
+from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
+from tests_support.codex_authoring_fixtures import selected_request
+from web import codex_process_transport
 from web.codex_contract import (
     authoring_prompt,
     execution_overrides,
     fixed_candidate,
-    normalize_request,
     qualified,
     single_template,
     valid_backtest,
@@ -31,59 +35,6 @@ def project_execution_mode(monkeypatch):
 
 ROOT = Path(__file__).resolve().parents[2]
 TASK = "codex-" + "a" * 32
-
-
-@pytest.fixture
-def request_data():
-    return normalize_request(
-        {
-            "requirement": "daily momentum",
-            "start_date": "20240101",
-            "end_date": "20250101",
-            "iterations": 3,
-            "portfolio_num_j": 1,
-            "portfolio_num_i": 1,
-            "min_return": 1,
-            "max_drawdown": 0.3,
-            "min_win_rate": 0.5,
-        }
-    )
-
-
-@pytest.fixture
-def candidate():
-    source = (ROOT / "strategies/templates/iterative_template.py").read_text(encoding="utf-8")
-    explanation = {
-        "summary": "Test explanation",
-        "groups": [{"title": "Rules", "items": [{"title": "Signal", "description": "Daily signal"}]}],
-    }
-    description = {
-        "profile": {
-            key: "Test strategy"
-            for key in ("title", "summary", "buy_logic", "sell_logic", "position_text", "style_label")
-        },
-        "runtime": {},
-        "buy": ["signal"],
-        "sell": ["signal"],
-        "indicators": [{"name": "score", "formula": "close"}],
-        "investor_explanation": {"buy": explanation, "sell": explanation},
-    }
-    return {"source": source, "description": json.dumps(description)}
-
-
-@pytest.fixture
-def summary(request_data):
-    return {
-        "ok": True,
-        "status": "completed",
-        "objective": {"passed": True},
-        "request": {"start_time": "20240101", "end_time": "20250101"},
-        "strategy_spec": {"portfolio_num_j": 1, "portfolio_num_i": 1},
-        "metrics": {"cum_return": 1.2, "max_drawdown": 0.2, "actual_segment_win_rate": 0.6},
-        "execution_contract": execution_overrides(request_data),
-        "audit": {"status": "pass"},
-        "contract_check": {"ok": True},
-    }
 
 
 @pytest.fixture
@@ -114,9 +65,9 @@ def task(monkeypatch, tmp_path, request_data):
 
     monkeypatch.setattr(agent, "prepare_workspace", prepare)
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
-    monkeypatch.setattr(service, "_paths", lambda task_id: (tmp_path / "strategy.py", tmp_path / "run"))
+    monkeypatch.setattr(service.runs, "paths", lambda task_id: (tmp_path / "strategy.py", tmp_path / "run"))
     monkeypatch.setattr(service, "available_memory_bytes", lambda: 10 * 1024**3)
-    state = service._state(TASK)
+    state = service.runs.run_state(TASK)
     lease = state.start_task(total=3, task_id=TASK)
     lease.update_metadata(request=request_data, iteration=0, status="starting", cancellation_requested=False)
     yield lease, tmp_path
@@ -132,102 +83,6 @@ def deliver_files(options, candidate):
         value = candidate.get(field, "")
         (workspace / task[field]).write_text(value if isinstance(value, str) else json.dumps(value))
     return {"thread_id": "thread", "response": "策略文件已写入"}
-
-
-@pytest.mark.parametrize(
-    "patch",
-    [
-        {"iterations": 1.5},
-        {"iterations": True},
-        {"iterations": 0},
-        {"iterations": 41},
-        {"max_drawdown": float("nan")},
-        {"min_win_rate": 2},
-        {"end_date": "20240100"},
-        {"cwd": "C:/"},
-        {"min_return": None, "max_drawdown": None, "min_win_rate": None},
-    ],
-)
-def test_request_rejects_invalid_or_unbounded_conditions(request_data, patch):
-    with pytest.raises((ValueError, TypeError)):
-        normalize_request({**request_data, **patch})
-
-
-def test_request_defaults_to_twenty_valid_backtests(request_data):
-    request_data.pop("iterations")
-    assert normalize_request(request_data)["iterations"] == 20
-
-
-@pytest.mark.parametrize("iterations", [1, 20, 40])
-def test_request_accepts_valid_backtest_budget_boundaries(request_data, iterations):
-    assert normalize_request({**request_data, "iterations": iterations})["iterations"] == iterations
-
-
-@pytest.mark.parametrize(
-    "patch",
-    [
-        {"portfolio_engine": "unknown"},
-        {"run_mode": "unknown"},
-        {"portfolio_engine": "fixed_rebalance", "run_mode": "assess"},
-        {"run_mode": "assess"},
-        {"run_mode": "single", "portfolio_engine": "slot"},
-        {"single_stock_code": "300001.SZ"},
-        {"target_exposure": 0.5},
-        {"target_weights": {"300001.SZ": 1}},
-    ],
-)
-def test_mode_selection_rejects_incompatible_or_ignored_parameters(request_data, patch):
-    with pytest.raises(ValueError):
-        normalize_request({**request_data, **patch})
-
-
-def selected_request(request_data, engine, mode="curve", **parameters):
-    data = {**request_data, "portfolio_engine": engine, "run_mode": mode, "min_win_rate": None}
-    if engine in {"fixed_rebalance", "target_weight"} or mode == "single":
-        data.pop("portfolio_num_j")
-        data.pop("portfolio_num_i")
-    if mode in {"assess", "single"}:
-        data.update(min_return=None, max_drawdown=None)
-    return normalize_request({**data, **parameters})
-
-
-@pytest.mark.parametrize("weights", [{"300001.SZ": 0.5}, {"300001.SZ": float("nan")}, {"300001.BJ": 1}, {}])
-def test_fixed_weights_reject_invalid_symbols_or_incomplete_allocation(request_data, weights):
-    with pytest.raises(ValueError):
-        selected_request(request_data, "fixed_rebalance", target_weights=weights)
-
-
-def test_explicit_stock_selection_cannot_bypass_st_or_catalog_admission(monkeypatch):
-    import pandas as pd
-
-    import data
-    from web.codex_backtest_worker import validate_selected_stocks
-
-    catalog = pd.DataFrame({"stock_code": ["300001.SZ", "300002.SZ"], "stock_name": ["普通股票", "*ST股票"]})
-    monkeypatch.setattr(data, "get_all_stocks", lambda **kwargs: catalog)
-    validate_selected_stocks(["300001.SZ"])
-    for code in ("300002.SZ", "999999.SZ", "830001.BJ"):
-        with pytest.raises(ValueError, match="指定股票"):
-            validate_selected_stocks([code])
-
-
-@pytest.mark.parametrize(
-    "field,value", [("portfolio.engine", "legacy"), ("run.run_mode", "assess"), ("transaction_cost.enable", False)]
-)
-def test_real_execution_settings_must_match_user_selection(summary, request_data, field, value):
-    summary["execution_contract"][field] = value
-    assert not valid_backtest(summary, request_data)
-    assert not qualified(summary, request_data)
-
-
-def test_dynamic_metadata_and_actual_construction_cannot_change_conditions(candidate, request_data, summary):
-    request = selected_request(request_data, "target_weight", target_exposure=0.3, max_positions=1)
-    source = (ROOT / "strategy_library/generated/target_weight_reference.py").read_text(encoding="utf-8")
-    validate_candidate({**candidate, "source": source}, request)
-    with pytest.raises(ValueError, match="用户选择"):
-        validate_candidate({**candidate, "source": source}, {**request, "target_exposure": 0.5})
-    summary.update(execution_contract=execution_overrides(request), portfolio_construction={})
-    assert not valid_backtest(summary, request)
 
 
 def test_fixed_configuration_runs_once_without_sdk_or_account(task, request_data, summary, monkeypatch):
@@ -278,53 +133,6 @@ def test_single_validation_stops_without_claiming_portfolio_qualification(task, 
     for value in (None, True, float("nan"), float("inf"), 0, -1):
         summary["metrics"]["final_net_value"] = value
         assert not valid_backtest(summary, request)
-
-
-def test_candidate_binds_description_and_rejects_conditions_or_imports(candidate, request_data):
-    source, description = validate_candidate(candidate, request_data)
-    assert source == candidate["source"]
-    assert len(description["source"]["sha256"]) == 64
-    with pytest.raises(ValueError, match="槽位"):
-        validate_candidate(candidate, {**request_data, "portfolio_num_i": 2})
-    with pytest.raises(ValueError, match="unsafe_import"):
-        validate_candidate({**candidate, "source": source + "\nimport subprocess\n"}, request_data)
-
-
-@pytest.mark.parametrize(
-    "patch",
-    [
-        {"ok": False},
-        {"audit": {"status": "fail"}},
-        {"contract_check": {"ok": False}},
-        {"status": "failed"},
-        {"audit": None},
-        {"audit": {}},
-        {"audit": {"status": "unknown"}},
-        {"contract_check": None},
-        {"contract_check": {}},
-        {"strategy_spec": None},
-        {"request": None},
-        {"request": {}},
-        {"request": {"start_time": "20240102", "end_time": "20250101"}},
-        {"request": {"start_time": "20240101", "end_time": "20250102"}},
-        {"objective": {"passed": None}},
-        {"metrics": {"cum_return": float("inf")}},
-        {"objective": None},
-        {"metrics": None},
-        {"metrics": {"cum_return": True, "max_drawdown": 0.2, "actual_segment_win_rate": 0.6}},
-        {"metrics": {"cum_return": 1.2, "max_drawdown": -0.2, "actual_segment_win_rate": 0.6}},
-        {"metrics": {"cum_return": 1.2, "max_drawdown": 0.2, "actual_segment_win_rate": 1.2}},
-        {"strategy_spec": {"portfolio_num_j": 2, "portfolio_num_i": 1}},
-    ],
-)
-def test_invalid_or_changed_backtest_cannot_qualify(summary, request_data, patch):
-    assert qualified(summary, request_data)
-    assert not qualified({**summary, **patch}, request_data)
-
-
-def test_canonical_audit_warnings_do_not_require_promotion(summary, request_data):
-    summary["audit"]["status"] = "warn"
-    assert qualified(summary, request_data)
 
 
 def test_authoring_prompt_provides_complete_framework_wiring(request_data):
@@ -629,26 +437,63 @@ def test_install_rejects_source_changed_after_backtest(task):
     lease, root = task
     (root / "run").mkdir()
     (root / "run/candidate.py").write_text("changed", encoding="utf-8")
-    service._finish(lease, "qualified", source_hash="0" * 64)
+    service.runs.finish(lease, "qualified", source_hash="0" * 64)
     with pytest.raises(service.CodexRequestError, match="变化"):
         service.install_run(TASK)
 
 
 def test_task_uses_shared_maintenance_exclusion(task):
-    state = service._state("codex-" + "b" * 32)
+    state = service.runs.run_state("codex-" + "b" * 32)
     assert state.start_task(total=1) is None
-    maintenance = service.create_web_progress_state(state_key="maintenance", current_key="current")
+    maintenance = service.runs.create_web_progress_state(state_key="maintenance", current_key="current")
     assert maintenance.start_task(total=1) is None
 
 
 def test_cancel_wins_when_target_completion_is_committed(task):
     lease, _ = task
     service.cancel_run(TASK)
-    service._finish(lease, "qualified")
+    service.runs.finish(lease, "qualified")
     run = service.get_run(TASK)
     assert run["status"] == "cancelled" and not run["running"]
     with pytest.raises(service.CodexRequestError):
         service.install_run(TASK)
+
+
+@pytest.mark.parametrize("transition", ["cancel", "replace_owner"])
+def test_project_terminal_activity_uses_the_committed_lease_state(task, request_data, monkeypatch, transition):
+    from web.codex_agent_session import AgentSession
+
+    lease, _ = task
+    finish = service.runs.finish
+    successors = []
+    monkeypatch.setattr(AgentSession, "run", lambda self, bridge_factory: ("qualified", ""))
+
+    def finish_after_transition(active, status, **values):
+        assert active is lease and status == "qualified"
+        if transition == "cancel":
+            service.cancel_run(TASK)
+        else:
+            active.finish()
+            successor = service.runs.run_state(TASK).start_task(total=1, task_id=TASK)
+            assert successor is not None
+            successor.update_metadata(status="successor_running")
+            successors.append(successor)
+        return finish(active, status, **values)
+
+    monkeypatch.setattr(service.runs, "finish", finish_after_transition)
+    try:
+        service.execute_run(lease, request_data)
+        run = service.get_run(TASK)
+        if transition == "cancel":
+            assert run["status"] == "cancelled" and not run["running"]
+            assert run["activities"][-1]["kind"] == "finished"
+            assert run["activities"][-1]["text"] == run["error"]
+        else:
+            assert run["status"] == "successor_running" and run["running"]
+            assert not run.get("activities")
+    finally:
+        for successor in successors:
+            successor.cancel()
 
 
 def test_account_failure_never_starts_task(monkeypatch, request_data):
@@ -673,9 +518,11 @@ def test_start_run_freezes_selected_or_default_model(monkeypatch, request_data, 
     )
     lease = SimpleNamespace(update_metadata=lambda **values: saved.update(values))
     monkeypatch.setattr(
-        service, "_state", lambda task_id: SimpleNamespace(task_store=object(), start_task=lambda **kwargs: lease)
+        service.runs,
+        "run_state",
+        lambda task_id: SimpleNamespace(task_store=object(), start_task=lambda **kwargs: lease),
     )
-    monkeypatch.setattr(service, "get_run", lambda task_id, **kwargs: saved)
+    monkeypatch.setattr(service.runs, "get_run", lambda task_id, **kwargs: saved)
     monkeypatch.setattr(service.threading, "Thread", lambda **kwargs: SimpleNamespace(start=lambda: None))
     result = service.start_run({**request_data, "model": selected_model})
     assert result["request"]["model"] == actual_model
@@ -685,7 +532,7 @@ def test_start_run_rejects_unadvertised_model_before_creating_task(monkeypatch, 
     monkeypatch.setattr(
         service, "account_operation", lambda op: {"authenticated": True, "models": [{"id": "gpt-6-luna"}]}
     )
-    monkeypatch.setattr(service, "_state", lambda task_id: pytest.fail("unsupported model created a task"))
+    monkeypatch.setattr(service.runs, "run_state", lambda task_id: pytest.fail("unsupported model created a task"))
     with pytest.raises(service.CodexRequestError, match="不支持所选模型"):
         service.start_run({**request_data, "model": "unknown"})
 
@@ -780,9 +627,9 @@ def test_web_authoring_runner_produces_real_canonical_summary(task, request_data
         )
         (output / "candidate.py").write_text(source, encoding="utf-8", newline="\n")
         (output / "strategy_description.json").write_text(json.dumps(description), encoding="utf-8")
-        monkeypatch.setattr(service, "_paths", lambda task_id: (source_path, output))
+        monkeypatch.setattr(service.runs, "paths", lambda task_id: (source_path, output))
         lease.update_metadata(request=request)
-        service._finish(lease, "qualified", source_hash=description["source"]["sha256"])
+        service.runs.finish(lease, "qualified", source_hash=description["source"]["sha256"])
         if mode != "curve":
             with pytest.raises(service.CodexRequestError, match="目录"):
                 service.install_run(TASK)
@@ -890,70 +737,12 @@ def test_codex_binary_preserves_local_install_and_sdk_default_discovery(monkeypa
 def test_sdk_start_rejects_invalid_binary_before_launching_worker(monkeypatch, tmp_path):
     monkeypatch.setenv("WEB_CODEX_PYTHON", sys.executable)
     monkeypatch.setenv("WEB_CODEX_BIN", str(tmp_path / "missing-codex"))
-    monkeypatch.setattr(sdk_process.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("worker was launched"))
+    monkeypatch.setattr(
+        codex_process_transport.subprocess, "Popen", lambda *args, **kwargs: pytest.fail("worker was launched")
+    )
     bridge = sdk_process.CodexBridge()
     with pytest.raises(RuntimeError, match="WEB_CODEX_BIN"):
         bridge._start()
-
-
-@pytest.mark.parametrize("failure", ["send", "timeout", "identity", "result", "cancel"])
-def test_sdk_transport_closes_process_on_send_or_response_failure(monkeypatch, failure):
-    bridge = sdk_process.CodexBridge.__new__(sdk_process.CodexBridge)
-    bridge.lock = threading.Lock()
-    bridge.responses = queue.Queue()
-    bridge.process = SimpleNamespace(pid=1, poll=lambda: None)
-    closed = []
-    bridge.close = lambda: closed.append(True)
-    monkeypatch.setattr(sdk_process, "uuid4", lambda: SimpleNamespace(hex="request"))
-    import psutil
-
-    monkeypatch.setattr(
-        psutil,
-        "Process",
-        lambda pid: SimpleNamespace(memory_info=lambda: SimpleNamespace(rss=0), children=lambda **kwargs: []),
-    )
-
-    def send(payload):
-        if failure == "send":
-            raise BrokenPipeError("pipe closed")
-
-    def checkpoint():
-        if failure == "cancel":
-            raise service.Cancelled("cancelled")
-
-    bridge._send = send
-    if failure == "identity":
-        bridge.responses.put({"id": "foreign", "ok": True, "result": {}})
-    if failure == "result":
-        bridge.responses.put({"id": "request", "ok": True, "result": []})
-    with pytest.raises((OSError, RuntimeError, TimeoutError)):
-        bridge.call("generate", timeout=0 if failure == "timeout" else 1, checkpoint=checkpoint)
-    assert closed == [True]
-
-
-@pytest.mark.parametrize("response", [b"[]\n", b"not JSON\n", b"1234567890\n"])
-def test_sdk_transport_reports_malformed_and_oversized_responses(monkeypatch, response):
-    from io import BytesIO
-
-    bridge = sdk_process.CodexBridge.__new__(sdk_process.CodexBridge)
-    bridge._closed = False
-    bridge.responses = queue.Queue(maxsize=4)
-    bridge.process = SimpleNamespace(stdout=BytesIO(response))
-    monkeypatch.setattr(sdk_process, "MAX_RESPONSE_BYTES", 10)
-    bridge._read()
-    assert "transport_error" in bridge.responses.get_nowait()
-
-
-def test_worker_memory_monitor_accepts_exit_and_keeps_live_memory_protection(monkeypatch):
-    import psutil
-
-    def vanished(pid):
-        raise psutil.NoSuchProcess(pid)
-
-    monkeypatch.setattr(psutil, "Process", vanished)
-    assert sdk_process.worker_tree_rss(SimpleNamespace(pid=1, poll=lambda: 0)) is None
-    with pytest.raises(RuntimeError, match="memory monitoring"):
-        sdk_process.worker_tree_rss(SimpleNamespace(pid=1, poll=lambda: None))
 
 
 @pytest.mark.parametrize("value,expected", [(None, 512), ("256", 256), ("768", 768)])
@@ -1010,7 +799,7 @@ def test_sdk_transport_dispatches_progress_before_final_result(monkeypatch):
     bridge.close = lambda: pytest.fail("successful stream closed early")
     bridge._send = lambda payload: None
     monkeypatch.setattr(sdk_process, "uuid4", lambda: SimpleNamespace(hex="request"))
-    monkeypatch.setattr(sdk_process, "worker_tree_rss", lambda process: 0)
+    monkeypatch.setattr(codex_process_transport, "worker_tree_rss", lambda process: 0)
     event = {"kind": "summary", "text": "Public update"}
     bridge.responses.put({"id": "request", "event": event})
     bridge.responses.put({"id": "request", "ok": True, "result": {"response": {"source": "code"}}})
