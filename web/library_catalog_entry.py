@@ -37,6 +37,7 @@ def build_library_entry(
     *,
     configuration: StrategyConfigSnapshot | None = None,
     environment: CacheEnvironmentSignature | None = None,
+    cache: library_cache.LibraryCacheContext | None = None,
 ) -> dict[str, Any]:
     """Project one strategy directory into the catalog/detail entry shape."""
     configuration = configuration or _read_strategy_config_snapshot(directory / "config.ini")
@@ -47,16 +48,9 @@ def build_library_entry(
 
     source_path = _resolve_library_strategy_file(directory, module)
     source_snapshot = _local_source_file_name(directory, source_path) if _is_local_strategy_module(module) else None
-    snapshot, generation_diag = library_cache._resolve_library_cache_context(directory.name)
-    raw_cached_meta = (
-        library_cache._read_cached_meta_raw(directory.name, snapshot=snapshot) if snapshot is not None else None
-    )
-    cache_diag = library_cache._diagnose_library_cache(
-        directory.name,
-        snapshot=snapshot,
-        generation_diag=generation_diag,
-        inputs=library_cache.LibraryCacheInputs(configuration.error, raw_cached_meta),
-    )
+    cache = cache or library_cache._resolve_library_cache_context(directory.name)
+    raw_cached_meta = cache.meta
+    cache_diag = library_cache._diagnose_library_cache(directory.name, cache, config_error=configuration.error)
     cached_meta = raw_cached_meta if cache_diag.get("cache_status") in {"valid", "failed"} else None
     # A published generation is the historical result shown by the Web
     # library. Source/config changes do not turn that result into an expired

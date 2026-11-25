@@ -43,6 +43,10 @@ def _build_benchmark_curves(payload: dict[str, Any]) -> dict[str, Any]:
     )
 
 
+def _read_snapshot_net_value(snapshot: WebCacheSnapshot) -> dict[str, Any] | None:
+    return normalize_net_value_payload(_read_snapshot_artifact(snapshot, "net_value.json"))
+
+
 def get_library_net_value(
     name: str, *, snapshot: WebCacheSnapshot | None = None, include_benchmark: bool = True
 ) -> dict[str, Any] | None:
@@ -50,7 +54,7 @@ def get_library_net_value(
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None or not _cache_current_for_config(name, snapshot=snapshot):
         return None
-    payload = normalize_net_value_payload(_read_snapshot_artifact(snapshot, "net_value.json"))
+    payload = _read_snapshot_net_value(snapshot)
     if payload is None:
         return None
     benchmark = _read_snapshot_artifact(snapshot, "benchmark.json")

@@ -109,7 +109,8 @@ python -m web
 
 ## Web 与前端
 
-- [Web 操作与维护](../web/README.md)（`web/README.md`）：策略库与缓存代、基准曲线、生产面板、研究工作区、维护台和交易日自动更新。
+- Web 策略库的详情读代、缓存清理、行情维护和交易日自动更新见 [Web 操作与维护](../web/README.md)。
+- 在线行情的断点与中断恢复见 [Panel 重建与更新](../tools/README.md#panel-重建与更新)。
 - [前端说明](../web/frontend/README.md)与[前端架构](../web/frontend/ARCHITECTURE.md)：页面行为、构建、发布与修改落点。
 - [Web 安全模型](../web/SECURITY.md)与[Web 子系统索引](../web/docs/README.md)。
 - [主线与服务器集成](architecture/SERVER_MAIN_INTEGRATION_2026-11-09.md)：部署模式与服务器能力保留。

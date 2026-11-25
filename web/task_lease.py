@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import logging
 import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -12,6 +13,8 @@ from sqlite3 import Connection
 from typing import Any, Callable, Mapping, Protocol
 
 from web.progress_state import cancel_progress, finish_progress, snapshot_progress
+
+_LOGGER = logging.getLogger(__name__)
 
 
 class TaskOwnershipError(RuntimeError):
@@ -122,7 +125,14 @@ class TaskLease:
                 raise WorkerConnectionLost("worker control connection lost; publication denied")
             result.append(action())
 
-        self.mutate(_publish)
+        try:
+            self.mutate(_publish)
+        except Exception:
+            if not result:
+                raise
+            # This mutation only renews the lease. A SQLite failure after the
+            # external action returned cannot undo its completed publication.
+            _LOGGER.warning("Could not renew task lease after publication for %s", self.task_id, exc_info=True)
         return result[0]
 
     def replace(self, progress: Mapping[str, Any]) -> None:

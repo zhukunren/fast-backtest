@@ -451,30 +451,38 @@ def install_prepared_web_cache(prepared: PreparedWebCacheGeneration) -> WebCache
     return snapshot
 
 
-def resolve_current_web_cache(strategy_dir: Path, *, force_validate: bool = False) -> WebCacheSnapshot:
+def _resolve_current_web_cache_with_pointer(
+    strategy_dir: Path, *, force_validate: bool = False
+) -> tuple[WebCacheSnapshot, dict[str, Any]]:
     strategy_path = Path(strategy_dir)
     cache_key = _strategy_cache_key(strategy_path)
     for _attempt in range(3):
-        identity = _current_pointer_identity(strategy_path)
+        pointer = _read_current_pointer(strategy_path)
+        identity = _pointer_identity(pointer)
         if not force_validate:
             with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
                 cached = _VALIDATED_CURRENT_SNAPSHOTS.get(cache_key)
             if cached is not None and cached.pointer_identity == identity:
-                return cached.snapshot
+                return cached.snapshot, pointer
         try:
             generation = resolve_current_generation(web_cache_output_root(strategy_path))
             snapshot = _validate_snapshot(strategy_path, generation)
-            after = _current_pointer_identity(strategy_path)
+            pointer = _read_current_pointer(strategy_path)
+            after = _pointer_identity(pointer)
         except Exception:
             invalidate_web_cache_snapshot_cache(strategy_path)
             raise
-        if after != identity:
+        if after != identity or snapshot.generation_id != identity[3]:
             invalidate_web_cache_snapshot_cache(strategy_path)
             continue
         with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
             _VALIDATED_CURRENT_SNAPSHOTS[cache_key] = _ValidatedCurrentSnapshot(after, snapshot)
-        return snapshot
+        return snapshot, pointer
     raise ArtifactGenerationError("current generation changed repeatedly during validation")
+
+
+def resolve_current_web_cache(strategy_dir: Path, *, force_validate: bool = False) -> WebCacheSnapshot:
+    return _resolve_current_web_cache_with_pointer(strategy_dir, force_validate=force_validate)[0]
 
 
 def _validate_attempt_pointer(pointer: dict[str, Any]) -> dict[str, Any]:
@@ -487,13 +495,7 @@ def _validate_attempt_pointer(pointer: dict[str, Any]) -> dict[str, Any]:
     return pointer
 
 
-def read_latest_web_cache_attempt_pointer(strategy_dir: Path) -> dict[str, Any] | None:
-    """Read the committed attempt without opening its generation artifacts."""
-    try:
-        current = _read_current_pointer(strategy_dir)
-        _pointer_identity(current)
-    except ArtifactGenerationError:
-        current = {}
+def _read_latest_attempt_for_pointer(strategy_dir: Path, current: Mapping[str, Any]) -> dict[str, Any] | None:
     embedded = current.get("latest_attempt")
     committed = _validate_attempt_pointer(embedded) if isinstance(embedded, dict) else None
     path = web_cache_latest_attempt_pointer_path(strategy_dir)
@@ -505,9 +507,29 @@ def read_latest_web_cache_attempt_pointer(strategy_dir: Path) -> dict[str, Any] 
         if committed is not None:
             return committed
         raise
-    if committed is None or sidecar.get("current_activation_id") == current.get("activation_id"):
+    if not current or (sidecar.get("current_activation_id") or "") == (current.get("activation_id") or ""):
         return sidecar
     return committed
+
+
+def read_latest_web_cache_attempt_pointer(strategy_dir: Path) -> dict[str, Any] | None:
+    """Read the committed attempt without opening its generation artifacts."""
+    try:
+        current = _read_current_pointer(strategy_dir)
+        _pointer_identity(current)
+    except ArtifactGenerationError:
+        current = {}
+    return _read_latest_attempt_for_pointer(strategy_dir, current)
+
+
+def resolve_current_web_cache_with_attempt(strategy_dir: Path) -> tuple[WebCacheSnapshot, dict[str, Any]]:
+    """Read a generation and the attempt belonging to its observed activation."""
+    snapshot, pointer = _resolve_current_web_cache_with_pointer(strategy_dir)
+    try:
+        attempt = _read_latest_attempt_for_pointer(strategy_dir, pointer)
+    except ArtifactGenerationError:
+        attempt = None
+    return snapshot, attempt or {}
 
 
 def resolve_latest_web_cache_attempt(strategy_dir: Path) -> tuple[WebCacheSnapshot, dict[str, Any]] | None:
@@ -568,6 +590,7 @@ __all__ = [
     "list_web_cache_generations",
     "publish_web_cache_generation",
     "resolve_current_web_cache",
+    "resolve_current_web_cache_with_attempt",
     "resolve_latest_web_cache_attempt",
     "resolve_web_cache_generation",
     "web_cache_current_pointer_path",

@@ -25,6 +25,7 @@ if str(ROOT) not in sys.path:
 
 from config import get_config
 from core.exceptions import DataSourceError, DataValidationError
+from core.output_lock import output_run_lock
 from data.tushare_client import create_tushare_client, redact_tushare_error, resolve_required_tushare_token
 from tools._support.panel_build_config import resolve_tushare_timeout
 from tools._support.panel_build_outputs import normalize_panel_frame
@@ -43,7 +44,13 @@ from tools._support.panel_daily_sources import (
     normalize_response,
 )
 from tools._support.panel_name_history import HistoricalNames, normalize_name_history
-from tools._support.panel_online_io import atomic_write_frame, write_daily_sidecars, write_manifest
+from tools._support.panel_online_io import (
+    atomic_write_frame,
+    publish_panel_bundle,
+    recover_panel_publication,
+    write_daily_sidecars,
+    write_manifest,
+)
 from tools._support.panel_online_stream import load_existing_metadata, verify_streamed_panel
 
 
@@ -412,7 +419,12 @@ def _collect(args, cfg, output, *, mode, start, end, repair_fields, request, man
     report_progress(args, "catalog")
     catalog, catalog_status = refresh_security_catalog(fetch, old_basic)
     name_cache = checkpoint.root / "name_history.parquet"
-    with tempfile.TemporaryDirectory(prefix=".panel-update-", dir=output.parent) as temporary, ExitStack() as resources:
+    with (
+        tempfile.TemporaryDirectory(
+            prefix=".panel-update-", dir=output.parent, ignore_cleanup_errors=True
+        ) as temporary,
+        ExitStack() as resources,
+    ):
         candidate = Path(temporary)
         assert candidate.resolve().parent == output.parent.resolve()
         schema = pq.read_schema(output) if mode != "full" else None
@@ -467,11 +479,9 @@ def _collect(args, cfg, output, *, mode, start, end, repair_fields, request, man
             field_sources=FIELD_SOURCES,
             published_output=output,
         )
+        resources.close()
         report_progress(args, "publishing", completed=stats.rows, total=stats.rows, unit="rows")
-        for name in sidecars:
-            os.replace(candidate / f"{name}.csv", output.parent / f"{name}.csv")
-        os.replace(panel, output)
-        os.replace(panel.with_suffix(".manifest.json"), output.with_suffix(".manifest.json"))
+        publish_panel_bundle(candidate, output)
     result = {
         "mode": mode,
         "source_table": "daily",
@@ -484,7 +494,10 @@ def _collect(args, cfg, output, *, mode, start, end, repair_fields, request, man
         "coverage": coverage,
     }
     if args.json_out:
-        write_json(Path(args.json_out), result)
+        try:
+            write_json(Path(args.json_out), result)
+        except OSError as exc:
+            print(f"[PANEL_REPORT_WARN] {exc}", file=sys.stderr, flush=True)
     report_progress(args, "completed", completed=stats.rows, total=stats.rows, unit="rows")
     return result
 
@@ -496,6 +509,14 @@ def update_panel(args, *, cfg=None, request=None):
     output = output.resolve() if output.is_absolute() else (Path(base) / output).resolve()
     if output.suffix.lower() != ".parquet" or (output.parent / "READY.json").is_file():
         raise DataValidationError("--output must be a mutable .parquet file, not a frozen snapshot")
+    if args.dry_run:
+        return _update_panel(args, cfg, output, request)
+    with output_run_lock(output.parent, purpose="panel_online_update"):
+        recover_panel_publication(output.parent)
+        return _update_panel(args, cfg, output, request)
+
+
+def _update_panel(args, cfg, output, request):
     aliases = {
         "enrich-moneyflow": "net_mf_amount",
         "enrich-float-share": "float_share",
@@ -551,7 +572,10 @@ def update_panel(args, *, cfg=None, request=None):
         except OSError as report_error:
             print(f"[PANEL_REPORT_WARN] {report_error}", file=sys.stderr, flush=True)
         raise
-    warnings.finish("completed")
+    try:
+        warnings.finish("completed")
+    except OSError as exc:
+        print(f"[PANEL_REPORT_WARN] {exc}", file=sys.stderr, flush=True)
     return result
 
 

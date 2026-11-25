@@ -1,13 +1,15 @@
 from __future__ import annotations
 
 import json
+import threading
 import weakref
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from backtest.artifacts import ArtifactGenerationError
+from backtest.artifacts import ArtifactGenerationError, generation_pruning
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
 from web import (
     cache_generation,
@@ -213,6 +215,100 @@ def test_web_cache_generation_publishes_verified_current_snapshot(tmp_path: Path
         ("web_cache_meta", "web.strategy_library", 2, True),
         ("web_cache_net_value", "web.strategy_library", 2, False),
     ]
+
+
+@pytest.mark.parametrize("legacy_pointer", [False, True])
+def test_library_detail_reuses_one_generation_and_metadata_during_publication(tmp_path, monkeypatch, legacy_pointer):
+    library_root = tmp_path / "library"
+    strategy_dir = library_root / "demo"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
+    (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
+    monkeypatch.setattr(library_catalog, "LIBRARY_ROOT", library_root)
+    monkeypatch.setattr(library_cache, "LIBRARY_ROOT", library_root)
+
+    def source(run_id, net_value):
+        path = _write_payloads(tmp_path / run_id, net_value=net_value)
+        meta_path = path / "meta.json"
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        meta["result"] = {"cum_return": net_value - 1}
+        meta_path.write_text(json.dumps(meta), encoding="utf-8")
+        return path
+
+    previous = publish_web_cache_generation(strategy_dir, "run-a", source("run-a", 1.1))
+    if legacy_pointer:
+        pointer_path = web_cache_current_pointer_path(strategy_dir)
+        pointer = json.loads(pointer_path.read_text(encoding="utf-8"))
+        pointer.pop("activation_id")
+        pointer.pop("latest_attempt")
+        pointer_path.write_text(json.dumps(pointer), encoding="utf-8")
+    next_source = source("run-b", 1.2)
+    previous_meta = previous.artifact_path("meta.json")
+    meta_reads = 0
+    read_text = Path.read_text
+    read_attempt = cache_generation._read_latest_attempt_for_pointer
+
+    def count_meta_reads(path, *args, **kwargs):
+        nonlocal meta_reads
+        if path == previous_meta:
+            meta_reads += 1
+        return read_text(path, *args, **kwargs)
+
+    def publish_during_attempt_read(directory, pointer):
+        publish_web_cache_generation(strategy_dir, "run-b", next_source)
+        return read_attempt(directory, pointer)
+
+    with monkeypatch.context() as during_request:
+        during_request.setattr(Path, "read_text", count_meta_reads)
+        during_request.setattr(cache_generation, "_read_latest_attempt_for_pointer", publish_during_attempt_read)
+        detail = library_catalog.get_library_detail("demo")
+
+    assert meta_reads == 1
+    assert detail["run_id"] == "run-a"
+    assert detail["cum_return"] == pytest.approx(0.1)
+    assert detail["catalog_entry"]["cache_generation_id"] == "run-a"
+    assert detail["catalog_entry"]["latest_attempt_generation_id"] == ("" if legacy_pointer else "run-a")
+    assert detail["catalog_entry"]["cum_return"] == pytest.approx(0.1)
+    assert library_catalog.get_library_detail("demo")["run_id"] == "run-b"
+
+
+def test_web_cache_prune_serializes_with_activation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    strategy_dir = tmp_path / "strategy"
+    source = _write_payloads(tmp_path / "source")
+    historical = publish_web_cache_generation(strategy_dir, "historical", source)
+    publish_web_cache_generation(strategy_dir, "current", source)
+    deleting = threading.Event()
+    release = threading.Event()
+    attempting_activation = threading.Event()
+    remove = generation_pruning.shutil.rmtree
+
+    def remove_generation(path, *args, **kwargs):
+        if path == historical.generation.generation_dir:
+            deleting.set()
+            assert release.wait(5), "prune was never released"
+        return remove(path, *args, **kwargs)
+
+    def activate():
+        attempting_activation.set()
+        return activate_web_cache_generation(strategy_dir, "historical")
+
+    monkeypatch.setattr(generation_pruning.shutil, "rmtree", remove_generation)
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        pruned = executor.submit(prune_web_cache_generations, strategy_dir, keep_last=0, apply=True)
+        try:
+            assert deleting.wait(5), "prune never reached deletion"
+            activated = executor.submit(activate)
+            assert attempting_activation.wait(5)
+            with pytest.raises(TimeoutError):
+                activated.result(timeout=0.1)
+        finally:
+            release.set()
+        report = pruned.result(timeout=5)
+        with pytest.raises(ArtifactGenerationError):
+            activated.result(timeout=5)
+
+    assert [entry["generation_id"] for entry in report["removed"]] == ["historical"]
+    assert resolve_current_web_cache(strategy_dir, force_validate=True).generation_id == "current"
 
 
 def test_web_cache_generation_rejects_benchmark_with_different_dates(tmp_path: Path) -> None:

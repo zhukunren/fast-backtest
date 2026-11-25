@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import json
+import os
 import threading
 from concurrent.futures import CancelledError
 from dataclasses import replace
@@ -13,6 +14,8 @@ import pandas as pd
 import pytest
 
 from core.exceptions import DataSourceError, DataValidationError
+from data.catalog_paths import validate_sidecar_bundle
+from tools._support import panel_online_io
 from tools._support.panel_daily_checkpoint import QueryCheckpoint
 from tools._support.panel_daily_sink import merge_daily_frames
 from tools._support.panel_daily_sources import ENDPOINTS, fetch_endpoint
@@ -176,6 +179,115 @@ def test_empty_price_or_failure_does_not_replace_active_bundle(tmp_path):
         for path in (tmp_path / ".stock_daily.parquet.daily-staging").glob("*/daily/*.json")
     ]
     assert any(row["request_status"] != "complete" for row in records)
+
+
+@pytest.mark.parametrize("existing", [False, True])
+@pytest.mark.parametrize(
+    "failed_file", ["stock_basic.csv", "trade_calendar.csv", "stock_daily.parquet", "stock_daily.manifest.json"]
+)
+def test_live_bundle_is_restored_if_a_publication_step_fails(tmp_path, monkeypatch, existing, failed_file):
+    output = tmp_path / "stock_daily.parquet"
+    panel_cfg = cfg(tmp_path)
+    panel_cfg.panel.path = str(output)
+    files = [
+        output,
+        output.with_suffix(".manifest.json"),
+        tmp_path / "stock_basic.csv",
+        tmp_path / "trade_calendar.csv",
+    ]
+    if existing:
+        update_panel(args(tmp_path, end="20240102"), cfg=panel_cfg, request=Vendor())
+    before = {path: path.read_bytes() if path.exists() else None for path in files}
+    replace_file = os.replace
+
+    def fail_replace(source, destination, *positional, **keywords):
+        if Path(destination) == tmp_path / failed_file:
+            raise OSError(f"cannot replace {failed_file}")
+        return replace_file(source, destination, *positional, **keywords)
+
+    monkeypatch.setattr(os, "replace", fail_replace)
+    with pytest.raises(OSError, match=f"cannot replace {failed_file}"):
+        update_panel(args(tmp_path), cfg=panel_cfg, request=Vendor())
+
+    assert {path: path.read_bytes() if path.exists() else None for path in files} == before
+    assert not (tmp_path / panel_online_io._PENDING_PUBLICATION).exists()
+    if existing:
+        validate_sidecar_bundle(cfg=panel_cfg)
+
+
+def test_next_update_recovers_an_interrupted_rollback_before_reading_the_previous_bundle(tmp_path, monkeypatch):
+    panel_cfg = cfg(tmp_path)
+    output = tmp_path / "stock_daily.parquet"
+    panel_cfg.panel.path = str(output)
+    manifest = output.with_suffix(".manifest.json")
+    update_panel(args(tmp_path, end="20240102"), cfg=panel_cfg, request=Vendor())
+    before = output.read_bytes()
+    before_manifest = manifest.read_bytes()
+    replace_file = os.replace
+
+    def fail_publication_and_rollback(source, destination, *positional, **keywords):
+        if Path(destination) == manifest:
+            raise OSError("live manifest unavailable")
+        if Path(destination) == output and Path(source).name.startswith("restore-"):
+            raise OSError("old Panel could not be restored yet")
+        return replace_file(source, destination, *positional, **keywords)
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(os, "replace", fail_publication_and_rollback)
+        with pytest.raises(OSError, match="live manifest unavailable") as error:
+            update_panel(args(tmp_path), cfg=panel_cfg, request=Vendor())
+    assert any("old Panel could not be restored yet" in note for note in error.value.__notes__)
+    assert output.read_bytes() != before
+    assert manifest.read_bytes() == before_manifest
+    assert (tmp_path / panel_online_io._PENDING_PUBLICATION).is_dir()
+    vendor = Vendor()
+    seen_restored_panel = []
+
+    def fetch(endpoint, **query):
+        if endpoint == "trade_cal":
+            seen_restored_panel.append(output.read_bytes() == before)
+            validate_sidecar_bundle(cfg=panel_cfg)
+        return vendor(endpoint, **query)
+
+    result = update_panel(args(tmp_path, start="20240103", mode="incremental"), cfg=panel_cfg, request=fetch)
+
+    assert seen_restored_panel and all(seen_restored_panel)
+    assert result["rows"] == 5
+    assert not (tmp_path / panel_online_io._PENDING_PUBLICATION).exists()
+    validate_sidecar_bundle(cfg=panel_cfg)
+
+
+def test_next_update_keeps_a_committed_bundle_when_journal_cleanup_was_interrupted(tmp_path, monkeypatch, caplog):
+    panel_cfg = cfg(tmp_path)
+    output = tmp_path / "stock_daily.parquet"
+    panel_cfg.panel.path = str(output)
+    update_panel(args(tmp_path, end="20240102"), cfg=panel_cfg, request=Vendor())
+
+    def fail_cleanup(_journal):
+        raise OSError("could not retire rollback directory")
+
+    with monkeypatch.context() as pending_cleanup:
+        pending_cleanup.setattr(panel_online_io, "_retire_publication", fail_cleanup)
+        result = update_panel(args(tmp_path), cfg=panel_cfg, request=Vendor())
+
+    assert result["rows"] == 5
+    assert "Could not clean up committed Panel publication" in caplog.text
+    assert (tmp_path / panel_online_io._PENDING_PUBLICATION).is_dir()
+    committed_panel = output.read_bytes()
+    validate_sidecar_bundle(cfg=panel_cfg)
+    vendor = Vendor()
+    seen_committed_panel = []
+
+    def fetch(endpoint, **query):
+        if endpoint == "trade_cal":
+            seen_committed_panel.append(output.read_bytes() == committed_panel)
+        return vendor(endpoint, **query)
+
+    update_panel(args(tmp_path, mode="repair"), cfg=panel_cfg, request=fetch)
+
+    assert seen_committed_panel and all(seen_committed_panel)
+    assert not (tmp_path / panel_online_io._PENDING_PUBLICATION).exists()
+    validate_sidecar_bundle(cfg=panel_cfg)
 
 
 def test_interface_specific_pagination_requires_terminal_page(monkeypatch):

@@ -167,11 +167,11 @@ def get_library_catalog_summary() -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 
-def _definition_detail(directory: Path) -> dict[str, Any] | None:
+def _definition_detail(directory: Path, cache: library_cache.LibraryCacheContext) -> dict[str, Any] | None:
     """Expose a registered strategy's rules without implying a backtest result."""
     if not directory.is_dir() or not (directory / "config.ini").is_file():
         return None
-    entry = _build_library_entry(directory)
+    entry = _build_library_entry(directory, cache=cache)
     for key in (
         "cum_return",
         "ann_return",
@@ -202,16 +202,14 @@ def get_library_detail(name: str) -> dict[str, Any] | None:
     directory = LIBRARY_ROOT / name
     if directory.resolve().parent != LIBRARY_ROOT.resolve():
         return None
-    cfg_path = directory / "config.ini"
-    snapshot = library_cache._resolve_library_cache_snapshot(name)
-    if snapshot is None:
-        return _definition_detail(directory)
-    meta = library_cache._read_cached_meta_raw(name, snapshot=snapshot)
-    if meta is None:
-        return _definition_detail(directory)
-    cached_status = library_cache._cached_status(meta)
+    cache = library_cache._resolve_library_cache_context(name)
+    snapshot, meta = cache.snapshot, cache.meta
+    if snapshot is None or meta is None:
+        return _definition_detail(directory, cache)
+    has_config = (directory / "config.ini").is_file()
+    failed = library_cache._cached_status(meta) in {"failed", "config_failed", "error"}
     detail = dict(meta)
-    if cached_status in {"failed", "config_failed", "error"}:
+    if failed:
         # A failed generation must not expose scalar metrics from an older run.
         for key in (
             "ann_return",
@@ -236,9 +234,9 @@ def get_library_detail(name: str) -> dict[str, Any] | None:
         detail["library_strategy"] = {**cached_library_strategy, "name": name}
     detail["name"] = name
     # Curves own artifact reads; keep the import lazy to avoid an import cycle.
-    from web.library_curves import get_library_net_value
+    from web.library_curves import _read_snapshot_net_value
 
-    curve_metrics = _derive_curve_metrics(get_library_net_value(name, snapshot=snapshot, include_benchmark=False))
+    curve_metrics = _derive_curve_metrics(_read_snapshot_net_value(snapshot)) if has_config and not failed else {}
     if curve_metrics:
         detail.update(curve_metrics)
     if "max_drawdown" in detail:
@@ -251,8 +249,8 @@ def get_library_detail(name: str) -> dict[str, Any] | None:
         if curve_metrics:
             normalized_result.update(curve_metrics)
         detail["result"] = normalized_result
-    if directory.is_dir() and cfg_path.is_file():
-        detail["catalog_entry"] = _build_library_entry(directory)
+    if has_config:
+        detail["catalog_entry"] = _build_library_entry(directory, cache=cache)
     return detail
 
 

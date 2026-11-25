@@ -107,6 +107,55 @@ def test_replaced_batch_worker_cannot_publish_success_or_failure(tmp_path, monke
             lease.cancel()
 
 
+def test_sqlite_lease_renewal_failure_after_activation_keeps_successful_result(tmp_path, monkeypatch, caplog):
+    library_root = tmp_path / "library"
+    strategy_dir = library_root / "demo"
+    strategy_dir.mkdir(parents=True)
+    (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
+    (strategy_dir / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
+    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
+    patch_library(monkeypatch, "get_config", lambda **kwargs: object())
+    patch_library(monkeypatch, "build_library_run_overrides", lambda *args, **kwargs: {})
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    run_result = curve_result(
+        run_id="completed-run",
+        equity_curve=pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02"]), "sum_net_value": [1.1]}),
+    )
+    patch_library(
+        monkeypatch,
+        "execute_web_backtest",
+        lambda **kwargs: SimpleNamespace(
+            status="completed", error=None, meta={"run_id": "completed-run"}, run_result=run_result, outcome=None
+        ),
+    )
+    store = SQLiteTaskStore(tmp_path / "tasks.sqlite3", lease_timeout_sec=30)
+    lease = WebBacktestQueue(store).enqueue(["demo"], WebWorkerSettings(workers=1))
+    lease.stop_heartbeat()
+    write_payload = store._write_payload
+    injected = False
+
+    def fail_renewal_after_publish(connection, row, payload, *, updated_at):
+        nonlocal injected
+        pointer = read_web_cache_pointer_identity(strategy_dir)
+        if not injected and pointer is not None and pointer[3] == "completed-run":
+            injected = True
+            raise sqlite3.OperationalError("cannot renew task lease")
+        return write_payload(connection, row, payload, updated_at=updated_at)
+
+    monkeypatch.setattr(store, "_write_payload", fail_renewal_after_publish)
+    try:
+        with task_lease_scope(lease):
+            result = library._run_single("demo", preflight_window={"start_time": "20240102", "end_time": "20240103"})
+    finally:
+        lease.cancel()
+
+    assert injected
+    assert result["status"] == "completed"
+    assert resolve_current_web_cache(strategy_dir).generation_id == "completed-run"
+    assert list_web_cache_generations(strategy_dir) == ("completed-run",)
+    assert "Could not renew task lease after publication" in caplog.text
+
+
 def test_stale_failure_fallback_keeps_replacement_cache(tmp_path, monkeypatch):
     library_root = tmp_path / "library"
     strategy_dir = library_root / "demo"

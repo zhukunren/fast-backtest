@@ -3,12 +3,16 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
+import shutil
+import tempfile
 import time
 from collections.abc import Iterable, Mapping
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pandas as pd
 
@@ -25,6 +29,120 @@ from data.local_source import _coerce_trade_date_series
 from tools._support.panel_build_outputs import normalize_panel_frame as _normalize_panel_frame
 from tools._support.panel_build_sources import manifest_path as _manifest_path
 from tools._support.panel_build_stats import STOCK_BASIC_FILENAME, TRADE_CALENDAR_FILENAME, VerifyStats
+
+_LOGGER = logging.getLogger(__name__)
+_PENDING_PUBLICATION = ".panel-online-publication"
+_PUBLICATION_RECORD = "publication.json"
+
+
+def _panel_data_paths(output: Path) -> tuple[Path, Path, Path]:
+    return output.parent / STOCK_BASIC_FILENAME, output.parent / TRADE_CALENDAR_FILENAME, output
+
+
+def _file_identity(path: Path) -> list[int] | None:
+    try:
+        stat = path.lstat()
+    except FileNotFoundError:
+        return None
+    return [stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns]
+
+
+def _preserve_file(source: Path, destination: Path) -> None:
+    try:
+        os.link(source, destination, follow_symlinks=False)
+    except OSError:
+        shutil.copy2(source, destination, follow_symlinks=False)
+
+
+def _retire_publication(journal: Path) -> None:
+    # Clear the active journal in one step before deleting its contents.
+    retired = journal.with_name(f"{journal.name}.finished-{uuid4().hex}")
+    journal.rename(retired)
+    shutil.rmtree(retired, ignore_errors=True)
+
+
+def recover_panel_publication(directory: Path) -> None:
+    """Reconcile an interrupted publication under the online updater's directory lock."""
+    journal = directory / _PENDING_PUBLICATION
+    if not journal.exists():
+        return
+    try:
+        record = json.loads((journal / _PUBLICATION_RECORD).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise DataValidationError(f"无法读取行情发布恢复记录: {journal}") from exc
+    if not isinstance(record, dict):
+        raise DataValidationError(f"行情发布恢复记录格式无效: {journal}")
+    filename = record.get("output")
+    if not isinstance(filename, str) or Path(filename).name != filename or Path(filename).suffix.lower() != ".parquet":
+        raise DataValidationError(f"行情发布恢复记录的 Panel 文件名无效: {journal}")
+    output = directory / filename
+    manifest = _manifest_path(output)
+    expected_hash = record.get("manifest_sha256")
+    if not isinstance(expected_hash, str) or len(expected_hash) != 64:
+        raise DataValidationError(f"行情发布恢复记录缺少 manifest 哈希: {journal}")
+    if manifest.is_file() and sha256_file(manifest) == expected_hash:
+        _retire_publication(journal)
+        return
+
+    data_paths = _panel_data_paths(output)
+    previous = record.get("previous_files")
+    if not isinstance(previous, dict) or previous.keys() != {path.name for path in data_paths}:
+        raise DataValidationError(f"行情发布恢复记录缺少旧文件清单: {journal}")
+    for path in data_paths:
+        if previous[path.name] is not None and _file_identity(journal / path.name) is None:
+            raise DataValidationError(f"行情发布备份缺少旧文件: {journal / path.name}")
+    for path in reversed(data_paths):
+        identity = previous[path.name]
+        if _file_identity(path) == identity:
+            continue
+        if identity is None:
+            path.unlink(missing_ok=True)
+            continue
+        restored = journal / f"restore-{path.name}"
+        restored.unlink(missing_ok=True)
+        _preserve_file(journal / path.name, restored)
+        os.replace(restored, path)
+    _retire_publication(journal)
+
+
+def publish_panel_bundle(candidate: Path, output: Path) -> None:
+    """Replace the flat bundle with a rollback record and publish its manifest last."""
+    data_paths = _panel_data_paths(output)
+    manifest = _manifest_path(output)
+    candidate_manifest = candidate / manifest.name
+    journal = output.parent / _PENDING_PUBLICATION
+    with tempfile.TemporaryDirectory(
+        prefix=".panel-online-backup-", dir=output.parent, ignore_cleanup_errors=True
+    ) as backup_dir:
+        backup = Path(backup_dir)
+        previous = {path.name: _file_identity(path) for path in data_paths}
+        for path in data_paths:
+            if previous[path.name] is not None:
+                _preserve_file(path, backup / path.name)
+        (backup / _PUBLICATION_RECORD).write_text(
+            json.dumps(
+                {"output": output.name, "manifest_sha256": sha256_file(candidate_manifest), "previous_files": previous},
+                ensure_ascii=False,
+                sort_keys=True,
+            ),
+            encoding="utf-8",
+        )
+        backup.rename(journal)
+
+    try:
+        for path in data_paths:
+            os.replace(candidate / path.name, path)
+        os.replace(candidate_manifest, manifest)
+    except BaseException as exc:
+        try:
+            recover_panel_publication(output.parent)
+        except (OSError, DataValidationError) as recovery_error:
+            exc.add_note(f"行情发布恢复未完成，保留恢复记录 {journal}: {recovery_error}")
+        raise
+    try:
+        _retire_publication(journal)
+    except OSError:
+        _LOGGER.warning("Could not clean up committed Panel publication %s", journal, exc_info=True)
 
 
 def atomic_write_frame(frame: pd.DataFrame, output: Path, *, dry_run: bool) -> None:
@@ -241,7 +359,9 @@ __all__ = [
     "cleanup_sidecars",
     "load_existing",
     "merge_frames",
+    "publish_panel_bundle",
     "publish_sidecars",
+    "recover_panel_publication",
     "stage_sidecars",
     "write_daily_sidecars",
     "write_manifest",

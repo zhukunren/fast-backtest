@@ -12,42 +12,64 @@ from web.cache_generation import (
     WebCacheSnapshot,
     read_latest_web_cache_attempt_pointer,
     resolve_current_web_cache,
+    resolve_current_web_cache_with_attempt,
     web_cache_current_pointer_path,
 )
 from web.library_cache_identity import _cached_meta_window
 from web.library_metadata import LIBRARY_ROOT, _strategy_config_parse_error
 
 
-def _resolve_library_cache_context(name: str) -> tuple[WebCacheSnapshot | None, dict[str, Any]]:
+@dataclass(frozen=True, slots=True)
+class LibraryCacheContext:
+    snapshot: WebCacheSnapshot | None
+    generation_diag: dict[str, Any]
+    meta: dict[str, Any] | None
+    latest_attempt: dict[str, Any]
+
+
+def _resolve_library_cache_context(name: str) -> LibraryCacheContext:
+    """Read the cache inputs needed for one catalog or detail projection."""
     strategy_dir = LIBRARY_ROOT / name
     try:
-        snapshot = resolve_current_web_cache(strategy_dir)
+        snapshot, latest_attempt = resolve_current_web_cache_with_attempt(strategy_dir)
     except ArtifactGenerationError as exc:
-        return None, {
-            "ok": False,
-            "has_pointer": web_cache_current_pointer_path(strategy_dir).is_file(),
-            "generation_id": "",
-            "cache_dir": "",
-            "artifact_count": 0,
-            "size_bytes": 0,
-            "error": str(exc),
-        }
+        return LibraryCacheContext(
+            snapshot=None,
+            generation_diag={
+                "ok": False,
+                "has_pointer": web_cache_current_pointer_path(strategy_dir).is_file(),
+                "generation_id": "",
+                "cache_dir": "",
+                "artifact_count": 0,
+                "size_bytes": 0,
+                "error": str(exc),
+            },
+            meta=None,
+            latest_attempt=_read_latest_attempt(name),
+        )
     summary = snapshot.manifest.get("summary")
     summary = summary if isinstance(summary, dict) else {}
-    return snapshot, {
-        "ok": True,
-        "has_pointer": True,
-        "generation_id": snapshot.generation_id,
-        "cache_dir": str(snapshot.cache_dir),
-        "artifact_count": int(summary.get("artifact_count") or 0),
-        "size_bytes": int(summary.get("size_bytes") or 0),
-        "error": "",
-    }
+    return LibraryCacheContext(
+        snapshot=snapshot,
+        generation_diag={
+            "ok": True,
+            "has_pointer": True,
+            "generation_id": snapshot.generation_id,
+            "cache_dir": str(snapshot.cache_dir),
+            "artifact_count": int(summary.get("artifact_count") or 0),
+            "size_bytes": int(summary.get("size_bytes") or 0),
+            "error": "",
+        },
+        meta=_read_cached_meta_raw(name, snapshot=snapshot),
+        latest_attempt=latest_attempt,
+    )
 
 
 def _resolve_library_cache_snapshot(name: str) -> WebCacheSnapshot | None:
-    snapshot, _ = _resolve_library_cache_context(name)
-    return snapshot
+    try:
+        return resolve_current_web_cache(LIBRARY_ROOT / name)
+    except ArtifactGenerationError:
+        return None
 
 
 def _read_latest_attempt(name: str) -> dict[str, Any]:
@@ -110,21 +132,12 @@ def _read_cached_meta_raw(name: str, *, snapshot: WebCacheSnapshot | None = None
     return _read_snapshot_artifact(snapshot, "meta.json")
 
 
-@dataclass(frozen=True, slots=True)
-class LibraryCacheInputs:
-    config_error: str
-    meta: dict[str, Any] | None
-
-
 def _diagnose_library_cache(
-    name: str,
-    *,
-    snapshot: WebCacheSnapshot | None,
-    generation_diag: dict[str, Any],
-    inputs: LibraryCacheInputs | None = None,
+    name: str, cache: LibraryCacheContext, *, config_error: str | None = None
 ) -> dict[str, Any]:
     directory = LIBRARY_ROOT / name
     cfg_path = directory / "config.ini"
+    generation_diag = cache.generation_diag
     base: dict[str, Any] = {
         "name": name,
         "cache_status": "missing",
@@ -144,7 +157,7 @@ def _diagnose_library_cache(
         "latest_attempt_error": "",
         "latest_attempt_activated": False,
     }
-    latest = _read_latest_attempt(name)
+    latest = cache.latest_attempt
     if latest:
         base.update(
             {
@@ -172,12 +185,13 @@ def _diagnose_library_cache(
         base.update({"cache_status": "invalid", "cache_reason": "缺少 config.ini"})
         return base
 
-    config_error = inputs.config_error if inputs is not None else _strategy_config_parse_error(cfg_path)
+    if config_error is None:
+        config_error = _strategy_config_parse_error(cfg_path)
     if config_error:
         base.update({"cache_status": "invalid", "cache_reason": f"config.ini 解析失败：{config_error}"})
         return base
 
-    cached_meta = inputs.meta if inputs is not None else _read_cached_meta_raw(name, snapshot=snapshot)
+    cached_meta = cache.meta
     window = _cached_meta_window(cached_meta)
     base["cache_actual_start_time"] = window["start_time"]
     base["cache_actual_end_time"] = window["end_time"]
@@ -206,8 +220,7 @@ def _diagnose_library_cache(
 
 
 def diagnose_library_cache(name: str) -> dict[str, Any]:
-    snapshot, generation_diag = _resolve_library_cache_context(name)
-    return _diagnose_library_cache(name, snapshot=snapshot, generation_diag=generation_diag)
+    return _diagnose_library_cache(name, _resolve_library_cache_context(name))
 
 
 def _cache_current_for_config(name: str, *, snapshot: WebCacheSnapshot | None = None) -> bool:
