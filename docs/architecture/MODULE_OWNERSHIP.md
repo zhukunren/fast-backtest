@@ -11,7 +11,7 @@ Last verified: 2026-11-10
 | --- | --- | --- |
 | A 股日线业务 | `main.py → app.run_application`；`strategy_library/` | 具体策略源码、参数、信号属于各自 owner；通过共享会话运行 |
 | Web 业务 | `python -m web → web.server`；`web/frontend` | 目录、详情、比较、任务、导出、管理 API；消费会话结果、配置和 generation 合同 |
-| Web 策略公式 | `web/strategy_library/*/strategy.py` | 信号策略与动态目标仓位参考各自保留源码、配置与绑定描述；owner 数量和模式分布由 `tools/audit_module_inventory.py` 实时统计 |
+| Web 策略发布 | `strategy_library/published/*/config.ini` | Web 发布名称绑定共享源码、独立运行参数和已校验描述；CLI 策略数量与 Web 发布数量分别统计 |
 | 因子业务 | `tools/codex_factor.py`；`factor_runtime/`、`factor_library/` | 因子公式、标签与评估约束由因子所有；`web/factor_library/` 中的因子源码也归因子业务 |
 | 主体数据 | `data.market_panel`、`data.market_data`；`core.panel_native` | 显式 cfg、PricePanel / PanelView / QuoteStore、键与 OHLCV 合同；供回测和因子使用 |
 | 主体数值 | `core.array_ops` | 稳定分组/偏移、shift、有限样本 rolling、平均并列排名、拓扑排序；策略与因子消费 |

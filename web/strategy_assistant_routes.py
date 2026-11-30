@@ -191,7 +191,9 @@ def create_strategy_assistant_blueprint(root, valid_name) -> Blueprint:
     def directory(name):
         base = root().resolve()
         target = (base / name).resolve()
-        if not valid_name(name) or target.parent != base or not target.is_dir():
+        from core.strategy_catalog import has_publication
+
+        if not valid_name(name) or target != base / name or not has_publication(target):
             raise CodexRequestError("策略不存在", 404)
         return target
 

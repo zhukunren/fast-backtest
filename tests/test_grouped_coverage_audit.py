@@ -347,7 +347,7 @@ def test_coverage_config_omits_only_named_generated_and_web_snapshots() -> None:
     assert "strategy_library/generated/*" in omitted
     assert "web/.claude/*" in omitted
     assert "web/data/*" in omitted
-    assert "web/strategy_library/*" in omitted
+    assert "strategy_library/published/*" not in omitted
     assert not any(pattern.startswith("strategies/") for pattern in omitted)
     assert parser["report"].getboolean("include_namespace_packages") is True
 

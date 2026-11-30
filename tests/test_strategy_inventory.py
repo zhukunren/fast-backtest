@@ -27,13 +27,13 @@ def test_catalog_discovery_handles_empty_add_remove_and_stale_trust(tmp_path: Pa
         json.dumps(
             {
                 "version": 1,
-                "trusted_sources": [{"path": "web/strategy_library/retired/strategy.py", "sha256": "a" * 64}],
+                "trusted_sources": [{"path": "strategy_library/published/retired/strategy.py", "sha256": "a" * 64}],
             }
         ),
         encoding="utf-8",
     )
     assert active_web_strategy_names(tmp_path) == set()
-    directory = tmp_path / "web/strategy_library/new_owner"
+    directory = tmp_path / "strategy_library/published/new_owner"
     directory.mkdir(parents=True)
     declaration = directory / "config.ini"
     declaration.write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")

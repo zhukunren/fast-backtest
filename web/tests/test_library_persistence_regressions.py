@@ -488,17 +488,15 @@ def test_run_single_clips_end_time_before_building_run_overrides(tmp_path, monke
 def test_current_strategies_are_registered_with_owned_source_and_metadata(name: str):
     strategy_dir = library.LIBRARY_ROOT / name
     cfg_path = strategy_dir / "config.ini"
-    source_path = strategy_dir / "strategy.py"
-    assert source_path.is_file(), f"active strategy source missing: {name}"
     parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
     parser.read(cfg_path, encoding="utf-8")
-    assert parser.get("strategy", "module") == "strategy.py"
-    # Detail retains verified source-bound prose; the list intentionally omits it.
+    module = parser.get("strategy", "module")
+    source = library_metadata._resolve_library_strategy_file(strategy_dir, module)
+    assert source is not None and source.is_relative_to(ROOT / "strategy_library"), name
     entry = build_library_entry(strategy_dir)
-    assert entry["module"] == "strategy.py"
-    assert entry["family"] == "library"
-    assert entry["source_file"] == f"web/strategy_library/{name}/strategy.py"
-    assert entry["local_source_file"] == "strategy.py"
+    assert entry["module"] == module
+    assert entry["family"] == library_metadata._family_info(module)[0]
+    assert entry["source_file"] == source.relative_to(ROOT).as_posix()
     assert entry["start_time"] == parser.get("backtest", "start_time").replace("-", "")
     assert entry["end_time"] == parser.get("backtest", "end_time").replace("-", "")
     _assert_llm_description_is_source_bound(strategy_dir, entry)

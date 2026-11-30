@@ -237,34 +237,18 @@
       "owner": "strategy_library owners",
       "consumers": [
         "app",
+        "web/library_runtime.py",
         "tools/codex_strategy.py",
         "tests"
       ],
       "tests": [
         "tests/test_strategy_panel_contract_inventory.py",
         "tests/test_strategy_independence_gate.py",
+        "tests/test_unified_strategy_library.py",
+        "web/tests/test_strategy_library_catalog.py",
         "tests/test_strategy_backtest_smoke_tool.py"
       ],
-      "notes": "Concrete V1 strategy owners; implementation size is governed by strategy contracts and research checks."
-    },
-    {
-      "id": "v1.web_strategy_owners",
-      "paths": [
-        "web/strategy_library/**"
-      ],
-      "status": "core",
-      "owner": "web catalog strategy owners",
-      "consumers": [
-        "web/library_runtime.py",
-        "web/library_metadata.py",
-        "web/server.py"
-      ],
-      "tests": [
-        "tests/test_strategy_panel_contract_inventory.py",
-        "web/tests/test_strategy_library_catalog.py",
-        "web/tests/test_library_runtime_contracts.py"
-      ],
-      "notes": "Directory-owned Web strategy sources and configurations resolved through the Web catalog contract. Owner counts and execution modes are derived from loaded descriptors; no Web strategy imports a root strategy implementation."
+      "notes": "One strategy source library for CLI and Web. Only registered publication profiles in strategy_library/published are visible in the Web catalog."
     },
     {
       "id": "research.eswa",
@@ -378,7 +362,7 @@
       ],
       "exclude_paths": [
         "web/tests/**",
-        "web/strategy_library/**"
+        "strategy_library/published/**"
       ],
       "status": "core",
       "owner": "web backend",

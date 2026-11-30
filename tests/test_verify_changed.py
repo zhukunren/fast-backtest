@@ -24,7 +24,7 @@ pytestmark = pytest.mark.unit
 def test_confirmed_strategy_deletion_uses_catalog_checks_without_a_dead_backtest_target(monkeypatch) -> None:
     from tools import verify_changed
 
-    removed = "web/strategy_library/removed_owner/strategy.py"
+    removed = "strategy_library/published/removed_owner/strategy.py"
     monkeypatch.setattr(verify_changed, "_is_file_or_unreadable", lambda path: False)
     monkeypatch.setattr(verify_changed, "_deleted_strategy_paths", lambda: {removed})
     plan = build_plan([removed])
@@ -233,7 +233,9 @@ def test_public_authoring_implementations_require_authoring_and_performance_vali
     assert plan.requires_full_ci
 
 
-@pytest.mark.parametrize("path", ("strategy_library/generated/example.py", "web/strategy_library/example/strategy.py"))
+@pytest.mark.parametrize(
+    "path", ("strategy_library/generated/example.py", "strategy_library/published/example/strategy.py")
+)
 def test_generated_strategy_iteration_keeps_target_backtest_without_performance_smoke(path: str) -> None:
     plan = build_plan([path])
 
@@ -391,7 +393,7 @@ def test_collection_excludes_known_runtime_artifacts(monkeypatch, tmp_path: Path
             return (
                 "web/.pytest_tmp_tushare_full/fixture/strategy.py",
                 "web/.vite/deps/vue.js",
-                "web/strategy_library/demo/web_cache/cache.py",
+                "strategy_library/published/demo/web_cache/cache.py",
                 "web/library_runtime.py",
             )
         if normalized_args[:2] == ("ls-files", "--others"):
@@ -495,7 +497,7 @@ def test_ruff_only_propagates_batch_failure(monkeypatch) -> None:
     ("relative", "expected_returncode"),
     (
         ("strategy_library/generated/example.py", 0),
-        ("web/strategy_library/example/strategy.py", 0),
+        ("strategy_library/published/example/strategy.py", 0),
         ("core/example.py", 1),
     ),
 )

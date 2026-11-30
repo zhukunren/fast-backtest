@@ -125,7 +125,10 @@ def test_trade_summary_exposes_latest_signals_without_relying_on_preview() -> No
     }
 
 
-def test_trade_and_holdings_summary_have_explicit_routes(monkeypatch) -> None:
+def test_trade_and_holdings_summary_have_explicit_routes(monkeypatch, tmp_path) -> None:
+    (tmp_path / "demo").mkdir()
+    (tmp_path / "demo/config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
+    monkeypatch.setattr(server, "LIBRARY_ROOT", tmp_path)
     full_trades = {"records": [{"id": 1}]}
     summary_trades = {"view": "summary", "summary": {"record_count": 1}}
     full_holdings = {"dates": [], "holdings_by_date": {}, "summary_by_date": {}}

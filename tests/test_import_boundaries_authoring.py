@@ -21,7 +21,6 @@ pytestmark = pytest.mark.integration
 def test_strategy_author_modules_use_only_strategies_api() -> None:
     author_files = [
         *sorted((ROOT / "strategy_library").rglob("*.py"), key=lambda path: str(path).casefold()),
-        *sorted((ROOT / "web" / "strategy_library").rglob("*.py"), key=lambda path: str(path).casefold()),
         ROOT / "strategies" / "templates" / "factor_template.py",
         ROOT / "strategies" / "templates" / "iterative_template.py",
         ROOT / "strategies" / "templates" / "template.py",

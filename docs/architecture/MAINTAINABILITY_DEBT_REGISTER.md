@@ -124,7 +124,7 @@ orchestration/allocation `85.11 / 68.28 / 80.75`，strategies runtime/static
 性能和研究治理门禁。
 
 具体策略实现明确不属于体积债务：`strategy_library/{builtin,custom,generated,validated}/**` 和
-`web/strategy_library/**/strategy.py` 不受行数、圈复杂度、函数/指标复杂度或公共 helper 提取要求
+`strategy_library/published/**/strategy.py` 不受行数、圈复杂度、函数/指标复杂度或公共 helper 提取要求
 限制。`strategies/` 的普通运行框架与 loader、`strategy_library/_timing_helpers.py` 以及未明确列入
 策略生产面的服务/协议测试继续受本棘轮约束；模板、authoring、策略静态检查与 generated validation
 专项测试只豁免 size/complexity。策略源码安全、

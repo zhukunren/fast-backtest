@@ -387,7 +387,7 @@ Web 的主产品面仍是策略库：
 - 详情页展示指标、净值、收益、持仓和成交明细，并提供单策略重跑与导出。
 - 绩效图光标使用完整净值序列计算策略当日涨跌，并按相同日期读取持仓快照；个股浮动盈亏跨槽位合计，比例使用合计成本，不直接平均各槽位比例。缺失快照不以邻日持仓替代，缺失盈亏不补零。
 - `/strategies/compare?names=a,b` 是主前端路由，展示 2-4 个策略的净值、超额、热力图、相关性和核心指标。
-- 读取 `web/strategy_library/<name>/config.ini` 和 `strategy.py`。
+- 从 `strategy_library/published/<name>/config.ini` 解析发布条目和共享源码。
 - 通过主项目 V1 session facade 执行回测。
 - schema-v2 cache 先进入 staging，严格校验 payload、manifest、READY、大小和 SHA-256 后才原子切换 current；reader 不回退到旧平面缓存。
 - 每策略仍先导出本轮 Web run 数据，再保存策略结果 CSV 并发布正式 cache generation；取消或失效租约禁止正式发布。
@@ -457,14 +457,11 @@ Web 策略，每策略退出 worker。超时、清理、有限重试及状态文
 `WEB_ACCESS_TOKEN` 用于普通策略服务，`WEB_ADMIN_TOKEN` 用于后台；前端分别存储，访问令牌不能执行 `/api/admin/*` 管理操作。
 结果页提供回测、日志与运行配置，不再查看或下载策略代码；配置通过受鉴权的 `/api/codex/runs/<task_id>/config` 读取，旧 `/source` 接口已移除。
 
-活动 Web 条目都由各自目录独立拥有 `config.ini` 和 `strategy.py`；包含信号策略与动态目标仓位参考策略，数量由目录发现。
-`strategy.module` 固定为目录内相对路径 `strategy.py`。catalog、源码 hash、策略描述、缓存身份和
-实际执行都解析到该目录文件，不接受 `strategy_library.*` dotted module。`/admin` 安装策略沿用同一
-目录所有权合同，重命名、覆盖或可恢复删除只作用于目标 Web 目录，不修改根策略库。
+Web 条目在 `strategy_library/published/<名称>/config.ini` 绑定共享模块，或绑定管理员上传包内的 Python 文件。编辑共享模块同时影响 CLI 和 Web 的下一次回测。Web 描述、源码哈希和实际执行均以解析出的文件为准。新部署和迁移说明见 [Web 策略目录](../web/README.md#策略目录)。
 
 策略作者的唯一接口合同见 `strategies/templates/CONTRACT.md`，能力与专题由同目录 README 导航。
 `strategy_description.json` 由 LLM 源码审阅流程生成，SDK 面板也随候选返回说明；Web 只读取结构化描述并校验
-目录内源码 SHA-256，不解释或从 AST 推导策略语义。full gate 直接校验 Web 配置、描述与本地
+实际源码 SHA-256，不解释或从 AST 推导策略语义。full gate 直接校验 Web 配置、描述与本地
 source 绑定，不存在快照发布器或 publication manifest。源码发生任何变化时，必须在同一变更中刷新
 对应描述的 `source.sha256`；这只是描述合同更新，不得借机修改策略公式、阈值、排序或交易时点。
 

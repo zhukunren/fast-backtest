@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 import tempfile
 from datetime import datetime
@@ -9,6 +10,7 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from core.strategy_catalog import bind_profile_module, matching_source, resolve_profile_source
 from strategies.installation_validation import StrategyInstallationValidationError, validate_strategy_package
 from web.library_metadata import (
     LIBRARY_ROOT,
@@ -52,7 +54,8 @@ def _checked_strategy_path(name: str) -> Path:
     try:
         base = LIBRARY_ROOT.resolve()
         target = (LIBRARY_ROOT / name).resolve()
-        target.relative_to(base)
+        if target != base / name:
+            raise ValueError("unexpected linked strategy directory")
     except (OSError, RuntimeError, ValueError) as exc:
         raise MaintenanceRequestError("策略目录越界") from exc
     return target
@@ -210,17 +213,19 @@ def _validate_strategy_payload(directory: Path) -> tuple[str, Path, dict[str, An
     return module, source_path, report
 
 
-def _reject_canonical_strategy_mutation(directory: Path) -> None:
-    """Keep repository-owned strategies outside the Web upload owner boundary."""
+def _check_shared_binding(directory: Path) -> None:
+    """Only the publication directory can be renamed or archived here."""
     cfg_path = directory / "config.ini"
     if not cfg_path.is_file():
         return
     cfg = _parse_strategy_config(cfg_path)
     module = str(cfg.get("strategy.module") or "").strip()
-    if module and not _is_local_strategy_module(module):
-        raise MaintenanceRequestError(
-            "根 strategy_library 策略由 canonical 源码管理，维护台只允许操作 Web-only 上传策略", status_code=409
-        )
+    if (
+        module
+        and not _is_local_strategy_module(module)
+        and not resolve_profile_source(directory, module, library=LIBRARY_ROOT.parent)
+    ):
+        raise MaintenanceRequestError("无法确认 canonical 源码归属，请先校正发布配置。", status_code=409)
 
 
 def _file_summary(directory: Path) -> dict[str, int]:
@@ -244,10 +249,22 @@ def _install_materialized_strategy(*, name: str, materialized_dir: Path, overwri
     target = _checked_strategy_path(name)
     if target.exists() and not overwrite:
         raise MaintenanceRequestError("策略已存在，启用覆盖后再上传", status_code=409)
-    if target.exists() and overwrite:
-        _reject_canonical_strategy_mutation(target)
     module, source_path, report = _validate_strategy_payload(materialized_dir)
     source_relative = str(source_path.relative_to(materialized_dir)).replace("\\", "/")
+    existing = _parse_strategy_config(target / "config.ini").get("strategy.module", "") if target.is_dir() else ""
+    if LIBRARY_ROOT.name == "published":
+        shared = _matching_library_module(name, source_path, existing)
+        if shared:
+            module, source_relative = shared
+            config = materialized_dir / "config.ini"
+            config.write_bytes(bind_profile_module(config.read_bytes(), module))
+            manifest = materialized_dir / "strategy_description.json"
+            description = json.loads(manifest.read_bytes())
+            description["source"]["file"] = source_relative
+            manifest.write_text(json.dumps(description, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            source_path.unlink()  # The validated upload is still in its disposable staging directory.
+    elif existing and not _is_local_strategy_module(existing):
+        _check_shared_binding(target)
     archive_id = ""
     archive_path: Path | None = None
     if target.exists():
@@ -287,6 +304,25 @@ def _install_materialized_strategy(*, name: str, materialized_dir: Path, overwri
     }
 
 
+def _matching_library_module(name: str, source: Path, existing: str) -> tuple[str, str] | None:
+    """Bind uploads to existing source without permitting an upload to replace shared code."""
+    library = LIBRARY_ROOT.parent
+    owner = LIBRARY_ROOT / name
+    content = source.read_bytes()
+    if existing and not _is_local_strategy_module(existing):
+        candidate = resolve_profile_source(owner, existing, library=library)
+        if candidate is None or candidate.read_bytes() != content:
+            raise MaintenanceRequestError("更新共享策略请修改统一策略库中的源码", status_code=409)
+        return existing, candidate.relative_to(library.parent).as_posix()
+    try:
+        path = matching_source(library, name, content)
+    except ValueError as exc:
+        raise MaintenanceRequestError(str(exc), status_code=409) from exc
+    if path is None:
+        return None
+    return f"strategy_library.{path.parent.name}.{path.stem}", path.relative_to(library.parent).as_posix()
+
+
 def install_uploaded_strategy(upload: Any, form: Any) -> dict[str, Any]:
     if upload is None or not getattr(upload, "filename", ""):
         raise MaintenanceRequestError("请选择策略文件")
@@ -321,7 +357,7 @@ def rename_strategy(name: str, new_name: Any = None, title: Any = None) -> dict[
     config_path = source / "config.ini"
     if not config_path.is_file():
         raise MaintenanceRequestError("策略缺少 config.ini，无法重命名")
-    _reject_canonical_strategy_mutation(source)
+    _check_shared_binding(source)
     try:
         original_config = config_path.read_text(encoding="utf-8")
     except (OSError, UnicodeError) as exc:
@@ -395,7 +431,7 @@ def delete_strategy(name: str) -> dict[str, Any]:
     target = _checked_strategy_path(strategy_name)
     if not target.is_dir():
         raise MaintenanceRequestError("策略不存在", status_code=404)
-    _reject_canonical_strategy_mutation(target)
+    _check_shared_binding(target)
     archive_id, _ = _archive_strategy(target, reason="delete")
     return {"name": strategy_name, "deleted": True, "recoverable": True, "archive_id": archive_id}
 

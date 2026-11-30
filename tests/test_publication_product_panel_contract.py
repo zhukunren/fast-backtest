@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import configparser
 from pathlib import Path
 
 import numpy as np
@@ -12,7 +11,7 @@ from strategies.spec import get_strategy_spec
 from strategies.strategy_loader import load_strategy_descriptor
 from tests_support.panel_native_fixtures import run_panel_strategy
 from tests_support.panel_native_fixtures import strategy_contract_panel as _panel
-from tests_support.strategy_inventory import active_web_strategy_names
+from tests_support.web_strategy_inventory import discover_web_strategy_cases
 
 ROOT = Path(__file__).resolve().parents[1]
 MIGRATED_PRODUCTS = frozenset(
@@ -27,19 +26,7 @@ PRICE_COLUMNS = ("open", "high", "low", "close", "pre_close", "up_limit", "down_
 
 
 def _canonical_cases() -> tuple[tuple[str, str], ...]:
-    cases: list[tuple[str, str]] = []
-    library_root = ROOT / "web" / "strategy_library"
-    for name in sorted(active_web_strategy_names(ROOT), key=str.casefold):
-        directory = library_root / name
-        parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
-        parser.read(directory / "config.ini", encoding="utf-8")
-        module_name = parser.get("strategy", "module", fallback="").strip()
-        assert module_name == "strategy.py", name
-        source = directory / module_name
-        assert source.is_file(), f"active strategy source missing: {name}"
-        if parser.get("portfolio", "engine", fallback="slot_broker").strip().casefold() != "target_weight":
-            cases.append((name, str(source.resolve())))
-    return tuple(cases)
+    return tuple((case.name, case.module) for case in discover_web_strategy_cases())
 
 
 PRODUCT_CASES = _canonical_cases()

@@ -56,6 +56,7 @@ def publish(root: Path, owner: Path, generation: str, timestamp: str, *, failed:
 def history_client(tmp_path, monkeypatch):
     owner = tmp_path / "library" / "alpha"
     owner.mkdir(parents=True)
+    (owner / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
     publish(tmp_path, owner, "z-old", "2024-01-01T10:00:00")
     publish(tmp_path, owner, "a-new", "2024-02-01T10:00:00")
     publish(tmp_path, owner, "failed-current", "2024-03-01T10:00:00", failed=True)

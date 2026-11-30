@@ -24,7 +24,7 @@ _VALIDATION_MODULE_PREFIXES = (
     "strategy_library.generated.",
     "strategy_library.validated.",
 )
-_COMPILE_MODULE_PREFIXES = _VALIDATION_MODULE_PREFIXES + ("web.strategy_library.",)
+_COMPILE_MODULE_PREFIXES = _VALIDATION_MODULE_PREFIXES + ("strategy_library.published.", "web.strategy_library.")
 _COMMANDS = ("backtest", "validate", "capabilities", "fields", "scaffold", "check", "compile", "contract")
 _COMMAND_HELP = {
     "contract": "Read the shared local/Web authoring contract and actual task inputs.",
@@ -897,20 +897,28 @@ def _scaffold_command(args: list[str]) -> int:
 
 
 def _resolve_repo_source(*, module: str = "", path: str = "") -> Path:
+    from core.strategy_catalog import published_alias, published_source
+
     root = ROOT.resolve()
     module_text = str(module or "").strip()
+    path_text = str(path or "").strip()
     if module_text:
         parts = module_text.split(".")
         if not parts or any(not part.isidentifier() for part in parts):
             raise ValueError(f"invalid Python module path: {module_text}")
         candidate = root.joinpath(*parts).with_suffix(".py")
     else:
-        path_text = str(path or "").strip()
         if not path_text:
             raise ValueError("one of --module or --path is required")
         candidate = Path(path_text)
         if not candidate.is_absolute():
             candidate = root / candidate
+    profile = published_alias(module_text or path_text, root)
+    if profile is not None:
+        source = published_source(profile, library=root / "strategy_library")
+        if source is None:
+            raise ValueError(f"published strategy source does not exist: {profile.name}")
+        candidate = source
     resolved = candidate.resolve()
     try:
         resolved.relative_to(root)

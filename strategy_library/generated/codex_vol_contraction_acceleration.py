@@ -15,6 +15,7 @@ import numpy as np
 import pandas as pd
 
 from strategies.api import (
+    PANEL_SORTED_ATTR,
     BaseStrategy,
     FeatureBatch,
     PanelView,
@@ -124,7 +125,11 @@ STRATEGY_DESCRIPTION = {
 
 
 def _compute_panel_features(frame: pd.DataFrame) -> pd.DataFrame:
-    out = frame.sort_values(["stock_code", "trade_date"], kind="mergesort").copy()
+    out = (
+        frame.copy(deep=False)
+        if frame.attrs.get(PANEL_SORTED_ATTR) is True
+        else frame.sort_values(["stock_code", "trade_date"], kind="mergesort")
+    )
     g = out.groupby("stock_code", sort=False)
 
     for n in (1, 2, 3, 5, 10, 20):
@@ -229,11 +234,15 @@ def _compute_panel_features(frame: pd.DataFrame) -> pd.DataFrame:
     out["historical_gap_win"] = gap_wins / gap_count.replace(0.0, np.nan)
     out["historical_gap_mean"] = gap_returns / gap_count.replace(0.0, np.nan)
 
-    return out.reindex(frame.index)
+    return out if out.index.equals(frame.index) else out.reindex(frame.index)
 
 
 def _compute_panel_signals(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series, pd.DataFrame]:
-    out = frame.sort_values(["stock_code", "trade_date"], kind="mergesort").copy()
+    out = (
+        frame.copy(deep=False)
+        if frame.attrs.get(PANEL_SORTED_ATTR) is True
+        else frame.sort_values(["stock_code", "trade_date"], kind="mergesort")
+    )
 
     # 1. Market breadth filter
     market = (
@@ -382,6 +391,8 @@ def _compute_panel_signals(frame: pd.DataFrame) -> tuple[pd.Series, pd.Series, p
     score = base_score.where(~gap_buy, 100.0 + gap_score)
     out["candidate_priority"] = score.replace([np.inf, -np.inf], np.nan).fillna(-1e9).astype(float)
 
+    if out.index.equals(frame.index):
+        return buy, sell, out
     return buy.reindex(frame.index), sell.reindex(frame.index), out.reindex(frame.index)
 
 

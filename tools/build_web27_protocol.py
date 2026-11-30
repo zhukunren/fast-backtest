@@ -100,7 +100,9 @@ def build_protocol(*, freeze_root: Path, candidate_root: Path, output_dir: Path)
 
     source_manifest, inventory, frozen = _validate_frozen_evidence(freeze_root)
     baseline_root = frozen["baseline_root"]
-    candidate_web_root = candidate_root / "web" / "strategy_library"
+    candidate_web_root = candidate_root / "strategy_library" / "published"
+    if not candidate_web_root.exists() and not (candidate_root / "core/strategy_catalog.py").exists():
+        candidate_web_root = candidate_root / "web/strategy_library"  # Historical checkout.
     if not candidate_web_root.is_dir():
         raise ValueError(f"candidate Web strategy root is missing: {candidate_web_root}")
 

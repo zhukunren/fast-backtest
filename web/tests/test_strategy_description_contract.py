@@ -77,7 +77,7 @@ def test_web_description_readers_have_no_source_semantic_compiler() -> None:
 
 def test_all_checked_in_strategy_descriptions_are_v2_and_source_bound() -> None:
     paths = sorted(
-        (ROOT / "web" / "strategy_library").glob("*/strategy_description.json"),
+        (ROOT / "strategy_library" / "published").glob("*/strategy_description.json"),
         key=lambda path: path.parent.name.casefold(),
     )
     for path in paths:
@@ -97,7 +97,7 @@ def test_all_checked_in_strategy_descriptions_are_v2_and_source_bound() -> None:
 
 def test_checked_in_web_strategies_have_one_source_owner() -> None:
     web_owned: list[str] = []
-    library_root = ROOT / "web" / "strategy_library"
+    library_root = ROOT / "strategy_library" / "published"
     for directory in sorted(library_root.iterdir(), key=lambda path: path.name.casefold()):
         config_path = directory / "config.ini"
         if not directory.is_dir() or not config_path.is_file():
@@ -106,9 +106,12 @@ def test_checked_in_web_strategies_have_one_source_owner() -> None:
         module = config.get("strategy.module", "")
         source = metadata._resolve_library_strategy_file(directory, module)
         assert source is not None, directory
-        assert module == "strategy.py", directory
         web_owned.append(directory.name)
-        assert source == (directory / "strategy.py").resolve()
+        if module.startswith("strategy_library."):
+            assert source == (ROOT / Path(*module.split("."))).with_suffix(".py")
+            assert not (directory / "strategy.py").exists()
+        else:
+            assert source.is_relative_to(directory.resolve())
 
     from tests_support.strategy_inventory import active_web_strategy_names
 
@@ -119,7 +122,7 @@ def test_checked_in_web_strategies_have_one_source_owner() -> None:
 
 def test_checked_in_indicator_descriptions_are_investor_complete() -> None:
     paths = sorted(
-        (ROOT / "web" / "strategy_library").glob("*/strategy_description.json"),
+        (ROOT / "strategy_library" / "published").glob("*/strategy_description.json"),
         key=lambda path: path.parent.name.casefold(),
     )
     for path in paths:
@@ -138,7 +141,7 @@ def test_every_catalog_strategy_has_a_verified_rule_description() -> None:
     strategy_dirs = sorted(
         (
             directory
-            for directory in (ROOT / "web" / "strategy_library").iterdir()
+            for directory in (ROOT / "strategy_library" / "published").iterdir()
             if directory.is_dir() and not directory.name.startswith(("_", ".")) and (directory / "config.ini").is_file()
         ),
         key=lambda path: path.name.casefold(),

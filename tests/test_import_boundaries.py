@@ -280,18 +280,22 @@ def test_active_code_has_no_removed_timing_or_shared_price_apis():
         "strategies.strategy_utils",
     )
     violations: list[str] = []
-    for dirname in ("strategies", "web/strategy_library", "web"):
-        base = ROOT / dirname
-        if not base.is_dir():
-            continue
-        for path in sorted(
-            (p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()
-        ):
-            text = path.read_text(encoding="utf-8")
-            found = [token for token in forbidden_tokens if token in text]
-            if found:
-                violations.append(f"{path.relative_to(ROOT)} -> {found}")
+    from core.strategy_catalog import publication_directories, published_source
 
+    paths = {
+        path
+        for base in (ROOT / "strategies", ROOT / "web")
+        for path in base.rglob("*.py")
+        if not _is_ignored_source_scan_path(path)
+    }
+    paths.update(
+        source for directory in publication_directories() if (source := published_source(directory)) is not None
+    )
+    for path in sorted(paths, key=lambda p: str(p).casefold()):
+        text = path.read_text(encoding="utf-8")
+        found = [token for token in forbidden_tokens if token in text]
+        if found:
+            violations.append(f"{path.relative_to(ROOT)}: {found}")
     assert violations == []
 
 

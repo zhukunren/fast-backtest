@@ -16,11 +16,12 @@ from pathlib import Path
 from typing import Any
 
 _project_root = Path(__file__).resolve().parent.parent
-_web_root = Path(__file__).resolve().parent
 if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
-LIBRARY_ROOT = _web_root / "strategy_library"
+from core.strategy_catalog import PUBLISHED_STRATEGIES
+
+LIBRARY_ROOT = PUBLISHED_STRATEGIES
 _WEB_BACKTEST_START = "20240101"
 _WEB_BACKTEST_END = "20261231"
 _CANONICAL_STRATEGY_MODULE_PREFIX = "strategy_library."

@@ -43,12 +43,10 @@ dist_public/
 web/data/
 web/user_workspaces/
 web/strategy_library/
-!web/strategy_library/
-web/strategy_library/*
-!web/strategy_library/*/
-web/strategy_library/*/**
-!web/strategy_library/*/config.ini
-!web/strategy_library/*/strategy.py
+strategy_library/published/*/**
+!strategy_library/published/*/config.ini
+!strategy_library/published/*/strategy_description.json
+!strategy_library/published/*/strategy.py
 ai/frontend_dist/
 
 # Research 运行产物

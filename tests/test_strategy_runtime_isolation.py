@@ -298,12 +298,11 @@ def test_all_strategy_owners_keep_formulas_inside_their_own_module():
 
     root = Path(__file__).resolve().parents[1]
     violations = []
-    for directory in (root / "strategy_library", root / "web/strategy_library"):
-        for path in sorted(directory.rglob("*.py"), key=lambda p: str(p).casefold()):
-            source = path.read_text(encoding="utf-8")
-            tree = ast.parse(source)
-            if any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
-                violations.extend(
-                    f"{path.relative_to(root)}: {issue}" for issue in find_strategy_dependency_issues(source)
-                )
+    from core.strategy_catalog import library_sources
+
+    for path in library_sources(root / "strategy_library"):
+        source = path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+        if any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
+            violations.extend(f"{path.relative_to(root)}: {issue}" for issue in find_strategy_dependency_issues(source))
     assert violations == []

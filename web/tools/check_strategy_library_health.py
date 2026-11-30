@@ -9,12 +9,11 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
-WEB_ROOT = Path(__file__).resolve().parents[1]
-LIBRARY_ROOT = WEB_ROOT / "strategy_library"
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.strategy_catalog import PUBLISHED_STRATEGIES as LIBRARY_ROOT
 from strategies.installation_validation import strategy_dependency_diagnostics
 from web import library_cache
 from web.library_metadata import (
@@ -44,23 +43,20 @@ def _sync_library_root() -> None:
 def _strategy_dirs() -> list[Path]:
     if not LIBRARY_ROOT.is_dir():
         return []
-    return sorted(
-        [path for path in LIBRARY_ROOT.iterdir() if path.is_dir() and not path.name.startswith(("_", "."))],
-        key=lambda path: path.name.casefold(),
-    )
+    from core.strategy_catalog import publication_directories
+
+    return publication_directories(LIBRARY_ROOT)
 
 
 def _strategy_independence_issues(directory: Path, module: str) -> list[str]:
     source_path = _resolve_library_strategy_file(directory, module)
     if source_path is None or source_path.suffix.casefold() != ".py":
         return []
-    # Auxiliary-file ownership and the Web upload dependency policy apply only
-    # to Web-local packages. Canonical modules are governed by the root
-    # strategy authoring gate and may share private strategy-library kernels.
+    # Only standalone packages have auxiliary files alongside their source.
     try:
         source_path.relative_to(directory.resolve())
     except (OSError, RuntimeError, ValueError):
-        return []
+        issues = []
     else:
         python_files = sorted(path for path in directory.rglob("*.py") if path.is_file())
         issues = [

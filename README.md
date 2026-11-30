@@ -32,6 +32,18 @@ python -m web
 - **批量运行**。`python tools/multi_strategy_backtest.py` 新建批次并打印目录。`--output-dir <批次目录> --resume` 从账本续跑，`--worker-memory-mb` 指定每个常驻 worker 的内存预算，默认 6144 MiB。见[多策略并行](docs/parallelization.md#多策略并行)。
 - **复核结果**。Web 工作台提供净值、持仓、成交、策略对比和任务记录。研究实验的来源与复算步骤见[论文工作线](docs/paper_submission/current_q2/README.md)。
 
+## 统一策略库
+
+CLI 与 Web 共用根目录 `strategy_library/` 中的策略源码。Web 展示范围由 `strategy_library/published/<名称>/config.ini` 决定。例如，Web 条目 `assess_20261123_001` 使用 `strategy_library.generated.distinct100_board_spread`；修改这一个模块即可更新两端。发布配置保留该条目的回测参数，描述文件绑定真实源码的 SHA-256。只有源码、没有发布配置的策略仍可在 CLI 使用。
+
+已有服务器升级时，停止 Web 后迁移本地回测缓存和上传包。命令与目录示例见[策略目录](web/README.md#策略目录)。
+
+本地批跑也可按 Web 名称选择同一份源码。
+
+```powershell
+python tools/multi_strategy_backtest.py --dir strategy_library assess_20261123_001
+```
+
 ## 策略开发工作流
 
 本地主机开发、服务器运行时，可用 `python tools/publish_strategy.py` 一键校验和上传策略包，

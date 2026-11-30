@@ -7,12 +7,11 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
-WEB_ROOT = Path(__file__).resolve().parents[1]
-LIBRARY_ROOT = WEB_ROOT / "strategy_library"
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.strategy_catalog import PUBLISHED_STRATEGIES as LIBRARY_ROOT
 from web import library_cache
 from web.cache_generation import clear_web_cache_generations, web_cache_output_root
 

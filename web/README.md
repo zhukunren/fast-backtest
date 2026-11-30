@@ -349,41 +349,36 @@ definition-only 示例发布，不得解读为绩效结论。canonical `/api/str
 
 ## 策略目录
 
-2026-11-16 对照实验入库的 `ab_old_*_20261116` 与 `ab_current_*_20261116` 为五个独立 owner。
-每个目录的 `provenance.json` 区分原实验达标指标与当前执行参考价口径的复核结果；
-目录内源码与根生成库对应版本在本次同步时一致，后续仍按独立 owner 管理。
-页面绩效来自本次正式 Web 回测 generation，未直接使用历史实验缓存。
+所有策略源码保存在项目根的 `strategy_library/`。每个可见 Web 名称有一份发布配置，引用 CLI 使用的同一个 Python 模块。下面是一个已有条目。
 
 ```text
-web/strategy_library/
-  strategy_name/
+strategy_library/
+  generated/distinct100_board_spread.py
+  published/assess_20261123_001/
     config.ini
-    strategy.py
     strategy_description.json
     web_cache/artifact_generations/v1-schema-v2/
-      current.json
-      .staging/<generation_id>/
-      generations/<generation_id>/
-        manifest.json
-        READY.json
-        cache/
-          meta.json
-          net_value.json
-          benchmark.json
-          market_state.json
-          trades.json
-          daily_holdings.json
-          positions.json
-          position_changes.json
 ```
 
-活动目录独立拥有 `config.ini` 和 `strategy.py`；目录与模式数量由模块清单审计实时计算，`strategy.module = strategy.py`。源码 hash、
-详情描述、缓存身份、健康检查和实际执行都由同一个 resolver 绑定到目录内源码；源码变化后必须同步
-更新 `strategy_description.json.source.sha256`，否则描述验证 fail closed。dotted
-`strategy_library.*` module、目录外路径和路径穿越会被拒绝。后台上传策略沿用同一目录所有权合同，
-覆盖、重命名和可恢复删除不会修改根 `strategy_library/`。
+```ini
+[strategy]
+module = strategy_library.generated.distinct100_board_spread
+```
 
-策略库中的动态目标权重条目各自持有源码与配置，缓存身份绑定该条目的源码、配置和执行约束。
+在 `strategy_library/{builtin,custom,generated,validated}/` 维护公式，在发布目录维护名称、说明和回测参数。说明的 `source.file` 使用仓库相对路径，`source.sha256` 绑定实际源码字节。没有发布配置的策略仅通过 CLI 使用。同名冲突在此次迁移中采用原 Web 版；旧回测 generation 与实验来源保留原样。
+
+管理员上传仍接收自包含 ZIP。若四个源码分组中已有字节相同的模块，上传会直接绑定它；同名不同源码会报告冲突。全新上传的代码和配置一起安装到 `published/<名称>/`，CLI 也可显式选择这个包。重命名或删除共享模块的发布条目只作用于该发布目录；个人策略产物继续遵守原用户权限。Web 进程内执行仍要求部署清单中路径和源码哈希同时匹配。
+
+**已有服务器升级。** Git 更新会安装新的共享源码和发布配置。停止 Web、批量回测与日更进程，在仓库根目录预检旧库中的本地缓存、来源记录和额外安装包，确认后执行迁移，再启动服务。
+
+```powershell
+python -m web.tools.migrate_strategy_library
+python -m web.tools.migrate_strategy_library --apply
+python tools/audit_web_strategy_drift.py --current-catalog
+```
+
+迁移按原名称移动本地文件，发现目的地冲突时在搬运前报出路径。中断后可重跑。自行设置 `WEB_STRATEGY_DEPLOYMENT_MANIFEST` 的部署需把已登记的旧路径映射到发布配置指向的模块，保留原登记的哈希。
+
 策略库回测固定使用 `curve`。策略可在源码中声明实际账户净值和回撤上限，遵循收盘决策、下一官方交易日开盘执行与 T+1。
 详情页的 `daily_holdings.json` 通过 `dynamic_portfolio` 呈现目标、实际仓位、现金、偏离和订单受阻原因，
 `holdings_by_date` 记录实际持仓。严格开盘执行要求 `enable_volume_limit=0`。策略配置与报告字段见

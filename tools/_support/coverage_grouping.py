@@ -34,7 +34,7 @@ REQUIRED_PRODUCT_ROOTS = frozenset(
     }
 )
 REQUIRED_COVERAGE_SOURCES = REQUIRED_PRODUCT_ROOTS
-ALLOWED_EXCLUSION_PATTERNS = frozenset({"strategy_library/generated/**", "web/strategy_library/**", "web/tests/**"})
+ALLOWED_EXCLUSION_PATTERNS = frozenset({"strategy_library/generated/**", "web/tests/**"})
 COVERAGE_FLOOR_RATCHETS: Mapping[str, Mapping[str, float]] = {
     "overall": {"statement": 84.70, "branch": 70.30, "combined": 81.05},
     "config_contracts": {"statement": 84.91, "branch": 72.50, "combined": 81.90},

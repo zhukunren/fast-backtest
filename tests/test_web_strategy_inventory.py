@@ -17,7 +17,7 @@ pytestmark = pytest.mark.unit
 
 
 def _write_owner(root: Path, name: str, *, engine: str = "slot_broker") -> Path:
-    directory = root / "web" / "strategy_library" / name
+    directory = root / "strategy_library" / "published" / name
     directory.mkdir(parents=True)
     (directory / "config.ini").write_text(
         f"[strategy]\nmodule = strategy.py\n[portfolio]\nengine = {engine}\n", encoding="utf-8"
@@ -57,8 +57,8 @@ def test_new_native_owner_is_discovered_without_a_legacy_source(project_root: Pa
     assert {case.name for case in all_cases} == {"legacy_signal", "codex_new_owner"}
     assert ("codex_new_owner" in {case.name for case in signal_cases}) == (engine != "target_weight")
     assert legacy_web_strategy_pairs(project_root) == frozen_pairs
-    assert "web.strategy_library.codex_new_owner.strategy" in all_active_v1_strategy_modules(project_root)
-    assert not (project_root / "strategy_library").exists()
+    assert "strategy_library.published.codex_new_owner.strategy" in all_active_v1_strategy_modules(project_root)
+    assert not (project_root / "web/strategy_library").exists()
 
 
 def test_inventory_discovery_has_stable_owner_order(project_root: Path) -> None:
@@ -72,33 +72,33 @@ def test_inventory_discovery_has_stable_owner_order(project_root: Path) -> None:
 def test_inventory_rejects_missing_or_external_module_instead_of_omitting_owner(
     project_root: Path, module: str
 ) -> None:
-    (project_root / "web" / "strategy_library" / "legacy_signal" / "config.ini").write_text(
+    (project_root / "strategy_library" / "published" / "legacy_signal" / "config.ini").write_text(
         f"[strategy]\nmodule = {module}\n", encoding="utf-8"
     )
 
-    with pytest.raises(ValueError, match="strategy.module must reference the owned strategy.py"):
+    with pytest.raises(ValueError, match="strategy.module must resolve to an owned Python source"):
         discover_web_strategy_cases(project_root)
 
 
 def test_inventory_rejects_missing_source_instead_of_omitting_owner(project_root: Path) -> None:
-    (project_root / "web" / "strategy_library" / "legacy_signal" / "strategy.py").unlink()
+    (project_root / "strategy_library" / "published" / "legacy_signal" / "strategy.py").unlink()
 
-    with pytest.raises(ValueError, match="owned strategy.py is missing"):
+    with pytest.raises(ValueError, match="strategy.module must resolve"):
         discover_web_strategy_cases(project_root)
 
 
 def test_inventory_rejects_symlink_to_another_owner(project_root: Path) -> None:
     other = _write_owner(project_root, "other")
-    source = project_root / "web" / "strategy_library" / "legacy_signal" / "strategy.py"
+    source = project_root / "strategy_library" / "published" / "legacy_signal" / "strategy.py"
     source.unlink()
     source.symlink_to(other / "strategy.py")
 
-    with pytest.raises(ValueError, match="points outside its directory"):
+    with pytest.raises(ValueError, match="strategy.module must resolve"):
         discover_web_strategy_cases(project_root)
 
 
 def test_inventory_rejects_missing_strategy_class_instead_of_omitting_owner(project_root: Path) -> None:
-    (project_root / "web" / "strategy_library" / "legacy_signal" / "strategy.py").write_text(
+    (project_root / "strategy_library" / "published" / "legacy_signal" / "strategy.py").write_text(
         "STRATEGY_META = {}\n", encoding="utf-8"
     )
 
@@ -107,7 +107,7 @@ def test_inventory_rejects_missing_strategy_class_instead_of_omitting_owner(proj
 
 
 def test_inventory_rejects_malformed_config_instead_of_omitting_owner(project_root: Path) -> None:
-    (project_root / "web" / "strategy_library" / "legacy_signal" / "config.ini").write_text(
+    (project_root / "strategy_library" / "published" / "legacy_signal" / "config.ini").write_text(
         "[strategy\nmodule = strategy.py\n", encoding="utf-8"
     )
 
@@ -117,10 +117,12 @@ def test_inventory_rejects_malformed_config_instead_of_omitting_owner(project_ro
 
 def test_inventory_still_requires_every_frozen_owner_after_additions(project_root: Path) -> None:
     _write_owner(project_root, "new_owner")
-    (project_root / "web" / "strategy_library" / "legacy_signal" / "config.ini").unlink()
+    (project_root / "strategy_library" / "published" / "legacy_signal" / "config.ini").unlink()
 
     with pytest.raises(AssertionError, match="historical Web owners missing.*legacy_signal"):
-        assert_web_strategy_inventory(discover_web_strategy_cases(project_root), root=project_root)
+        assert_web_strategy_inventory(
+            discover_web_strategy_cases(project_root), root=project_root, require_frozen_owners=True
+        )
 
 
 def test_inventory_rejects_case_colliding_owner_names(project_root: Path) -> None:
@@ -129,7 +131,7 @@ def test_inventory_rejects_case_colliding_owner_names(project_root: Path) -> Non
     cases = discover_web_strategy_cases(project_root)
     # Exercise the inventory invariant even on filesystems that cannot create
     # two directories whose names differ only by case.
-    alias = replace(cases[0], name="Legacy_Signal", module="web.strategy_library.Legacy_Signal.strategy")
+    alias = replace(cases[0], name="Legacy_Signal", module="strategy_library.published.Legacy_Signal.strategy")
     with pytest.raises(AssertionError, match="duplicate Web strategy owners"):
         assert_web_strategy_inventory((*cases, alias), root=project_root)
 
@@ -147,7 +149,7 @@ def test_inventory_also_discovers_new_generated_strategies(project_root: Path) -
 
     assert all_active_v1_strategy_modules(project_root) == (
         "strategy_library.generated.new_strategy",
-        "web.strategy_library.legacy_signal.strategy",
+        "strategy_library.published.legacy_signal.strategy",
     )
 
 
@@ -158,15 +160,15 @@ def test_web_session_drafts_enter_active_inventory_only_when_installed(project_r
     draft = generated_root / f"web_{session_id}.py"
     draft.write_text("class Strategy:\n    raise RuntimeError('unfinished attempt')\n", encoding="utf-8")
 
-    assert all_active_v1_strategy_modules(project_root) == ("web.strategy_library.legacy_signal.strategy",)
+    assert all_active_v1_strategy_modules(project_root) == ("strategy_library.published.legacy_signal.strategy",)
 
     installed = _write_owner(project_root, f"codex_{session_id}")
     modules = all_active_v1_strategy_modules(project_root)
 
     assert modules == (
-        f"web.strategy_library.codex_{session_id}.strategy",
-        "web.strategy_library.legacy_signal.strategy",
+        f"strategy_library.published.codex_{session_id}.strategy",
+        "strategy_library.published.legacy_signal.strategy",
     )
     (installed / "strategy.py").unlink()
-    with pytest.raises(ValueError, match="owned strategy.py is missing"):
+    with pytest.raises(ValueError, match="strategy.module must resolve"):
         all_active_v1_strategy_modules(project_root)

@@ -64,7 +64,7 @@ python tools/benchmark_parallel.py --strategy-module <策略模块> --threads 1 
 服务器地址可通过 `--server` 或 `BACKTEST_SERVER_URL` 提供；管理令牌从 `WEB_ADMIN_TOKEN` 读取，
 也可用 `--token-env` 指定其他环境变量名。令牌不会进入 ZIP、标准输出或 JSON 报告。
 
-准备一个完整的本地策略目录：
+可直接传入统一库内的发布目录，例如 `--strategy-dir strategy_library/published/assess_20261123_001 --dry-run`。打包器从绑定的模块读取真实源码，在 ZIP 内生成自包含的安装包。也可以使用下列本地目录。
 
 ```text
 my_alpha/

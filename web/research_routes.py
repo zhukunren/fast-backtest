@@ -18,7 +18,9 @@ def create_research_blueprint(root: Callable[[], Path], valid_name: Callable[[ob
     def directory(name: str) -> Path:
         base = root().resolve()
         target = (base / name).resolve()
-        if not valid_name(name) or target.parent != base or not target.is_dir():
+        from core.strategy_catalog import has_publication
+
+        if not valid_name(name) or target != base / name or not has_publication(target):
             raise ValueError("策略不存在")
         return target
 

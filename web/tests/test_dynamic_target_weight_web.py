@@ -25,7 +25,7 @@ from web.tools import check_strategy_library_health as health_tool
 @pytest.fixture
 def dynamic_reference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     root = Path(__file__).resolve().parents[2]
-    directory = tmp_path / "web" / "strategy_library" / "target_weight_fixture"
+    directory = tmp_path / "strategy_library" / "published" / "target_weight_fixture"
     directory.mkdir(parents=True)
     (directory / "strategy.py").write_bytes((root / "strategy_library/builtin/target_weight_smoke.py").read_bytes())
     (directory / "config.ini").write_bytes((root / "tests_support/target_weight_fixture.config.ini").read_bytes())

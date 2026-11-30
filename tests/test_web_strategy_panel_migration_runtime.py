@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 from collections import Counter
 from pathlib import Path
 
@@ -15,29 +14,16 @@ from strategies.api import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
 from tests_support.panel_native_fixtures import run_panel_strategy
 from tests_support.panel_native_fixtures import strategy_contract_panel as _panel_frame
-from tests_support.strategy_inventory import active_web_strategy_names
+from tests_support.web_strategy_inventory import all_active_v1_strategy_modules
 from tools.audit_module_inventory import audit_inventory
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB_STRATEGY_ROOT = ROOT / "web" / "strategy_library"
-STRATEGY_ROOT = ROOT / "strategy_library"
 PRICE_COLUMNS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount")
 
 pytestmark = pytest.mark.integration
 
 
-def _all_active_v1_strategy_modules() -> tuple[str, ...]:
-    modules = {f"web.strategy_library.{name}.strategy" for name in active_web_strategy_names(ROOT)}
-    paths = sorted(STRATEGY_ROOT.rglob("*.py"), key=lambda path: str(path).casefold())
-    for source_path in paths:
-        tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
-        if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
-            continue
-        modules.add(".".join(source_path.relative_to(ROOT).with_suffix("").parts))
-    return tuple(sorted(modules, key=str.casefold))
-
-
-ALL_ACTIVE_V1_STRATEGIES = _all_active_v1_strategy_modules()
+ALL_ACTIVE_V1_STRATEGIES = all_active_v1_strategy_modules(ROOT, include_session_drafts=True)
 
 
 def test_template_shared_executor_node_cache_cold_warm_input_edit_exact() -> None:

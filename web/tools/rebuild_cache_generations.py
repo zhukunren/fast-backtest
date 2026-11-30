@@ -15,11 +15,11 @@ from typing import Any
 import psutil
 
 ROOT = Path(__file__).resolve().parents[2]
-DEFAULT_LIBRARY_ROOT = Path(__file__).resolve().parents[1] / "strategy_library"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
+from core.strategy_catalog import PUBLISHED_STRATEGIES as DEFAULT_LIBRARY_ROOT
 from web import library_cache, library_cache_publication, library_catalog, library_metadata, library_runtime
 from web.cache_management import inspect_current_web_cache
 

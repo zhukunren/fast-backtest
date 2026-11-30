@@ -88,15 +88,14 @@ packages = [
 ]
 
 [tool.setuptools.package-data]
+config = ["strategy-deployment.json"]
+strategy_library = ["published/*/config.ini", "published/*/strategy_description.json", "published/*/strategy.py"]
 web = [
     "templates/*.html",
     "static/*",
     "factor_library/*/config.ini",
     "factor_library/*/factor.py",
     "factor_library/*/factor_description.json",
-    "strategy_library/*/config.ini",
-    "strategy_library/*/strategy.py",
-    "strategy_library/*/strategy_description.json",
 ]
 strategies = [
     "authoring/recipes/*",
@@ -127,7 +126,7 @@ skip-magic-trailing-comma = true
 [tool.ruff.lint]
 extend-select = ["I", "N801", "N802", "N803"]
 # Strategy drafts retain their existing lint exemption; formatting still covers them.
-exclude = ["strategy_library/generated/**", "web/strategy_library/**"]
+exclude = ["strategy_library/generated/**", "strategy_library/published/**"]
 
 [tool.ruff.lint.isort]
 split-on-trailing-comma = false

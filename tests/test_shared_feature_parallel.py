@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import configparser
 import threading
 from concurrent.futures import ThreadPoolExecutor
-from pathlib import Path
 
 import numpy as np
 import pandas as pd
@@ -24,7 +22,7 @@ from strategies.native_feature_runtime import make_native_date_feature_node, mak
 from tests_support.cache_fixtures import make_node_key
 from tests_support.local_data import with_synthetic_previous_close
 from tests_support.panel_native_fixtures import date_statistic_oracle
-from tests_support.strategy_inventory import active_web_strategy_names
+from tests_support.web_strategy_inventory import discover_web_strategy_cases
 from trading.market_rules import infer_execution_limit_pct, limit_price
 
 
@@ -65,14 +63,10 @@ def _frame(stocks=9, dates=150):
 
 
 def _current_signal_modules():
-    root = Path(__file__).resolve().parents[1]
-    modules = ["strategies.templates.native_feature_graph_template"]
-    for name in sorted(active_web_strategy_names(root), key=str.casefold):
-        parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
-        parser.read(root / "web/strategy_library" / name / "config.ini", encoding="utf-8")
-        if parser.get("portfolio", "engine") != "target_weight":
-            modules.append(f"web.strategy_library.{name}.strategy")
-    return tuple(modules)
+    return (
+        "strategies.templates.native_feature_graph_template",
+        *(case.module for case in discover_web_strategy_cases()),
+    )
 
 
 @pytest.mark.parametrize("workers", (2, 4))

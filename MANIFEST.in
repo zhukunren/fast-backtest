@@ -6,11 +6,19 @@ include constraints-ci.txt
 recursive-include app *.py
 recursive-include backtest *.py
 recursive-include config *.py *.ini
+include config/strategy-deployment.json
 recursive-include core *.py
 recursive-include data *.py
 recursive-include runtime_lifecycle *.py
 recursive-include strategies *.py
-recursive-include strategy_library *.py
+include strategy_library/*.py
+include strategy_library/builtin/*.py
+include strategy_library/custom/*.py
+include strategy_library/generated/*.py
+include strategy_library/validated/*.py
+include strategy_library/published/*/strategy.py
+include strategy_library/published/*/config.ini
+include strategy_library/published/*/strategy_description.json
 recursive-include trading *.py
 include web/*.py
 recursive-include web/holdings *.py

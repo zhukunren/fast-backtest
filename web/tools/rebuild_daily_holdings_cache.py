@@ -16,8 +16,6 @@ from typing import Any
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parents[2]
-WEB_ROOT = Path(__file__).resolve().parents[1]
-LIBRARY_ROOT = WEB_ROOT / "strategy_library"
 
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -34,6 +32,7 @@ from backtest.result import (
     VectorizedExecutionArtifacts,
     compute_curve_metrics,
 )
+from core.strategy_catalog import PUBLISHED_STRATEGIES as LIBRARY_ROOT
 from web.cache_generation import publish_web_cache_generation, resolve_current_web_cache
 from web.exporter import build_daily_holdings_payload
 

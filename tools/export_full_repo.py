@@ -117,9 +117,8 @@ WEB_EXCLUDES = (
 )
 
 PUBLIC_WEB_STRATEGY_FILES = {
-    "web/strategy_library/public_offline_smoke/config.ini",
-    "web/strategy_library/public_offline_smoke/strategy.py",
-    "web/strategy_library/public_offline_smoke/strategy_description.json",
+    "strategy_library/published/public_offline_smoke/config.ini",
+    "strategy_library/published/public_offline_smoke/strategy_description.json",
 }
 
 PUBLIC_STRATEGY_FILES = {
@@ -244,8 +243,8 @@ def check_export(target: Path) -> list[str]:
         "web/frontend/package.json",
         "web/frontend/package-lock.json",
         "strategy_library/builtin/offline_smoke.py",
-        "web/strategy_library/public_offline_smoke/config.ini",
-        "web/strategy_library/public_offline_smoke/strategy_description.json",
+        "strategy_library/published/public_offline_smoke/config.ini",
+        "strategy_library/published/public_offline_smoke/strategy_description.json",
         "docs/full/public_release.md",
         "tools/audit_full_public_surface.py",
         "tools/smoke_full_public_repo.py",
@@ -290,7 +289,13 @@ def _include(relative: str) -> bool:
     if normalized.startswith("data/"):
         return normalized.endswith(".py") or normalized.endswith("/README.md")
     if normalized.startswith("config/"):
-        return normalized not in {"config/config.ini", "config/config.local.ini", "config/users.json"}
+        return normalized not in {
+            "config/config.ini",
+            "config/config.local.ini",
+            "config/users.json",
+            "config/web_strategy_drift_baseline.json",
+            "config/web_strategy_drift_dispositions.json",
+        }
     if normalized.startswith("strategy_library/"):
         return normalized in PUBLIC_STRATEGY_FILES
     if normalized.startswith("factor_library/"):
@@ -400,18 +405,24 @@ def _write_public_config(target: Path, failures: list[str]) -> None:
 
 
 def _write_public_web_strategy(target: Path, failures: list[str]) -> None:
-    """Create an independently owned Web copy of the public smoke strategy."""
+    """Publish the builtin smoke source via its config and bound description."""
     source = target / "strategy_library" / "builtin" / "offline_smoke.py"
-    destination = target / "web" / "strategy_library" / "public_offline_smoke"
+    destination = target / "strategy_library/published/public_offline_smoke"
     if not source.is_file():
         failures.append("cannot create Web public strategy without builtin/offline_smoke.py")
         return
+    deployment = target / "config/strategy-deployment.json"
+    if deployment.is_file():
+        manifest = json.loads(deployment.read_bytes())
+        manifest["trusted_sources"] = [
+            entry for entry in manifest["trusted_sources"] if entry["path"] in PUBLIC_STRATEGY_FILES
+        ]
+        deployment.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
     destination.mkdir(parents=True, exist_ok=True)
-    strategy_path = destination / "strategy.py"
-    strategy_path.write_bytes(source.read_bytes())
     (destination / "config.ini").write_text(
         "[strategy]\n"
-        "module = strategy.py\n\n"
+        "module = strategy_library.builtin.offline_smoke\n\n"
+        "[portfolio]\nengine = legacy\n\n"
         "[backtest]\n"
         "start_time = 20240101\n"
         "end_time = 20241231\n"
@@ -424,7 +435,10 @@ def _write_public_web_strategy(target: Path, failures: list[str]) -> None:
     description = {
         "schema_version": 2,
         "authoring": {"method": "llm_source_review", "language": "zh-CN"},
-        "source": {"file": "strategy.py", "sha256": hashlib.sha256(strategy_path.read_bytes()).hexdigest()},
+        "source": {
+            "file": "strategy_library/builtin/offline_smoke.py",
+            "sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
+        },
         "profile": {
             "title": "离线冒烟策略",
             "summary": "用于验证完整 V1 工作区安装、信号、执行和 Web 展示链的确定性合成策略。",

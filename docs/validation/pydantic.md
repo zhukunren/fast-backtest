@@ -894,16 +894,17 @@ Web 索引浏览的详情读取区分回测结果与策略定义。已登记但�
 定义视图不回退读取旧缓存、不触发结果计算，也不改变 generation 的 manifest/READY 校验。
 相应 API、数据空态和按需加载验证由 `web/tests/test_strategy_library_catalog.py` 及前端目录/详情测试覆盖。
 
-Web 策略测试按当前 `web/strategy_library/*/config.ini` 动态发现 owner，不把活动策略数量固定为 27 或 28。
-`tests_support/web_strategy_inventory.py` 要求每个配置绑定自己目录中的 `strategy.py` 和 `Strategy` 类，
-缺源码、无效配置、跨目录引用及重复 owner 均使验证失败，不静默遗漏。历史迁移对照从受审计的
-`config/web_strategy_drift_baseline.json` 读取清单，必须保留全部既有 owner 及原有特征/信号比较；
+Web 策略测试按 `strategy_library/published/*/config.ini` 动态发现发布条目，并读取该配置实际绑定的源码。统一目录审计校验模块存在、描述哈希和重复源码，冻结的旧双库基线留在历史验收流程。
+`tests_support/web_strategy_inventory.py` 要求每个配置解析到统一库中声明 `Strategy` 类的源码。
+缺源码、无效配置、越界路径及重复发布名称均使验证失败。历史迁移对照从受审计的
+`config/web_strategy_drift_baseline.json` 读取冻结清单，仅在历史协议验收时要求完整的冻结名单；
 新增原生策略不要求存在同名旧源码，自动进入 `tests/test_publication_product_panel_contract.py` 的
 无状态、键/行序/OHLCV 和信号合同检查，并纳入作者门禁。全 V1 运行时验证动态覆盖全部已安装 Web
 策略及独立示例策略，既有模式与能力数量作为最低覆盖要求。`strategy_library/generated/web_<32位会话ID>.py`
 是 Web 生产过程的可变草稿，可包含失败轮次，由对应任务的真实回测验证；安装后按独立本地 owner 进入完整回归，
 不以草稿副本的存在或有效性决定已安装版本是否受检。`target_weight` 继续使用专用决策/账本合同。
 `tests/test_web_strategy_inventory.py` 用临时目录验证持续新增、旧 owner 缺失及无效配置不会绕过检查。
+独立性阈值继续使用 0.92。采用原 Web 源码后，`codex_2021_now_intraday_repair_reclaim_3x2` 和 `codex_2021_now_trend_pullback_reentry_3x2` 同组参评时仍会触发 `strategy_cluster_variant`。已有条目的发布与收益记录不会赋予新策略独立性资格。
 
 前端发布以 `dist/.vite/manifest.json` 的原子替换为提交点：类型检查、Vite 构建和完整依赖文件校验
 均在 staging 完成，资源先发布，入口最后切换；失败保留当前版本，旧哈希资源供已打开页面继续使用。

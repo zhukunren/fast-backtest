@@ -68,7 +68,7 @@ INDEPENDENCE_REFERENCE_ROOTS = (
     REPOSITORY_ROOT / "strategy_library" / "builtin",
     REPOSITORY_ROOT / "strategy_library" / "generated",
     REPOSITORY_ROOT / "strategy_library" / "validated",
-    REPOSITORY_ROOT / "web" / "strategy_library",
+    REPOSITORY_ROOT / "strategy_library" / "published",
 )
 
 
@@ -419,16 +419,23 @@ def _repository_independence_references(targets: Iterable[Path]) -> tuple[Path, 
     for root in INDEPENDENCE_REFERENCE_ROOTS:
         if not root.is_dir():
             continue
-        candidates = (
-            root.glob("*/strategy.py") if root == REPOSITORY_ROOT / "web" / "strategy_library" else root.glob("*.py")
-        )
+        if root == REPOSITORY_ROOT / "strategy_library" / "published":
+            from core.strategy_catalog import publication_directories, published_source
+
+            candidates = (
+                source
+                for directory in publication_directories(root)
+                if (source := published_source(directory, library=root.parent)) is not None
+            )
+        else:
+            candidates = root.glob("*.py")
         for path in sorted(candidates, key=lambda item: str(item).casefold()):
             if path.name == "__init__.py" or path.resolve() in target_paths:
                 continue
             if _strategy_identity(path).casefold() in target_names:
                 continue
             references.append(path)
-    return tuple(references)
+    return tuple(sorted(set(references), key=lambda path: str(path).casefold()))
 
 
 def _completed_strategy_reference_issues(

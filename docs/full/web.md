@@ -96,17 +96,7 @@ JSON, count, or exit-status errors. Both scopes are currently at zero after the
 Vite, PostCSS, Vue, and ECharts upgrades. Do not use `npm audit fix --force`;
 dependency updates must preserve the supported Node/Vite/Vitest combination.
 
-The Web app reads strategy entries from `web/strategy_library/<name>/` with:
-
-- `strategy.py`
-- `config.ini`
-
-The checked-in `target_weight_reference` is the one dynamic portfolio example. Its local strategy source is
-independent and the cache identity binds that source with its execution contract. It supports only the constrained
-`target_weight` curve route: after-close decisions, next official-open execution, T+1, and actual ledger
-positions. The holdings detail separates target weights, actual weights, cash, deviations and blocked-order
-reasons; it does not reinterpret targets as holdings. Assess, risk overlays, generic dynamic editing and
-daily-volume participation limits remain unavailable.
+The CLI and Web runtime share the strategy sources under `strategy_library/`. The Web catalog enumerates `strategy_library/published/<name>/config.ini`. A profile selects a library module such as `strategy_library.builtin.offline_smoke` and has a `strategy_description.json` bound to that source's path and SHA-256. A newly uploaded standalone package may reference its local `strategy.py`. Existing URLs and saved results use the publication name. Profiles govern visibility; deployment path and digest govern trusted execution.
 
 Runtime cache, logs, and generated result files are local artifacts. They must
 not be committed.

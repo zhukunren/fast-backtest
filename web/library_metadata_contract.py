@@ -8,6 +8,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from core.strategy_catalog import resolve_profile_source as resolve_library_strategy_file
+
 _STRATEGY_DESCRIPTION_MANIFEST_NAME = "strategy_description.json"
 _STRATEGY_DESCRIPTION_SCHEMA_VERSION = 2
 _CANONICAL_STRATEGY_MODULE_PREFIX = "strategy_library."
@@ -36,32 +38,19 @@ def is_canonical_strategy_module(module: Any) -> bool:
     return text.startswith(_CANONICAL_STRATEGY_MODULE_PREFIX)
 
 
-def resolve_library_strategy_file(directory: Path, module: Any) -> Path | None:
-    """Resolve a local strategy file without allowing directory traversal."""
-    text = str(module or "").strip()
-    if not is_local_strategy_module(text):
-        return None
-    candidate = Path(text)
-    if candidate.is_absolute():
-        return None
-    try:
-        base = directory.resolve()
-        resolved = (directory / candidate).resolve()
-        resolved.relative_to(base)
-    except (OSError, RuntimeError, ValueError):
-        return None
-    return resolved if resolved.is_file() else None
-
-
 def library_strategy_source_issue(directory: Path, module: Any) -> str:
     text = str(module or "").strip()
     if not text:
         return "missing_strategy_module"
-    if not is_local_strategy_module(text):
-        return "external_module_reference"
-    if resolve_library_strategy_file(directory, text) is None:
+    if resolve_library_strategy_file(directory, text) is not None:
+        return ""
+    if is_local_strategy_module(text) or (
+        directory.parent.name == "published"
+        and directory.parent.parent.name == "strategy_library"
+        and any(text.startswith(prefix + ".") for prefix, _, _ in _FAMILY_SPECS)
+    ):
         return "strategy_file_not_found"
-    return ""
+    return "external_module_reference"
 
 
 def local_source_file_name(directory: Path, source_path: Path | None) -> str | None:
@@ -70,6 +59,13 @@ def local_source_file_name(directory: Path, source_path: Path | None) -> str | N
     try:
         return source_path.resolve().relative_to(directory.resolve()).as_posix()
     except (OSError, RuntimeError, ValueError):
+        library = directory.parent.parent
+        if directory.parent.name == "published" and library.name == "strategy_library":
+            try:
+                relative = source_path.resolve().relative_to(library.resolve())
+                return (Path("strategy_library") / relative).as_posix()
+            except (OSError, RuntimeError, ValueError):
+                pass
         try:
             return source_path.resolve().relative_to(_PROJECT_ROOT.resolve()).as_posix()
         except (OSError, RuntimeError, ValueError):

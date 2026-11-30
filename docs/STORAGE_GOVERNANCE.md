@@ -11,7 +11,7 @@
 - `output/logs/`：运维日志保留 30 天；单次回测日志随回测结果保存。
 - `PIN`、`ACTIVE`（以及 `.PIN`、`.ACTIVE`）可放在工具/运行子树内任意层或所属 output 根目录保护内容。
   根链接和持有中的回测锁也会阻止整棵子树删除；子树链接只删除链接本身，始终不跟随到外部。删除前重新检查。
-- `agent_strategy_runs`、`pipeline`、正式 generations、论文证据和 `web/strategy_library` 不参与产物清理。
+- `agent_strategy_runs`、`pipeline`、正式 generations、论文证据和 `strategy_library/published` 不参与产物清理。
 
 先预览，再执行：
 
@@ -166,7 +166,7 @@ Remove-Item .tmp\jshs\mark_to_market_refactor -Recurse -Force
 **路径**:
 - `web/data/` - 用户会话数据、审计证据
 - `web/user_workspaces/` - 用户策略工作区
-- `web/strategy_library/*/` - 生成的策略缓存
+- `strategy_library/published/*/` - 生成的策略缓存
 
 **治理**:
 - `web/data/` 包含管理和审计证据，**不自动清理**

@@ -15,19 +15,23 @@ MANIFEST = ROOT / "config/strategy-deployment.json"
 
 
 def _source_path(module):
+    from core.strategy_catalog import STRATEGY_FAMILIES, published_alias, published_source
+
     value = str(module or "")
     candidate = Path(value)
-    if candidate.suffix == ".py":
+    profile = published_alias(value, ROOT)
+    if profile is not None and (profile / "config.ini").is_file():
+        path = published_source(profile, library=ROOT / "strategy_library")
+        if path is None:
+            raise IsolationExecutionError("strategy_source_not_admitted")
+    elif candidate.suffix == ".py":
         path = candidate if candidate.is_absolute() else ROOT / candidate
     elif re.fullmatch(r"[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)*", value):
         path = (ROOT / Path(*value.split("."))).with_suffix(".py")
     else:
         raise IsolationExecutionError("strategy_source_not_admitted")
     original, resolved = path, path.resolve()
-    allowed = [
-        ROOT / "web/strategy_library",
-        *(ROOT / "strategy_library" / name for name in ("builtin", "custom", "generated", "validated")),
-    ]
+    allowed = [ROOT / "strategy_library/published", *(ROOT / "strategy_library" / name for name in STRATEGY_FAMILIES)]
     if original.is_symlink():
         raise IsolationExecutionError("strategy_source_not_admitted")
     if not any(resolved.is_relative_to(base.resolve()) for base in allowed):

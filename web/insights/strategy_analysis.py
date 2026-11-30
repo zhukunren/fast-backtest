@@ -223,7 +223,7 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
     strategy_windows: dict[str, dict[str, Any]] = {}
     errors: list[dict[str, str]] = []
     for name in normalized:
-        snapshot = _resolve_library_cache_snapshot(name)
+        snapshot = _resolve_library_cache_snapshot(name) if name in catalog_items else None
         if snapshot is None:
             errors.append(
                 {"name": name, "code": "cache_unavailable", "message": "no current cache generation is available"}

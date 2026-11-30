@@ -61,6 +61,10 @@ def import_strategy_module(module_path: str, *, reload_module: bool = False) -> 
 
     path = resolve_strategy_source(module_path, repo_root=Path.cwd())
     if path is None:
+        from core.strategy_catalog import published_alias
+
+        if published_alias(module_path, Path.cwd()) is not None:
+            raise FileNotFoundError(f"发布策略或其绑定的源码不存在: {module_path}")
         return importlib.import_module(module_path)
     resolved = path.resolve()
     if _looks_like_file_path(module_path) and not _is_repo_scoped_strategy_path(resolved, root=Path.cwd().resolve()):

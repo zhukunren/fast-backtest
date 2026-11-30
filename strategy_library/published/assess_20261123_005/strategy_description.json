@@ -1,0 +1,170 @@
+{
+  "schema_version": 2,
+  "authoring": {
+    "method": "llm_source_review",
+    "language": "zh-CN"
+  },
+  "source": {
+    "file": "strategy_library/generated/distinct100_serial.py",
+    "sha256": "d480ad6301663893dea2c7cd115501a4a3db012fea96dce8dff5d5ead28ab02e"
+  },
+  "profile": {
+    "title": "005 · 收益自相关与连跌修复",
+    "summary": "用个股历史一阶收益自相关和市场连续涨跌的持续性识别惯性耗尽与反转，按近期下跌的持续程度或相对强度排序。2021-01-04 至 2026-11-18 的 assess 评估共 802 个信号交易段，胜率 61.47%。",
+    "buy_logic": "用个股历史一阶收益自相关和市场连续涨跌的持续性识别惯性耗尽与反转，按近期下跌的持续程度或相对强度排序。在满足对应分支的市场条件和个股入场条件后，按优先分选股。",
+    "sell_logic": "根据入场分支的个股交易日周期及其设定的收益或形态阈值发出退出信号。",
+    "position_text": "使用 3×3 共九个槽位。收盘后确认信号，买单在下一交易日开盘执行，卖单按盘后固定价格规则处理。组合全空仓后，在下一次买入前将可用现金均分到九个槽位。",
+    "style_label": "市场状态择时"
+  },
+  "runtime": {
+    "portfolio_num_j": 3,
+    "portfolio_num_i": 3,
+    "top_n": 9,
+    "use_index_timing": false,
+    "use_board_timing": false,
+    "require_board_member": false,
+    "risk_control": {
+      "danger_dd": -0.2,
+      "dd_ratios": [
+        1.0,
+        0.8,
+        0.5,
+        0.3
+      ],
+      "enable_dd": false,
+      "enable_nv": false,
+      "lock_dd": -0.3,
+      "nv_clear": 0.5,
+      "nv_danger": 0.8,
+      "nv_ratios": [
+        1.0,
+        0.8,
+        0.5,
+        0.3
+      ],
+      "nv_warn": 0.9,
+      "warn_dd": -0.1
+    }
+  },
+  "buy": [
+    {
+      "all": [
+        "当日市场条件为 m_streakup>0.30。个股须满足 ((r<0) & (ret3< -0.02) & (vol_ratio<1.7)) & ((part_beta<0.94)&(loc>0.51)&(ret5<0.115)&(turn5<0.07))。同时至少有 5 只合格股票，按 (-0.015*part_beta-0.65*ret5+0.55*body-0.7*turn5)+(-ret5-0.25*ret20+0.08*corr1) 计算优先分。"
+      ]
+    },
+    {
+      "all": [
+        "当日市场条件为 ((m_streak)>0.14) & (m_ret5< -0.025)。个股须满足 ((r<0) & (ret3< -0.02) & (vol_ratio<1.7)) & ((part_beta<1.30)&cheap_hedged&(idio_var<0.058)&(vol_ratio<1.5))。同时至少有 5 只合格股票，按 (-1.6*idio5-0.7*ret5-0.5*turn5)+(-ret5-0.25*ret20+0.08*corr1) 计算优先分。"
+      ]
+    },
+    {
+      "all": [
+        "当日市场条件为 ((m_streak)>0.21) & (m_return< -0.015)。个股须满足 ((r<0) & (ret3< -0.02) & (vol_ratio<1.7)) & ((part_beta<1.28)&(resid_recent>0.002)&(r<0.10)&(flow>-0.12))。同时至少有 5 只合格股票，按 (resid_recent+0.12*flow-0.5*ret5-turn5)+(-ret5-0.25*ret20+0.08*corr1) 计算优先分。"
+      ]
+    }
+  ],
+  "sell": [
+    {
+      "any": [
+        "满足任一条件发出卖出信号。距入场信号达到 12 个个股交易日、相对入场后的开盘参考价涨幅达到 7.00%、相对同一参考价跌幅达到 15.00%。"
+      ]
+    },
+    {
+      "any": [
+        "满足任一条件发出卖出信号。距入场信号达到 5 个个股交易日、触发该分支的形态退出条件。"
+      ]
+    },
+    {
+      "any": [
+        "满足任一条件发出卖出信号。距入场信号达到 10 个个股交易日。"
+      ]
+    }
+  ],
+  "ranking": [
+    "分支内按入场优先分从高到低选取候选。"
+  ],
+  "universe": [
+    "创业板 300、301 和科创板 688，排除 ST 与北交所股票。"
+  ],
+  "indicators": [
+    {
+      "name": "分支 1 的市场状态与优先分",
+      "purpose": "核对入场分支的市场条件，并计算个股排序分数。",
+      "formula": [
+        "m_streakup>0.30",
+        "(-0.015*part_beta-0.65*ret5+0.55*body-0.7*turn5)+(-ret5-0.25*ret20+0.08*corr1)"
+      ],
+      "usage": [
+        "市场条件成立且至少有 5 只股票通过资格筛选后，按优先分挑选。"
+      ]
+    },
+    {
+      "name": "分支 2 的市场状态与优先分",
+      "purpose": "核对入场分支的市场条件，并计算个股排序分数。",
+      "formula": [
+        "((m_streak)>0.14) & (m_ret5< -0.025)",
+        "(-1.6*idio5-0.7*ret5-0.5*turn5)+(-ret5-0.25*ret20+0.08*corr1)"
+      ],
+      "usage": [
+        "市场条件成立且至少有 5 只股票通过资格筛选后，按优先分挑选。"
+      ]
+    },
+    {
+      "name": "分支 3 的市场状态与优先分",
+      "purpose": "核对入场分支的市场条件，并计算个股排序分数。",
+      "formula": [
+        "((m_streak)>0.21) & (m_return< -0.015)",
+        "(resid_recent+0.12*flow-0.5*ret5-turn5)+(-ret5-0.25*ret20+0.08*corr1)"
+      ],
+      "usage": [
+        "市场条件成立且至少有 5 只股票通过资格筛选后，按优先分挑选。"
+      ]
+    }
+  ],
+  "investor_explanation": {
+    "buy": {
+      "summary": "用个股历史一阶收益自相关和市场连续涨跌的持续性识别惯性耗尽与反转，按近期下跌的持续程度或相对强度排序。在满足对应分支的市场条件和个股入场条件后，按优先分选股。",
+      "groups": [
+        {
+          "title": "入场规则",
+          "items": [
+            {
+              "title": "分支 1",
+              "description": "当日市场条件为 m_streakup>0.30。个股须满足 ((r<0) & (ret3< -0.02) & (vol_ratio<1.7)) & ((part_beta<0.94)&(loc>0.51)&(ret5<0.115)&(turn5<0.07))。同时至少有 5 只合格股票，按 (-0.015*part_beta-0.65*ret5+0.55*body-0.7*turn5)+(-ret5-0.25*ret20+0.08*corr1) 计算优先分。"
+            },
+            {
+              "title": "分支 2",
+              "description": "当日市场条件为 ((m_streak)>0.14) & (m_ret5< -0.025)。个股须满足 ((r<0) & (ret3< -0.02) & (vol_ratio<1.7)) & ((part_beta<1.30)&cheap_hedged&(idio_var<0.058)&(vol_ratio<1.5))。同时至少有 5 只合格股票，按 (-1.6*idio5-0.7*ret5-0.5*turn5)+(-ret5-0.25*ret20+0.08*corr1) 计算优先分。"
+            },
+            {
+              "title": "分支 3",
+              "description": "当日市场条件为 ((m_streak)>0.21) & (m_return< -0.015)。个股须满足 ((r<0) & (ret3< -0.02) & (vol_ratio<1.7)) & ((part_beta<1.28)&(resid_recent>0.002)&(r<0.10)&(flow>-0.12))。同时至少有 5 只合格股票，按 (resid_recent+0.12*flow-0.5*ret5-turn5)+(-ret5-0.25*ret20+0.08*corr1) 计算优先分。"
+            }
+          ]
+        }
+      ]
+    },
+    "sell": {
+      "summary": "根据入场分支的个股交易日周期及其设定的收益或形态阈值发出退出信号。",
+      "groups": [
+        {
+          "title": "退出规则",
+          "items": [
+            {
+              "title": "分支 1",
+              "description": "满足任一条件发出卖出信号。距入场信号达到 12 个个股交易日、相对入场后的开盘参考价涨幅达到 7.00%、相对同一参考价跌幅达到 15.00%。"
+            },
+            {
+              "title": "分支 2",
+              "description": "满足任一条件发出卖出信号。距入场信号达到 5 个个股交易日、触发该分支的形态退出条件。"
+            },
+            {
+              "title": "分支 3",
+              "description": "满足任一条件发出卖出信号。距入场信号达到 10 个个股交易日。"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

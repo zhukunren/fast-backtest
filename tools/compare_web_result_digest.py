@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core.strategy_catalog import PUBLISHED_STRATEGIES
 from web.cache_generation import resolve_current_web_cache
 
 DIGEST_SCHEMA_VERSION = 2
@@ -245,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     capture_parser = subparsers.add_parser("capture")
-    capture_parser.add_argument("--library-root", type=Path, default=ROOT / "web" / "strategy_library")
+    capture_parser.add_argument("--library-root", type=Path, default=PUBLISHED_STRATEGIES)
     capture_parser.add_argument("--output", type=Path, required=True)
 
     compare_parser = subparsers.add_parser("compare")

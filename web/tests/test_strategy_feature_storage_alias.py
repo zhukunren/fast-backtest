@@ -1,24 +1,11 @@
 from __future__ import annotations
 
-import importlib.util
-from pathlib import Path
-
 import numpy as np
 import pandas as pd
 
 from backtest.panel_native import ColumnStore, PanelView, PricePanel
-
-_STRATEGY_PATH = (
-    Path(__file__).resolve().parents[1]
-    / "strategy_library"
-    / "codex_2021_now_breadth_thrust_leaders_3x2"
-    / "strategy.py"
-)
-_SPEC = importlib.util.spec_from_file_location("web_breadth_thrust_strategy", _STRATEGY_PATH)
-assert _SPEC is not None and _SPEC.loader is not None
-_MODULE = importlib.util.module_from_spec(_SPEC)
-_SPEC.loader.exec_module(_MODULE)
-Strategy = _MODULE.Strategy
+from core.strategy_catalog import PUBLISHED_STRATEGIES, published_source
+from strategies.api import load_strategy_descriptor
 
 
 def _panel() -> pd.DataFrame:
@@ -40,7 +27,9 @@ def _panel() -> pd.DataFrame:
 def test_breadth_thrust_features_register_without_shared_storage() -> None:
     panel = PricePanel.from_frame(_panel())
     store = ColumnStore(panel)
-    batch = Strategy().compute_features(PanelView(panel, store))
+    source = published_source(PUBLISHED_STRATEGIES / "codex_2021_now_breadth_thrust_leaders_3x2")
+    assert source is not None
+    batch = load_strategy_descriptor(str(source)).strategy.compute_features(PanelView(panel, store))
 
     store.register_features(batch)
 

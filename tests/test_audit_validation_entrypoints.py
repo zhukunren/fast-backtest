@@ -28,7 +28,7 @@ pytestmark = pytest.mark.unit
         "strategy_library/custom/nested/large_strategy.py",
         "strategy_library/generated/large_strategy.py",
         "strategy_library/validated/large_strategy.py",
-        "web/strategy_library/published/strategy.py",
+        "strategy_library/published/published_example/strategy.py",
     ],
 )
 def test_strategy_implementations_are_exempt_from_maintainability_gates(path: str) -> None:
@@ -66,7 +66,7 @@ def test_codex_strategy_production_surfaces_are_exempt_from_maintainability_gate
 @pytest.mark.parametrize(
     "path",
     [
-        "web/strategy_library/published/runtime_support.py",
+        "strategy_library/published/published_example/runtime_support.py",
         "core/strategy_library/generated/not_a_strategy.py",
         "tools/generated/strategy.py",
         "strategies/base.py",

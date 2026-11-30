@@ -15,6 +15,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 _PANEL_MODE_RE = re.compile(r"[\"']execution_mode[\"']\s*:\s*[\"']panel[\"']")
 _FOR_STOCK_ID_RE = re.compile(r"\bfor\s+stock_id\b")
 _RETIRED_ACTIVITY_HELPERS = (
@@ -58,29 +60,21 @@ def _configured_strategy_paths(root: Path) -> set[Path]:
 
 
 def _python_files(root: Path, *, include_drafts: bool = False) -> tuple[Path, ...]:
-    candidates: list[Path] = []
+    from core.strategy_catalog import STRATEGY_FAMILIES, publication_directories, published_source
+
     configured = _configured_strategy_paths(root)
-    for base in (root / "strategies" / "templates", root / "strategy_library", root / "web" / "strategy_library"):
-        if not base.is_dir():
-            continue
+    library = root / "strategy_library"
+    candidates = list((root / "strategies/templates").rglob("*.py"))
+    candidates.extend(library.glob("*.py"))
+    for profile in publication_directories(library / "published"):
+        source = published_source(profile, library=library)
+        if source:
+            candidates.append(source)
+    for family in STRATEGY_FAMILIES:
         candidates.extend(
             path
-            for path in base.rglob("*.py")
-            if "/web_cache/" not in f"/{path.relative_to(root).as_posix()}/"
-            and "/logs/" not in f"/{path.relative_to(root).as_posix()}/"
-            and (
-                include_drafts
-                or path.resolve() in configured
-                or (
-                    not path.relative_to(root)
-                    .as_posix()
-                    .startswith(("strategy_library/generated/", "strategy_library/custom/"))
-                    and (
-                        base != root / "web" / "strategy_library"
-                        or (base / path.relative_to(base).parts[0] / "config.ini").is_file()
-                    )
-                )
-            )
+            for path in (library / family).glob("*.py")
+            if include_drafts or family not in {"generated", "custom"} or path.resolve() in configured
         )
     return tuple(sorted(set(candidates), key=lambda path: str(path).casefold()))
 

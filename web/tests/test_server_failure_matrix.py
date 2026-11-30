@@ -92,7 +92,10 @@ def test_library_data_endpoints_reject_invalid_names_and_missing_data(
     assert missing.get_json() == {"error": missing_error}
 
 
-def test_library_report_and_export_content_negotiation(monkeypatch) -> None:
+def test_library_report_and_export_content_negotiation(monkeypatch, tmp_path) -> None:
+    (tmp_path / "demo").mkdir()
+    (tmp_path / "demo/config.ini").write_text("[strategy]\nmodule=strategy.py\n", encoding="utf-8")
+    monkeypatch.setattr(server, "LIBRARY_ROOT", tmp_path)
     monkeypatch.setattr(server, "build_strategy_markdown_report", lambda name: "# Report\n")
     monkeypatch.setattr(server, "build_library_catalog_csv", lambda: "name\ndemo\n")
     monkeypatch.setattr(server, "build_library_export_payload", lambda: {"items": ["demo"]})

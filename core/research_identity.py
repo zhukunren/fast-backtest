@@ -40,6 +40,12 @@ def resolve_strategy_source(module: str, *, repo_root: Path) -> Path | None:
     if not raw:
         return None
     path = Path(raw)
+    if raw.endswith((".strategy", "/strategy.py", "\\strategy.py")):
+        from core.strategy_catalog import published_alias, published_source
+
+        profile = published_alias(raw, repo_root)
+        if profile is not None:
+            return published_source(profile, library=repo_root / "strategy_library")
     if path.suffix.casefold() == ".py" or "/" in raw or "\\" in raw:
         resolved = path if path.is_absolute() else repo_root / path
         resolved = resolved.resolve()

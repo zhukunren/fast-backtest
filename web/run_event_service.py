@@ -20,7 +20,7 @@ def get_run_event_roots() -> list[Path]:
     if raw:
         parts = [part.strip() for part in raw.split(os.pathsep) if part.strip()]
         return [Path(part).expanduser().resolve() for part in parts]
-    return [(_PROJECT_ROOT / "output" / "run_meta").resolve(), (_PROJECT_ROOT / "web" / "strategy_library").resolve()]
+    return [(_PROJECT_ROOT / "output" / "run_meta").resolve(), (_PROJECT_ROOT / "strategy_library/published").resolve()]
 
 
 def _is_safe_run_id(run_id: object) -> bool:

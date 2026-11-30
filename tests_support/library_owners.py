@@ -90,7 +90,10 @@ class _LibraryOwners:
 def patch_library(monkeypatch, name: str, value: Any, *, raising: bool = True) -> None:
     """Record each real owner's original attribute, including absent attributes."""
     if name == "LIBRARY_ROOT":
+        from web import server
+
         for module in (
+            server,
             library_metadata,
             library_cache,
             library_cache_publication,

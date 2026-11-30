@@ -24,9 +24,8 @@ REQUIRED_FILES = (
     "web/frontend/package.json",
     "web/frontend/package-lock.json",
     "strategy_library/builtin/offline_smoke.py",
-    "web/strategy_library/public_offline_smoke/config.ini",
-    "web/strategy_library/public_offline_smoke/strategy.py",
-    "web/strategy_library/public_offline_smoke/strategy_description.json",
+    "strategy_library/published/public_offline_smoke/config.ini",
+    "strategy_library/published/public_offline_smoke/strategy_description.json",
     "docs/full/public_release.md",
     "tools/export_full_repo.py",
     "tools/smoke_full_public_repo.py",
@@ -160,13 +159,18 @@ def _audit_release_manifest(root: Path) -> list[str]:
 def _is_forbidden(relative: str) -> bool:
     if relative == "libreoffice1.cab" or relative == "New-upload-Zenodo.png":
         return True
-    if relative == "config/config.local.ini":
+    if relative in {
+        "config/config.local.ini",
+        "config/web_strategy_drift_baseline.json",
+        "config/web_strategy_drift_dispositions.json",
+    }:
         return True
     if relative.startswith("web/strategy_library/"):
+        return True
+    if relative.startswith("strategy_library/published/"):
         allowed = {
-            "web/strategy_library/public_offline_smoke/config.ini",
-            "web/strategy_library/public_offline_smoke/strategy.py",
-            "web/strategy_library/public_offline_smoke/strategy_description.json",
+            "strategy_library/published/public_offline_smoke/config.ini",
+            "strategy_library/published/public_offline_smoke/strategy_description.json",
         }
         return relative not in allowed
     if relative in {

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import configparser
 from pathlib import Path
 
 import numpy as np
@@ -14,24 +13,14 @@ from strategies.shared_feature_adapter import CompiledPanelHookPlan
 from strategies.spec import get_strategy_spec
 from tests_support.panel_native_fixtures import run_panel_strategy
 from tests_support.panel_native_fixtures import strategy_contract_panel as _panel_frame
-from tests_support.strategy_inventory import active_web_strategy_names
+from tests_support.web_strategy_inventory import discover_web_strategy_cases
 
 ROOT = Path(__file__).resolve().parents[1]
-WEB_STRATEGY_ROOT = ROOT / "web" / "strategy_library"
 pytestmark = pytest.mark.integration
 
 
 def _active_web_panel_modules() -> tuple[str, ...]:
-    modules = []
-    for name in sorted(active_web_strategy_names(ROOT), key=str.casefold):
-        directory = WEB_STRATEGY_ROOT / name
-        parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
-        parser.read(directory / "config.ini", encoding="utf-8")
-        assert parser.get("strategy", "module") == "strategy.py", name
-        assert (directory / "strategy.py").is_file(), f"active strategy source missing: {name}"
-        if parser.get("portfolio", "engine", fallback="slot_broker") != "target_weight":
-            modules.append(f"web.strategy_library.{name}.strategy")
-    return tuple(modules)
+    return tuple(dict.fromkeys(case.module for case in discover_web_strategy_cases()))
 
 
 ACTIVE_WEB_PANEL_STRATEGIES = _active_web_panel_modules()

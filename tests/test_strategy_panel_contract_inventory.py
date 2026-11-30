@@ -7,12 +7,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from core.strategy_catalog import library_sources
 from strategies.api import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
 from tests_support.panel_native_fixtures import run_panel_strategy, strategy_contract_panel
 
 ROOT = Path(__file__).resolve().parents[1]
-STRATEGY_ROOTS = (ROOT / "strategy_library", ROOT / "web" / "strategy_library")
 RETIRED_PANEL_NAMES = frozenset(
     {
         "TemplateRuntime",
@@ -29,14 +29,12 @@ pytestmark = pytest.mark.integration
 
 def _active_strategy_modules() -> tuple[tuple[str, Path], ...]:
     entries: list[tuple[str, Path]] = []
-    for strategy_root in STRATEGY_ROOTS:
-        paths = sorted(strategy_root.rglob("*.py"), key=lambda path: str(path).casefold())
-        for path in paths:
-            tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
-            if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
-                continue
-            module = ".".join(path.relative_to(ROOT).with_suffix("").parts)
-            entries.append((module, path))
+    for path in library_sources(ROOT / "strategy_library"):
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
+            continue
+        module = ".".join(path.relative_to(ROOT).with_suffix("").parts)
+        entries.append((module, path))
     return tuple(sorted(entries, key=lambda item: item[0].casefold()))
 
 

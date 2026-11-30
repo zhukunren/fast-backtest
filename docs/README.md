@@ -94,6 +94,7 @@ python -m web
   提供 native 中性与 native-reference 千组参考 scaffold，作者指南明确原始容量、有效去重容量和目标耗尽的处理。
   native-million 提供百万接线参考；v2 原生库绑定候选、装配和拒绝内容，支持有界编译、内存准入与受检恢复。
 
+- [统一策略库](../web/README.md#策略目录)说明共享源码、Web 发布范围和旧部署的缓存迁移。
 - [策略作者入口](../strategies/templates/README.md)：默认工作流、停止条件与模板选择。
   `contract.task_brief` 提供固定目标、输入覆盖、hooks 和本地命令模板；每轮完整源码快照与运行中源码
   变化的无效语义见[回测反馈](../strategies/templates/reference/feedback.md)。显式参数研究复用既有 Strategy Lab。

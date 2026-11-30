@@ -103,8 +103,7 @@ main.py
   `app/run_protocol_artifacts.py` 直接拥有 artifact manifest、稳定编排入口与写盘/meta mutation 顺序。
 - `config/`：配置 dataclass、INI/env 解析和显式覆盖。
 - `strategies/`：策略运行时契约、模板、loader、元信息校验、静态分析和源码安全库。
-- `strategy_library/`：CLI/研究侧具体策略实现，按 `builtin/generated/custom/validated` 分层；Web
-  catalog 使用各目录独立的 `strategy.py`，不跨所有权边界引用这里的 dotted module。
+- `strategy_library/`：CLI 和 Web 的统一源码库。`published/<名称>/config.ini` 将公开名称绑定到模块，其余后端策略保持原可见范围。
 - `backtest/orchestration/`：`mode_runners.py` 分别拥有 `single/curve/assess/fixed_rebalance` 的模式执行，
   `runner.py` 只保留模式路由、共享 pipeline/engine request、生命周期和稳定 facade；
   `result_projection.py` 负责 execution/artifact/TopN 投影与净值日志，`assessment_projection.py` 负责
@@ -335,7 +334,7 @@ panel 中的单股结果对照独立单股输入；`cross_section` 可以读取�
 `tests/test_web_strategy_panel_migration_runtime.py` 独立扫描可加载策略并与该清单核对。
 信号型 panel 执行完整流水线、输入顺序不变和 prefix causality 验证；`feature_scope=stock`
 另外检查单股特征隔离，动态目标程序使用专用的 close-decision/next-open 账本合同。
-Web 与 `strategy_library/` 的同名实现保持独立所有权；差异的金融含义须由各自验证判断。
+Web 与 CLI 对同一策略解析到唯一源码；本次合并对同名冲突采用原 Web 版。
 
 列所有权固定为三段：`feature_scope=stock` 的 `compute_features` 只生成股票内派生列，
 `feature_scope=cross_section` 可以生成完整 panel 横截面状态；声明式市场源和框架根据
@@ -711,14 +710,7 @@ Codex 正式回测与实验通过 `web/codex_worker_process.py` 启动同一种 
 `health.py` 负责源码与缓存健康状态。四个模块由 `server.py`、任务 owner 和报表入口按职责直接
 调用；生产包不存在聚合 `web.library` facade，也不通过 compatibility re-export 暴露第二套实现。
 
-全部 28 个 Web catalog 目录都在 `config.ini` 中声明目录内 `strategy.py`。共享 resolver 将 catalog、
-详情描述、缓存 hash、健康检查和执行统一绑定到该目录源码，并拒绝 `strategy_library.*` dotted module、
-路径穿越或目录外文件。checked-in 条目与 admin uploads 使用同一 Web 侧所有权合同；维护台的覆盖、
-重命名和可恢复删除只修改目标目录。仓库不需要 publication manifest 或同步工具。
-
-27 个 Web 信号策略的配置都固定为 `panel.source=parquet`，不存在产品级信号路径开关；动态目标仓位参考策略
-也是目录内独立源码，缓存 identity 只绑定本地源码、配置和动态执行约束。全部活动
-Web 策略均提供当前 panel feature/signal hooks 或动态目标 provider；V1 session owner 解析目录内 source 后直接
+Web catalog、详情、缓存身份、健康检查和执行均使用发布配置声明的源码。仓库策略引用统一库模块，上传包可声明包内相对路径。发布和部署执行信任是两个不同的决定。运行时按条目的配置和源码
 进入对应的统一执行路径。活动 Web 产品源码不定义或调用 `_add_features()`、
 `_add_market_source_features()`，不暴露逐股批量信号函数，也没有信号阶段特征回退。2026-08-07 使用
 本地 Parquet 的有效窗口 `2026-01-01..2026-07-22` 经真实
@@ -776,7 +768,7 @@ run metadata、compiled plan、research audit、robustness 和 artifact manifest
 `scope=session_complete`。协议失败时 session fail closed，旧 current 不变。完成后仍会追加的
 `run_log`/`run_events` 是 `external_append_only`，不进入 immutable generation。
 
-Web strategy cache 已在每个 `web/strategy_library/<name>/web_cache/` 下切换到同一
+Web strategy cache 已在每个 `strategy_library/published/<name>/web_cache/` 下切换到同一
 `v1-schema-v2` generation 协议。成功、无信号和失败结果都原子发布；reader 固定一次逻辑读取的
 generation，只读取 manifest 登记文件并拒绝旧平面 cache fallback。当前产品运行的 `failed` 或
 `config_failed` generation 会替换 current 指针并遮蔽同配置旧成功 cache，catalog/curve 不再把旧成功
@@ -857,7 +849,7 @@ python tools/full_quality_gate.py --profile ci --gate-set required --include-web
 标签日历与信号阶段保持独立。`backtest.risk_execution` 和 `backtest.costs.fill_totals` 供组合与
 slot 风险账本共同使用，各账本继续维护自己的估值与仓位约束。
 
-Web 公式由各 `web/strategy_library/*/strategy.py` 独立拥有，无生产消费者的旧共享迁移层已删除。
+Web 公式与 CLI 共用 `strategy_library/`，公开目录只枚举带发布配置的条目。
 Web 详情通过实际页面组件挂载，
 已移除无消费者的旧策略卡片及三个仅转发 props 的页面层；CSS 只移除确定被覆盖的声明。
 

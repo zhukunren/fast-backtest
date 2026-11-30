@@ -53,13 +53,12 @@ def write_json(path: Path, payload: Any) -> None:
 
 
 def strategy_dates(day: str) -> dict[str, dict[str, str]]:
+    from core.strategy_catalog import publication_directories
     from web.cache_generation import resolve_current_web_cache, web_cache_current_pointer_path
     from web.library_metadata import _WEB_BACKTEST_START, LIBRARY_ROOT, _parse_strategy_config
 
     result = {}
-    for directory in sorted(LIBRARY_ROOT.iterdir(), key=lambda item: item.name.casefold()):
-        if directory.name.startswith((".", "_")) or not (directory / "config.ini").is_file():
-            continue
+    for directory in publication_directories(LIBRARY_ROOT):
         cfg = _parse_strategy_config(directory / "config.ini")
         start = cfg.get("backtest.start_time") or _WEB_BACKTEST_START
         snapshot = resolve_current_web_cache(directory) if web_cache_current_pointer_path(directory).is_file() else None
@@ -80,15 +79,19 @@ def _market_date() -> str:
 
 
 def strategy_versions(names: list[str]) -> dict[str, str]:
+    from core.strategy_catalog import published_source
     from web.library_metadata import LIBRARY_ROOT
 
     versions = {}
     for name in names:
         digest = hashlib.sha256()
-        for filename in ("config.ini", "strategy.py"):
-            path = LIBRARY_ROOT / name / filename
+        directory = LIBRARY_ROOT / name
+        for filename, path in (
+            ("config.ini", directory / "config.ini"),
+            ("strategy.py", published_source(directory, library=LIBRARY_ROOT.parent)),
+        ):
             digest.update(filename.encode())
-            digest.update(path.read_bytes() if path.is_file() else b"missing")
+            digest.update(path.read_bytes() if path is not None and path.is_file() else b"missing")
         versions[name] = digest.hexdigest()
     return versions
 

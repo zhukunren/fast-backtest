@@ -48,7 +48,7 @@ def test_strategy_library_health_does_not_flag_window_mismatch_as_invalid(tmp_pa
 
 
 def test_all_web_strategy_entries_reference_owned_local_modules():
-    library_root = ROOT / "web" / "strategy_library"
+    library_root = ROOT / "strategy_library" / "published"
     strategy_dirs = sorted(
         (
             directory
@@ -63,9 +63,9 @@ def test_all_web_strategy_entries_reference_owned_local_modules():
         config = metadata._parse_strategy_config(strategy_dir / "config.ini")
         module = config.get("strategy.module", "")
         source = metadata._resolve_library_strategy_file(strategy_dir, module)
-        assert module == "strategy.py", strategy_dir.name
+        assert module.startswith("strategy_library.") or module == "strategy.py", strategy_dir.name
         assert source is not None, strategy_dir.name
-        assert source.resolve() == (strategy_dir / "strategy.py").resolve(), strategy_dir.name
+        assert source.resolve().is_relative_to(ROOT / "strategy_library"), strategy_dir.name
         assert source.is_file(), strategy_dir.name
 
 
@@ -138,7 +138,7 @@ def test_catalog_and_health_survive_malformed_config(tmp_path, monkeypatch):
 
 def test_library_strategy_export_health_and_report_api(tmp_path, monkeypatch):
     project_root = tmp_path / "project"
-    library_root = project_root / "web" / "strategy_library"
+    library_root = project_root / "strategy_library" / "published"
     strategy_dir = library_root / "demo_strategy"
     cache_dir = strategy_dir / "cache"
     cache_dir.mkdir(parents=True, exist_ok=True)

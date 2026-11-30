@@ -17,6 +17,7 @@ import csv
 import json
 import math
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -339,6 +340,25 @@ def _suppress_strategy_module_warnings(module: str | None):
 
 
 def _discover_strategy_files(strategy_dir: Path) -> List[Path]:
+    from core.strategy_catalog import (
+        PUBLISHED_STRATEGIES,
+        STRATEGY_LIBRARY,
+        library_sources,
+        publication_directories,
+        published_source,
+    )
+
+    if strategy_dir.resolve() == STRATEGY_LIBRARY.resolve():
+        return library_sources()
+    if strategy_dir.resolve() == PUBLISHED_STRATEGIES or strategy_dir.resolve().parent == PUBLISHED_STRATEGIES:
+        profiles = publication_directories() if strategy_dir.resolve() == PUBLISHED_STRATEGIES else [strategy_dir]
+        sources = set()
+        for profile in profiles:
+            source = published_source(profile)
+            if source is None:
+                raise ValueError(f"发布配置缺少可解析的策略源码: {profile}")
+            sources.add(source)
+        return sorted(sources, key=lambda p: p.as_posix().casefold())
     files: List[Path] = []
     if not strategy_dir.is_dir():
         return files
@@ -362,8 +382,13 @@ def discover_builtin_modules() -> List[str]:
 
 def _module_slug(module: str) -> str:
     p = Path(module)
-    if p.suffix and p.exists():
-        return p.stem
+    if p.suffix == ".py" and p.is_file():
+        module = _path_to_module(p) or p.stem
+    if module.startswith("strategy_library."):
+        slug = module.removeprefix("strategy_library.")
+        if not re.fullmatch(r"[\w-]+(?:\.[\w-]+)+", slug):
+            raise ValueError(f"无效的策略模块名: {module}")
+        return slug
     return module.split(".")[-1]
 
 
@@ -489,8 +514,13 @@ def _select_targets(argv: Iterable[str], discovered: List[str]) -> List[str]:
 
 
 def _select_targets_in_dir(argv: Iterable[str], strategy_dir: Path, discovered: List[Path]) -> List[str]:
+    from core.strategy_catalog import PUBLISHED_STRATEGIES, STRATEGY_LIBRARY, publication_directories, published_source
+
     if not argv:
         return [_normalize_strategy_target(p) for p in discovered]
+    publications = {}
+    if strategy_dir.resolve() in {STRATEGY_LIBRARY, PUBLISHED_STRATEGIES}:
+        publications = {p.name.casefold(): published_source(p) for p in publication_directories()}
     wanted: List[str] = []
     for raw in argv:
         token = raw.strip()
@@ -500,18 +530,15 @@ def _select_targets_in_dir(argv: Iterable[str], strategy_dir: Path, discovered: 
         if p.exists() and p.is_file():
             wanted.append(_normalize_strategy_target(p))
             continue
-        match = None
-        for cand in discovered:
-            if (
-                cand.name == token
-                or cand.stem == token
-                or cand.name.casefold() == token.casefold()
-                or cand.stem.casefold() == token.casefold()
-            ):
-                match = cand
-                break
-        if match is not None:
-            wanted.append(_normalize_strategy_target(match))
+        published = publications.get(token.casefold())
+        if published is not None:
+            wanted.append(_normalize_strategy_target(published))
+            continue
+        matches = [cand for cand in discovered if token.casefold() in (cand.name.casefold(), cand.stem.casefold())]
+        if len(matches) > 1:
+            raise ValueError(f"策略短名有多个匹配，请指定完整模块名或源码路径: {token}")
+        if matches:
+            wanted.append(_normalize_strategy_target(matches[0]))
             continue
         if not token.lower().endswith(".py"):
             cand = strategy_dir / f"{token}.py"

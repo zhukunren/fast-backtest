@@ -11,7 +11,7 @@ def active_web_strategy_names(root: Path) -> set[str]:
     Keep owners whose source is missing: their contract tests must fail. A stale
     trusted-source hash alone does not keep a removed owner in the catalog.
     """
-    library_root = root / "web" / "strategy_library"
+    library_root = root / "strategy_library" / "published"
     if not library_root.is_dir():
         return set()
     return {

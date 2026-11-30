@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 
 def test_default_library_root_is_inside_web_subsystem():
-    assert library.LIBRARY_ROOT == ROOT / "web" / "strategy_library"
+    assert library.LIBRARY_ROOT == ROOT / "strategy_library" / "published"
 
 
 def test_portfolio_filter_uses_chinese_engine_names_and_preserves_capacity_keys():
@@ -121,7 +121,7 @@ def _write_library_strategy(
 
 def test_registered_strategy_without_cache_exposes_rules_but_no_performance(tmp_path, monkeypatch):
     project_root = tmp_path / "project"
-    library_root = project_root / "web" / "strategy_library"
+    library_root = project_root / "strategy_library" / "published"
     _write_library_strategy(
         library_root,
         name="definition_only",
@@ -149,7 +149,7 @@ def test_registered_strategy_without_cache_exposes_rules_but_no_performance(tmp_
 
 def test_library_catalog_and_api_return_structured_catalog(tmp_path, monkeypatch):
     project_root = tmp_path / "project"
-    library_root = project_root / "web" / "strategy_library"
+    library_root = project_root / "strategy_library" / "published"
 
     alpha_body = """
 class Strategy:
@@ -617,7 +617,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
 
 def test_library_summary_prefers_strategy_logic_over_freeform_notes(tmp_path, monkeypatch):
     project_root = tmp_path / "project"
-    library_root = project_root / "web" / "strategy_library"
+    library_root = project_root / "strategy_library" / "published"
 
     logic_body = """
 STRATEGY_META = {

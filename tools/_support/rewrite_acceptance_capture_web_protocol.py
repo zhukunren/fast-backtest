@@ -177,8 +177,18 @@ def _stage_web_owner(*, owner: Mapping[str, Any], side: str, source_root: Path, 
     target_config = target_dir / config.name
     shutil.copy2(source, target_source)
     shutil.copy2(config, target_config)
-    description = source.parent / "strategy_description.json"
-    if description.is_file():
+    # The frozen input keeps its original bytes and digest. The disposable worker
+    # owns a portable, self-contained copy even when the profile binds a shared module.
+    from core.strategy_catalog import bind_profile_module
+
+    description = config.parent / "strategy_description.json"
+    if source.parent != config.parent:
+        target_config.write_bytes(bind_profile_module(config.read_bytes(), source.name))
+    if description.is_file() and source.parent != config.parent:
+        manifest = json.loads(description.read_bytes())
+        manifest["source"]["file"] = source.name
+        (target_dir / description.name).write_text(json.dumps(manifest, ensure_ascii=False), encoding="utf-8")
+    elif description.is_file():
         shutil.copy2(description, target_dir / description.name)
     actual_source_sha256 = _sha256_file(source)
     actual_config_sha256 = _sha256_file(config)

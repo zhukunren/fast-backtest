@@ -101,24 +101,37 @@ def test_reference_prefilter_preserves_family_errors_and_unreadable_warnings(tmp
     ]
 
 
-def test_cli_reference_discovery_excludes_the_target_web_mirror() -> None:
+def test_cli_reference_discovery_excludes_the_published_target_itself() -> None:
+    from core.strategy_catalog import PUBLISHED_STRATEGIES, published_source
+
     target = Path("strategy_library/generated/codex_2021_now_intraday_repair_reclaim_3x2.py")
     references = static_check._repository_independence_references((target,))
-    assert all(not (path.parent.name == target.stem and path.name == "strategy.py") for path in references)
+    assert published_source(PUBLISHED_STRATEGIES / target.stem) == target.resolve()
+    assert target.resolve() not in {path.resolve() for path in references}
 
 
-def test_new_web_strategy_set_passes_repository_independence_gate() -> None:
+@pytest.mark.parametrize("include_web_variants", [False, True])
+def test_unified_sources_keep_the_authoring_independence_gate(include_web_variants: bool) -> None:
     names = (
-        "codex_2021_now_intraday_repair_reclaim_3x2",
-        "codex_2021_now_trend_pullback_reentry_3x2",
         "codex_2021_now_post_burst_flag_reclaim_3x2",
         "codex_2021_now_breadth_rotation_leaders_3x2",
         "codex_2021_now_index_confirmed_acceleration_3x2",
     )
+    variants = ("codex_2021_now_intraday_repair_reclaim_3x2", "codex_2021_now_trend_pullback_reentry_3x2")
+    if include_web_variants:
+        names += variants
     paths = tuple(Path("strategy_library/generated") / f"{name}.py" for name in names)
     report = static_check.check_strategy_files(
         paths,
         enforce_independence=True,
         independence_reference_paths=static_check._repository_independence_references(paths),
     )
-    assert report["ok"] is True
+    if include_web_variants:
+        # The two chosen Web versions share a signal cluster. Publishing existing results
+        # must not qualify this set as five independently authored new strategies.
+        assert report["ok"] is False
+        assert [issue["code"] for issue in report["independence_issues"]] == ["strategy_cluster_variant"]
+        assert all(name in report["independence_issues"][0]["message"] for name in variants)
+        assert all(entry["ok"] for entry in report["reports"])
+    else:
+        assert report["ok"] is True

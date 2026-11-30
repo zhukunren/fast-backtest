@@ -173,7 +173,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10 --json-out output/ag
 
 本轮将策略生命周期治理固定为“目录职责 + evidence + 人工确认”三段式：
 
-- `strategy_library/generated/` 与 `web/strategy_library/` 都不能作为生产基线来源；前者是候选工作区，后者是 Web 展示/缓存空间。
+- `strategy_library/generated/` 与 `strategy_library/published/` 都不能作为生产基线来源；前者是候选工作区，后者是 Web 展示/缓存空间。
 - 默认 `config/config.ini` 不得指向 `strategy_library/generated/`；需要把候选作为默认策略时，先沉淀到 `strategy_library/validated/` 并保留验证记录。
 - 备份提交或清债提交默认排除临时生成策略，除非用户明确要求纳入某个具体策略文件。
 - promotion 证据必须能回连到结构化产物：至少包含 validation 或 smoke；涉及 TopN、排序、合并、执行语义时必须补 slice 或 curated regression 证据。

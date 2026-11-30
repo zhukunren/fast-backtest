@@ -9,6 +9,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.strategy_catalog import STRATEGY_FAMILIES, resolve_profile_source
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -25,18 +27,16 @@ def discover_web_strategy_cases(
 ) -> tuple[WebStrategyCase, ...]:
     cases: list[WebStrategyCase] = []
     config_paths = sorted(
-        (root / "web" / "strategy_library").glob("*/config.ini"), key=lambda path: str(path).casefold()
+        (root / "strategy_library" / "published").glob("*/config.ini"), key=lambda path: str(path).casefold()
     )
     for config_path in config_paths:
         parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
         with config_path.open(encoding="utf-8") as handle:
             parser.read_file(handle)
         configured_module = parser.get("strategy", "module", fallback="").strip()
-        if configured_module != "strategy.py":
-            raise ValueError(f"{config_path}: strategy.module must reference the owned strategy.py")
-        source = config_path.parent / configured_module
-        if not source.is_file() or source.resolve().parent != config_path.parent.resolve():
-            raise ValueError(f"{config_path}: owned strategy.py is missing or points outside its directory")
+        source = resolve_profile_source(config_path.parent, configured_module, library=root / "strategy_library")
+        if source is None:
+            raise ValueError(f"{config_path}: strategy.module must resolve to an owned Python source")
         tree = ast.parse(source.read_text(encoding="utf-8"), filename=str(source))
         if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
             raise ValueError(f"{source}: missing Strategy class")
@@ -70,24 +70,33 @@ def legacy_web_strategy_pairs(root: Path = ROOT) -> tuple[tuple[str, str], ...]:
     return tuple(sorted(pairs, key=lambda pair: pair[0].casefold()))
 
 
-def assert_web_strategy_inventory(cases: tuple[WebStrategyCase, ...], *, root: Path = ROOT) -> None:
+def assert_web_strategy_inventory(
+    cases: tuple[WebStrategyCase, ...], *, root: Path = ROOT, require_frozen_owners: bool = False
+) -> None:
     modules = [case.module for case in cases]
     assert modules, "no configured Web strategies discovered"
     assert len({case.name.casefold() for case in cases}) == len(cases), "duplicate Web strategy owners"
-    assert len(set(modules)) == len(modules), "duplicate Web strategy modules"
-    assert all(module.startswith("web.strategy_library.") for module in modules), "Web source must be locally owned"
-    missing = {web for web, _legacy in legacy_web_strategy_pairs(root)} - set(modules)
-    assert not missing, f"historical Web owners missing from active configs: {sorted(missing, key=str.casefold)}"
+    assert all(module.startswith("strategy_library.") for module in modules)
+    if require_frozen_owners:
+        missing = {web.split(".")[-2] for web, _legacy in legacy_web_strategy_pairs(root)} - {
+            case.name for case in cases
+        }
+        assert not missing, f"historical Web owners missing from active configs: {sorted(missing, key=str.casefold)}"
 
 
-def all_active_v1_strategy_modules(root: Path = ROOT) -> tuple[str, ...]:
+def all_active_v1_strategy_modules(root: Path = ROOT, *, include_session_drafts: bool = False) -> tuple[str, ...]:
     modules = {case.module for case in discover_web_strategy_cases(root, include_target_weight=True)}
-    paths = sorted((root / "strategy_library").rglob("*.py"), key=lambda path: str(path).casefold())
+    paths = sorted(
+        (p for family in STRATEGY_FAMILIES for p in (root / "strategy_library" / family).glob("*.py")),
+        key=lambda path: str(path).casefold(),
+    )
     for source_path in paths:
         # web.codex_service._paths writes mutable session drafts here, including failed attempts.
         # Installed strategies are independently owned and always included by config discovery above.
-        if source_path.parent == root / "strategy_library" / "generated" and re.fullmatch(
-            r"web_[0-9a-f]{32}", source_path.stem
+        if (
+            not include_session_drafts
+            and source_path.parent == root / "strategy_library" / "generated"
+            and re.fullmatch(r"web_[0-9a-f]{32}", source_path.stem)
         ):
             continue
         tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))

@@ -14,7 +14,7 @@ from web.tools import check_strategy_library_health as health_tool
 
 def _local_fixture(tmp_path: Path, *, source: str = "STRATEGY_META = {}\n") -> tuple[Path, Path]:
     project_root = tmp_path / "project"
-    strategy_dir = project_root / "web" / "strategy_library" / "demo_strategy"
+    strategy_dir = project_root / "strategy_library" / "published" / "demo_strategy"
     strategy_dir.mkdir(parents=True)
     (strategy_dir / "strategy.py").write_text(source, encoding="utf-8")
     (strategy_dir / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
@@ -30,17 +30,16 @@ def _patch_library_roots(monkeypatch, project_root: Path, library_root: Path) ->
     monkeypatch.setattr(library_runtime, "LIBRARY_ROOT", library_root)
 
 
-def test_web_library_rejects_canonical_dotted_strategy_module(tmp_path: Path) -> None:
-    _project_root, strategy_dir = _local_fixture(tmp_path)
-
-    assert (
-        library_metadata._resolve_library_strategy_file(strategy_dir, "strategy_library.generated.demo_strategy")
-        is None
-    )
-    assert (
-        library_metadata._library_strategy_source_issue(strategy_dir, "strategy_library.generated.demo_strategy")
-        == "external_module_reference"
-    )
+def test_web_library_resolves_only_an_existing_shared_strategy(tmp_path: Path) -> None:
+    project_root, strategy_dir = _local_fixture(tmp_path)
+    module = "strategy_library.generated.demo_strategy"
+    assert library_metadata._resolve_library_strategy_file(strategy_dir, module) is None
+    assert library_metadata._library_strategy_source_issue(strategy_dir, module) == "strategy_file_not_found"
+    source = project_root / "strategy_library/generated/demo_strategy.py"
+    source.parent.mkdir()
+    source.write_text("class Strategy: pass\n", encoding="utf-8")
+    assert library_metadata._resolve_library_strategy_file(strategy_dir, module) == source
+    assert library_metadata._library_strategy_source_issue(strategy_dir, "web.server") == "external_module_reference"
 
 
 def test_catalog_reports_local_source_and_invalidates_when_it_changes(tmp_path: Path, monkeypatch) -> None:
@@ -50,7 +49,7 @@ def test_catalog_reports_local_source_and_invalidates_when_it_changes(tmp_path: 
 
     first = library_catalog.get_library_catalog()["items"][0]
     assert first["module"] == "strategy.py"
-    assert first["source_file"] == "web/strategy_library/demo_strategy/strategy.py"
+    assert first["source_file"] == "strategy_library/published/demo_strategy/strategy.py"
     assert first["local_source_file"] == "strategy.py"
     source_path = strategy_dir / "strategy.py"
     assert first["source_sha256"] == hashlib.sha256(source_path.read_bytes()).hexdigest()

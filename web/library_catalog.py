@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, cast
 
+from core.strategy_catalog import publication_directories
 from web import library_cache
 from web.cache_generation import web_cache_current_pointer_path
 from web.library_analysis import derive_curve_metrics as _derive_curve_metrics
@@ -64,7 +65,7 @@ def _library_catalog_source_signature(
     """Track changes that can make a cached catalog entry stale."""
     try:
         root_key = str(LIBRARY_ROOT.resolve())
-        directories = sorted(LIBRARY_ROOT.iterdir(), key=lambda path: path.name.casefold())
+        directories = publication_directories(LIBRARY_ROOT)
     except OSError:
         return (str(LIBRARY_ROOT), None), {}
 
@@ -72,8 +73,6 @@ def _library_catalog_source_signature(
     configurations: _ConfigSnapshots = {}
     for directory in directories:
         try:
-            if not directory.is_dir() or directory.name.startswith(("_", ".")):
-                continue
             config_path = directory / "config.ini"
             config_stamp = _catalog_path_signature(config_path)
             previous = previous_configurations.get(config_path)

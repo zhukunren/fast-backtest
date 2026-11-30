@@ -100,6 +100,7 @@ def _source_paths(root: Path) -> list[str]:
             and (p := raw.decode("utf-8"))
             and Path(p).suffix in _SOURCE_SUFFIXES
             and (Path(p).parts[0] in _PRODUCT_ROOTS or len(Path(p).parts) == 1)
+            and (root / p).is_file()
         },
         key=str.casefold,
     )
@@ -111,12 +112,17 @@ import json
 from pathlib import Path
 from strategies.api import load_strategy_descriptor
 owners=[]
-for config in sorted(Path('web/strategy_library').glob('*/config.ini'),key=lambda p:str(p).casefold()):
-    source=config.with_name('strategy.py')
+library=Path('strategy_library')
+published=library/'published'
+unified=published.is_dir() or Path('core/strategy_catalog.py').is_file()
+if unified:
+    from core.strategy_catalog import published_source
+for config in sorted((published if unified else Path('web/strategy_library')).glob('*/config.ini'),key=lambda p:str(p).casefold()):
+    source=published_source(config.parent.resolve(), library=library.resolve()).relative_to(Path.cwd()) if unified else config.with_name('strategy.py')
     descriptor=load_strategy_descriptor(str(source.resolve()))
     meta=descriptor.strategy.STRATEGY_META
     owners.append({'kind':'web','semantic_id':'web:'+config.parent.name,
-        'source_path':source.as_posix(),'baseline_module':source.with_suffix('').as_posix().replace('/','.'),
+        'source_path':source.as_posix(),'config_path':config.as_posix(),'baseline_module':source.with_suffix('').as_posix().replace('/','.'),
         'parameters':dict(descriptor.parameters),'mode':descriptor.plan.execution_mode,
         'scope':descriptor.spec.feature_scope,'contract_hash':descriptor.contract_hash,
         'requirements':descriptor.requirements.to_dict(),'meta':meta})
@@ -174,6 +180,13 @@ def freeze_repair_pair(workspace: Path, destination: Path, evidence: Path, *, ba
     inventory = _inventory(baseline)
     if len(inventory["owners"]) != EXPECTED_WEB_OWNER_COUNT:
         raise ValueError("independent baseline does not contain every current Web owner")
+    selected = {item["semantic_id"]: baseline / item["source_path"] for item in inventory["owners"]}
+    for original in originals:
+        path = Path(original)
+        if path.parts[:2] == ("web", "strategy_library") and path.name == "strategy.py":
+            source = selected.get("web:" + path.parent.name)
+            if source is None or file_digest(source) != file_digest(baseline / path):
+                raise ValueError(f"frozen baseline does not execute the independently restored source: {original}")
     _write(destination / "strategy_inventory.json", inventory)
     # Full source closures are frozen independently, including framework and
     # inherited unrelated workspace changes on both sides.

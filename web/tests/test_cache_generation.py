@@ -156,7 +156,7 @@ def test_web_runtime_delegates_strategy_loading_to_session_owner(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     project_root = tmp_path / "project"
-    library_root = project_root / "web" / "strategy_library"
+    library_root = project_root / "strategy_library" / "published"
     managed_name = "managed_product"
     unmanaged_name = "unmanaged_strategy"
     for name in (managed_name, unmanaged_name):

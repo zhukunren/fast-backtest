@@ -337,7 +337,11 @@ def _owner_record(
     owner_id = f"web:{owner_name}"
     baseline_source_rel = str(baseline_owner.get("source_path") or "").replace("\\", "/")
     baseline_source = _manifest_path(baseline_root, baseline_source_rel)
-    baseline_config = baseline_source.parent / "config.ini"
+    baseline_config = (
+        _manifest_path(baseline_root, str(baseline_owner["config_path"]))
+        if baseline_owner.get("config_path")
+        else baseline_source.parent / "config.ini"
+    )
     candidate_config = candidate_dir / "config.ini"
     if not baseline_config.is_file():
         raise ValueError(f"frozen Web config is missing: {baseline_config}")
@@ -348,10 +352,12 @@ def _owner_record(
     baseline_local_config = _read_strategy_config(baseline_config)
     candidate_module_path: Path | None = None
     try:
-        from web.library_metadata import _resolve_library_strategy_file
+        from core.strategy_catalog import resolve_profile_source
 
-        candidate_module_path = _resolve_library_strategy_file(
-            candidate_dir, candidate_local_config.get("strategy.module", "")
+        candidate_module_path = resolve_profile_source(
+            candidate_dir,
+            candidate_local_config.get("strategy.module", ""),
+            library=candidate_root / "strategy_library",
         )
     except Exception as exc:  # noqa: BLE001 - keep the owner pending, not silently equivalent
         pending_inputs.append({"kind": "candidate_source", "owner": owner_id, "reason": str(exc)})

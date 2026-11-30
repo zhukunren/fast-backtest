@@ -426,7 +426,7 @@ def _is_generated_strategy(path: str) -> bool:
     lowered = normalize_repo_path(path).casefold()
     return lowered.startswith(
         tuple(f"strategy_library/{name}/" for name in ("generated", "custom", "builtin", "validated"))
-    ) or lowered.startswith("web/strategy_library/")
+    ) or lowered.startswith(("strategy_library/published/", "web/strategy_library/"))
 
 
 def _deleted_strategy_paths() -> set[str]:

@@ -36,7 +36,7 @@ if str(ROOT) not in sys.path:
 
 DEFAULT_OUTPUT_ROOT = ROOT / "output" / "tools" / "strategy_backtest_smoke"
 DEFAULT_STRATEGY_DIR = ROOT / "strategy_library"
-DEFAULT_WEB_STRATEGY_DIR = ROOT / "web" / "strategy_library"
+DEFAULT_WEB_STRATEGY_DIR = DEFAULT_STRATEGY_DIR / "published"
 DEFAULT_STOCK_CODE = "300001.SZ"
 DEFAULT_START = "20250102"
 DEFAULT_END = "20250331"
@@ -161,7 +161,13 @@ def discover_strategy_library_targets(strategy_dirs: Iterable[Path]) -> list[Str
         strategy_dir = Path(raw_dir)
         if not strategy_dir.is_dir():
             continue
-        for path in sorted(strategy_dir.rglob("*.py"), key=lambda p: str(p.relative_to(strategy_dir)).casefold()):
+        if strategy_dir.resolve() == DEFAULT_STRATEGY_DIR.resolve():
+            from core.strategy_catalog import STRATEGY_FAMILIES
+
+            sources = (path for family in STRATEGY_FAMILIES for path in (strategy_dir / family).glob("*.py"))
+        else:
+            sources = strategy_dir.rglob("*.py")
+        for path in sorted(sources, key=lambda p: str(p.relative_to(strategy_dir)).casefold()):
             if not _strategy_file_allowed(path):
                 continue
             module = _path_to_module(path)
@@ -178,14 +184,15 @@ def discover_web_strategy_targets(web_dir: Path) -> list[StrategyTarget]:
     if not root.is_dir():
         return []
     targets: list[StrategyTarget] = []
-    for path in sorted(root.rglob("strategy.py"), key=lambda p: str(p.relative_to(root)).casefold()):
-        if not path.is_file():
-            continue
-        name = path.parent.name
+    from core.strategy_catalog import publication_directories, published_source
+
+    for directory in publication_directories(root):
+        path = published_source(directory, library=root.parent)
+        if path is None:
+            raise ValueError(f"published strategy source missing: {directory}")
+        name = directory.name
         targets.append(
-            StrategyTarget(
-                name=f"web:{name}", kind="web", module=f"web.strategy_library.{name}.strategy", path=str(path.resolve())
-            )
+            StrategyTarget(name=f"web:{name}", kind="web", module=_path_to_module(path) or str(path), path=str(path))
         )
     return targets
 
@@ -667,9 +674,14 @@ def main(argv: list[str] | None = None) -> int:
 
     targets = discover_strategy_library_targets(_resolve_strategy_dirs(args.strategy_dirs))
     if bool(args.include_web):
-        targets.extend(discover_web_strategy_targets(DEFAULT_WEB_STRATEGY_DIR))
+        published = discover_web_strategy_targets(DEFAULT_WEB_STRATEGY_DIR)
+        # The Web names remain selectable aliases. Run a source once after resolving the selection.
+        targets.extend(published)
     targets = sorted(targets, key=lambda item: item.name.casefold())
-    targets = select_targets(targets, args.targets)
+    unique: dict[str, StrategyTarget] = {}
+    for target in select_targets(targets, args.targets):
+        unique.setdefault(target.path, target)
+    targets = list(unique.values())
     if args.limit and int(args.limit) > 0:
         targets = targets[: int(args.limit)]
 

@@ -75,7 +75,7 @@ def test_web_runs_keep_task_references_and_installed_strategies(
     names = ["codex-" + digit * 32 for digit in "1234"] + ["test_" + "5" * 32]
     runs = [_old_tree(tmp_path / "output/codex_web_runs" / name) for name in names]
     _database(tmp_path, (names[0], names[1]))  # Both active and completed task records are retained.
-    (tmp_path / "web/strategy_library" / names[2].replace("codex-", "codex_")).mkdir(parents=True)
+    (tmp_path / "strategy_library/published" / names[2].replace("codex-", "codex_")).mkdir(parents=True)
     report = gc.prune_output_artifacts(repository_root=tmp_path, now=NOW, apply=True)
     assert report["summary"]["removed_count"] == 2
     assert all(path.exists() for path in runs[:3])

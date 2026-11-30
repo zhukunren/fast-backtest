@@ -431,7 +431,7 @@ def test_trusted_source_is_rechecked_after_the_session_finishes(tmp_path, monkey
 
 @pytest.mark.parametrize("engine,count", [("slot_broker", 1), ("target_weight", 2)])
 def test_untrusted_descriptor_owns_separate_feature_and_decision_sessions(tmp_path, monkeypatch, engine, count):
-    source = tmp_path / "web" / "strategy_library" / "user" / "strategy.py"
+    source = tmp_path / "strategy_library" / "published" / "user" / "strategy.py"
     source.parent.mkdir(parents=True)
     source.write_text("raise AssertionError('source is never imported in the host')", encoding="utf-8")
     monkeypatch.setattr(trust, "ROOT", tmp_path)
@@ -507,7 +507,7 @@ def test_unknown_library_python_is_loaded_only_in_a_real_container(pytestconfig,
     if not image:
         pytest.skip("requires real immutable sandbox image")
     root = tmp_path / "checkout"
-    folder = root / "web/strategy_library/user"
+    folder = root / "strategy_library/published/user"
     folder.mkdir(parents=True)
     source_path = folder / "strategy.py"
     source = (trust.ROOT / "strategy_library/builtin/offline_smoke.py").read_text(encoding="utf-8")
@@ -550,7 +550,7 @@ def test_ordinary_library_worker_reclaims_real_sandbox_after_abrupt_exit(
     owner, lease = owned_library_run
     binding = lease.worker_binding()
     root = tmp_path / "checkout"
-    directory = root / "web/strategy_library/hang"
+    directory = root / "strategy_library/published/hang"
     directory.mkdir(parents=True)
     (directory / "strategy.py").write_text("while True: pass\n", encoding="utf-8")
     (directory / "config.ini").write_text(

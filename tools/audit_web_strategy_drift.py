@@ -1,4 +1,4 @@
-"""Report differences between independent Web strategy owners and references."""
+"""Verify published source bindings, or compare sources in a historical dual-library checkout."""
 
 from __future__ import annotations
 
@@ -9,14 +9,18 @@ import difflib
 import hashlib
 import json
 import subprocess
+import sys
 from pathlib import Path
 from statistics import median
 from typing import Any, Mapping
 
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
 from backtest.engines.registry import default_engine_catalog
 from strategies.independence import STRATEGY_CLUSTER_SIMILARITY_LIMIT, normalized_signal_logic_tokens
 
-ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASELINE = ROOT / "config" / "web_strategy_drift_baseline.json"
 DEFAULT_DISPOSITIONS = ROOT / "config" / "web_strategy_drift_dispositions.json"
 CANONICAL_ROOTS = (
@@ -142,6 +146,66 @@ def _is_signal_web_owner(root: Path, web_path: str, *, engine_catalog=None) -> b
     return not catalog.resolve(engine, "curve").uses_strategy_weights
 
 
+def _published_report(root: Path, threshold: float, engine_catalog) -> dict[str, Any]:
+    from core.strategy_catalog import publication_directories, resolve_profile_source
+    from web.library_metadata_contract import read_strategy_description_manifest
+
+    library = root / "strategy_library"
+    catalog = default_engine_catalog() if engine_catalog is None else engine_catalog
+    rows, failures = [], []
+    for owner in publication_directories(library / "published"):
+        try:
+            config = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
+            with (owner / "config.ini").open(encoding="utf-8-sig") as stream:
+                config.read_file(stream)
+            module = config.get("strategy", "module").strip()
+            engine = config.get("portfolio", "engine", fallback="").strip().casefold()
+            if not engine:
+                from config import get_config
+
+                engine = str(get_config().portfolio.engine).strip().casefold()
+            if engine not in catalog.definitions:
+                raise ValueError(f"unsupported portfolio engine: {engine}")
+            source = resolve_profile_source(owner, module, library=library)
+            if source is None:
+                raise ValueError("unresolved strategy module")
+            if module.startswith("strategy_library.") and (owner / "strategy.py").exists():
+                raise ValueError("duplicate strategy.py beside a shared source binding")
+            tree = ast.parse(source.read_bytes(), filename=str(source))
+            if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
+                raise ValueError("active strategy source must declare Strategy")
+            description = read_strategy_description_manifest(owner, source)
+            if description["status"] != "verified":
+                raise ValueError(f"source-bound description: {description['status']}")
+            rows.append(
+                {
+                    "name": owner.name,
+                    "module": module,
+                    "source": source.relative_to(root).as_posix(),
+                    "sha256": description["manifest"]["source"]["sha256"],
+                    "status": "bound",
+                }
+            )
+        except (OSError, SyntaxError, ValueError, configparser.Error) as exc:
+            failures.append(f"{owner.name}: {exc}")
+    return {
+        "schema_version": 1,
+        "validation_scope": "unified_catalog",
+        "status": "blocked" if failures else "ok",
+        "catalog_failures": failures,
+        "threshold": threshold,
+        "rows": rows,
+        "counts": {
+            "web_owners": len(rows) + len(failures),
+            "in_sync": len(rows),
+            "canonical_missing": len(failures),
+            "source_drift": 0,
+            "logic_drift": 0,
+            "drift": len(failures),
+        },
+    }
+
+
 def build_drift_report(
     root: Path = ROOT,
     *,
@@ -149,6 +213,8 @@ def build_drift_report(
     current_catalog: bool = False,
     engine_catalog=None,
 ) -> dict[str, Any]:
+    if (root / "core/strategy_catalog.py").exists() or (root / "strategy_library/published").is_dir():
+        return _published_report(root, threshold, engine_catalog)
     # Config owns catalog membership. A deleted tracked file or old trust hash
     # is not an active entry; a remaining config with no source is an error.
     web_paths: list[str] = []
@@ -218,12 +284,16 @@ def catalog_changes(report: Mapping[str, Any], baseline: Mapping[str, Any]) -> d
     """Describe normal catalog lifecycle changes without rewriting its history."""
     current = {row["name"]: row for row in report["rows"]}
     previous = {row["name"]: row for row in baseline["rows"]}
+
+    def changed(name: str) -> bool:
+        if report.get("validation_scope") == "unified_catalog" and "web" in previous[name]:
+            return current[name]["sha256"] != previous[name]["web"]["sha256"]
+        return current[name] != previous[name]
+
     return {
         "added": sorted(current.keys() - previous.keys(), key=str.casefold),
         "removed": sorted(previous.keys() - current.keys(), key=str.casefold),
-        "changed": sorted(
-            (name for name in current.keys() & previous.keys() if current[name] != previous[name]), key=str.casefold
-        ),
+        "changed": sorted((name for name in current.keys() & previous.keys() if changed(name)), key=str.casefold),
     }
 
 
@@ -309,6 +379,8 @@ def main(argv: list[str] | None = None) -> int:
     if args.current_catalog and (args.check_baseline or args.update_baseline):
         parser.error("--current-catalog cannot check or rewrite a frozen baseline")
     report = build_drift_report(ROOT, threshold=args.threshold, current_catalog=args.current_catalog)
+    if report["validation_scope"] == "unified_catalog" and (args.update_baseline or args.check_baseline):
+        parser.error("frozen dual-library baselines must be used with their historical checkout")
     if args.current_catalog and args.baseline.is_file():
         report["catalog_changes"] = catalog_changes(report, _read_baseline(args.baseline))
     baseline_differences: list[str] = []

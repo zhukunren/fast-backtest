@@ -5,12 +5,14 @@ from __future__ import annotations
 import configparser
 import hashlib
 import io
+import json
 import re
 import tempfile
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
+from core.strategy_catalog import bind_profile_module
 from strategies.installation_validation import StrategyInstallationValidationError, validate_strategy_package
 from web.library_metadata_contract import read_strategy_description_manifest, resolve_library_strategy_file
 
@@ -104,12 +106,34 @@ def build_strategy_upload(directory: Path, *, name: str | None = None) -> Strate
         raise PackageError("--strategy-dir 必须是包含策略源码、config.ini 和描述文件的目录。")
     strategy_name = validate_strategy_name(name if name is not None else root.name)
     config = _read_file(root, "config.ini")
-    relative = _source_relative(root, config)
-    files = {
-        "config.ini": config,
-        relative: _read_file(root, relative, limit=MAX_SOURCE_BYTES),
-        DESCRIPTION_FILE: _read_file(root, DESCRIPTION_FILE),
-    }
+    parser = configparser.ConfigParser(interpolation=None, inline_comment_prefixes=("#", ";"))
+    try:
+        parser.read_string(config.decode("utf-8-sig"))
+    except (UnicodeError, configparser.Error) as exc:
+        raise PackageError("config.ini 必须是有效的 UTF-8 INI 文件。") from exc
+    module = parser.get("strategy", "module", fallback="").strip()
+    description_bytes = _read_file(root, DESCRIPTION_FILE)
+    if module.startswith("strategy_library.") and not module.endswith(".py"):
+        if root.parent.name != "published" or root.parent.parent.name != "strategy_library":
+            raise PackageError("共享模块必须由统一策略库内的发布目录引用")
+        canonical = resolve_library_strategy_file(root, module, library=root.parent.parent)
+        if canonical is None:
+            raise PackageError("发布配置未绑定统一策略库内的 Python 源码")
+        source = _read_file(canonical.parent, canonical.name, limit=MAX_SOURCE_BYTES)
+        try:
+            description = json.loads(description_bytes)
+            if description["source"]["file"] != module.replace(".", "/") + ".py":
+                raise ValueError("source.file 不匹配")
+            description["source"]["file"] = "strategy.py"
+        except (KeyError, TypeError, ValueError) as exc:
+            raise PackageError("发布描述不能绑定到指定策略源码") from exc
+        description_bytes = json.dumps(description, ensure_ascii=False, indent=2).encode("utf-8")
+        relative = "strategy.py"
+        config = bind_profile_module(config, relative)
+    else:
+        relative = _source_relative(root, config)
+        source = _read_file(root, relative, limit=MAX_SOURCE_BYTES)
+    files = {"config.ini": config, relative: source, DESCRIPTION_FILE: description_bytes}
     if sum(map(len, files.values())) > MAX_PACKAGE_BYTES:
         raise PackageError("策略包解压内容不能超过 50 MiB。")
     # Validate the captured bytes and upload those exact bytes, even if an

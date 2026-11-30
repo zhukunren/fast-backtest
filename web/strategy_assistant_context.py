@@ -113,7 +113,14 @@ def freeze_context(directory: Path, destination: Path, generation_id: str | None
     context_dir.mkdir()
     configured = _parse_strategy_config(directory / "config.ini")
     source_path = _resolve_library_strategy_file(directory, configured.get("strategy.module"))
-    source = read_task_file(source_path, directory, 500000) if source_path else ""
+    # The resolver has already confined a publication to its package or one canonical library module.
+    if source_path:
+        source_root = (
+            source_path.parent if configured.get("strategy.module", "").startswith("strategy_library.") else directory
+        )
+        source = read_task_file(source_path, source_root, 500000)
+    else:
+        source = ""
     source_hash = hashlib.sha256(source.encode("utf-8")).hexdigest() if source else ""
     snapshot = None
     if generation_id:

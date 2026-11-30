@@ -287,13 +287,11 @@ def scan_library_entries(
 
     entries: list[dict[str, Any]] = []
     environment = None
-    for directory in sorted(library_root.iterdir(), key=lambda path: path.name.casefold()):
+    from core.strategy_catalog import publication_directories
+
+    for directory in publication_directories(library_root):
         try:
-            if not directory.is_dir() or directory.name.startswith(("_", ".")):
-                continue
             cfg_path = directory / "config.ini"
-            if not cfg_path.is_file():
-                continue
             if environment is None:
                 environment = library_cache_identity._read_cache_environment_signature()
             configuration = configurations.get(cfg_path) if configurations is not None else None

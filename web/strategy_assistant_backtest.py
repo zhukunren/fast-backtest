@@ -106,6 +106,12 @@ def prepare_run(root: Path, run_id: str, dates: dict) -> tuple[Path, dict]:
     admission_path = root / "context/source_admission.json"
     admission = json.loads(read_task_file(admission_path, root)) if admission_path.is_file() else {}
     original = admission.get("source_path")
+    if isinstance(original, str) and Path(original).is_absolute():
+        from core.strategy_catalog import STRATEGY_LIBRARY, published_alias, published_source
+
+        profile = published_alias(original, STRATEGY_LIBRARY.parent)
+        if profile is not None:
+            original = str(published_source(profile) or "")
     trusted = (
         isinstance(original, str)
         and Path(original).is_absolute()

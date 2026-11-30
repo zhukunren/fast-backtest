@@ -99,6 +99,7 @@
         "strategy_library/builtin/*.py",
         "strategy_library/custom/*.py",
         "strategy_library/validated/*.py",
+        "strategy_library/published/**/strategy.py",
         "web/strategy_library/**/strategy.py"
       ],
       "local_gates": [
@@ -337,6 +338,7 @@
         "web/tools/**",
         "web/systemd/**",
         "web/cache_compatibility.py",
+        "strategy_library/published/**",
         "web/strategy_library/**",
         "web/docs/**",
         "web/frontend_entry.py"
@@ -498,6 +500,7 @@
         "projects/engine_v2/**",
         "projects/engine_v3/**",
         "config/change-impact.json",
+        "MANIFEST.in",
         ".github/dependabot.yml",
         ".gitignore",
         "AGENTS.md",

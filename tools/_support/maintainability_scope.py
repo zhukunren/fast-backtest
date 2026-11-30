@@ -7,7 +7,7 @@ from tools._support.module_inventory import load_tool_entries, workspace_python_
 
 STRATEGY_IMPLEMENTATION_EXEMPTION_PATTERNS = (
     "strategy_library/{builtin,custom,generated,validated}/**",
-    "web/strategy_library/**/strategy.py",
+    "strategy_library/published/**/strategy.py",
 )
 STRATEGY_IMPLEMENTATION_EXEMPTION_REASON = (
     "Concrete strategy implementations are not constrained by file-size or cyclomatic-complexity budgets."
@@ -73,7 +73,7 @@ def is_strategy_implementation_path(path: str | Path) -> bool:
     parts = tuple(part.casefold() for part in PurePosixPath(normalize_repo_path(path)).parts)
     if len(parts) >= 3 and parts[0] == "strategy_library" and parts[1] in _STRATEGY_FAMILIES:
         return parts[-1].endswith(".py")
-    return len(parts) >= 4 and parts[0] == "web" and parts[1] == "strategy_library" and parts[-1] == "strategy.py"
+    return len(parts) >= 4 and parts[:2] == ("strategy_library", "published") and parts[-1] == "strategy.py"
 
 
 def is_codex_strategy_production_path(path: str | Path) -> bool:

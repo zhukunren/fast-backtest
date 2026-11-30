@@ -57,7 +57,7 @@ Status: active
 | [audit_maintainability.py](audit_maintainability.py) | automation | — |
 | [audit_module_inventory.py](audit_module_inventory.py) | automation | Validate declared ownership and report automatically measured workspace counts. |
 | [audit_python_dependencies.py](audit_python_dependencies.py) | automation | — |
-| [audit_web_strategy_drift.py](audit_web_strategy_drift.py) | automation | Report differences between independent Web strategy owners and references. |
+| [audit_web_strategy_drift.py](audit_web_strategy_drift.py) | automation | Verify published source bindings, or compare sources in a historical dual-library checkout. |
 | [change_surface_metrics.py](change_surface_metrics.py) | automation | Build structured metrics for one or more validation change surfaces. |
 | [data_quality_audit.py](data_quality_audit.py) | automation | Run explicit data-quality audit checks with validation enabled. |
 | [factor_research_gate.py](factor_research_gate.py) | automation | Focused gate for the candidate factor authoring and evaluation surface. |

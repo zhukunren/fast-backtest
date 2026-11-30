@@ -11,6 +11,7 @@ from typing import Any
 
 from flask import Blueprint, Response, jsonify, request
 
+from core.strategy_catalog import has_publication
 from web.api_request_support import parse_compare_names
 from web.backtest_queue import BacktestQueueError
 from web.backtest_request import BacktestRequestError, parse_backtest_submission
@@ -86,7 +87,7 @@ def _export(services: StrategyRouteServices):
 def _strategy_json(name: str, *, services: StrategyRouteServices, loader: Callable[[str], object], missing_error: str):
     if not services.valid_name(name):
         return jsonify({"error": "invalid name"}), 400
-    data = loader(str(name))
+    data = loader(str(name)) if _published(services, name) else None
     if data is None:
         return jsonify({"error": missing_error}), 404
     return jsonify(data)
@@ -137,7 +138,7 @@ def _report(name: str, *, services: StrategyRouteServices):
     response_format = request.args.get("format")
     if not services.valid_name(name):
         return jsonify({"error": "invalid name"}), 400
-    content = services.report(str(name))
+    content = services.report(str(name)) if _published(services, name) else None
     if content is None:
         return jsonify({"error": "not found"}), 404
     if str(response_format or "").strip().lower() == "json":
@@ -160,7 +161,7 @@ def _config(name: str, *, services: StrategyRouteServices):
     if not services.valid_name(name):
         return jsonify({"error": "invalid name"}), 400
     config_path = library_root / str(name) / "config.ini"
-    if not config_path.is_file():
+    if not _published(services, name):
         return jsonify({"error": "not found"}), 404
     try:
         return jsonify({"content": services.redact_config(config_path.read_text(encoding="utf-8"))})
@@ -260,8 +261,13 @@ def _register_run_routes(blueprint: Blueprint, services: StrategyRouteServices) 
     )
 
 
+def _published(services: StrategyRouteServices, name: str) -> bool:
+    return has_publication(services.strategy_root() / name)
+
+
 def create_strategy_blueprint(services: StrategyRouteServices) -> Blueprint:
     blueprint = Blueprint("strategy_api", __name__)
+
     _register_catalog_routes(blueprint, services)
     _register_data_routes(blueprint, services)
     _register_run_routes(blueprint, services)

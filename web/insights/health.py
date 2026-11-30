@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from core.strategy_catalog import publication_directories
 from web.library_cache import _diagnose_library_cache, _resolve_library_cache_context, _snapshot_artifact_path
 from web.library_cache_identity import _build_strategy_version_summary
 from web.library_metadata import (
@@ -49,9 +50,7 @@ def get_library_health() -> dict[str, Any]:
             "items": entries,
         }
 
-    for directory in sorted(LIBRARY_ROOT.iterdir(), key=lambda path: path.name.casefold()):
-        if not directory.is_dir() or directory.name.startswith(("_", ".")):
-            continue
+    for directory in publication_directories(LIBRARY_ROOT):
         cfg_path = directory / "config.ini"
         issues: list[str] = []
         cfg = {}

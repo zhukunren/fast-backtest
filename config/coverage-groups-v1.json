@@ -31,10 +31,6 @@
         "reason": "Generated strategy outputs are audited by publication/static checks, not product coverage."
       },
       {
-        "pattern": "web/strategy_library/**",
-        "reason": "Web catalog entries resolve canonical strategy_library modules directly; Web-only uploads remain outside product coverage."
-      },
-      {
         "pattern": "web/tests/**",
         "reason": "The Web test tree is an input to coverage and is not product source."
       }

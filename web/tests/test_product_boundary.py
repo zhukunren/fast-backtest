@@ -8,6 +8,7 @@ import pytest
 import web.admin_routes as admin_routes
 import web.server as server
 from backtest.engines.contracts import resolve_execution
+from core.strategy_catalog import published_source
 from tests_support.library_owners import library
 from tests_support.strategy_inventory import active_web_strategy_names
 from web.request_security import redact_ini_secrets
@@ -45,8 +46,9 @@ def test_all_library_strategies_use_their_declared_engine_and_canonical_config()
             assert parser.get("run", "exec_buy_timing") == "next_open"
             assert parser.get("run", "exec_sell_timing") == "next_open"
         assert not parser.has_section("panel")
-        assert parser.get("strategy", "module") == "strategy.py"
-        assert (strategy_dir / "strategy.py").is_file()
+        source = published_source(strategy_dir)
+        assert source is not None and source.is_relative_to(ROOT / "strategy_library")
+        assert source.is_file()
 
 
 def test_deleted_strategies_are_absent_from_product_library():

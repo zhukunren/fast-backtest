@@ -77,7 +77,7 @@ def _inspect(path: Path, *, repository_root: Path, cutoff: float) -> dict[str, A
                 reasons.add("web_task_reference")
         except (OSError, sqlite3.Error, ValueError):
             reasons.add("web_task_state_unavailable")
-        installed = repository_root / "web/strategy_library" / path.name.replace("codex-", "codex_", 1)
+        installed = repository_root / "strategy_library/published" / path.name.replace("codex-", "codex_", 1)
         if installed.exists():
             reasons.add("installed_strategy")
     latest, size, tree_reasons = _tree_state(path)

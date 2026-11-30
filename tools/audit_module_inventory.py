@@ -208,9 +208,9 @@ def _strategy_contract(path: str, root: Path) -> tuple[str, tuple[str, ...]] | N
 def _workspace_counts(paths: list[str], root: Path, *, tool_entrypoints: list[str]) -> dict[str, Any]:
     tool_paths = [path for path in paths if path == "tools" or path.startswith("tools/")]
     direct = len(tool_entrypoints)
-    strategy_paths = [
-        path for path in paths if path.startswith("strategy_library/") or path.startswith("web/strategy_library/")
-    ]
+    from core.strategy_catalog import publication_directories
+
+    strategy_paths = [path for path in paths if path.startswith("strategy_library/")]
     strategy_contracts = [
         (path, contract) for path in strategy_paths if (contract := _strategy_contract(path, root)) is not None
     ]
@@ -228,7 +228,7 @@ def _workspace_counts(paths: list[str], root: Path, *, tool_entrypoints: list[st
             "panel": modes.count("panel"),
             "single": modes.count("single"),
             "fixed_rebalance": modes.count("fixed_rebalance"),
-            "web_owners": sum(path.startswith("web/strategy_library/") for path, _ in strategy_contracts),
+            "web_owners": len(publication_directories(root / "strategy_library/published")),
             "capabilities": dict(sorted(capabilities.items(), key=lambda item: item[0].casefold())),
         },
         "tests": {
