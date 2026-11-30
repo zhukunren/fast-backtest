@@ -130,7 +130,7 @@ def _validate_manifest_contract(manifest: dict[str, Any]) -> None:
     _validate_manifest_columns_and_dates(manifest)
 
 
-def _hash_file(path: Path) -> str:
+def snapshot_file_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as handle:
         for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
@@ -175,7 +175,7 @@ def _ready_payload(manifest: dict[str, Any], *, panel_path: Path, manifest_path:
         "dataset_id": str(manifest["dataset_id"]),
         "content_sha256": str(manifest["file_sha256"]),
         "canonical_manifest_sha256": canonical_manifest_hash(manifest),
-        "manifest_file_sha256": _hash_file(manifest_path),
+        "manifest_file_sha256": snapshot_file_sha256(manifest_path),
         "panel_size_bytes": int(panel_path.stat().st_size),
         "ready_at_utc": _utc_now(),
     }
@@ -189,7 +189,11 @@ def _ready_payload(manifest: dict[str, Any], *, panel_path: Path, manifest_path:
             path = manifest_path.parent / filename
             if not path.is_file():
                 raise PanelSnapshotError(f"panel snapshot sidecar is missing: {path}")
-            sidecars[name] = {"file": filename, "file_sha256": _hash_file(path), "size_bytes": int(path.stat().st_size)}
+            sidecars[name] = {
+                "file": filename,
+                "file_sha256": snapshot_file_sha256(path),
+                "size_bytes": int(path.stat().st_size),
+            }
         payload["sidecars"] = sidecars
     return payload
 
@@ -238,14 +242,14 @@ def _validate_snapshot_identity(manifest: dict[str, Any], ready: dict[str, Any],
 def _validate_snapshot_files(
     panel_path: Path, manifest_path: Path, manifest: dict[str, Any], ready: dict[str, Any], *, verify_content: bool
 ) -> str:
-    if _hash_file(manifest_path) != str(ready.get("manifest_file_sha256") or ""):
+    if snapshot_file_sha256(manifest_path) != str(ready.get("manifest_file_sha256") or ""):
         raise PanelSnapshotError("panel snapshot manifest file hash mismatch")
     if int(panel_path.stat().st_size) != int(ready.get("panel_size_bytes") or -1):
         raise PanelSnapshotError("panel snapshot size mismatch")
     declared_content = str(ready.get("content_sha256") or "")
     if declared_content != str(manifest.get("file_sha256") or ""):
         raise PanelSnapshotError("panel snapshot content hash declarations disagree")
-    if verify_content and _hash_file(panel_path) != declared_content:
+    if verify_content and snapshot_file_sha256(panel_path) != declared_content:
         raise PanelSnapshotError("panel snapshot content hash mismatch")
     records = manifest.get("sidecars")
     if isinstance(records, dict):
@@ -268,7 +272,7 @@ def _validate_snapshot_files(
                 raise PanelSnapshotError(f"panel snapshot sidecar hash declarations disagree: {name}")
             if int(path.stat().st_size) != int(ready_record.get("size_bytes") or -1):
                 raise PanelSnapshotError(f"panel snapshot sidecar size mismatch: {name}")
-            if verify_content and _hash_file(path) != declared_sidecar:
+            if verify_content and snapshot_file_sha256(path) != declared_sidecar:
                 raise PanelSnapshotError(f"panel snapshot sidecar content hash mismatch: {name}")
     return declared_content
 
@@ -400,5 +404,6 @@ __all__ = [
     "current_pointer_path",
     "publish_panel_snapshot",
     "resolve_panel_snapshot",
+    "snapshot_file_sha256",
     "version_path",
 ]

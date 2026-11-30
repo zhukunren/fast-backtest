@@ -23,13 +23,10 @@ import subprocess
 import sys
 import time
 import warnings
-from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from contextlib import contextmanager, redirect_stdout
 from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 from typing import Any, Iterable, List, Optional, TextIO
-
-from tqdm import tqdm
 
 ROOT = Path(__file__).resolve().parents[1]
 # 将仓库根目录加入 sys.path，确保脚本直接运行时可以找到 config 等模块
@@ -164,7 +161,6 @@ class _NullLogger:
 _NULL_LOGGER = _NullLogger()
 
 
-_CLEANABLE_OUTPUT_NAMES = {"summary.csv", "checkpoint.json", "_child_results", "_work", "artifacts", "run_meta", "logs"}
 _REPO_RELATIVE_PATH_PREFIXES = {
     "config",
     "data",
@@ -282,24 +278,6 @@ def _write_json_atomic(path: Path, payload: object) -> None:
             temporary.unlink(missing_ok=True)
         except OSError:
             pass
-
-
-def _write_batch_checkpoint(
-    path: Path, *, targets: Iterable[str], results: Iterable[StrategyResult], status: str, timeout_sec: float
-) -> None:
-    ordered_results = list(results)
-    _write_json_atomic(
-        path,
-        {
-            "schema_version": 1,
-            "status": str(status),
-            "timeout_sec": float(timeout_sec),
-            "targets": sorted((str(item) for item in targets), key=str.casefold),
-            "completed_count": len(ordered_results),
-            "results": [_result_to_payload(item) for item in ordered_results],
-            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-        },
-    )
 
 
 def _bool_env(name: str, default: bool) -> bool:
@@ -435,52 +413,6 @@ def _remove_path(path: Path) -> None:
         return
 
 
-def _is_relative_to(path: Path, parent: Path) -> bool:
-    try:
-        path.relative_to(parent)
-    except ValueError:
-        return False
-    return True
-
-
-def _output_dir_has_multi_strategy_hint(path: Path) -> bool:
-    return any("multi_strategy" in part.casefold() for part in path.parts)
-
-
-def _validate_batch_output_dir(output_dir: Path) -> Path:
-    resolved = Path(output_dir).expanduser().resolve()
-    root = ROOT.resolve()
-    root_output = (ROOT / "output").resolve()
-    cwd = Path.cwd().resolve()
-    dangerous = {root, root / "tools", cwd, Path.home().resolve()}
-    if resolved.parent == resolved or resolved in dangerous:
-        raise ValueError(f"拒绝清理危险输出目录: {resolved}")
-    if not resolved.exists():
-        return resolved
-    if not resolved.is_dir():
-        raise ValueError(f"输出路径不是目录: {resolved}")
-    if not any(resolved.iterdir()):
-        return resolved
-    if _is_relative_to(resolved, root_output) or _output_dir_has_multi_strategy_hint(resolved):
-        return resolved
-    raise ValueError(
-        f"拒绝清理疑似非批量回测输出目录: {resolved}。"
-        "请使用 output/tools/multi_strategy 下的目录，或目录名包含 multi_strategy。"
-    )
-
-
-def _cleanup_output_root(output_dir: Path, *, keep_names: Iterable[str] = ()) -> None:
-    _validate_batch_output_dir(output_dir)
-    output_dir.mkdir(parents=True, exist_ok=True)
-    keep = {str(name).casefold() for name in keep_names}
-    for child_name in sorted(os.listdir(output_dir), key=str.casefold):
-        if child_name.casefold() in keep:
-            continue
-        if child_name.casefold() not in _CLEANABLE_OUTPUT_NAMES:
-            continue
-        _remove_path(output_dir / child_name)
-
-
 def _default_work_output(output_dir: Path, *, keep_artifacts: bool) -> Path:
     return output_dir / ("artifacts" if keep_artifacts else "_work")
 
@@ -491,13 +423,6 @@ def _metadata_output_root(base_output: Path, *, cleanup_output: bool) -> Path:
     if base_output.name.casefold() == "_work":
         return base_output.parent
     return base_output
-
-
-def _batch_keep_names(*, keep_artifacts: bool) -> set[str]:
-    names = {"summary.csv", "checkpoint.json"}
-    if keep_artifacts:
-        names.update({"artifacts", "run_meta", "logs"})
-    return names
 
 
 def prepare_env(module: str, base_output: Path) -> Path:
@@ -819,62 +744,6 @@ def run_one(
                 _remove_path(out_root)
 
 
-_ACTIVE_CHILD_PROCESSES: set[object] = set()
-
-_OUTER_PARENT_MEMORY_RESERVE_BYTES = 1 * 1024**3
-_OUTER_WORKER_MEMORY_RESERVE_BYTES = 2 * 1024**3
-
-
-def _available_memory_bytes() -> int | None:
-    """Return available memory without making psutil a module import requirement."""
-    try:
-        import psutil
-
-        return max(0, int(psutil.virtual_memory().available))
-    except Exception:
-        return None
-
-
-def _resolve_outer_worker_budget(requested_workers: int, target_count: int) -> tuple[int, str | None]:
-    """Bound independent strategy processes by the host memory budget.
-
-    Each child reads and seals its own Panel.  CPU count alone is therefore a
-    poor upper bound: ``--workers -1`` can otherwise create one full Panel per
-    logical core.  The explicit environment override is useful for machines
-    whose strategies have a measured memory footprint different from the
-    conservative default.
-    """
-    from core import resolve_worker_count
-
-    requested = min(resolve_worker_count(requested_workers, default=1), max(1, int(target_count)))
-    if requested <= 1:
-        return requested, None
-
-    reserve_raw = os.environ.get("OUTER_WORKER_MEMORY_RESERVE_MB", "2048")
-    try:
-        reserve_mb = int(reserve_raw)
-    except (TypeError, ValueError):
-        reserve_mb = 2048
-    if reserve_mb < 256:
-        reserve_mb = 256
-    worker_reserve = reserve_mb * 1024**2
-
-    available = _available_memory_bytes()
-    if available is None:
-        return 1, "无法读取可用内存，外层策略进程已降为顺序执行"
-
-    safe = (available - _OUTER_PARENT_MEMORY_RESERVE_BYTES) // worker_reserve
-    safe = max(1, int(safe))
-    effective = min(requested, safe)
-    if effective < requested:
-        return effective, (
-            f"按可用内存将外层策略进程从 {requested} 限制为 {effective} "
-            f"(available_mb={available // 1024**2}, "
-            f"worker_reserve_mb={reserve_mb})"
-        )
-    return requested, None
-
-
 def _child_creation_kwargs() -> dict[str, object]:
     if os.name == "nt":
         flags = int(getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
@@ -929,12 +798,6 @@ def _terminate_process_tree(process: object, *, grace_sec: float = 5.0, force_tr
             pass
 
 
-def _terminate_active_processes() -> None:
-    for process in tuple(_ACTIVE_CHILD_PROCESSES):
-        _terminate_process_tree(process)
-    _ACTIVE_CHILD_PROCESSES.clear()
-
-
 def _child_cli_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(add_help=False)
     parser.add_argument("--child-run", required=True)
@@ -974,236 +837,6 @@ def _run_child_cli(argv: list[str]) -> int:
         )
     _write_json_atomic(result_path, _result_to_payload(result))
     return 0 if result.status in SUCCESSFUL_BATCH_STATUSES else 1
-
-
-def _timeout_result(
-    module: str, *, output_root: Path, timeout_sec: float, duration: float, exit_code: int | None, checkpoint_path: Path
-) -> StrategyResult:
-    error = json.dumps(
-        {"type": "wall_clock_timeout", "timeout_sec": float(timeout_sec), "module": module},
-        ensure_ascii=False,
-        sort_keys=True,
-    )
-    return StrategyResult(
-        module=module,
-        status="timeout",
-        duration=duration,
-        output_dir=output_root / _module_slug(module),
-        error=error,
-        timed_out=True,
-        exit_code=exit_code,
-        checkpoint_path=checkpoint_path,
-    )
-
-
-def _run_strategy_subprocess(
-    module: str,
-    *,
-    output_root: Path,
-    keep_artifacts: bool,
-    artifact_policy: str,
-    timeout_sec: float,
-    result_dir: Path,
-    child_kernel_threads: int | None = None,
-) -> StrategyResult:
-    result_dir.mkdir(parents=True, exist_ok=True)
-    result_path = result_dir / f"{_module_slug(module)}.json"
-    result_path.unlink(missing_ok=True)
-    command = [
-        sys.executable,
-        str(Path(__file__).resolve()),
-        "--child-run",
-        module,
-        "--child-result",
-        str(result_path),
-        "--child-output",
-        str(output_root),
-        "--child-artifact-policy",
-        str(artifact_policy),
-    ]
-    if keep_artifacts:
-        command.append("--child-keep-artifacts")
-    env = os.environ.copy()
-    env["PYTHONUNBUFFERED"] = "1"
-    if child_kernel_threads is not None:
-        # An outer strategy supervisor already owns the requested cores.
-        # Prevent a child panel run from creating another kernel pool.
-        env["KERNEL_THREADS"] = str(int(child_kernel_threads))
-    process = subprocess.Popen(
-        command,
-        cwd=str(ROOT),
-        env=env,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        **_child_creation_kwargs(),
-    )
-    _ACTIVE_CHILD_PROCESSES.add(process)
-    started = time.monotonic()
-    try:
-        try:
-            return_code = process.wait(timeout=(float(timeout_sec) if timeout_sec > 0 else None))
-        except subprocess.TimeoutExpired:
-            _terminate_process_tree(process, force_tree=True)
-            return _timeout_result(
-                module,
-                output_root=output_root,
-                timeout_sec=timeout_sec,
-                duration=time.monotonic() - started,
-                exit_code=getattr(process, "returncode", None),
-                checkpoint_path=result_path,
-            )
-        except KeyboardInterrupt:
-            _terminate_process_tree(process, force_tree=True)
-            raise
-    finally:
-        _ACTIVE_CHILD_PROCESSES.discard(process)
-
-    if result_path.is_file():
-        try:
-            result = _result_from_payload(
-                json.loads(result_path.read_text(encoding="utf-8")),
-                module=module,
-                fallback_output=output_root / _module_slug(module),
-            )
-            if result.exit_code is None:
-                result.exit_code = int(return_code)
-            result.checkpoint_path = result_path
-            if return_code != 0 and result.status in SUCCESSFUL_BATCH_STATUSES:
-                result.status = "failed"
-                result.error = json.dumps({"type": "child_exit", "exit_code": int(return_code)}, sort_keys=True)
-            return result
-        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
-            return StrategyResult(
-                module=module,
-                status="failed",
-                duration=time.monotonic() - started,
-                output_dir=output_root / _module_slug(module),
-                error=f"invalid child result: {exc}",
-                exit_code=int(return_code),
-                checkpoint_path=result_path,
-            )
-    return StrategyResult(
-        module=module,
-        status="failed",
-        duration=time.monotonic() - started,
-        output_dir=output_root / _module_slug(module),
-        error=json.dumps({"type": "child_no_result", "exit_code": int(return_code)}, sort_keys=True),
-        exit_code=int(return_code),
-        checkpoint_path=result_path,
-    )
-
-
-def _run_strategy_targets(
-    targets: list[str],
-    *,
-    output_root: Path,
-    keep_artifacts: bool,
-    artifact_policy: str,
-    timeout_sec: float,
-    result_dir: Path,
-    summary_writer: SummaryCsvWriter,
-    checkpoint_path: Path,
-    outer_workers: int = 1,
-) -> list[StrategyResult]:
-    """Persist serial and bounded-parallel child results through one supervisor."""
-    results: list[StrategyResult] = []
-    child_options = {"child_kernel_threads": 1} if outer_workers != 1 else {}
-
-    def run_single(module: str) -> StrategyResult:
-        return _run_strategy_subprocess(
-            module,
-            output_root=output_root,
-            keep_artifacts=keep_artifacts,
-            artifact_policy=artifact_policy,
-            timeout_sec=timeout_sec,
-            result_dir=result_dir,
-            **child_options,
-        )
-
-    effective_workers, budget_reason = (
-        (1, None) if outer_workers == 1 else _resolve_outer_worker_budget(outer_workers, len(targets))
-    )
-    if budget_reason:
-        print(f"[INFO] {budget_reason}")
-    pending: dict[Future[StrategyResult], tuple[int, str]] = {}
-    next_target = 0
-
-    executor = (
-        None
-        if outer_workers == 1
-        else ThreadPoolExecutor(max_workers=effective_workers, thread_name_prefix="strategy-supervisor")
-    )
-
-    def submit_next() -> bool:
-        nonlocal next_target
-        if next_target >= len(targets):
-            return False
-        index = next_target
-        module = targets[index]
-        next_target += 1
-        if executor is None:
-            future: Future[StrategyResult] = Future()
-            try:
-                future.set_result(run_single(module))
-            except KeyboardInterrupt:
-                _terminate_active_processes()
-                _write_batch_checkpoint(
-                    checkpoint_path, targets=targets, results=results, status="interrupted", timeout_sec=timeout_sec
-                )
-                raise
-        else:
-            future = executor.submit(run_single, module)
-        pending[future] = (index, module)
-        return True
-
-    def record_result(result: StrategyResult, progress, module: str) -> None:
-        result.checkpoint_path = checkpoint_path
-        results.append(result)
-        summary_writer.write(result)
-        _write_batch_checkpoint(
-            checkpoint_path, targets=targets, results=results, status="running", timeout_sec=timeout_sec
-        )
-        progress.update(1)
-        progress.set_postfix_str(f"{_module_slug(module if executor is None else result.module)}:{result.status}")
-
-    interrupted = False
-    try:
-        if executor is not None:
-            for _ in range(effective_workers):
-                submit_next()
-        description = "Strategies" if outer_workers == 1 else "Backtesting strategies"
-        with tqdm(targets, desc=description, unit="strategy", dynamic_ncols=True) as progress:
-            if executor is None:
-                submit_next()
-            while pending:
-                done, _ = wait(tuple(pending), return_when=FIRST_COMPLETED)
-                # A stable tie order makes simultaneous completions reproducible
-                # without delaying results that are already ready.
-                ordered_done = sorted(done, key=lambda future: pending[future][0])
-                for future in ordered_done:
-                    _index, _module = pending.pop(future)
-                    record_result(future.result(), progress, _module)
-                    submit_next()
-
-    except KeyboardInterrupt:
-        if executor is not None:
-            interrupted = True
-            _terminate_active_processes()
-        raise
-    except BaseException:
-        if executor is not None:
-            _terminate_active_processes()
-        raise
-    finally:
-        if executor is not None:
-            executor.shutdown(wait=True, cancel_futures=True)
-        if interrupted:
-            _write_batch_checkpoint(
-                checkpoint_path, targets=targets, results=results, status="interrupted", timeout_sec=timeout_sec
-            )
-
-    return results
 
 
 def build_arg_parser() -> argparse.ArgumentParser:

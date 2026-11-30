@@ -15,9 +15,8 @@ from web.codex_agent_workspace import prepare_workspace, read_task_file, write_t
 from web.codex_contract import (
     authoring_prompt,
     installation_config,
-    qualified,
     request_execution,
-    valid_backtest,
+    run_assessment,
     validate_candidate,
 )
 from web.codex_memory import memory_budget, memory_repair_feedback, session_memory_guidance
@@ -296,8 +295,8 @@ class AgentSession:
                 (output / "summary.json").write_text(
                     json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8"
                 )
-            valid = valid_backtest(summary, self.request)
-            passed = qualified(summary, self.request)
+            assessment = run_assessment(summary, self.request)
+            valid, passed = assessment["run_valid"], assessment["qualified"]
             debug_passed = self.request.get("run_mode") == "single" and valid
             result = {
                 "iteration": self.attempts,

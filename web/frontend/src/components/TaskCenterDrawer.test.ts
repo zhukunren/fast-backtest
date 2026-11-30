@@ -1,14 +1,13 @@
 import { DOMWrapper, flushPromises, mount } from '@vue/test-utils'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { trackBacktest, workspaceTasks, taskNotices } from '../stores/workspaceTasks'
+import * as backtestApi from '../api/backtest'
 import {
-  clearFinishedTask,
-  registerTaskCompleted,
-  registerTaskStarted,
-  setTaskDrawerOpen,
-  syncCacheExportTask,
-  taskHistoryList,
-} from '../stores/taskStore'
+  cacheExportHistory,
+  refreshCacheExportTask,
+  stopCacheExportTracking,
+  trackCacheExportTask,
+} from '../stores/cacheExportStore'
 import TaskCenterDrawer from './TaskCenterDrawer.vue'
 
 describe('TaskCenterDrawer', () => {
@@ -26,32 +25,33 @@ describe('TaskCenterDrawer', () => {
         results: [],
       },
     }
-    syncCacheExportTask(task)
+    trackCacheExportTask('run', task.strategyName, task.progress)
     const wrapper = mount(TaskCenterDrawer, { global: { stubs: { Teleport: true } } })
     expect(wrapper.get('.task-trigger-text').text()).toContain('导出中')
     await wrapper.get('.task-center-trigger').trigger('click')
     expect(wrapper.get('[aria-label="缓存导出任务"]').classes()).toContain('is-compact')
     expect(wrapper.get('[aria-label="缓存导出任务"]').text()).toContain('耗时 18.0 秒')
-    syncCacheExportTask({
-      ...task,
-      progress: {
-        ...task.progress,
-        running: false,
-        completed: 1,
-        status: 'completed',
-        results: [{ name: 'trend', status: 'completed', duration_sec: 40 }],
-      },
+    vi.spyOn(backtestApi, 'fetchBacktestStatus').mockResolvedValueOnce({
+      ...task.progress,
+      running: false,
+      completed: 1,
+      status: 'completed',
+      results: [{ name: 'trend', status: 'completed', duration_sec: 40 }],
     })
-    await wrapper.vm.$nextTick()
+    await refreshCacheExportTask('run')
     expect(wrapper.get('[aria-label="缓存导出任务"]').text()).toContain('缓存导出完成')
     expect(wrapper.get('[aria-label="策略执行结果"]').text()).toContain('耗时 40.0 秒')
     expect(wrapper.get('[aria-label="缓存导出任务进度"]').attributes('aria-valuenow')).toBe('100')
+    await wrapper.get('.task-clear-btn').trigger('click')
+    expect(wrapper.find('.task-current-card').exists()).toBe(false)
+    expect(wrapper.get('.task-history-item').text()).toContain('trend · 缓存导出')
+    expect(wrapper.get('.task-history-item .history-badge').text()).toBe('成功')
   })
 
+  afterEach(stopCacheExportTracking)
+
   beforeEach(() => {
-    clearFinishedTask()
-    setTaskDrawerOpen(false)
-    taskHistoryList.value.splice(0)
+    cacheExportHistory.value = []
     workspaceTasks.value = []
     taskNotices.value = []
   })
@@ -162,16 +162,20 @@ describe('TaskCenterDrawer', () => {
   })
 
   it('displays running task status in trigger and inside drawer', async () => {
-    registerTaskStarted('task-run-99', '多因子日频回测')
+    const progress = { task_id: 'task-run-99', running: true, total: 1, completed: 0 }
+    trackBacktest(progress, '多因子日频回测')
     const wrapper = mount(TaskCenterDrawer, { global: { stubs: { Teleport: true } } })
 
     expect(wrapper.get('.task-center-trigger').classes()).toContain('is-running')
-    expect(wrapper.get('.task-trigger-text').text()).toContain('回测中')
-
+    expect(wrapper.get('.task-trigger-text').text()).toContain('1 项进行中')
     await wrapper.get('.task-center-trigger').trigger('click')
-    expect(wrapper.text()).toContain('多因子日频回测')
-    expect(wrapper.find('.task-current-card').exists()).toBe(true)
+    expect(wrapper.get('.workspace-task-card').text()).toContain('多因子日频回测')
+    expect(wrapper.find('.task-current-card').exists()).toBe(false)
 
-    registerTaskCompleted('task-run-99', true, '回测已完成')
+    trackBacktest({ ...progress, running: false, completed: 1, results: [{ name: 'trend', status: 'completed' }] })
+    await wrapper.vm.$nextTick()
+    expect(wrapper.findAll('.workspace-task-card')).toHaveLength(1)
+    expect(wrapper.get('.workspace-task-badge').text()).toBe('已完成')
+    expect(wrapper.get('.task-center-trigger').classes()).not.toContain('is-running')
   })
 })

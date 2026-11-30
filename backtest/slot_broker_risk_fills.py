@@ -15,7 +15,7 @@ from core.exceptions import DataValidationError
 from .broker.shadow_costs import build_shadow_strategy_fills_frame as _strategy_fills_frame
 from .broker.shadow_costs import build_shadow_strategy_rejections_frame as _strategy_rejections_frame
 from .constraints import RiskQuotePolicy
-from .ledger_contracts import Side, validate_risk_event_links
+from .ledger_contracts import SLOT_FILL_COLUMNS, Side, validate_risk_event_links
 from .netvalue.slot_rebalance import CashReentryPoint, finish_cash_steps, run_rebalanced_slots
 from .risk_execution import RiskOrderRules
 from .risk_ledger import RiskLedgerDayResult, RiskLedgerReplay, prepare_risk_days
@@ -30,33 +30,7 @@ from .slot_broker_risk_primitives import valuation_price as _valuation_price
 
 _USE_RISK_COST_CONFIG = object()
 _MONEY_TOTALS = ("commission", "stamp_tax", "slippage_cost", "fee_cost", "total_cost")
-_RISK_FILL_COLUMNS = (
-    "order_id",
-    "slot_id",
-    "trade_date",
-    "stock_code",
-    "stock_name",
-    "side",
-    "qty",
-    "price",
-    "commission",
-    "stamp_tax",
-    "slippage_cost",
-    "total_cost",
-    "cash_delta",
-    "cash_before",
-    "cash_after",
-    "shares_before",
-    "shares_after",
-    "exec_price_type",
-    "source",
-    "note",
-    "before_ratio",
-    "after_ratio",
-    "risk_reason",
-    "risk_state",
-    "dd_state",
-)
+_RISK_FILL_COLUMNS = (*SLOT_FILL_COLUMNS, "before_ratio", "after_ratio", "risk_reason", "risk_state", "dd_state")
 
 
 @dataclass(frozen=True, slots=True)

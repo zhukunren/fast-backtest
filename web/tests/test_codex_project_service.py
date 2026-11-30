@@ -6,12 +6,14 @@ import sys
 import threading
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
 
 import web.codex_project_process as sdk_process
 import web.codex_service as service
+from strategies.authoring import run_validity
 from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
 from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
 from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
@@ -266,7 +268,9 @@ def test_iteration_stops_immediately_after_real_target_pass(task, candidate, req
         calls.append("backtest")
         return summary
 
-    service.execute_run(lease, request_data, bridge_factory=Bridge, backtest=backtest)
+    with patch.object(run_validity, "assess_run", wraps=run_validity.assess_run) as assess:
+        service.execute_run(lease, request_data, bridge_factory=Bridge, backtest=backtest)
+    assess.assert_called_once()
     run = service.get_run(TASK)
     assert run["status"] == "qualified" and not run["failed"] and not run["running"]
     assert run["iteration"] == 1 and len(run["results"]) == 1

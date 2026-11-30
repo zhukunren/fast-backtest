@@ -2,20 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from typing import Any
-
-
-def _load_run_application_deps() -> tuple[
-    Callable[..., Any], Callable[..., Any], Callable[..., Any], Callable[..., Any]
-]:
-    from config import get_config
-
-    from .backtest_session_service import run_backtest_session
-    from .session_metadata import read_session_meta_reason, read_session_meta_status
-
-    return get_config, run_backtest_session, read_session_meta_status, read_session_meta_reason
-
 
 def _failed_reason_exit_code(reason: str) -> int:
     reason = str(reason or "")
@@ -36,10 +22,11 @@ def run_application() -> int:
         print(*args, **kwargs)
 
     try:
-        (get_config, run_backtest_session, read_session_meta_status, read_session_meta_reason) = (
-            _load_run_application_deps()
-        )
+        from config import get_config
+
+        from .backtest_session_service import run_backtest_session
         from .runtime_request import SessionRequest
+        from .session_metadata import read_session_meta_reason, read_session_meta_status
 
         request = SessionRequest.from_config(get_config())
         outcome = run_backtest_session(request, raw_print=raw_print, print_summary=True)

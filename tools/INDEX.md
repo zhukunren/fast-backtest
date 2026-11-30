@@ -79,7 +79,7 @@ Status: active
 </details>
 
 <details>
-<summary>内部实现与 worker（46 个模块）</summary>
+<summary>内部实现与 worker（44 个模块）</summary>
 
 | 模块 | 类别 | 用途 |
 | --- | --- | --- |
@@ -96,7 +96,6 @@ Status: active
 | [_support/output_gc_logs.py](_support/output_gc_logs.py) | internal | Consolidate legacy operational logs and enforce bounded retention. |
 | [_support/output_gc_pruning.py](_support/output_gc_pruning.py) | internal | Discover and prune stale temporary workspaces and partial cache files. |
 | [_support/output_gc_safety.py](_support/output_gc_safety.py) | internal | Filesystem safety primitives shared by output garbage-collection flows. |
-| [_support/panel_build_config.py](_support/panel_build_config.py) | internal | Validated runtime options for the panel builder. |
 | [_support/panel_build_outputs.py](_support/panel_build_outputs.py) | internal | Validation, manifest and sidecar output for Panel builds. |
 | [_support/panel_build_sources.py](_support/panel_build_sources.py) | internal | Filesystem paths shared by Parquet panel maintenance tools. |
 | [_support/panel_build_stats.py](_support/panel_build_stats.py) | internal | Stable contracts and aggregation state for Panel builds. |
@@ -112,7 +111,6 @@ Status: active
 | [_support/quality_gate_plan.py](_support/quality_gate_plan.py) | internal | Canonical required/additional command plans for the full quality gate. |
 | [_support/quality_gate_process.py](_support/quality_gate_process.py) | internal | Live command output and elapsed-time feedback for validation entrypoints. |
 | [_support/quality_gate_runtime.py](_support/quality_gate_runtime.py) | internal | — |
-| [_support/rewrite_acceptance_capture.py](_support/rewrite_acceptance_capture.py) | internal | Capture fixed workload and owner reports for rewrite acceptance. |
 | [_support/rewrite_acceptance_capture_common.py](_support/rewrite_acceptance_capture_common.py) | internal | Shared primitives for rewrite acceptance capture. |
 | [_support/rewrite_acceptance_capture_offline.py](_support/rewrite_acceptance_capture_offline.py) | internal | Offline and deterministic owner capture for rewrite acceptance. |
 | [_support/rewrite_acceptance_capture_web_protocol.py](_support/rewrite_acceptance_capture_web_protocol.py) | internal | Frozen Web protocol identity and staging helpers. |

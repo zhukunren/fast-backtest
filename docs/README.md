@@ -19,7 +19,7 @@ Last verified: 2026-11-14
 
 ## 从这里开始
 
-- [快速开始](QUICKSTART.md)：安装、数据准备和首次回测。
+- [项目首页](../README.md#快速开始)提供离线试跑、真实行情回测和 Web 启动命令。[快速开始指南](QUICKSTART.md)说明本地行情准备与配置。
 - [项目手册](handbook.md)（`docs/handbook.md`）：日常操作、交易语义、配置、验证与长任务进度。
 - [故障排查](TROUBLESHOOTING.md)：常见错误与诊断入口。
 - [贡献指南](CONTRIBUTING.md)：开发流程和提交要求。
@@ -36,7 +36,7 @@ python -m web
 - [产品边界](PRODUCT_BOUNDARY.md)（`docs/PRODUCT_BOUNDARY.md`）：保留能力、排除能力与执行信任边界。
 - [当前架构](architecture/CURRENT_ARCHITECTURE.md)（`docs/architecture/CURRENT_ARCHITECTURE.md`）：会话、准备、执行、发布、冻结引擎目录与执行值传递、按模式声明的操作能力、隔离角色计划、新预设完整会话验收、Web 输入协议及数据所有权。
 - [六引擎装配扩展收尾记录](validation/ENGINE_COMPOSITION_CLOSEOUT_2026-11-17.md)：前端能力协议、提交后概览/结果卡/规则演示同步、测试合同修正、完整验收结果及 Windows 符号链接九项、四文件和完整作者门禁本地复验。
-- [架构图与调用图](architecture/DIAGRAMS.md)（`docs/architecture/DIAGRAMS.md`）。
+- [架构图与调用图](architecture/DIAGRAMS.md)（`docs/architecture/DIAGRAMS.md`）可从 CLI 入口追踪配置加载、会话请求和回测执行。
 - [模块所有权](architecture/MODULE_OWNERSHIP.md)说明现金成交、净值、共享风控账本、Codex 单次回测及 Web 任务租约与对话事务的职责。机器清单见 `config/module_inventory.json`。
 - [变更验证路由](CHANGE_RECIPES.md)（`docs/CHANGE_RECIPES.md`）：以 `config/change-impact.json` 和规划器输出为准；覆盖槽位报价、任务归属与行情采集的具名专项，以及执行与批量热路径和公共作者性能诊断。
 - [工具说明](../tools/README.md)（`tools/README.md`）与[工具索引](../tools/INDEX.md)：常用 CLI、真实内部调用与研究复算入口；一次性及无消费者工具按 Git 历史取回。
@@ -111,7 +111,7 @@ python -m web
 
 - Web 策略库的详情读代、缓存清理、行情维护和交易日自动更新见 [Web 操作与维护](../web/README.md)。
 - 在线行情的断点与中断恢复见 [Panel 重建与更新](../tools/README.md#panel-重建与更新)。
-- [前端说明](../web/frontend/README.md)与[前端架构](../web/frontend/ARCHITECTURE.md)：页面行为、构建、发布与修改落点。
+- [前端说明](../web/frontend/README.md)涵盖构建与发布。[前端架构](../web/frontend/ARCHITECTURE.md)说明页面职责、回测任务跟踪与缓存导出历史。
 - [Web 安全模型](../web/SECURITY.md)与[Web 子系统索引](../web/docs/README.md)。
 - [主线与服务器集成](architecture/SERVER_MAIN_INTEGRATION_2026-11-09.md)：部署模式与服务器能力保留。
 
@@ -123,7 +123,7 @@ python -m web
 - [验证合同](validation/pydantic.md)：因果性、行序、OHLCV、账户、卖出重试、分析助手请求幂等、任务归属及下载、发布与正式证据边界。
 - 日线资格验证覆盖历史 ST 名称、批量行情、注册表中的全部执行模式，以及 `broker`、`slot`、`slot_broker` 的风控回补。[验证用例与命令](validation/pydantic.md#日线-st-买入资格)
 - [验证指南](guides/VERIFICATION_GUIDE.md)与[测试指南](TESTING.md)：规划与执行边界、真实测试入口、Windows 环境与结果判读。
-- [并行化指南](parallelization.md)：独立策略批跑、按列共享行情、按历史耗时调度、增量账本、恢复与内存预算，以及真实性能验收。
+- [并行化指南](parallelization.md)说明独立策略批跑的常驻 worker、共享行情、按历史耗时调度、账本续跑、`--worker-memory-mb` 预算与真实性能验收。
 - [配置参考](configuration/README.md)与[数据接入](full/data_onboarding.md)：配置优先级、统一行情、更新与恢复。
 - [存储治理](STORAGE_GOVERNANCE.md)：output 清理、证据保留和工作树维护。
 

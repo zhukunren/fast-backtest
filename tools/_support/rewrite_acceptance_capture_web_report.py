@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from tools._support import rewrite_acceptance_capture_web_runner as web_runner
 from tools._support.rewrite_acceptance_capture_common import (
     WEB_CASES,
     WEB_FATAL_SAMPLE_STATUSES,
@@ -25,7 +26,6 @@ from tools._support.rewrite_acceptance_capture_web_protocol import (
     verify_measurement_driver,
     verify_source_snapshot,
 )
-from tools._support.rewrite_acceptance_capture_web_runner import _run_web_sample
 from tools._support.rewrite_acceptance_compare import WEB_REPORT_KIND, WEB_REPORT_SCHEMA_VERSION
 
 
@@ -245,11 +245,9 @@ def capture_web_protocol_pair(
     paired_runs: int = 3,
     financial_only: bool = False,
     extended_cases: Sequence[str] = (),
-    run_sample: Any | None = None,
 ) -> dict[str, Any]:
     """Run interleaved baseline/candidate Web samples under the frozen protocol."""
 
-    runner = _run_web_sample if run_sample is None else run_sample
     if int(paired_runs) < 1:
         raise ValueError("paired_runs must be >= 1")
     normalized_cases = tuple(dict.fromkeys(str(case).strip().casefold() for case in cases if str(case).strip()))
@@ -361,7 +359,7 @@ def capture_web_protocol_pair(
                         financial_only=financial_only,
                     )
                     if sample is None:
-                        sample = runner(
+                        sample = web_runner._run_web_sample(
                             protocol=protocol,
                             protocol_path=protocol_path,
                             owner=owner,

@@ -6,9 +6,9 @@ from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable
+from typing import TYPE_CHECKING, Any, Callable, Literal
 
-from backtest.artifacts import output_run_lock
+from backtest.artifacts import OutputRunLockTimeout, abort_pending_generation, output_run_lock
 from backtest.engines.registry import EngineCatalog, default_engine_catalog
 from backtest.orchestration import run_prepared_backtest
 from backtest.result import CurvePayload, RunResult
@@ -17,7 +17,6 @@ from core.logging import close_run_logger
 from core.runtime_flags import runtime_flags_scope
 from strategies.spec import RiskControlSpec
 
-from .backtest_session_failures import record_unhandled_session_failure as _record_unhandled_session_failure_impl
 from .console import WarningCollector
 from .diagnostics_service import BacktestDiagnosticsService
 from .run_summary_service import RunSummaryService
@@ -25,6 +24,7 @@ from .runtime import RuntimeContext
 from .runtime_bootstrap_service import RuntimeBootstrapService
 from .runtime_host import RuntimeHost, RuntimeResources
 from .runtime_request import SessionRequest
+from .runtime_resources import RuntimeCancelledError
 from .runtime_service import get_runtime_host
 from .session_metadata import (
     read_session_meta_status,
@@ -76,14 +76,53 @@ def _emit_session_progress(ctx: RuntimeContext, *, stage: str, message: str) -> 
 
 
 def _record_unhandled_session_failure(ctx: RuntimeContext, exc: Exception, *, stage: str) -> None:
-    _record_unhandled_session_failure_impl(
-        ctx,
-        exc,
-        stage=stage,
-        read_status=read_session_meta_status,
-        write_failed=write_failed_metadata,
-        session_lock=_session_output_lock,
-    )
+    if read_session_meta_status(ctx.meta) in {"failed", "error", "cancelled"}:
+        return
+    cancelled = isinstance(exc, RuntimeCancelledError)
+    status: Literal["failed", "cancelled"] = "cancelled" if cancelled else "failed"
+    detail = f"{type(exc).__name__}: {exc}" if str(exc) else type(exc).__name__
+    reason = f"{stage}: {detail}"
+    try:
+        log = ctx.logger.info if cancelled else ctx.logger.exception
+        log(f"backtest_session_{status} run_id=%s stage=%s error=%s", ctx.run_id, stage, detail)
+    except Exception as report_error:
+        exc.add_note(f"failure logging failed: {report_error}")
+    headline = f"[CANCELLED] 回测已取消 [{stage}]" if cancelled else f"[ERROR] 回测失败 [{stage}]: {detail}"
+    for message in (headline, f"详情见日志: {ctx.tag_log_path}"):
+        try:
+            ctx.raw_print(message)
+        except Exception as report_error:
+            exc.add_note(f"failure console reporting failed: {report_error}")
+    event_logger = ctx.event_logger
+    if event_logger is not None:
+        try:
+            event_logger.emit(
+                f"run_{status}", stage=stage, status=status, error_type=type(exc).__name__, error=str(exc)
+            )
+        except Exception as report_error:
+            exc.add_note(f"failure event reporting failed: {report_error}")
+    try:
+        failure_lock = nullcontext() if isinstance(exc, OutputRunLockTimeout) else _session_output_lock(ctx)
+        with failure_lock:
+            output_root = getattr(ctx, "output_root", None)
+            if output_root is not None and not isinstance(exc, OutputRunLockTimeout):
+                try:
+                    abort_pending_generation(Path(output_root), ctx.run_id)
+                except Exception as cleanup_error:
+                    exc.add_note(f"pending generation cleanup failed: {cleanup_error}")
+            ctx.meta = write_failed_metadata(
+                ctx, reason=reason, strategy_meta=ctx.strategy_spec, risk_cfg=ctx.risk_cfg, status=status
+            )
+    except Exception as report_error:
+        exc.add_note(f"failure metadata reporting failed: {report_error}")
+        try:
+            ctx.logger.exception("backtest_session_failure_metadata_failed run_id=%s stage=%s", ctx.run_id, stage)
+        except Exception:
+            pass
+    try:
+        ctx.warn_collector.emit_summary(ctx.raw_print)
+    except Exception as report_error:
+        exc.add_note(f"failure warning summary failed: {report_error}")
 
 
 def _disabled_risk_policy() -> RiskControlSpec:

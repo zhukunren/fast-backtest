@@ -11,6 +11,7 @@ from uuid import uuid4
 import numpy as np
 
 from core.panel_native import PricePanel
+from core.panel_snapshot import snapshot_file_sha256
 
 from .panel_hot_store_support import (
     _INDEX_ARRAY_NAMES,
@@ -30,7 +31,6 @@ from .panel_hot_store_support import (
     _load_json,
     _MappedView,
     _safe_child,
-    _sha256_file,
     _validate_hex_id,
 )
 
@@ -45,7 +45,7 @@ class PanelHotStoreMappingMixin:
         if str(pointer.get("view_id")) != view_id:
             raise PanelHotStoreError("hot current pointer view identity mismatch")
         snapshot = self._resolve_version(view_id, str(pointer.get("version_id")), verify_content=False)
-        if str(pointer.get("manifest_sha256")) != _sha256_file(snapshot.manifest_path):
+        if str(pointer.get("manifest_sha256")) != snapshot_file_sha256(snapshot.manifest_path):
             raise PanelHotStoreError("hot current pointer manifest hash mismatch")
         if snapshot.manifest.get("source", {}).get("dataset_id") != identity["source_dataset_id"]:
             raise PanelHotStoreError("hot current source dataset identity mismatch")
@@ -78,7 +78,7 @@ class PanelHotStoreMappingMixin:
             raise PanelHotStoreError("hot READY marker is invalid")
         if str(ready.get("view_id")) != view_id or str(ready.get("version_id")) != version_id:
             raise PanelHotStoreError("hot READY identity mismatch")
-        if _sha256_file(manifest_path) != str(ready.get("manifest_sha256") or ""):
+        if snapshot_file_sha256(manifest_path) != str(ready.get("manifest_sha256") or ""):
             raise PanelHotStoreError("hot manifest hash mismatch")
         key = (view_id, version_id)
         should_verify = verify_content or key not in self._validated_versions
@@ -87,7 +87,7 @@ class PanelHotStoreMappingMixin:
                 path = _safe_child(version_dir, version_dir / entry["file"], label="hot array")
                 if not path.is_file() or int(path.stat().st_size) != int(entry["file_size_bytes"]):
                     raise PanelHotStoreError(f"hot array is incomplete: {path}")
-                if _sha256_file(path) != str(entry["sha256"]):
+                if snapshot_file_sha256(path) != str(entry["sha256"]):
                     raise PanelHotStoreError(f"hot array content hash mismatch: {name}")
             self._validated_versions.add(key)
         return PanelHotSnapshot(

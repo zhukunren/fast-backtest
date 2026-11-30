@@ -147,8 +147,8 @@ def candidate_feedback(exc: BaseException) -> dict:
     return result
 
 
-def summary_feedback(summary: dict, request: dict, *, valid: bool, qualified: bool) -> dict:
-    """Expose useful metrics and business failure categories, not raw summaries."""
+def summary_feedback(summary: dict, request: dict, *, valid: bool = False, qualified: bool = False) -> dict:
+    """Assess worker evidence and project feedback. Legacy records supply their stored flags."""
     from app.authoring_inputs import project_input_inventory
     from strategies.authoring.run_validity import public_validity
 

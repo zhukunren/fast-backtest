@@ -6,7 +6,7 @@ import warnings
 from pathlib import Path
 from typing import Any, Mapping
 
-from core.panel_snapshot_paths import resolve_current_panel_path
+from core.panel_snapshot_paths import panel_manifest_path, resolve_current_panel_path
 from core.research_identity import sha256_file, stable_hash
 
 _VOLATILE_MANIFEST_KEYS = frozenset(
@@ -161,12 +161,6 @@ def dataset_id_for_manifest(payload: Mapping[str, Any]) -> str:
     semantic = semantic_fingerprint(payload)
     content = str(payload.get("file_sha256") or payload.get("content_sha256") or "").strip().casefold()
     return stable_hash({"semantic_fingerprint": semantic, "content_sha256": content})
-
-
-def _panel_manifest_path(panel_path: Path) -> Path:
-    if panel_path.suffix.casefold() == ".parquet":
-        return panel_path.with_suffix(".manifest.json")
-    return panel_path.with_name(f"{panel_path.name}.manifest.json")
 
 
 def _resolve_snapshot_current_path(path: Path) -> Path:
@@ -412,7 +406,7 @@ def panel_data_identity(cfg: Any, *, verify_content: bool) -> dict[str, Any]:
     if source != "parquet" or not raw_path:
         return _metadata_panel_identity(identity, source)
 
-    manifest_path = _panel_manifest_path(panel_path)
+    manifest_path = panel_manifest_path(panel_path)
     identity["manifest_path"] = str(manifest_path)
     _validate_panel_files(panel_path, manifest_path, verify_content=verify_content)
     manifest_payload = _read_panel_manifest(manifest_path, verify_content=verify_content)

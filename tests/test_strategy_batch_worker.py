@@ -96,16 +96,22 @@ def test_worker_reuses_only_market_inputs_and_reloads_strategy_state(resident_se
 
 
 @pytest.mark.integration
-def test_timeout_reaps_owned_worker(resident_setup, tmp_path):
-    path = tmp_path / "forever.py"
-    path.write_text("while True:\n    pass\n", encoding="utf-8")
+@pytest.mark.parametrize("times_out", [True, False], ids=["timeout", "exit_without_result"])
+def test_worker_failure_reports_exit_and_reaps_owned_process(resident_setup, tmp_path, times_out):
+    path = tmp_path / "stop.py"
+    path.write_text("while True:\n    pass\n" if times_out else "raise SystemExit(7)\n", encoding="utf-8")
     worker = BatchWorker(
         slot=0, setup=resident_setup, directory=tmp_path / "worker", memory_bytes=1024**3, batch_api=batch
     )
     try:
         worker.submit(_job(path, 1))
-        result = _finish(worker, timeout=0.1)
-        assert result["status"] == "timeout" and result["timed_out"]
+        result = _finish(worker, timeout=0.1 if times_out else 30)
+        assert result["module"] == str(path)
+        assert result["status"] == ("timeout" if times_out else "failed")
+        assert result["timed_out"] is times_out
+        assert result["exit_code"] == worker.process.returncode
+        if not times_out:
+            assert result["exit_code"] == 7
         assert worker.process.poll() is not None
     finally:
         worker.close()

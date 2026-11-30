@@ -30,7 +30,7 @@ def pick_text(
     option: str,
     *,
     env: str | None = None,
-    fallback: str,
+    fallback: str = "",
     default: str | None = None,
     lower: bool = False,
 ) -> str:
@@ -52,10 +52,11 @@ def pick_bool(
     option: str,
     *,
     env: str | None = None,
-    fallback: str,
+    fallback: str | None = None,
     default: bool,
 ) -> bool:
-    return parse_bool(pick_raw(parser, section, option, env=env, fallback=fallback), default)
+    raw = pick_raw(parser, section, option, env=env, fallback=str(default) if fallback is None else fallback)
+    return parse_bool(raw, default)
 
 
 def pick_int(
@@ -64,12 +65,13 @@ def pick_int(
     option: str,
     *,
     env: str | None = None,
-    fallback: str,
+    fallback: str | None = None,
     default: int,
     minimum: int | None = None,
     maximum: int | None = None,
 ) -> int:
-    value = parse_int(pick_raw(parser, section, option, env=env, fallback=fallback), default)
+    raw = pick_raw(parser, section, option, env=env, fallback=str(default) if fallback is None else fallback)
+    value = parse_int(raw, default)
     return int(_apply_bounds(value, minimum=minimum, maximum=maximum))
 
 
@@ -79,12 +81,13 @@ def pick_float(
     option: str,
     *,
     env: str | None = None,
-    fallback: str,
+    fallback: str | None = None,
     default: float,
     minimum: float | None = None,
     maximum: float | None = None,
 ) -> float:
-    value = parse_float(pick_raw(parser, section, option, env=env, fallback=fallback), default)
+    raw = pick_raw(parser, section, option, env=env, fallback=str(default) if fallback is None else fallback)
+    value = parse_float(raw, default)
     return float(_apply_bounds(value, minimum=minimum, maximum=maximum))
 
 

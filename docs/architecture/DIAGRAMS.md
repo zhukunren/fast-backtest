@@ -139,12 +139,10 @@ python tools/generate_dependency_diagram.py --check
 ```mermaid
 flowchart TD
     subgraph CLI["CLI 主链"]
-        f_main["main.py::main()"] --> f_load["main.py::_load_run_application()"]
-        f_load --> f_app["app::run_application()"]
-        f_app --> f_deps["app::_load_run_application_deps()"]
-        f_deps --> f_config["config::get_config()"]
-        f_app --> f_session["app.backtest_session_service::run_backtest_session()"]
-        f_config --> f_session
+        f_main["main.py::main()"] --> f_app["app::run_application()"]
+        f_app --> f_config["config::get_config()"]
+        f_config --> f_request["SessionRequest::from_config()"]
+        f_request --> f_session["app.backtest_session_service::run_backtest_session()"]
     end
 
     subgraph SESSION["Session bootstrap 与统一执行入口"]

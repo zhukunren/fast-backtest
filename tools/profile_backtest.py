@@ -29,7 +29,6 @@ def _warm_offline_smoke_imports() -> None:
     # rather than one-time import cost from the runner stack.
     from backtest.engines import compose_engine
     from backtest.orchestration import run_prepared_backtest  # noqa: F401
-    from backtest.orchestration.signal_pipeline import _load_signal_pipeline_deps
     from config import get_config  # noqa: F401
     from core.execution_policy import get_execution_policy  # noqa: F401
     from core.models import SignalRecord  # noqa: F401
@@ -41,7 +40,8 @@ def _warm_offline_smoke_imports() -> None:
         # Keep profiling usable with pandas-supported Parquet backends.
         pass
 
-    _load_signal_pipeline_deps()
+    from backtest.engine_batch import run_backtest_all_stocks  # noqa: F401
+
     compose_engine("legacy")
 
 

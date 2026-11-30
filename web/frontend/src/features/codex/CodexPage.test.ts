@@ -2,8 +2,12 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CodexPage from './CodexPage.vue'
 import capabilityFixture from './codexCapabilities.fixture.json'
-import { cacheExportTasks, stopCacheExportTracking } from '../../stores/cacheExportStore'
-import { clearFinishedTask, currentBacktestTask, registerTaskCompleted } from '../../stores/taskStore'
+import {
+  cacheExportHistory,
+  cacheExportTasks,
+  currentExport,
+  stopCacheExportTracking,
+} from '../../stores/cacheExportStore'
 import { refreshWorkspaceTasks, taskNotices, trackProduction, workspaceTasks } from '../../stores/workspaceTasks'
 
 const ready = {
@@ -78,9 +82,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   stopCacheExportTracking()
-  for (const task of Object.values(cacheExportTasks.value)) registerTaskCompleted(task.taskId, false, '测试清理')
   for (const id of Object.keys(cacheExportTasks.value)) delete cacheExportTasks.value[id]
-  clearFinishedTask()
+  cacheExportHistory.value = []
   wrapper?.unmount()
   wrapper = undefined
   window.sessionStorage.removeItem('strategy-production:user-token')
@@ -523,8 +526,8 @@ describe('Codex production panel', () => {
     await flushPromises()
     expect(wrapper.find('.codex-detail').exists()).toBe(false)
     expect(cacheExportTasks.value.producer?.taskId).toBe('independent-export')
-    expect(currentBacktestTask.value?.id).toBe('independent-export')
-    expect(currentBacktestTask.value?.status).toBe('running')
+    expect(currentExport.value?.task.taskId).toBe('independent-export')
+    expect(currentExport.value?.status).toBe('running')
   })
 
   it('disables deletion for running records and respects a server-side running conflict', async () => {
@@ -686,7 +689,7 @@ describe('Codex production panel', () => {
         .find((button) => button.text() === '缓存导出中')!
         .attributes('disabled'),
     ).toBeDefined()
-    expect(currentBacktestTask.value?.id).toBe('cache-export')
+    expect(currentExport.value?.task.taskId).toBe('cache-export')
     expect(wrapper.get('[aria-label="缓存导出任务进度"]').attributes('aria-valuenow')).toBeUndefined()
     progress = { ...progress, status: 'running', current: 'codex_producer', elapsed_sec: 12 }
     await vi.advanceTimersByTimeAsync(1000)
@@ -702,7 +705,7 @@ describe('Codex production panel', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(wrapper.get('[aria-label="缓存导出任务进度"]').attributes('aria-valuenow')).toBe('100')
     expect(wrapper.get('[aria-label="策略执行结果"]').text()).toContain('耗时 30.0 秒')
-    expect(currentBacktestTask.value?.status).toBe('completed')
+    expect(currentExport.value?.status).toBe('completed')
     const retry = wrapper.findAll('button').find((button) => button.text() === '重新导出缓存')!
     expect(retry.attributes('disabled')).toBeUndefined()
     await retry.trigger('click')

@@ -20,6 +20,18 @@ from data import get_all_stocks
 from data.universe_utils import annotate_historical_st, historical_st_columns
 
 
+def _panel_index_bytes(panel: PricePanel) -> int:
+    index = panel.index
+    return (
+        index.stock_id_by_row.nbytes
+        + index.stock_offsets.nbytes
+        + index.date_id_by_row.nbytes
+        + index.rows_by_date.nbytes
+        + index.date_offsets.nbytes
+        + index.next_row_by_row.nbytes
+    )
+
+
 def _normalize_stock_code_key(value: object) -> str:
     return normalize_price_cache_code(value)
 
@@ -126,17 +138,7 @@ def load_and_seal_panel(
             annotation_started = time.perf_counter()
             panel = market_inputs.annotate(shared, cfg=cfg, industry_map=stock_industry_map)
             _record_stage(timings, enabled=profile_timing, name="panel_seal", started=annotation_started)
-            memory_bytes = sum(array.nbytes for array in panel.columns.values()) + sum(
-                getattr(panel.index, name).nbytes
-                for name in (
-                    "stock_id_by_row",
-                    "stock_offsets",
-                    "date_id_by_row",
-                    "rows_by_date",
-                    "date_offsets",
-                    "next_row_by_row",
-                )
-            )
+            memory_bytes = sum(array.nbytes for array in panel.columns.values()) + _panel_index_bytes(panel)
             return _finish_panel_load(
                 panel,
                 memory_bytes,
@@ -186,17 +188,7 @@ def load_and_seal_panel(
         panel_frame["industry"] = panel_frame["stock_code"].map(stock_industry_map)
     seal_started = time.perf_counter()
     panel = PricePanel.from_frame(panel_frame)
-    panel_memory_bytes = frame_memory_bytes(panel_frame) + sum(
-        getattr(panel.index, name).nbytes
-        for name in (
-            "stock_id_by_row",
-            "stock_offsets",
-            "date_id_by_row",
-            "rows_by_date",
-            "date_offsets",
-            "next_row_by_row",
-        )
-    )
+    panel_memory_bytes = frame_memory_bytes(panel_frame) + _panel_index_bytes(panel)
     _record_stage(timings, enabled=profile_timing, name="panel_seal", started=seal_started)
     return _finish_panel_load(
         panel,
@@ -244,15 +236,14 @@ def execute_panel_plan(
 ) -> tuple[ColumnStore, np.ndarray, np.ndarray, tuple[str, ...]]:
     from backtest.engines.decision_program_executor import DecisionProgramExecutor
 
-    kernel_threads = getattr(cfg.performance, "kernel_threads", 1)
-    auto_mode = isinstance(kernel_threads, str) and kernel_threads.strip().casefold() == "auto"
-    try:
-        requested_threads = resolve_worker_count(-1 if auto_mode else int(kernel_threads), default=1)
-    except (TypeError, ValueError):
-        raise ConfigurationError("performance.kernel_threads must be an integer, -1, or auto") from None
-    effective_threads = requested_threads
-    if effective_threads <= 1:
-        result = DecisionProgramExecutor(
+    def execute(
+        *,
+        feature_store: ColumnStore | None = None,
+        parallel_executor=None,
+        parallel_workers: int = 1,
+        parallel_signal_stages: bool = True,
+    ) -> tuple[ColumnStore, np.ndarray, np.ndarray, tuple[str, ...]]:
+        program = DecisionProgramExecutor(
             descriptor=descriptor,
             strategy=strategy,
             spec=spec,
@@ -261,8 +252,21 @@ def execute_panel_plan(
             execution_cache=execution_cache,
             node_cache_identity=node_cache_identity,
             check_cancelled=check_cancelled,
-        ).execute(panel)
+            parallel_executor=parallel_executor,
+            parallel_workers=parallel_workers,
+            parallel_signal_stages=parallel_signal_stages,
+        )
+        result = program.execute(panel) if feature_store is None else program.execute_signal_stage(panel, feature_store)
         return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
+
+    kernel_threads = getattr(cfg.performance, "kernel_threads", 1)
+    auto_mode = isinstance(kernel_threads, str) and kernel_threads.strip().casefold() == "auto"
+    try:
+        requested_threads = resolve_worker_count(-1 if auto_mode else int(kernel_threads), default=1)
+    except (TypeError, ValueError):
+        raise ConfigurationError("performance.kernel_threads must be an integer, -1, or auto") from None
+    if requested_threads <= 1:
+        return execute()
 
     from .engine_batch_parallel_common import (
         _LARGE_PANEL_ROW_THRESHOLD,
@@ -304,18 +308,7 @@ def execute_panel_plan(
             + (f" reason={memory_reason}" if memory_reason else "")
         )
     if effective_threads <= 1:
-        result = DecisionProgramExecutor(
-            descriptor=descriptor,
-            strategy=strategy,
-            spec=spec,
-            profile_timing=profile_timing,
-            timings=timings,
-            parallel_signal_stages=False,
-            execution_cache=execution_cache,
-            node_cache_identity=node_cache_identity,
-            check_cancelled=check_cancelled,
-        ).execute(panel)
-        return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
+        return execute(parallel_signal_stages=False)
     advanced = getattr(descriptor, "advanced", None)
     cross_section_specs = getattr(advanced, "cross_section_specs", ())
     signal_kernel = getattr(plan, "signal_kernel", None)
@@ -345,18 +338,7 @@ def execute_panel_plan(
             log_info(f"共享 panel 计算保持串行: {memory_reason}")
         elif requested_threads != 1 and partition_reason:
             log_info(f"共享 panel 计算保持串行: {partition_reason}")
-        result = DecisionProgramExecutor(
-            descriptor=descriptor,
-            strategy=strategy,
-            spec=spec,
-            profile_timing=profile_timing,
-            timings=timings,
-            parallel_signal_stages=False,
-            execution_cache=execution_cache,
-            node_cache_identity=node_cache_identity,
-            check_cancelled=check_cancelled,
-        ).execute(panel)
-        return result.column_store, result.buy_raw, result.sell_raw, result.feature_names
+        return execute(parallel_signal_stages=False)
     worker_count = min(effective_threads, max_partitions, max(stock_count, date_count, panel.row_count))
     worker_count = max(2, int(worker_count))
     _reserve_parallel_execution_plan(schedule, runtime_resources)
@@ -378,19 +360,7 @@ def execute_panel_plan(
 
     with ThreadPoolExecutor(max_workers=worker_count, thread_name_prefix="panel-signal") as executor:
         parallel_started = time.perf_counter()
-        executor_kwargs = {
-            "descriptor": descriptor,
-            "strategy": strategy,
-            "spec": spec,
-            "profile_timing": profile_timing,
-            "timings": timings,
-            "parallel_executor": executor if stage_parallel_candidate or shared_feature_parallel else None,
-            "parallel_workers": worker_count if stage_parallel_candidate or shared_feature_parallel else 1,
-            "parallel_signal_stages": stage_parallel_candidate,
-            "execution_cache": execution_cache,
-            "node_cache_identity": node_cache_identity,
-            "check_cancelled": check_cancelled,
-        }
+        feature_store = None
         if stock_partition_candidate and not shared_feature_parallel:
             feature_store = _execute_stock_feature_partitions(
                 panel=panel,
@@ -401,12 +371,15 @@ def execute_panel_plan(
                 executor=executor,
             )
             _record_stage(timings, enabled=profile_timing, name="batch_panel_build_features", started=parallel_started)
-            result = DecisionProgramExecutor(**executor_kwargs).execute_signal_stage(panel, feature_store)
-        else:
-            result = DecisionProgramExecutor(**executor_kwargs).execute(panel)
+        use_executor = stage_parallel_candidate or shared_feature_parallel
+        result = execute(
+            feature_store=feature_store,
+            parallel_executor=executor if use_executor else None,
+            parallel_workers=worker_count if use_executor else 1,
+            parallel_signal_stages=stage_parallel_candidate,
+        )
         _record_stage(timings, enabled=profile_timing, name="batch_panel_parallel_execution", started=parallel_started)
-    column_store, buy_raw, sell_raw = result.column_store, result.buy_raw, result.sell_raw
-    return column_store, buy_raw, sell_raw, result.feature_names
+    return result
 
 
 def build_backtest_universe_df(*, cfg) -> pd.DataFrame:

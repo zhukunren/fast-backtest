@@ -23,6 +23,12 @@ def _validate_dataset_id(value: object) -> str:
     return dataset_id
 
 
+def panel_manifest_path(panel_path: Path) -> Path:
+    if panel_path.suffix.casefold() == ".parquet":
+        return panel_path.with_suffix(".manifest.json")
+    return panel_path.with_name(f"{panel_path.name}.manifest.json")
+
+
 def current_pointer_path(root: str | Path) -> Path:
     return Path(root) / _CURRENT_NAME
 
@@ -58,6 +64,7 @@ __all__ = [
     "PANEL_SNAPSHOT_PROTOCOL_VERSION",
     "PanelSnapshotPathError",
     "current_pointer_path",
+    "panel_manifest_path",
     "resolve_current_panel_path",
     "version_path",
 ]

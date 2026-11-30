@@ -57,8 +57,8 @@ feature 内；多个业务确实共享的语义再放入公共目录。
 
 页面状态、结果加载和 URL 筛选归对应 feature。`stores/workspaceTasks.ts` 统一跟踪策略回测的任务 ID，
 按工作区节奏查询状态并合并同一任务的在途请求。目录页在整个任务结束后刷新，详情页在当前策略结果到达时刷新。
-同标签页恢复使用任务摘要与任务 ID，回测响应保存在内存中。缓存导出由 `cacheExportStore.ts` 跟踪和恢复。
-`stores/taskStore.ts` 使用 `reactive/computed` 管理当前任务、有限历史和任务抽屉；
+同标签页恢复使用任务摘要与任务 ID，回测响应保存在内存中。`stores/cacheExportStore.ts` 跟踪和恢复缓存导出，
+保留进行中的导出与近期历史。`TaskCenterDrawer.vue` 展示工作区任务和导出记录，并在组件内管理抽屉开闭。
 `stores/themeStore.ts` 管理主题，主题偏好写入 `localStorage`。
 
 净值图手势由 `components/useNetValueChartSelection.ts` 管理。指针预览和待选端点在确认前独立于已选区间。日期编辑、鼠标拖选和触屏确认共用一次提交，Esc 和右键清空选区。面板负责 ECharts 坐标转换、绘制和焦点同步。

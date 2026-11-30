@@ -1,9 +1,11 @@
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from unittest.mock import patch
 
 import pytest
 
+from strategies.authoring import run_validity
 from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
 from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
 from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
@@ -82,8 +84,10 @@ def test_async_duplicate_submission_reserves_and_executes_once(tools, monkeypatc
         tools.call("patch_candidate", {**candidate, "expected_revision": args["expected_revision"]})
     with pytest.raises(service.CodexRequestError, match="conflict"):
         tools.call("run_backtest", {**args, "expected_revision": "0" * 64})
-    release.set()
-    assert wait_job(tools, responses[0]["job_id"])["result"]["qualified"] is True
+    with patch.object(run_validity, "assess_run", wraps=run_validity.assess_run) as assess:
+        release.set()
+        assert wait_job(tools, responses[0]["job_id"])["result"]["qualified"] is True
+    assess.assert_called_once()
     assert tools.call("run_backtest", args)["status"] == "completed"
     assert service.get_run(TASK)["backtest_used"] == 1
 

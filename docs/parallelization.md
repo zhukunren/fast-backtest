@@ -257,6 +257,7 @@ panel 的 Pandas reduction；按日期块为每个 aggregate 重复创建 groupb
 
 ```powershell
 python -m pytest tests/test_panel_partitioning.py tests/test_parallel_equivalence.py tests/test_multi_strategy_timeout.py -q
+python -m pytest tests/test_strategy_batch_runner.py tests/test_strategy_batch_worker.py tests/test_strategy_batch_ledger.py -q
 python tests/test_offline_smoke.py
 python tools/llm_authoring_gate.py
 python tools/perf_smoke.py --quick

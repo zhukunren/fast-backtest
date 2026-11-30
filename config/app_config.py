@@ -19,7 +19,7 @@ from core.exceptions import ConfigurationError
 from core.local_data_paths import local_data_dir_scope
 
 from .config_cache import ConfigCache, compute_env_fingerprint, get_global_config_cache
-from .models import AppConfig, BacktestConfig
+from .models import AppConfig
 from .sections import (
     build_backtest,
     build_diagnostics,
@@ -89,37 +89,25 @@ def _build_section(name: str, fn: Callable[..., _SectionT], *args: object, **kwa
         raise ConfigurationError(f"load_config.{name} 解析失败: {exc}") from exc
 
 
-def _iter_section_specs(
-    *, repo_root: Path, backtest: BacktestConfig
-) -> tuple[tuple[str, Callable[..., object], dict[str, object]], ...]:
-    return (
-        ("paths", build_paths, {"repo_root": repo_root}),
-        ("run", build_run, {}),
-        ("performance", build_performance, {}),
-        ("panel", build_panel, {}),
-        ("strategy", build_strategy, {}),
-        ("tushare", build_tushare, {"backtest": backtest}),
-        ("diagnostics", build_diagnostics, {}),
-        ("transaction_cost", build_transaction_cost, {}),
-        ("portfolio", build_portfolio, {}),
-        ("fixed_rebalance", build_fixed_rebalance, {}),
-        ("trade_constraints", build_trade_constraints, {}),
-    )
-
-
-def _load_sections(parser: configparser.ConfigParser, *, repo_root: Path) -> dict[str, object]:
-    backtest = _build_section("backtest", build_backtest, parser)
-    sections = {"backtest": backtest}
-    for name, fn, kwargs in _iter_section_specs(repo_root=repo_root, backtest=backtest):
-        sections[name] = _build_section(name, fn, parser, **kwargs)
-    return sections
-
-
 def load_config() -> AppConfig:
     try:
         config_dir, repo_root = _resolve_config_roots()
         parser = _build_parser(config_dir, repo_root)
-        return AppConfig(**_load_sections(parser, repo_root=repo_root))
+        backtest = _build_section("backtest", build_backtest, parser)
+        return AppConfig(
+            backtest=backtest,
+            paths=_build_section("paths", build_paths, parser, repo_root=repo_root),
+            run=_build_section("run", build_run, parser),
+            performance=_build_section("performance", build_performance, parser),
+            panel=_build_section("panel", build_panel, parser),
+            strategy=_build_section("strategy", build_strategy, parser),
+            tushare=_build_section("tushare", build_tushare, parser, backtest=backtest),
+            diagnostics=_build_section("diagnostics", build_diagnostics, parser),
+            transaction_cost=_build_section("transaction_cost", build_transaction_cost, parser),
+            portfolio=_build_section("portfolio", build_portfolio, parser),
+            fixed_rebalance=_build_section("fixed_rebalance", build_fixed_rebalance, parser),
+            trade_constraints=_build_section("trade_constraints", build_trade_constraints, parser),
+        )
     except ConfigurationError:
         raise
     except Exception as exc:

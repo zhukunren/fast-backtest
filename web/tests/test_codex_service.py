@@ -4,10 +4,12 @@ import json
 import threading
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
 import web.codex_service as service
+from strategies.authoring import run_validity
 from tests_support.authoring_execution import execution_for_request
 from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
 from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
@@ -174,7 +176,9 @@ def test_fixed_configuration_runs_once_without_sdk_or_account(task, request_data
 
     monkeypatch.setattr(service, "account_operation", forbidden)
     monkeypatch.setattr(service, "_wait_for_memory", lambda *args: calls.append("memory_admission"))
-    service.execute_run(lease, request, bridge_factory=forbidden, backtest=backtest)
+    with patch.object(run_validity, "assess_run", wraps=run_validity.assess_run) as assess:
+        service.execute_run(lease, request, bridge_factory=forbidden, backtest=backtest)
+    assess.assert_called_once()
     assert calls == (["memory_admission", request] if backend == "trusted_project" else [request])
     run = service.get_run(TASK)
     assert run["status"] == "qualified"

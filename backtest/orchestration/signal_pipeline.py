@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
-from dataclasses import dataclass
-from typing import Callable
 
 import numpy as np
 import pandas as pd
@@ -20,19 +18,8 @@ from core.logging import log_warn
 from .mode_runners import StageTimer
 
 
-@dataclass(frozen=True, slots=True)
-class _SignalPipelineDeps:
-    run_backtest_all_stocks: Callable[..., object]
-
-
 def validate_panel_signal_context(ctx: BacktestContext) -> None:
     validate_panel_context(ctx, requires_signals=True)
-
-
-def _load_signal_pipeline_deps() -> _SignalPipelineDeps:
-    from backtest.engine_batch import run_backtest_all_stocks
-
-    return _SignalPipelineDeps(run_backtest_all_stocks=run_backtest_all_stocks)
 
 
 class SignalDecisionPipeline:
@@ -137,9 +124,10 @@ class SignalDecisionPipeline:
 
     def run(self, *, no_signal_warning: str, topn_empty_warning: str, log_empty_info: bool) -> SignalPipelineResult:
         self.ctx.check_cancelled()
-        deps = _load_signal_pipeline_deps()
+        from backtest.engine_batch import run_backtest_all_stocks
+
         with self.timer.measure("backtest_all_stocks"):
-            batch = deps.run_backtest_all_stocks(
+            batch = run_backtest_all_stocks(
                 self.start_time,
                 self.end_time,
                 execution_policy=self.ctx.execution_policy,

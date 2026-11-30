@@ -8,19 +8,7 @@ import numpy as np
 
 from core.panel_native import PanelView, PricePanel
 
-from .selection_helpers import select_date_rows as _select_date_rows_impl
-
-
-def _select_date_rows(
-    panel: PricePanel,
-    view: PanelView,
-    row_mask: np.ndarray,
-    sort_spec: list[tuple[str, bool]],
-    candidate_n: int,
-    top_n: int,
-    date_id: int,
-) -> tuple[int, np.ndarray, np.ndarray, tuple[int, int, int, int] | None]:
-    return _select_date_rows_impl(panel, view, row_mask, sort_spec, candidate_n, top_n, date_id)
+from .selection_helpers import select_date_rows
 
 
 def _date_id_ranges(panel: PricePanel, workers: int) -> list[tuple[int, int]]:
@@ -51,7 +39,7 @@ def _select_date_block(
     date_stop: int,
 ) -> list[tuple[int, np.ndarray, np.ndarray, tuple[int, int, int, int] | None]]:
     return [
-        _select_date_rows(panel, view, row_mask, sort_spec, candidate_n, top_n, date_id)
+        select_date_rows(panel, view, row_mask, sort_spec, candidate_n, top_n, date_id)
         for date_id in range(date_start, date_stop)
     ]
 

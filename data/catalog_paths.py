@@ -10,6 +10,7 @@ from typing import Callable
 
 from core.exceptions import ConfigurationError, DataValidationError
 from core.local_data_paths import resolve_local_data_dir
+from core.panel_snapshot_paths import panel_manifest_path
 
 ConfigLoader = Callable[[], object]
 STOCK_BASIC_FILENAME = "stock_basic.csv"
@@ -52,12 +53,6 @@ def _resolve_panel_parent(*, cfg, config_loader: ConfigLoader | None) -> Path:
     if not resolved.suffix:
         return resolved
     return resolved.parent
-
-
-def _panel_manifest_path(panel_path: Path) -> Path:
-    if panel_path.suffix.casefold() == ".parquet":
-        return panel_path.with_suffix(".manifest.json")
-    return panel_path.with_name(f"{panel_path.name}.manifest.json")
 
 
 def _bundle_root(panel_path: Path) -> Path:
@@ -146,7 +141,7 @@ def validate_sidecar_bundle(*, cfg=None, config_loader: ConfigLoader | None = No
     except ConfigurationError:
         return
 
-    manifest_path = _panel_manifest_path(panel_path)
+    manifest_path = panel_manifest_path(panel_path)
     if not manifest_path.is_file():
         return
     payload = _read_panel_manifest(manifest_path)

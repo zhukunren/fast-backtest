@@ -11,6 +11,7 @@ import pytest
 
 from core.exceptions import DataValidationError
 from core.invariants import PANEL_SORTED_ATTR
+from core.output_utils import write_json_atomic
 from core.panel_identity import (
     canonical_manifest_hash,
     dataset_id_for_manifest,
@@ -18,6 +19,7 @@ from core.panel_identity import (
     source_config_hash,
 )
 from core.panel_snapshot import publish_panel_snapshot
+from core.panel_snapshot_paths import panel_manifest_path
 from data.market_panel import read_price_panel_from_hot
 from data.panel_hot_store import PanelHotStore, PanelHotStoreError
 from data.panel_hot_store_support import (
@@ -25,7 +27,6 @@ from data.panel_hot_store_support import (
     _canonical_json,
     _canonical_value,
     _load_json,
-    _manifest_path_for_panel,
     _normalise_pit_identity,
     _normalise_sidecar_identity,
     _normalise_stock_codes,
@@ -36,7 +37,6 @@ from data.panel_hot_store_support import (
     _source_stat_signature,
     _validate_hex_id,
     _verify_source_content,
-    _write_json_atomic,
 )
 
 pytestmark = pytest.mark.unit
@@ -319,8 +319,10 @@ def test_hot_store_support_helpers_are_deterministic_and_safe(tmp_path: Path) ->
     assert _normalise_pit_identity("legacy", cfg) == {"value": "legacy"}
     assert _normalise_sidecar_identity(None, {"sidecars": {"calendar": 1}}) == {"calendar": 1}
     assert _normalise_sidecar_identity({"calendar": 2}, {}) == {"calendar": 2}
-    assert _manifest_path_for_panel(tmp_path / "panel.parquet").name == "panel.manifest.json"
-    assert _manifest_path_for_panel(tmp_path / "panel").name == "panel.manifest.json"
+    assert panel_manifest_path(tmp_path / "panel.parquet").name == "panel.manifest.json"
+    assert panel_manifest_path(tmp_path / "panel").name == "panel.manifest.json"
+    assert panel_manifest_path(tmp_path / "panel.v2.PARQUET").name == "panel.v2.manifest.json"
+    assert panel_manifest_path(tmp_path / "panel.v2").name == "panel.v2.manifest.json"
     assert _canonical_value({"b": {2, 1}, "a": pd.Timestamp("2024-01-01")}) == {"a": "2024-01-01T00:00:00", "b": [1, 2]}
     assert _canonical_value(Path("relative")) == "relative"
     assert _canonical_value(np.int64(3)) == 3
@@ -362,7 +364,7 @@ def test_hot_store_support_helpers_are_deterministic_and_safe(tmp_path: Path) ->
     assert _source_stat_signature(source_dir)["path_kind"] == "directory"
 
     json_path = tmp_path / "payload.json"
-    _write_json_atomic(json_path, {"value": 1})
+    write_json_atomic(json_path, {"value": 1})
     assert _load_json(json_path, label="payload") == {"value": 1}
     json_path.write_text("[]", encoding="utf-8")
     with pytest.raises(PanelHotStoreError, match="JSON object"):

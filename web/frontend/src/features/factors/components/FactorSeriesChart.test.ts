@@ -1,8 +1,57 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it } from 'vitest'
+import { nextTick } from 'vue'
+import { describe, expect, it, vi } from 'vitest'
 import FactorSeriesChart from './FactorSeriesChart.vue'
 
 describe('FactorSeriesChart', () => {
+  it.each([
+    { comparison: false, minWidth: 240, narrowTicks: 2 },
+    { comparison: true, minWidth: 320, narrowTicks: 3 },
+  ])(
+    'resizes the chart and releases its observer (comparison=$comparison)',
+    async ({ comparison, minWidth, narrowTicks }) => {
+      let resize!: () => void
+      const disconnect = vi.fn()
+      vi.stubGlobal(
+        'ResizeObserver',
+        class {
+          constructor(callback: () => void) {
+            resize = callback
+          }
+          observe() {}
+          disconnect = disconnect
+        },
+      )
+      try {
+        const records = ['2024-01-01', '2024-01-02', '2024-01-03'].map((trade_date) => ({
+          trade_date,
+          horizon: 5,
+          ic: 0.1,
+        }))
+        const source = comparison ? { comparisonSeries: [{ name: 'a', title: 'A', records }] } : { records }
+        const wrapper = mount(FactorSeriesChart, { props: { ...source, horizon: 5, field: 'ic', label: '每日 IC' } })
+        const element = wrapper.get('[role="img"]').element
+        expect(element.getAttribute('aria-label')).toBe('每日 IC')
+        expect(wrapper.get('.factor-chart-axis').text()).toBe('0.100')
+        let width = 200
+        Object.defineProperty(element, 'clientWidth', { get: () => width })
+        resize()
+        await nextTick()
+        expect(wrapper.get('svg').attributes('viewBox')).toBe(`0 0 ${minWidth} 252`)
+        expect(wrapper.findAll('[data-date-tick]')).toHaveLength(narrowTicks)
+        width = 600
+        resize()
+        await nextTick()
+        expect(wrapper.get('svg').attributes('viewBox')).toBe('0 0 600 252')
+        expect(wrapper.findAll('[data-date-tick]')).toHaveLength(3)
+        wrapper.unmount()
+        expect(disconnect).toHaveBeenCalledOnce()
+      } finally {
+        vi.unstubAllGlobals()
+      }
+    },
+  )
+
   it('sorts dates and keeps horizons in separate date-aligned series without changing the input', () => {
     const records = [
       { trade_date: '2024-01-03', horizon: 5, rank_ic: -0.2 },

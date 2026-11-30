@@ -5,7 +5,6 @@ import type { BacktestProgress } from '../types/library'
 const api = vi.hoisted(() => ({ fetchBacktestStatus: vi.fn(), storeTrackedStrategyRunId: vi.fn() }))
 vi.mock('../api/backtest', () => api)
 let store: typeof import('./cacheExportStore')
-let taskStore: typeof import('./taskStore')
 let HttpError: typeof import('../api/http').HttpError
 const initial: BacktestProgress = {
   task_id: 'cache-one',
@@ -30,7 +29,6 @@ beforeEach(async () => {
   window.sessionStorage.clear()
   api.fetchBacktestStatus.mockResolvedValue(initial)
   store = await import('./cacheExportStore')
-  taskStore = await import('./taskStore')
   ;({ HttpError } = await import('../api/http'))
 })
 afterEach(() => {
@@ -41,7 +39,7 @@ afterEach(() => {
 describe('cache export tracking', () => {
   it('tracks the submitted ID and updates the shared task center until verified completion', async () => {
     store.trackCacheExportTask('codex-one', 'strategy-one', initial)
-    expect(taskStore.currentBacktestTask.value?.message).toContain('等待执行')
+    expect(store.currentExport.value?.task.progress?.status).toBe('queued')
     expect(api.storeTrackedStrategyRunId).not.toHaveBeenCalled()
     api.fetchBacktestStatus.mockResolvedValueOnce({
       ...initial,
@@ -51,12 +49,11 @@ describe('cache export tracking', () => {
     })
     await vi.advanceTimersByTimeAsync(1000)
     expect(api.fetchBacktestStatus).toHaveBeenCalledWith('cache-one', expect.any(AbortSignal))
-    expect(taskStore.currentBacktestTask.value?.percent).toBeNull()
-    expect(taskStore.currentBacktestTask.value?.cacheExport?.progress?.elapsed_sec).toBe(12)
+    expect(store.currentExport.value?.status).toBe('running')
+    expect(store.currentExport.value?.task.progress?.elapsed_sec).toBe(12)
     api.fetchBacktestStatus.mockResolvedValueOnce(complete)
     await vi.advanceTimersByTimeAsync(1000)
-    expect(taskStore.currentBacktestTask.value?.status).toBe('completed')
-    expect(taskStore.currentBacktestTask.value?.percent).toBe(100)
+    expect(store.currentExport.value?.status).toBe('completed')
     expect(store.isCacheExportTaskActive(store.cacheExportTasks.value['codex-one'])).toBe(false)
     const count = api.fetchBacktestStatus.mock.calls.length
     await vi.advanceTimersByTimeAsync(5000)
@@ -76,7 +73,7 @@ describe('cache export tracking', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(Object.keys(store.cacheExportTasks.value)).toEqual(['saved-run'])
     expect(store.cacheExportTasks.value['saved-run']?.progress?.results).toEqual(complete.results)
-    expect(taskStore.currentBacktestTask.value?.status).toBe('completed')
+    expect(store.currentExport.value?.status).toBe('completed')
   })
 
   it('retries network failures without changing execution status and allows manual refresh after 404', async () => {
@@ -84,7 +81,7 @@ describe('cache export tracking', () => {
     api.fetchBacktestStatus.mockRejectedValueOnce(new Error('offline'))
     await vi.advanceTimersByTimeAsync(1000)
     expect(store.cacheExportTasks.value.run?.syncError).toContain('正在重试')
-    expect(taskStore.currentBacktestTask.value?.status).toBe('running')
+    expect(store.currentExport.value?.status).toBe('running')
     api.fetchBacktestStatus.mockRejectedValueOnce(new HttpError(404, 'strategy run not found'))
     await vi.advanceTimersByTimeAsync(1000)
     expect(store.cacheExportTasks.value.run?.unavailable).toBe(true)
@@ -94,7 +91,7 @@ describe('cache export tracking', () => {
     api.fetchBacktestStatus.mockResolvedValueOnce(complete)
     await store.refreshCacheExportTaskById('cache-one')
     expect(store.cacheExportTasks.value.run?.syncError).toBeUndefined()
-    expect(taskStore.currentBacktestTask.value?.status).toBe('completed')
+    expect(store.currentExport.value?.status).toBe('completed')
   })
 
   it('refuses another task identity instead of attaching its success', async () => {
@@ -103,7 +100,7 @@ describe('cache export tracking', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(store.cacheExportTasks.value.run?.unavailable).toBe(true)
     expect(store.cacheExportTasks.value.run?.progress?.task_id).toBe('cache-one')
-    expect(taskStore.currentBacktestTask.value?.status).not.toBe('completed')
+    expect(store.currentExport.value?.status).not.toBe('completed')
   })
 
   it('prevents overlapping status requests and ignores a response after tracking stops', async () => {
@@ -153,11 +150,11 @@ describe('cache export tracking', () => {
       results: [{ name: 'strategy-two', status: 'completed' }],
     })
     await store.refreshCacheExportTask('run-two')
-    expect(taskStore.currentBacktestTask.value?.id).toBe('cache-one')
-    expect(taskStore.isBacktestRunning.value).toBe(true)
+    expect(store.currentExport.value?.task.taskId).toBe('cache-one')
+    expect(store.currentExport.value?.status).toBe('running')
     api.fetchBacktestStatus.mockResolvedValueOnce(complete)
     await store.refreshCacheExportTask('run-one')
-    expect(taskStore.isBacktestRunning.value).toBe(false)
+    expect(store.currentExport.value?.status).toBe('completed')
   })
 
   it('preserves active and recently re-exported mappings beyond twenty production runs', () => {
@@ -168,13 +165,13 @@ describe('cache export tracking', () => {
     let saved = JSON.parse(window.sessionStorage.getItem(store.CACHE_EXPORT_TASK_STORAGE_KEY)!)
     expect(Object.keys(saved)).toHaveLength(20)
     expect(saved['long-running']?.taskId).toBe('cache-one')
-    expect(taskStore.currentBacktestTask.value?.id).toBe('cache-one')
-    expect(taskStore.isBacktestRunning.value).toBe(true)
+    expect(store.currentExport.value?.task.taskId).toBe('cache-one')
+    expect(store.currentExport.value?.status).toBe('running')
     store.trackCacheExportTask('run-0', 'strategy-one', { ...initial, task_id: 'cache-re-export' })
     saved = JSON.parse(window.sessionStorage.getItem(store.CACHE_EXPORT_TASK_STORAGE_KEY)!)
     expect(saved['run-0']?.taskId).toBe('cache-re-export')
     expect(saved['long-running']?.taskId).toBe('cache-one')
-    expect(taskStore.taskHistoryList.value.some((task) => task.id === 'cache-one')).toBe(true)
+    expect(store.cacheExportHistory.value.some(({ task }) => task.taskId === 'cache-one')).toBe(true)
   })
 
   it('restores every active export even when more than twenty are in flight', async () => {
@@ -184,7 +181,7 @@ describe('cache export tracking', () => {
     expect(Object.keys(JSON.parse(window.sessionStorage.getItem(store.CACHE_EXPORT_TASK_STORAGE_KEY)!))).toHaveLength(
       21,
     )
-    expect(taskStore.taskHistoryList.value).toHaveLength(21)
+    expect(store.cacheExportHistory.value).toHaveLength(21)
     store.stopCacheExportTracking()
     vi.resetModules()
     store = await import('./cacheExportStore')
@@ -208,13 +205,13 @@ describe('cache export tracking', () => {
     resolve({ ...complete, elapsed_sec: 90 })
     await refresh
     expect(
-      taskStore.taskHistoryList.value.find((task) => task.id === 'cache-one')?.cacheExport?.progress?.elapsed_sec,
+      store.cacheExportHistory.value.find(({ task }) => task.taskId === 'cache-one')?.task.progress?.elapsed_sec,
     ).toBe(90)
     expect(store.cacheExportTasks.value.run?.taskId).toBe('cache-two')
-    expect(taskStore.currentBacktestTask.value?.id).toBe('cache-two')
+    expect(store.currentExport.value?.task.taskId).toBe('cache-two')
     api.fetchBacktestStatus.mockRejectedValueOnce(new Error('offline'))
     await store.refreshCacheExportTaskById('cache-one')
-    expect(taskStore.taskHistoryList.value.find((task) => task.id === 'cache-one')?.cacheExport?.syncError).toContain(
+    expect(store.cacheExportHistory.value.find(({ task }) => task.taskId === 'cache-one')?.task.syncError).toContain(
       '请刷新',
     )
   })
@@ -235,7 +232,7 @@ describe('cache export tracking', () => {
     resolve({ ...complete, elapsed_sec: 90 })
     await refresh
     expect(
-      taskStore.taskHistoryList.value.find((task) => task.id === 'cache-one')?.cacheExport?.progress?.elapsed_sec,
+      store.cacheExportHistory.value.find(({ task }) => task.taskId === 'cache-one')?.task.progress?.elapsed_sec,
     ).toBeUndefined()
   })
 })

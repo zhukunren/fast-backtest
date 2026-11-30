@@ -1,186 +1,36 @@
 # JSHS 急速回测系统
 
-高性能 A 股日线回测系统，专注策略原型开发、批量回测和可复现研究。
-
-开启涨跌停检查时，行情默认需要真实执行日 `pre_close`；已有的 `up_limit/down_limit` 由框架
-自动读取。普通日真实边界与默认关闭的研究缓冲分别处理，旧 OHLCV 数据包不会静默冒充完整参考价输入。
-配置和期末持仓估值语义见[项目手册](docs/handbook.md)。
-
-2026-11-16 新旧版本对照实验的五份达标产物已分别加入 `strategy_library/generated/ab_*_20261116.py`
-和独立的 Web owner；原始来源、历史指标和当前复核结果统一保存在对应 Web 目录的 `provenance.json`，日期与收益口径不混用。
-
-Complete daily A-share backtesting workspace for strategy prototyping, batch
-backtests, Web strategy-library review, and reproducible full-source delivery.
-The supported source surface: the complete V1 workspace. Generate its
-curated public candidate with `python tools\export_full_repo.py --clean`.
-
-当前版本论文研究与复算入口见 [论文工作线](docs/paper_submission/current_q2/README.md)。
-大修稿的配对调度、成本敏感性和审稿包复算见 [修订说明](docs/paper_submission/current_q2/revision_response.md)。
-完整标签口径审计与语义一致的新候选复验命令见 [研究工作线](docs/paper_submission/current_q2/README.md#标签口径审计与独立候选复验)。
-最新 [28 页主稿](output/pdf/current_q2_manuscript.pdf) 已整合独立复验、全局/区块选择对照及成本分解；
-[投稿准备包](output/pdf/current_q2_presubmission_package_20261107.zip) 包含源码与统计复算材料。授权文件待作者补充，完整价格账本保留在本地。
-该工作线使用新冻结的候选与实验记录，历史 SoftwareX 测量不作为当前论文结果。
-
-Web 模型策略默认使用原生工具研究，固定配置和已保存候选执行单次回测；达标隔离产物进入个人策略库。
-本地与隔离作者共用类型、公式 helper 和信号校验。标准行情配置只支持 `panel.source=parquet`；
-运行计划、工具登记和实验能力边界见 [当前架构](docs/architecture/CURRENT_ARCHITECTURE.md)。
-
-## 核心特性
-
-**策略开发**
-- Codex 驱动的策略生成工作流，支持规则策略的快速迭代
-- 策略覆盖完整市场 panel、单股和固定配置；Web catalog 独立拥有各策略源码与配置，职责见 [机器清单](config/module_inventory.json)，当前数量和模式分布由 `python tools/audit_module_inventory.py` 统计
-- 面板原生执行：完整市场数据作为对齐数组处理，最小化开销
-- 两种作者模式：规则/因子公式（分组 DataFrame）和专家数组路径
-
-标准模板和 scaffold 的 panel hooks 可直接进入正式回测，加载器负责生成策略自有计划。
-各策略独立包含指标、公式和辅助函数；特征结果禁止跨策略复用，详见 [策略 API](strategies/templates/CONTRACT.md)。
-大批量独立策略使用 `tools/multi_strategy_backtest.py`。常驻 worker 共享只读行情基础列并按需补齐额外字段。
-多 worker 批次可利用相同输入与策略源码的历史计时优先启动长任务。结果增量保存到 SQLite 和摘要 CSV，
-`--resume` 支持中断恢复。命令和资源预算见
-[多策略并行](docs/parallelization.md#多策略并行)。独立策略批跑和 Strategy Lab 都可通过
-`--market-cache-dir` 共享同一版本的只读行情视图，并从批次进度记录读取阶段计时。
-直接运行时会在 `output/tools/multi_strategy/batch_<run_id>/` 新建批次，启动时打印实际目录；
-续跑请用 `--output-dir <该批次目录> --resume` 指定账本。
-策略生产仅限确定性规则，不训练或运行机器学习预测器、分类器或拟合评分器；预训练、在线拟合、
-嵌入学习得到的树/权重均不能替代规则策略。Codex/LLM 用于编写和解释规则。
-
-**回测引擎**
-- 六种内置引擎预设：legacy、slot、slot_broker、broker、fixed_rebalance、target_weight
-- 独立槽位组合净值回测支持 `portfolio.rebalance_on_reentry=1`：全空仓后重新入场前按总槽位数均分当前现金，默认关闭；配置与触发时点见[槽位资金均分](docs/configuration/README.md#全空仓后的槽位资金均分)。
-- 三种运行模式：curve（净值曲线）、assess（交易评估）、single（单股测试）。主表胜率、控仓权重和 TopN 信号胜率见[交易评估统计口径](docs/handbook.md#交易评估统计口径)。
-- Schema-v2 不可变结果：带原子发布的版本化 artifact generations
-- A 股语义：T+1、涨跌停、停牌、成交量限制
-
-支持成交量参与率的现金账户启用 `enable_volume_limit=1` 时，成交量缺失或非正值的当日可成交股数为零。
-这一限制同时适用于策略订单与风控订单，独立于停牌检查。
-
-TopN 仅使用信号时点数据，成交约束由执行层统一处理。旧的
-`precheck_tradable_topn` / `PRECHECK_TRADABLE_TOPN` 配置已删除，使用前须移除。
-普通组合回测启用 `exclude_st` 时，使用 panel 每个交易日的 `stock_name` 生成买入资格。
-当日名称缺失或属于 ST 时停止新买入，保留行情供滚动指标、估值和卖出使用。批量回测复用同一行情窗口的资格列。
-组合与槽位风控回补也检查成交日资格。启用资格检查后，引擎入口会拒绝缺少资格列的行情，回补买入报价也必须提供布尔资格。
-显式配置 PIT 股票池时，按该快照记录的生效及可见时间计算资格。
-具体边界见 [交易与数据合同](docs/handbook.md)。
-
-可用 `[panel] price_adjustment = none/hfq` 选择不复权或后复权行情，默认 `none`。
-`hfq` 在读取时使用 panel 中的当日 `adj_factor`，支持默认 `legacy` 和单股回测；
-配置方法及现金股数账本限制见 [复权行情](docs/configuration/README.md#复权行情)。
-
-持仓证券行情结束不会自动卖出或释放资金；缺行情估值保持证券身份。
-legacy 的普通卖出与开盘重试同样遵守启用的跌停和无量约束；直接调用净值函数时须显式传入 `cfg`。
-交易段中 `window_end_mark=True` 表示期末估值，此时 `卖出日` 为估值截止日，实际卖出以成交记录为准。
-
-动态目标仓位正在按[重构计划](docs/architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md)实施。
-`portfolio.engine=target_weight` 已接通标准 CLI 的 `curve` 与 `assess` 路径；Web 组合结果按
-`curve` 展示：策略模块声明通用分配公式，框架在调仓日按实际账户计算绝对权重，于下一交易日开盘执行，并发布目标、
-意图、成交、持仓与逐日账户产物。`assess` 从实际 fills 和窗口末实际持仓标记构建交易段摘要。Web 详情将目标与
-实际仓位、现金、偏离和订单受阻原因分开显示。收盘决策、`next_open` + T+1 的 panel 策略可启用实际账户净值或回撤仓位上限。
-配置开关、减仓和恢复买入的时点见[目标权重风控合同](strategies/templates/reference/target_weight.md#实际账户-navdd-风控)。
-严格开盘成交不使用日终成交量，`enable_volume_limit=1` 会拒绝。`single`、择时/板块/持仓政策等未适配能力
-仍明确拒绝，不能按完整动态组合支持宣传。
-
-**Web 策略库**
-- 策略工作台：搜索与列表优先，研究聚焦固定展示在索引右侧，筛选按需展开，已选条件可单独移除；支持表头排序、批量回测和手机浏览
-- 策略库批量回测默认使用单 worker、6 GiB 预算；Windows 同时检查物理启动余量与可提交内存，每个策略保留 Web 导出与正式缓存发布两段流程，部署参数见 `web/README.md`
-- 程序化批量提交统一使用 `web.library_queue_runtime.submit_library_backtest`；按返回的 task id 查询和取消任务。
-- 详情页面：先看收益和回撤，更多指标附解释；支持可缩放/全屏净值图、持仓、成交明细，返回时保留目录筛选
-
-- 研究体验：生产与 AI 问题草稿恢复、跨页面任务跟踪与站内完成通知、桌面并排 AI 分析、策略关注与保存筛选/对比组合，以及统一区间回测；详见 [Web 操作说明](web/README.md#研究操作连续性)。
-- 策略库采用两层工具栏，预览侧栏支持调整宽度与收起；任务中心细分执行状态、显示最后同步时间，并支持完整键盘操作。
-- Web 提问与保存筛选兼容普通 HTTP 访问；存储受限时关注与筛选仍在本次打开期间保留，任务中心避免旧响应覆盖新进度。
-- 策略详情页右下角悬浮的“AI 助手”在滚动时保持可见，支持持续对话、自建诊断脚本、信号分析和原策略独立重跑；源码受沙箱保护，历史结果与新诊断结果分开保存，使用方式见 [Web 说明](web/README.md#ai-助手)。
-- 策略生产：`/strategy-production` 默认打开“新建策略”，左侧按需切换生产记录；运行模式与组合方式收在高级设置，主工作区集中填写策略要求与生产设置；回测次数默认 20 次、上限 40 次，项目会话按有效回测计数；结果上方可展开固定条件并复用条件新建，逐轮结果、日志与运行配置按页签查看，不提供策略代码查看和下载；生成模型默认 GPT-5.6-Sol，Astra 灰色禁选
-- 策略服务使用 `WEB_ACCESS_TOKEN` 访问令牌，后台使用 `WEB_ADMIN_TOKEN` 管理令牌；访问令牌不能执行后台管理操作，两种令牌在浏览器中分别保存。
-- 策略服务的 `WEB_CODEX_BIN` 可填命令名或可执行文件路径；无效时修正或取消配置并重启 Web，排查步骤见 [Web 配置说明](web/README.md)。
-- Web 组合方式统一为“独立槽位”“固定权重再平衡”“动态目标权重”，新建任务只提供这三种选择；页面使用策略服务状态与登录说明，提交任务仍需完成服务授权
-- 内存超限时代理先优化同一策略的数据复制与中间列，再继续绩效迭代；逐轮结果区分“内存超限”和“重复已跳过”，日期、股票池与回测规则保持固定
-- “Codex 项目会话超出内存限制”包含诊断子进程，由独立的 `WEB_CODEX_WORKER_RESERVE_MB` 控制；恢复会携带错误与实测峰值，先改为完整覆盖的分批诊断再继续；配置与恢复方式见 `web/README.md`
-- 策略服务回合失败保留模型/账号不兼容等真实原因；更换模型可复用固定条件新建任务，见 `web/README.md`
-- 项目会话生产提交回测后释放会话进程，回测结束恢复同一线程；内存不足时排队，待执行源码快照随任务保留，恢复不重复执行已提交结果
-- Linux 低内存部署可显式启用有限 swap 准入，保留物理内存底线、cgroup 和换页压力保护，并限制为单 worker；默认每个策略完成后回收进程，worker 独立检查任务租约；配置见 `web/README.md`
-- 策略工作台：搜索与列表优先，索引右侧默认显示筛选概况、选中后显示研究聚焦，筛选按需展开，已选条件可单独移除；支持表头排序、批量回测和手机浏览
-- 批量回测采用受内存预算限制的独立 worker 进程；每个策略保留 Web 导出与正式缓存发布两段流程，部署参数见 `web/README.md`
-- Linux 宿主机支持北京时间交易日 20:00 自动更新行情，完成后逐个刷新全部 Web 策略；超时清理、有限重试及 systemd 安装见 `web/README.md`“交易日自动更新”。
-- 详情页面：先看收益和回撤，更多指标附解释；可缩放/全屏净值图的十字光标展示当日涨跌、持仓个股及浮动盈亏，支持持仓和成交明细，返回时保留目录筛选
-- 详情阅读：固定页签和当前位置，长分析按需展开；工程错误以简明状态呈现，技术详情按需查看
-- 策略对比：同时比较 2-4 个策略的净值、超额收益、相关性
-- 维护后台：策略上传、数据刷新、版本更新（仅限可信管理员）
-
-**数据与验证**
-
-项目安装、CLI、Web 和数据维护均不再依赖 MySQL。行情使用 Parquet panel 与本地 CSV；
-附加读取列配置为 `[panel] daily_fields`，环境变量为 `PRICE_PANEL_DAILY_FIELDS`。
-原 `[mysql]` 配置与旧写库工具已移除；在线重建使用 `tools/update_panel_online.py --mode full`。
-- 本地股票列表和交易日历 + Parquet panel；运行时指数行情由 AkShare 提供
-- 不可变 panel 快照，带 SHA-256 完整性校验
-- 完整质量门禁：75%+ 覆盖率、类型检查、前端单测、零漏洞审计
-- 研究可复现性：冻结协议、审计轨迹、配对基准测试
+A 股日线策略回测工作区。命令行可以运行单股、交易评估和组合净值回测，Web 工作台用于查看、比较和批量运行策略。
 
 ## 快速开始
 
-**安装依赖**
+在项目根目录打开 PowerShell，安装依赖并用自带的合成行情跑一次离线回测。需要 Python 3.11 或更高版本。
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\activate
-python -m pip install --upgrade pip
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt -c constraints-ci.txt
-```
-
-NumPy 与 Numba 必须兼容，当前 CI 组合为 NumPy 2.4.6 / Numba 0.68.0 / llvmlite 0.50.0，
-Python 3.12 也已验证 NumPy 2.5.3 与同一 Numba/llvmlite 组合。CI 保留 NumPy 2.4.6 以支持 Python 3.11。
-`requirements.txt` 限制 NumPy `<2.6`、Numba `>=0.68,<0.69`，完整工作区同时安装 Matplotlib。
-请在项目 `.venv` 中启动 CLI 和 Web；依赖更新后，已运行进程需要重启才能加载新原生后端。
-
-2026-10-26 的安全约束更新固定 certifi 2026.10.19、filelock 4.2.1、Pillow 13.0.0 和
-setuptools 84.1.0；构建环境与 CI 继续使用同一份 `constraints-ci.txt`，Python 最低版本保持 3.11。
-
-Windows 的 MiniRacer 下限为 0.14.1，CI 锁定同版本；原有中文项目和虚拟环境路径可继续使用。
-旧版 0.12.4 在中文路径下加载独立 V8 快照可能导致原生崩溃，修改终端编码不能解决。
-激活项目虚拟环境后，可执行 `python -m pip install --upgrade mini-racer -c constraints-ci.txt` 更新。
-新版采用内置快照，见 [上游架构说明](https://bpcreech.com/PyMiniRacer/architecture/)。
-
-**配置**
-
-```powershell
-# 完整配置说明：config/config.example.ini
-# 真实 Panel 快速覆盖：
-Copy-Item config\config.quickstart.ini config\config.local.ini
-```
-
-**验证安装与本地价格 smoke**
-
-```powershell
-# token-free 本地价格冒烟测试，不需要数据库或外部行情文件
 python tests\test_offline_smoke.py
 ```
 
-**使用真实 Panel 运行 V1**
+**使用真实行情**。在 `config/config.local.ini` 设置 `[panel] path`，指向本地 `stock_daily.parquet`。同一目录需有 `stock_basic.csv` 和 `trade_calendar.csv`。首次配置可以从 `config/config.quickstart.ini` 复制一份作为起点。开启涨跌停检查时，默认还需执行日 `pre_close`。行情准备和字段要求见[数据接入说明](docs/full/data_onboarding.md)与[项目手册](docs/handbook.md)。
 
 ```powershell
-# Panel 目录必须同时包含以下三个文件：
-# stock_daily.parquet、stock_basic.csv、trade_calendar.csv
 python main.py
 ```
 
-单次大 Panel 回测可通过 `KERNEL_THREADS` 启用受控的 Feature DAG 并行波次。股票内时序节点按完整股票历史
-并行，市场 rank/aggregate/横截面节点按完整日期截面并行，纯 signal 节点可按 row/date 并行；allocation、
-broker、现金、持仓、风险和 NAV 仍保持交易日顺序。先用 `KERNEL_THREADS=1` 固定结果，再从 `2` 或 `4`
-开始测量；更高线程数只有在内存足够且端到端确有收益时才建议使用。多策略批量由主进程直接管理独立策略子进程，详见
-[`docs/parallelization.md`](docs/parallelization.md)。
-外层 worker 会按可用内存自动收敛；`--workers -1` 不代表无条件启动全部逻辑核，可用
-`OUTER_WORKER_MEMORY_RESERVE_MB` 覆盖单个子进程的内存预留。
-
-**启动 Web**
+**启动 Web 工作台**。在同一虚拟环境运行以下命令。首次构建前端及服务启动选项见 [Web 使用说明](web/README.md)。
 
 ```powershell
-# Web 可启动；执行真实回测仍需要 Panel 数据包，指数择时需要 AkShare 网络或本地 fixture
 python -m web
 ```
 
-真实 Panel 的维护端构建、运行端 sidecar 和 AkShare 前置条件见
-[`docs/full/data_onboarding.md`](docs/full/data_onboarding.md)。
+## 核心特性
+
+- **编写策略**。使用确定性规则生成 TopN 信号或目标仓位。策略模板、检查命令与回测反馈见[策略作者入口](strategies/templates/README.md)。
+- **选择引擎**。支持 `legacy`、`slot`、`slot_broker`、`broker`、`fixed_rebalance` 和 `target_weight`。成交、费用、槽位分配和胜率需按所选引擎解释。见[引擎配置](docs/configuration/README.md)与[交易评估统计口径](docs/handbook.md#交易评估统计口径)。
+- **批量运行**。`python tools/multi_strategy_backtest.py` 新建批次并打印目录。`--output-dir <批次目录> --resume` 从账本续跑，`--worker-memory-mb` 指定每个常驻 worker 的内存预算，默认 6144 MiB。见[多策略并行](docs/parallelization.md#多策略并行)。
+- **复核结果**。Web 工作台提供净值、持仓、成交、策略对比和任务记录。研究实验的来源与复算步骤见[论文工作线](docs/paper_submission/current_q2/README.md)。
 
 ## 策略开发工作流
 
@@ -587,7 +437,9 @@ Web 策略库详情展示 `curve` 结果。配置和可核对的账户字段见[
 
 ## 发布检查
 
-完整 V1 工作区是唯一维护的实现和发布表面。
+Complete daily A-share backtesting workspace for strategy prototyping, batch
+backtests, Web strategy-library review, and reproducible full-source delivery.
+The supported source surface: the complete V1 workspace.
 
 **导出公共候选**
 

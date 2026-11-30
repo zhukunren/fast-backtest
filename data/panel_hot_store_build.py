@@ -14,7 +14,9 @@ import numpy as np
 import pandas as pd
 
 from core.invariants import PANEL_SORTED_ATTR
+from core.output_utils import canonical_json_bytes, write_json_atomic
 from core.panel_native import PricePanel
+from core.panel_snapshot import snapshot_file_sha256
 from core.research_identity import stable_hash
 
 from .panel_hot_store_support import (
@@ -34,7 +36,6 @@ from .panel_hot_store_support import (
     PanelHotViewLimit,
     _array_manifest_entry,
     _as_storage_array,
-    _json_bytes,
     _load_json,
     _MappedView,
     _normalise_pit_identity,
@@ -43,11 +44,9 @@ from .panel_hot_store_support import (
     _requested_columns,
     _safe_array_name,
     _safe_child,
-    _sha256_file,
     _source_identity,
     _verify_source_content,
     _view_identity,
-    _write_json_atomic,
 )
 from .price_adjustment import adjustment_read_columns, apply_price_adjustment, price_adjustment_mode
 
@@ -306,13 +305,13 @@ class PanelHotStoreBuildMixin:
                 "created_at_ns": time.time_ns(),
             }
             manifest_path = staging / HOT_MANIFEST_NAME
-            manifest_path.write_bytes(_json_bytes(manifest))
+            manifest_path.write_bytes(canonical_json_bytes(manifest))
             ready = {
                 "artifact_type": HOT_PANEL_READY_TYPE,
                 "protocol_version": HOT_PANEL_PROTOCOL_VERSION,
                 "view_id": view_id,
                 "version_id": version_id,
-                "manifest_sha256": _sha256_file(manifest_path),
+                "manifest_sha256": snapshot_file_sha256(manifest_path),
                 "array_sha256": {
                     name: entry["sha256"]
                     for name, entry in sorted(array_entries.items(), key=lambda item: item[0].casefold())
@@ -320,7 +319,7 @@ class PanelHotStoreBuildMixin:
                 "ready_at_ns": time.time_ns(),
             }
             ready_path = staging / HOT_READY_NAME
-            ready_path.write_bytes(_json_bytes(ready))
+            ready_path.write_bytes(canonical_json_bytes(ready))
             if version_dir.exists():
                 existing = self._resolve_version(view_id, version_id, verify_content=True)
                 if (
@@ -339,7 +338,7 @@ class PanelHotStoreBuildMixin:
                 "manifest_sha256": ready["manifest_sha256"],
                 "activated_at_ns": time.time_ns(),
             }
-            _write_json_atomic(view_dir / HOT_CURRENT_NAME, pointer)
+            write_json_atomic(view_dir / HOT_CURRENT_NAME, pointer)
             return self._resolve_version(view_id, version_id, verify_content=True)
         finally:
             shutil.rmtree(staging, ignore_errors=True)

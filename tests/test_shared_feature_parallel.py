@@ -22,8 +22,10 @@ from quant_runtime.stores import BaseColumnStore, BaseRef
 from strategies.api import load_strategy_descriptor
 from strategies.native_feature_runtime import make_native_date_feature_node, make_native_stock_feature_graph
 from tests_support.cache_fixtures import make_node_key
+from tests_support.local_data import with_synthetic_previous_close
 from tests_support.panel_native_fixtures import date_statistic_oracle
 from tests_support.strategy_inventory import active_web_strategy_names
+from trading.market_rules import infer_execution_limit_pct, limit_price
 
 
 def _frame(stocks=9, dates=150):
@@ -31,17 +33,20 @@ def _frame(stocks=9, dates=150):
     step = np.arange(dates, dtype=float)
     frames = []
     for asset in range(stocks):
+        code = f"{300001 + asset:06d}.SZ"
         close = 12.0 + asset * 0.7 + step * 0.015 + np.sin(step / (7.0 + asset)) * 0.2
         open_ = close * (1.0 + np.cos(step / 6.0) * 0.004)
         volume = 800000.0 + (step % 11) * 17000.0 + asset * 23000.0
         frame = pd.DataFrame(
             {
-                "stock_code": f"{300001 + asset:06d}.SZ",
+                "stock_code": code,
+                "stock_name": f"Fixture {code}",
                 "trade_date": calendar,
                 "open": open_,
                 "high": np.maximum(open_, close) * 1.015,
                 "low": np.minimum(open_, close) * 0.985,
                 "close": close,
+                "adj_factor": 1.0,
                 "volume": volume,
                 "amount": close * volume / 1000.0,
                 "net_mf_amount": np.sin(step / 5.0) * 500.0,
@@ -51,6 +56,10 @@ def _frame(stocks=9, dates=150):
         )
         if asset % 3 == 1:
             frame = frame.drop(index=np.arange(13, dates, 29))
+        frame = with_synthetic_previous_close(frame)
+        up, down = infer_execution_limit_pct(code)
+        frame["up_limit"] = [limit_price(previous, up, side="up") for previous in frame["pre_close"]]
+        frame["down_limit"] = [limit_price(previous, down, side="down") for previous in frame["pre_close"]]
         frames.append(frame)
     return pd.concat(frames, ignore_index=True)
 

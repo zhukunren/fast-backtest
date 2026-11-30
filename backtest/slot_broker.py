@@ -4,32 +4,9 @@ import pandas as pd
 
 from core.invariants import ensure_trade_date_normalized
 
-from .ledger_contracts import validate_ledger_invariants
+from .ledger_contracts import SLOT_FILL_COLUMNS, validate_ledger_invariants
 
-_FILL_COLUMNS = [
-    "order_id",
-    "slot_id",
-    "trade_date",
-    "stock_code",
-    "stock_name",
-    "side",
-    "qty",
-    "price",
-    "commission",
-    "stamp_tax",
-    "slippage_cost",
-    "total_cost",
-    "cash_delta",
-    "cash_before",
-    "cash_after",
-    "shares_before",
-    "shares_after",
-    "exec_price_type",
-    "source",
-    "note",
-]
-
-_ORDER_COLUMNS = [
+_ORDER_COLUMNS = (
     "order_id",
     "slot_id",
     "trade_date",
@@ -50,18 +27,10 @@ _ORDER_COLUMNS = [
     "exec_price_type",
     "source",
     "note",
-]
+)
 
 
-def _empty_fill_df() -> pd.DataFrame:
-    return pd.DataFrame(columns=_FILL_COLUMNS)
-
-
-def _empty_order_df() -> pd.DataFrame:
-    return pd.DataFrame(columns=_ORDER_COLUMNS)
-
-
-def _normalize_slot_fill_frame(slot_id: str, df: pd.DataFrame | None) -> pd.DataFrame:
+def _normalize_slot_events(slot_id: str, df: pd.DataFrame | None) -> pd.DataFrame:
     if not isinstance(df, pd.DataFrame) or df.empty:
         return pd.DataFrame()
     out = df.copy()
@@ -75,15 +44,9 @@ def _normalize_slot_fill_frame(slot_id: str, df: pd.DataFrame | None) -> pd.Data
 
 
 def _normalize_slot_order_frame(slot_id: str, df: pd.DataFrame | None) -> pd.DataFrame:
-    if not isinstance(df, pd.DataFrame) or df.empty:
-        return pd.DataFrame()
-    out = df.copy()
-    out["slot_id"] = str(slot_id)
-    out = ensure_trade_date_normalized(out, col="trade_date")
-    if "source" not in out.columns:
-        out["source"] = "strategy"
-    if "_slot_event_seq" not in out.columns:
-        out["_slot_event_seq"] = pd.Series(range(1, len(out) + 1), index=out.index, dtype="int64")
+    out = _normalize_slot_events(slot_id, df)
+    if out.empty:
+        return out
     if "filled_qty" not in out.columns:
         out["filled_qty"] = (
             pd.to_numeric(out.get("qty"), errors="coerce")
@@ -121,56 +84,42 @@ def build_slot_broker_risk_orders(risk_fills_df: pd.DataFrame | None) -> pd.Data
     return work.loc[:, [col for col in _ORDER_COLUMNS if col in work.columns]]
 
 
+def _merge_slot_events(frames: list[pd.DataFrame], columns: tuple[str, ...]) -> pd.DataFrame:
+    if not frames:
+        return pd.DataFrame(columns=columns)
+    events = pd.concat(frames, ignore_index=True).sort_values(
+        ["trade_date", "slot_id", "_slot_event_seq"], kind="mergesort", ignore_index=True
+    )
+    events["order_id"] = [f"order_{idx}" for idx in range(1, len(events) + 1)]
+    return events.loc[:, [col for col in columns if col in events]]
+
+
 def build_slot_broker_orders_and_fills(
     *, slot_orders: dict[str, pd.DataFrame] | None, slot_fills: dict[str, pd.DataFrame] | None
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     order_map = slot_orders if isinstance(slot_orders, dict) else {}
     fill_map = slot_fills if isinstance(slot_fills, dict) else {}
     slot_ids = sorted(set(order_map) | set(fill_map), key=str.casefold)
-    if not slot_ids:
-        return _empty_order_df(), _empty_fill_df()
-
     fill_frames: list[pd.DataFrame] = []
     order_frames: list[pd.DataFrame] = []
     for slot_id in slot_ids:
-        slot_fills_df = fill_map.get(slot_id)
-        normalized = _normalize_slot_fill_frame(str(slot_id), slot_fills_df)
-        if not normalized.empty:
-            fill_frames.append(normalized)
-        slot_orders_df = order_map.get(slot_id)
-        normalized_orders = _normalize_slot_order_frame(str(slot_id), slot_orders_df)
+        normalized_fills = _normalize_slot_events(slot_id, fill_map.get(slot_id))
+        if not normalized_fills.empty:
+            fill_frames.append(normalized_fills)
+        normalized_orders = _normalize_slot_order_frame(slot_id, order_map.get(slot_id))
         if not normalized_orders.empty:
             order_frames.append(normalized_orders)
 
-    if fill_frames:
-        fills_df = pd.concat(fill_frames, ignore_index=True)
-        fills_df = fills_df.sort_values(["trade_date", "slot_id", "_slot_event_seq"], kind="mergesort").reset_index(
-            drop=True
-        )
-        fills_df["order_id"] = [f"order_{idx}" for idx in range(1, len(fills_df) + 1)]
-        fills_df = fills_df.loc[:, [col for col in _FILL_COLUMNS if col in fills_df.columns]]
-    else:
-        fills_df = _empty_fill_df()
-
+    fills_df = _merge_slot_events(fill_frames, SLOT_FILL_COLUMNS)
+    orders_df = _merge_slot_events(order_frames, _ORDER_COLUMNS)
     if order_frames:
-        orders_df = pd.concat(order_frames, ignore_index=True)
-        orders_df = orders_df.sort_values(["trade_date", "slot_id", "_slot_event_seq"], kind="mergesort").reset_index(
-            drop=True
-        )
-        orders_df["order_id"] = [f"order_{idx}" for idx in range(1, len(orders_df) + 1)]
         if not fills_df.empty and "status" in orders_df.columns:
             filled_order_ids = orders_df.loc[
                 orders_df["status"].astype(str).str.strip().str.lower().eq("filled"), "order_id"
             ].tolist()
             if len(filled_order_ids) == len(fills_df):
                 fills_df["order_id"] = filled_order_ids
-        orders_df = orders_df.loc[:, [col for col in _ORDER_COLUMNS if col in orders_df.columns]]
-        for slot_id, slot_orders in orders_df.groupby("slot_id", sort=False):
-            slot_fills = fills_df.loc[fills_df["slot_id"].eq(slot_id)]
-            validate_ledger_invariants(slot_orders.to_dict(orient="records"), slot_fills.to_dict(orient="records"))
-        return orders_df, fills_df
-
-    if fill_frames:
+    elif fill_frames:
         orders_df = fills_df.loc[
             :,
             [
@@ -192,17 +141,13 @@ def build_slot_broker_orders_and_fills(
         orders_df["remaining_qty"] = 0
         orders_df["status"] = "filled"
         orders_df["reason"] = ""
-        orders_df["cash_before"] = pd.Series(dtype="float64")
-        orders_df["cash_after"] = pd.Series(dtype="float64")
-        orders_df["shares_before"] = pd.Series(dtype="float64")
-        orders_df["shares_after"] = pd.Series(dtype="float64")
-        orders_df = orders_df.loc[:, _ORDER_COLUMNS]
-        for slot_id, slot_orders in orders_df.groupby("slot_id", sort=False):
-            slot_fills = fills_df.loc[fills_df["slot_id"].eq(slot_id)]
-            validate_ledger_invariants(slot_orders.to_dict(orient="records"), slot_fills.to_dict(orient="records"))
-        return orders_df, fills_df
+        # Older results can contain fills only. Balance fields on the inferred orders are unknown.
+        orders_df = orders_df.reindex(columns=_ORDER_COLUMNS)
 
-    return _empty_order_df(), fills_df
+    for slot_id, slot_order_rows in orders_df.groupby("slot_id", sort=False):
+        slot_fill_rows = fills_df.loc[fills_df["slot_id"].eq(slot_id)]
+        validate_ledger_invariants(slot_order_rows.to_dict(orient="records"), slot_fill_rows.to_dict(orient="records"))
+    return orders_df, fills_df
 
 
 def _build_slot_snapshot_by_date(df: pd.DataFrame) -> dict[pd.Timestamp, dict[str, dict[str, float | int]]]:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from backtest.slot_broker import build_slot_broker_risk_fills
+from backtest.slot_broker import build_slot_broker_orders_and_fills, build_slot_broker_risk_fills
 from backtest.slot_broker_risk_fills import build_slot_broker_risk_fill_result
 from tests_support.slot_broker import RISK_FILL_COLUMNS
 from tests_support.slot_broker import cost_config as _cost_config
@@ -12,6 +12,26 @@ from tests_support.slot_broker import risk_frame as _risk_frame
 from tests_support.slot_broker import strategy_buy_fill as _strategy_buy_fill
 
 pytestmark = pytest.mark.unit
+
+
+def test_fills_only_orders_keep_account_balances_unknown() -> None:
+    fills = _strategy_buy_fill(trade_date="2024-01-02", qty=100, cash_delta=-1000.0).assign(
+        stock_name="ABC",
+        price=10.0,
+        exec_price_type="open",
+        note="",
+        cash_before=1000.0,
+        cash_after=0.0,
+        shares_before=0,
+        shares_after=100,
+    )
+    orders, recorded_fills = build_slot_broker_orders_and_fills(slot_orders=None, slot_fills={"slot_1": fills})
+
+    assert orders["order_id"].tolist() == recorded_fills["order_id"].tolist() == ["order_1"]
+    assert orders.loc[0, ["status", "requested_qty", "filled_qty", "remaining_qty"]].tolist() == ["filled", 100, 100, 0]
+    balances = ["cash_before", "cash_after", "shares_before", "shares_after"]
+    assert orders[balances].isna().all().all()
+    pd.testing.assert_frame_equal(recorded_fills[balances], fills[balances])
 
 
 def test_strategy_fill_precedes_risk_reduction_then_position_recovers() -> None:

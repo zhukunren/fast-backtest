@@ -19,6 +19,7 @@ from core.panel_snapshot import (  # noqa: E402
     publish_panel_snapshot,
     resolve_panel_snapshot,
 )
+from core.panel_snapshot_paths import panel_manifest_path  # noqa: E402
 
 
 def _snapshot_payload(snapshot: PanelSnapshot) -> dict[str, object]:
@@ -33,12 +34,6 @@ def _snapshot_payload(snapshot: PanelSnapshot) -> dict[str, object]:
         "canonical_manifest_sha256": str(snapshot.ready.get("canonical_manifest_sha256") or ""),
         "content_verified": snapshot.content_verified,
     }
-
-
-def _default_manifest(panel_path: Path) -> Path:
-    if panel_path.suffix.casefold() == ".parquet":
-        return panel_path.with_suffix(".manifest.json")
-    return panel_path.with_name(f"{panel_path.name}.manifest.json")
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -67,7 +62,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     try:
         if args.command == "freeze":
             panel_path = Path(args.panel)
-            manifest_path = Path(args.manifest) if args.manifest else _default_manifest(panel_path)
+            manifest_path = Path(args.manifest) if args.manifest else panel_manifest_path(panel_path)
             snapshot = publish_panel_snapshot(
                 panel_path, manifest_path, Path(args.snapshot_root), activate=not bool(args.no_activate)
             )

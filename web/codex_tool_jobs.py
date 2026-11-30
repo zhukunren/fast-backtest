@@ -9,7 +9,6 @@ import threading
 from uuid import uuid4
 
 from web import codex_run_state as runs
-from web.codex_contract import qualified, valid_backtest
 from web.codex_result_projection import public_error, summary_feedback
 from web.codex_run_state import CodexRequestError
 from web.task_lease import TaskOwnershipError
@@ -150,11 +149,9 @@ class ToolJobs:
         if settings is None:
             raise ValueError("research jobs require admitted worker settings")
         result = self.backtest(directory / "candidate.py", directory, task["request"], self._worker_lease(), settings)
-        valid = valid_backtest(result, task["request"])
-        return {
-            **summary_feedback(result, task["request"], valid=valid, qualified=qualified(result, task["request"])),
-            "validated": task["request"].get("run_mode") == "single" and valid,
-        }
+        feedback = summary_feedback(result, task["request"])
+        feedback["validated"] = task["request"].get("run_mode") == "single" and feedback["valid"]
+        return feedback
 
     def _worker_lease(self):
         owner = self

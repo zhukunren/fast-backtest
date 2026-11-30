@@ -693,10 +693,6 @@
       "tools/output_gc.py": {
         "category": "public"
       },
-      "tools/_support/panel_build_config.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
       "tools/_support/panel_online_io.py": {
         "category": "internal",
         "change_rule": "framework_runtime"

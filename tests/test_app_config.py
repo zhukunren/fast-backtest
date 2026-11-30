@@ -58,36 +58,20 @@ def test_removed_topn_precheck_env_is_rejected_even_with_warm_cache(monkeypatch,
         app_config.get_config(cache=cache)
 
 
-def test_load_sections_passes_backtest_to_tushare(monkeypatch, tmp_path: Path) -> None:
-    parser = configparser.ConfigParser()
-    seen: dict[str, object] = {}
-    backtest_cfg = object()
+def test_load_config_uses_backtest_dates_for_unspecified_calendar_bounds(monkeypatch, tmp_path: Path) -> None:
+    for key in ("START_TIME", "END_TIME", "TRADE_CAL_START", "TRADE_CAL_END"):
+        monkeypatch.delenv(key, raising=False)
+    cfg = _load_with_local_override(
+        monkeypatch,
+        tmp_path,
+        "[backtest]\nstart_time=20240102\nend_time=20241231\n[tushare]\ntrade_cal_start=\ntrade_cal_end=\n",
+    )
 
-    def _build_tushare(parser, *, backtest):
-        seen["tushare_backtest"] = backtest
-        return "tushare"
-
-    monkeypatch.setattr(app_config, "build_backtest", lambda parser: backtest_cfg)
-    monkeypatch.setattr(app_config, "build_paths", lambda parser, *, repo_root: ("paths", repo_root))
-    monkeypatch.setattr(app_config, "build_run", lambda parser: "run")
-    monkeypatch.setattr(app_config, "build_performance", lambda parser: "performance")
-    monkeypatch.setattr(app_config, "build_panel", lambda parser: "panel")
-    monkeypatch.setattr(app_config, "build_strategy", lambda parser: "strategy")
-    monkeypatch.setattr(app_config, "build_tushare", _build_tushare)
-    monkeypatch.setattr(app_config, "build_diagnostics", lambda parser: "diagnostics")
-    monkeypatch.setattr(app_config, "build_transaction_cost", lambda parser: "transaction_cost")
-    monkeypatch.setattr(app_config, "build_portfolio", lambda parser: "portfolio")
-    monkeypatch.setattr(app_config, "build_trade_constraints", lambda parser: "trade_constraints")
-
-    sections = app_config._load_sections(parser, repo_root=tmp_path)
-
-    assert sections["backtest"] is backtest_cfg
-    assert sections["paths"] == ("paths", tmp_path)
-    assert sections["panel"] == "panel"
-    assert sections["tushare"] == "tushare"
-    assert "ai" not in sections
-    assert "factors" not in sections
-    assert seen["tushare_backtest"] is backtest_cfg
+    assert cfg.tushare.trade_cal_start == cfg.backtest.start_time == "20240102"
+    assert cfg.tushare.trade_cal_end == cfg.backtest.end_time == "20241231"
+    assert cfg.paths.repo_root == tmp_path / "repo"
+    assert not hasattr(cfg, "ai")
+    assert not hasattr(cfg, "factors")
 
 
 def test_get_config_caches_until_reload(monkeypatch) -> None:

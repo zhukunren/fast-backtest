@@ -11,6 +11,7 @@ import pandas as pd
 from core.exceptions import DataSourceError, DataValidationError
 from core.invariants import PANEL_SORTED_ATTR
 from core.panel_native import PricePanel
+from core.panel_snapshot_paths import panel_manifest_path
 
 from .panel_hot_store_build import PanelHotStoreBuildMixin
 from .panel_hot_store_mapping import PanelHotStoreMappingMixin
@@ -20,7 +21,6 @@ from .panel_hot_store_support import (
     PanelHotSnapshot,
     PanelHotStoreError,
     _as_storage_array,
-    _manifest_path_for_panel,
     _panel_to_frame,
     _requested_columns,
 )
@@ -80,7 +80,7 @@ def _read_source_projection(
         validate_sidecar_bundle(cfg=cfg)
     manifest = PANEL_CONTRACT.load_manifest(panel_path)
     if manifest is None:
-        raise DataSourceError(f"Parquet panel 缺少 manifest: {_manifest_path_for_panel(panel_path)}")
+        raise DataSourceError(f"Parquet panel 缺少 manifest: {panel_manifest_path(panel_path)}")
     PANEL_CONTRACT.validate_manifest(panel_path, start_date=start_date, end_date=end_date, required_columns=columns)
     try:
         return _read_parquet_with_pyarrow_dataset(

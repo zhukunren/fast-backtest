@@ -10,17 +10,18 @@ import {
 import UserFacingMessage from './UserFacingMessage.vue'
 import CacheExportTaskPanel from './CacheExportTaskPanel.vue'
 import { workspaceTaskState } from '../utils/workspaceTaskPresentation'
-import { refreshCacheExportTaskById } from '../stores/cacheExportStore'
-import { CheckCircle2, Clock, Loader2, PlayCircle, X, XCircle } from '@lucide/vue'
 import {
-  clearFinishedTask,
-  currentBacktestTask,
-  isBacktestRunning,
-  isTaskDrawerOpen,
-  setTaskDrawerOpen,
-  taskHistoryList,
-  toggleTaskDrawer,
-} from '../stores/taskStore'
+  cacheExportHistory,
+  clearFinishedExport,
+  currentExport,
+  refreshCacheExportTaskById,
+} from '../stores/cacheExportStore'
+import { cacheExportTaskMessage, cacheExportTaskPercent } from '../utils/cacheExportTask'
+import { Clock, Loader2, PlayCircle, X } from '@lucide/vue'
+
+const isTaskDrawerOpen = ref(false)
+const exportRunning = computed(() => currentExport.value?.status === 'running')
+const exportPercent = computed(() => (currentExport.value ? cacheExportTaskPercent(currentExport.value.task) : null))
 
 function formatTime(timestamp?: number): string {
   if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) return ''
@@ -64,7 +65,7 @@ function focusableElements() {
 function keydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
-    setTaskDrawerOpen(false)
+    isTaskDrawerOpen.value = false
   } else if (event.key === 'Tab') {
     const elements = focusableElements()
     const first = elements[0],
@@ -115,7 +116,6 @@ watch(
 onBeforeUnmount(() => {
   document.removeEventListener('focusin', keepFocus)
   restoreBackground()
-  setTaskDrawerOpen(false)
 })
 </script>
 
@@ -124,24 +124,24 @@ onBeforeUnmount(() => {
     <button
       ref="trigger"
       class="task-center-trigger"
-      :class="{ 'is-running': isBacktestRunning || workspaceRunningCount }"
+      :class="{ 'is-running': exportRunning || workspaceRunningCount }"
       type="button"
       :aria-expanded="isTaskDrawerOpen"
       aria-label="研究任务中心"
       title="研究任务中心"
-      @click="toggleTaskDrawer"
+      @click="isTaskDrawerOpen = !isTaskDrawerOpen"
     >
-      <Loader2 v-if="isBacktestRunning || workspaceRunningCount" class="task-spinner" :size="15" aria-hidden="true" />
+      <Loader2 v-if="exportRunning || workspaceRunningCount" class="task-spinner" :size="15" aria-hidden="true" />
       <Clock v-else :size="15" aria-hidden="true" />
       <span class="task-trigger-text">
-        <template v-if="isBacktestRunning">
-          {{ currentBacktestTask?.cacheExport ? '导出中' : '回测中' }}
-          <span v-if="currentBacktestTask?.percent != null">{{ currentBacktestTask.percent }}%</span>
+        <template v-if="exportRunning">
+          导出中
+          <span v-if="exportPercent != null">{{ exportPercent }}%</span>
         </template>
         <template v-else-if="workspaceRunningCount">{{ workspaceRunningCount }} 项进行中</template>
         <template v-else>任务</template>
       </span>
-      <span v-if="isBacktestRunning || workspaceRunningCount" class="task-status-dot" aria-hidden="true"></span>
+      <span v-if="exportRunning || workspaceRunningCount" class="task-status-dot" aria-hidden="true"></span>
     </button>
 
     <Teleport to="body">
@@ -159,7 +159,7 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <div v-if="isTaskDrawerOpen" class="task-drawer-layer">
         <!-- 任务抽屉浮层 -->
-        <div class="task-drawer-backdrop" @click="setTaskDrawerOpen(false)"></div>
+        <div class="task-drawer-backdrop" @click="isTaskDrawerOpen = false"></div>
         <aside
           ref="panel"
           class="task-drawer-panel"
@@ -180,7 +180,7 @@ onBeforeUnmount(() => {
               class="task-close-btn"
               type="button"
               aria-label="关闭任务中心"
-              @click="setTaskDrawerOpen(false)"
+              @click="isTaskDrawerOpen = false"
             >
               <X :size="16" aria-hidden="true" />
             </button>
@@ -195,7 +195,7 @@ onBeforeUnmount(() => {
                   }}</strong
                   ><span class="workspace-task-badge" :class="`is-${state.tone}`">{{ state.label }}</span>
                 </div>
-                <a :href="task.href" target="_self" @click="setTaskDrawerOpen(false)">{{ task.title }}</a>
+                <a :href="task.href" target="_self" @click="isTaskDrawerOpen = false">{{ task.title }}</a>
                 <p>{{ task.message }}</p>
                 <div class="workspace-task-timing">
                   <small
@@ -211,54 +211,19 @@ onBeforeUnmount(() => {
                 </div>
                 <p v-if="task.syncError" class="workspace-task-sync-error" role="status">{{ task.syncError }}</p>
                 <div class="workspace-task-actions">
-                  <a :href="task.href" target="_self" @click="setTaskDrawerOpen(false)">查看任务</a
+                  <a :href="task.href" target="_self" @click="isTaskDrawerOpen = false">查看任务</a
                   ><button v-if="!task.running" type="button" @click="forgetWorkspaceTask(task.key)">移除记录</button>
                 </div>
               </article>
             </section>
-            <!-- 当前运行任务 -->
-            <div v-if="currentBacktestTask" class="task-current-card" :class="`status-${currentBacktestTask.status}`">
+            <div v-if="currentExport" class="task-current-card" :class="`status-${currentExport.status}`">
               <CacheExportTaskPanel
-                v-if="currentBacktestTask.cacheExport"
-                :task="currentBacktestTask.cacheExport"
+                :task="currentExport.task"
                 compact
-                @refresh="refreshCacheExportTaskById(currentBacktestTask.id)"
+                @refresh="refreshCacheExportTaskById(currentExport.task.taskId)"
               />
-              <template v-else>
-                <div class="task-card-head">
-                  <div class="task-card-title">
-                    <Loader2 v-if="currentBacktestTask.status === 'running'" class="task-spinner" :size="16" />
-                    <CheckCircle2
-                      v-else-if="currentBacktestTask.status === 'completed'"
-                      class="icon-success"
-                      :size="16"
-                    />
-                    <XCircle v-else class="icon-danger" :size="16" />
-                    <strong>{{ currentBacktestTask.title }}</strong>
-                  </div>
-                  <span class="task-time">{{ formatTime(currentBacktestTask.startedAt) }}</span>
-                </div>
-
-                <div v-if="currentBacktestTask.percent != null" class="task-progress-track">
-                  <div class="task-progress-fill" :style="{ width: `${currentBacktestTask.percent}%` }"></div>
-                </div>
-
-                <p class="task-card-msg">
-                  <UserFacingMessage
-                    :message="currentBacktestTask.message || '运行中...'"
-                    :fallback="
-                      currentBacktestTask.status === 'running'
-                        ? '回测正在运行，可稍后查看结果。'
-                        : currentBacktestTask.status === 'completed'
-                          ? '任务已完成。'
-                          : '任务未能完成，请重试；若仍失败，请联系维护人员。'
-                    "
-                  />
-                </p>
-              </template>
-
-              <div v-if="currentBacktestTask.status !== 'running'" class="task-card-actions">
-                <button class="task-clear-btn" type="button" @click="clearFinishedTask">清除已完成</button>
+              <div v-if="currentExport.status !== 'running'" class="task-card-actions">
+                <button class="task-clear-btn" type="button" @click="clearFinishedExport">清除已完成</button>
               </div>
             </div>
 
@@ -269,50 +234,41 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- 历史任务记录 -->
-            <div v-if="taskHistoryList.length" class="task-history-section">
+            <div v-if="cacheExportHistory.length" class="task-history-section">
               <h4 class="task-history-title">最近任务记录</h4>
               <ul class="task-history-list">
                 <li
-                  v-for="task in taskHistoryList"
-                  :key="task.id"
+                  v-for="{ task, status, startedAt } in cacheExportHistory"
+                  :key="task.taskId"
                   class="task-history-item"
-                  :class="`status-${task.status}`"
+                  :class="`status-${status}`"
                 >
                   <div class="history-item-top">
-                    <span class="history-title">{{ task.title }}</span>
-                    <span class="history-badge" :class="task.status">
+                    <span class="history-title">{{ task.strategyName }} · 缓存导出</span>
+                    <span class="history-badge" :class="status">
                       {{
-                        task.status === 'running'
+                        status === 'running'
                           ? '运行中'
-                          : task.status === 'completed'
+                          : status === 'completed'
                             ? '成功'
-                            : task.status === 'cancelled'
+                            : status === 'cancelled'
                               ? '已取消'
                               : '失败'
                       }}
                     </span>
                   </div>
-                  <details v-if="task.cacheExport && task.id !== currentBacktestTask?.id" class="history-task-details">
+                  <details v-if="task.taskId !== currentExport?.task.taskId" class="history-task-details">
                     <summary>查看导出详情</summary>
-                    <CacheExportTaskPanel
-                      :task="task.cacheExport"
-                      compact
-                      @refresh="refreshCacheExportTaskById(task.id)"
-                    />
+                    <CacheExportTaskPanel :task="task" compact @refresh="refreshCacheExportTaskById(task.taskId)" />
                   </details>
                   <div class="history-item-bottom">
-                    <span class="history-msg"
-                      ><UserFacingMessage
-                        :message="task.message || ''"
-                        :fallback="
-                          task.status === 'running'
-                            ? '回测正在运行，可稍后查看结果。'
-                            : task.status === 'completed'
-                              ? '任务已完成。'
-                              : '任务未能完成，请重试；若仍失败，请联系维护人员。'
-                        "
-                    /></span>
-                    <span class="history-time">{{ formatTime(task.startedAt) }}</span>
+                    <span class="history-msg">
+                      <UserFacingMessage
+                        :message="cacheExportTaskMessage(task)"
+                        fallback="回测正在运行，可稍后查看结果。"
+                      />
+                    </span>
+                    <span class="history-time">{{ formatTime(startedAt) }}</span>
                   </div>
                 </li>
               </ul>
@@ -465,46 +421,6 @@ onBeforeUnmount(() => {
   background: var(--ui-primary-soft);
 }
 
-.task-card-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 8px;
-}
-
-.task-card-title {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--ui-text);
-}
-
-.task-time {
-  font-size: 11px;
-  color: var(--ui-text-muted);
-}
-
-.task-progress-track {
-  height: 6px;
-  background: var(--ui-border);
-  border-radius: 999px;
-  overflow: hidden;
-  margin: 8px 0;
-}
-
-.task-progress-fill {
-  height: 100%;
-  background: var(--ui-primary);
-  transition: width 300ms ease;
-}
-
-.task-card-msg {
-  font-size: 12px;
-  color: var(--ui-text-muted);
-  margin: 4px 0 0;
-}
-
 .task-card-actions {
   margin-top: 10px;
   display: flex;
@@ -619,16 +535,6 @@ onBeforeUnmount(() => {
   color: var(--ui-text-faint);
 }
 
-.icon-success {
-  color: var(--ui-success);
-}
-
-.icon-danger {
-  color: var(--ui-danger);
-}
-</style>
-
-<style scoped>
 .workspace-task-list {
   display: grid;
   gap: 12px;

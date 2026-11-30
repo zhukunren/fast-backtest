@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import runpy
 import sys
 import traceback
 from pathlib import Path
+from types import ModuleType
+from unittest.mock import Mock
 
 import pandas as pd
 import pytest
@@ -14,7 +17,6 @@ if str(ROOT) not in sys.path:
 import app
 import data.akshare_source as akshare_source
 import main as main_module
-import web.__main__ as web_main_module
 from app.offline_smoke_service import (
     OFFLINE_SMOKE_BENCHMARK_CODE,
     materialize_offline_smoke_data,
@@ -36,7 +38,7 @@ def test_main_entrypoint_loads_run_application_lazily(monkeypatch) -> None:
         seen["called"] = True
         return 7
 
-    monkeypatch.setattr(main_module, "_load_run_application", lambda: _fake_run_application)
+    monkeypatch.setattr(app, "run_application", _fake_run_application)
 
     rc = main_module.main()
 
@@ -45,6 +47,8 @@ def test_main_entrypoint_loads_run_application_lazily(monkeypatch) -> None:
 
 
 def test_main_entrypoint_default_v1_offline_smoke(tmp_path: Path, monkeypatch) -> None:
+    from app import backtest_session_service
+
     _install_offline_smoke_calendar(monkeypatch)
     remote_calls: list[str] = []
 
@@ -53,7 +57,7 @@ def test_main_entrypoint_default_v1_offline_smoke(tmp_path: Path, monkeypatch) -
         raise AssertionError("offline entrypoint must use local index data")
 
     monkeypatch.setattr(akshare_source, "read_index_daily_from_akshare", reject_remote_index)
-    get_config, run_backtest_session, read_status, read_reason = app._load_run_application_deps()
+    run_backtest_session = backtest_session_service.run_backtest_session
     captured: dict[str, str] = {}
 
     def _capturing_run_backtest_session(*args, **kwargs):
@@ -63,11 +67,7 @@ def test_main_entrypoint_default_v1_offline_smoke(tmp_path: Path, monkeypatch) -
             captured["traceback"] = traceback.format_exc()
             raise
 
-    monkeypatch.setattr(
-        app,
-        "_load_run_application_deps",
-        lambda: (get_config, _capturing_run_backtest_session, read_status, read_reason),
-    )
+    monkeypatch.setattr(backtest_session_service, "run_backtest_session", _capturing_run_backtest_session)
 
     sample_dir = tmp_path / "offline_smoke"
     materialize_offline_smoke_data(sample_dir)
@@ -79,14 +79,12 @@ def test_main_entrypoint_default_v1_offline_smoke(tmp_path: Path, monkeypatch) -
     assert remote_calls == []
 
 
-def test_web_module_entrypoint_loads_server_main_lazily(monkeypatch) -> None:
-    seen = {"called": False}
+def test_web_module_entrypoint_starts_server(monkeypatch) -> None:
+    server = ModuleType("web.server")
+    main = Mock()
+    monkeypatch.setattr(server, "main", main, raising=False)
+    monkeypatch.setitem(sys.modules, "web.server", server)
 
-    def _fake_web_main() -> None:
-        seen["called"] = True
+    runpy.run_module("web", run_name="__main__")
 
-    monkeypatch.setattr(web_main_module, "_load_web_server_main", lambda: _fake_web_main)
-
-    web_main_module._load_web_server_main()()
-
-    assert seen["called"] is True
+    main.assert_called_once_with()

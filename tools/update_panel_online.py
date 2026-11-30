@@ -27,7 +27,6 @@ from config import get_config
 from core.exceptions import DataSourceError, DataValidationError
 from core.output_lock import output_run_lock
 from data.tushare_client import create_tushare_client, redact_tushare_error, resolve_required_tushare_token
-from tools._support.panel_build_config import resolve_tushare_timeout
 from tools._support.panel_build_outputs import normalize_panel_frame
 from tools._support.panel_build_stats import DEFAULT_OUTPUT
 from tools._support.panel_daily_catalog import fetch_trade_calendar, refresh_security_catalog
@@ -127,6 +126,17 @@ def wait_for_request(delay, cancelled=None):
             raise CancelledError("panel update cancelled after failure")
     elif delay > 0:
         time.sleep(delay)
+
+
+def resolve_tushare_timeout(raw: object) -> float:
+    text = str(raw if raw is not None else os.getenv("TUSHARE_TIMEOUT_SEC", "30")).strip() or "30"
+    try:
+        timeout = float(text)
+    except ValueError as exc:
+        raise DataValidationError(f"--tushare-timeout 必须是正数: {raw!r}") from exc
+    if timeout <= 0:
+        raise DataValidationError(f"--tushare-timeout 必须是正数: {raw!r}")
+    return timeout
 
 
 class VendorRequests:

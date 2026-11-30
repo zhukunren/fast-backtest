@@ -12,14 +12,7 @@ from pathlib import Path
 
 from web import codex_run_state as runs
 from web.backtest_queue import WebWorkerSettings, available_memory_bytes
-from web.codex_contract import (
-    fixed_candidate,
-    installation_config,
-    qualified,
-    request_execution,
-    valid_backtest,
-    validate_candidate,
-)
+from web.codex_contract import fixed_candidate, installation_config, request_execution, validate_candidate
 from web.codex_contract import normalize_request as normalize_request
 from web.codex_identity import OPERATOR, CodexPrincipal
 from web.codex_result_projection import public_error, summary_feedback
@@ -75,19 +68,16 @@ def _execute_candidate_once(
     lease.set_current("正在执行真实回测")
     summary = backtest(source_path, run_root / "iteration_01", request, lease, settings)
     runs.checkpoint(lease)
-    passed = qualified(summary, request)
-    valid = valid_backtest(summary, request)
-    debug_passed = request.get("run_mode") == "single" and valid
-    lease.append_result(
-        {"iteration": 1, "validated": debug_passed, **summary_feedback(summary, request, valid=valid, qualified=passed)}
-    )
+    feedback = summary_feedback(summary, request)
+    debug_passed = request.get("run_mode") == "single" and feedback["valid"]
+    lease.append_result({"iteration": 1, "validated": debug_passed, **feedback})
     (run_root / "candidate.py").write_text(source, encoding="utf-8", newline="\n")
     (run_root / "strategy_description.json").write_text(
         json.dumps(description, ensure_ascii=False, indent=2), encoding="utf-8"
     )
     (run_root / "config.ini").write_text(installation_config(request), encoding="utf-8")
     lease.update_metadata(source_hash=description["source"]["sha256"])
-    return "validated" if debug_passed else "qualified" if passed else "unmet"
+    return "validated" if debug_passed else "qualified" if feedback["qualified"] else "unmet"
 
 
 def execute_run(

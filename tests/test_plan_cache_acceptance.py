@@ -188,11 +188,11 @@ def test_financial_digest_projection_preserves_first_difference_context() -> Non
 
 
 def test_capture_offline_report_emits_reproducible_identity_and_samples(monkeypatch, tmp_path) -> None:
-    import tools._support.rewrite_acceptance_capture as capture
+    import tools._support.rewrite_acceptance_capture_offline as offline
     import tools.rewrite_acceptance as acceptance
 
     monkeypatch.setattr(
-        capture,
+        offline,
         "_capture_offline_sample",
         lambda: {
             "financial_digest": "digest-a",

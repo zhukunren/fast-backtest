@@ -17,6 +17,29 @@ Side = Literal["buy", "sell"]
 OrderStatus = Literal["new", "filled", "rejected", "skipped"]
 RiskEventType = Literal["state_transition", "reduce", "recover", "reject"]
 
+SLOT_FILL_COLUMNS = (
+    "order_id",
+    "slot_id",
+    "trade_date",
+    "stock_code",
+    "stock_name",
+    "side",
+    "qty",
+    "price",
+    "commission",
+    "stamp_tax",
+    "slippage_cost",
+    "total_cost",
+    "cash_delta",
+    "cash_before",
+    "cash_after",
+    "shares_before",
+    "shares_after",
+    "exec_price_type",
+    "source",
+    "note",
+)
+
 
 def _record_value(record: object, name: str, default: Any = None) -> Any:
     if isinstance(record, Mapping):

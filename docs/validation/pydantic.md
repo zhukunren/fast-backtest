@@ -225,7 +225,7 @@ rank 的中位耗时降约 9%–10%，z-score 约减半。测量仅覆盖横截�
 额外文本的 None/空字符串保持不变，PIT 与声明式附加数据的逐策略对齐不能污染复用的基础行情。
 `tests/test_strategy_batch_worker.py` 验证真实子进程的模块状态清理、不同策略独立计算、行情命中、超时清理和源码身份。
 `tests/test_strategy_batch_ledger.py` 验证增量结果、固定大小 checkpoint、重复提交拒绝、恢复与失败重试。
-`tests/test_strategy_batch_runner.py` 覆盖内存拒绝时保留待办，以及真实 CLI 恢复不重复执行已完成结果。
+`tests/test_strategy_batch_runner.py` 通过常驻调度器验证内存不足时保留待办、超时后继续下一项，以及真实 CLI 中断续跑后每项结果只保存一次。运行命令见[并行化指南](../parallelization.md#验证)。
 同一文件还覆盖无参数启动遇到旧 CSV/checkpoint 时自动选择不同的新批次目录、保留旧结果，
 以及续跑必须明确选择现有账本，避免默认根目录与空目录保护组合后阻塞直接运行。
 
@@ -710,7 +710,7 @@ canonical 值无效时不回退到可能属于另一口径的旧别名。`perfor
 退出原因只提供具名原因及其他原因的计数。成本基于完整成交表及完整摘要范围，禁止从 head 样本推断总额；
 `fee_cost` 使用账本费用，`total_cost` 在费用与滑点均可用时求和，百分比拖累不与金额混用。
 `tests/test_diagnostic_projection_owner.py` 覆盖这些口径与缺失值，`tests/test_agent_strategy_backtest_tool.py`
-覆盖摘要接线，Web 披露边界测试覆盖别名、幂等重投影和脱敏。普通/原生循环回归同时覆盖无效修复、有效未达标
+覆盖摘要接线，Web 披露边界测试覆盖别名、幂等重投影和脱敏。固定候选、项目会话和异步工具的回归还核对每次新回测只评估一次，任务状态与反馈使用同一结论。普通/原生循环回归同时覆盖无效修复、有效未达标
 反馈、固定条件、同一策略与达标立即停止；这些工程用例不启动真实模型生产。
 
 待实施的 Web 策略隔离验证见

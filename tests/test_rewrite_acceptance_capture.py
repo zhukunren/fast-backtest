@@ -10,11 +10,13 @@ from pathlib import Path
 
 import pytest
 
-from tools._support import rewrite_acceptance_capture as capture
+from tools import rewrite_acceptance as acceptance
 from tools._support import rewrite_acceptance_capture_web_runner as web_runner
 from tools._support.build_web27_protocol_support import _validate_frozen_owner_inventory
 from tools._support.rewrite_acceptance_capture_web_protocol import (
     _stage_web_owner,
+    load_web_protocol,
+    select_web_protocol_owners,
     verify_measurement_driver,
     verify_source_snapshot,
 )
@@ -84,13 +86,13 @@ def _protocol(tmp_path: Path) -> tuple[Path, Path, Path]:
 
 def test_select_web_protocol_owners_accepts_stable_name_and_rejects_duplicates(tmp_path: Path) -> None:
     protocol_path, _, _ = _protocol(tmp_path)
-    protocol = capture.load_web_protocol(protocol_path)
+    protocol = load_web_protocol(protocol_path)
 
-    selected = capture.select_web_protocol_owners(protocol, ["alpha"])
+    selected = select_web_protocol_owners(protocol, ["alpha"])
 
     assert [item["id"] for item in selected] == ["web:alpha"]
     with pytest.raises(ValueError, match="duplicate requested"):
-        capture.select_web_protocol_owners(protocol, ["alpha", "web:alpha"])
+        select_web_protocol_owners(protocol, ["alpha", "web:alpha"])
 
 
 def test_current_formal_inventory_requires_every_one_of_29_owners():
@@ -179,7 +181,7 @@ def build_time_ok(stock_code):
 @pytest.mark.parametrize("field", ["source_path", "config_path"])
 def test_both_sides_reject_source_and_config_tampering(tmp_path, side, field):
     protocol_path, baseline, candidate = _protocol(tmp_path)
-    protocol = capture.load_web_protocol(protocol_path)
+    protocol = load_web_protocol(protocol_path)
     owner = protocol["owners"][0]
     root = baseline if side == "baseline" else candidate
     profile = owner[side]
@@ -220,7 +222,7 @@ def test_source_closure_rejects_dependency_changes_and_empty_manifests(tmp_path)
 @pytest.mark.parametrize("cases,runs", [(("cold",), 3), (("cold", "warm"), 2)])
 def test_formal_contract_cannot_reduce_cases_or_pair_count(tmp_path, cases, runs):
     protocol_path, baseline, candidate = _protocol(tmp_path)
-    protocol = capture.load_web_protocol(protocol_path)
+    protocol = load_web_protocol(protocol_path)
     protocol["acceptance"] = {"required_cases": ["cold", "warm"], "required_paired_runs": 3}
     original = protocol["owners"][0]
     protocol["owners"] = [
@@ -234,7 +236,7 @@ def test_formal_contract_cannot_reduce_cases_or_pair_count(tmp_path, cases, runs
     protocol["discovery"] = {"owner_count": 29}
     protocol_path.write_text(json.dumps(protocol), encoding="utf-8")
     with pytest.raises(ValueError, match="cold/warm|paired sample"):
-        capture.capture_web_protocol_pair(
+        acceptance.capture_web_protocol_pair(
             tmp_path / "result.json",
             protocol_path=protocol_path,
             baseline_root=baseline,
@@ -246,7 +248,7 @@ def test_formal_contract_cannot_reduce_cases_or_pair_count(tmp_path, cases, runs
 
 def test_formal_report_cannot_claim_complete_coverage_for_an_owner_subset(tmp_path):
     protocol_path, baseline, candidate = _protocol(tmp_path)
-    protocol = capture.load_web_protocol(protocol_path)
+    protocol = load_web_protocol(protocol_path)
     original = protocol["owners"][0]
     protocol["owners"] = [
         {
@@ -260,7 +262,7 @@ def test_formal_report_cannot_claim_complete_coverage_for_an_owner_subset(tmp_pa
     protocol["acceptance"] = {"required_cases": ["cold", "warm"], "required_paired_runs": 3}
     protocol_path.write_text(json.dumps(protocol), encoding="utf-8")
     with pytest.raises(ValueError, match="cannot omit declared owners"):
-        capture.capture_web_protocol_pair(
+        acceptance.capture_web_protocol_pair(
             tmp_path / "subset.json",
             protocol_path=protocol_path,
             baseline_root=baseline,
@@ -272,14 +274,14 @@ def test_formal_report_cannot_claim_complete_coverage_for_an_owner_subset(tmp_pa
     protocol["owners"].pop()
     protocol_path.write_text(json.dumps(protocol), encoding="utf-8")
     with pytest.raises(ValueError, match="exactly 29"):
-        capture.load_web_protocol(protocol_path)
+        load_web_protocol(protocol_path)
 
 
 def test_observer_reissue_keeps_all_workload_and_gate_fields_exact(tmp_path, monkeypatch):
     from tools import build_web27_protocol as builder
 
     protocol_path, baseline, candidate = _protocol(tmp_path)
-    prior = capture.load_web_protocol(protocol_path)
+    prior = load_web_protocol(protocol_path)
     original = prior["owners"][0]
     prior["owners"] = [
         {**json.loads(json.dumps(original)), "id": f"web:owner_{i:02}", "name": f"owner_{i:02}"} for i in range(29)
@@ -334,9 +336,9 @@ def test_extending_to_seven_pairs_keeps_all_original_three_samples(tmp_path, mon
             "peak_uss_bytes": 100,
         }
 
-    monkeypatch.setattr(capture, "_run_web_sample", run)
+    monkeypatch.setattr(web_runner, "_run_web_sample", run)
     output = tmp_path / "result.json"
-    first = capture.capture_web_protocol_pair(
+    first = acceptance.capture_web_protocol_pair(
         output,
         protocol_path=protocol_path,
         baseline_root=baseline,
@@ -345,7 +347,7 @@ def test_extending_to_seven_pairs_keeps_all_original_three_samples(tmp_path, mon
         paired_runs=3,
     )
     original = first["baseline"]["owners"]["web:alpha"]["cases"]["cold"]["raw_samples"]
-    second = capture.capture_web_protocol_pair(
+    second = acceptance.capture_web_protocol_pair(
         output,
         protocol_path=protocol_path,
         baseline_root=baseline,
@@ -377,9 +379,9 @@ def test_resource_pause_preserves_valid_pairs_and_retries_only_deferred_attempts
             "peak_uss_bytes": 100,
         }
 
-    monkeypatch.setattr(capture, "_run_web_sample", run)
+    monkeypatch.setattr(web_runner, "_run_web_sample", run)
     output = tmp_path / "paused.json"
-    first = capture.capture_web_protocol_pair(
+    first = acceptance.capture_web_protocol_pair(
         output,
         protocol_path=protocol_path,
         baseline_root=baseline,
@@ -390,7 +392,7 @@ def test_resource_pause_preserves_valid_pairs_and_retries_only_deferred_attempts
     assert first["resource_paused"] is True
     assert first["status"] == "INCONCLUSIVE"
     assert calls == ["baseline", "candidate"]
-    second = capture.capture_web_protocol_pair(
+    second = acceptance.capture_web_protocol_pair(
         output,
         protocol_path=protocol_path,
         baseline_root=baseline,
@@ -424,7 +426,7 @@ def test_only_noisy_case_extends_to_seven_without_truncating_other_cases(tmp_pat
             "peak_uss_bytes": 100,
         }
 
-    monkeypatch.setattr(capture, "_run_web_sample", run)
+    monkeypatch.setattr(web_runner, "_run_web_sample", run)
     output = tmp_path / "mixed.json"
     args = dict(
         protocol_path=protocol_path,
@@ -433,8 +435,8 @@ def test_only_noisy_case_extends_to_seven_without_truncating_other_cases(tmp_pat
         cases=("cold", "warm"),
         paired_runs=3,
     )
-    first = capture.capture_web_protocol_pair(output, **args)
-    second = capture.capture_web_protocol_pair(output, extended_cases=("web:alpha:cold",), **args)
+    first = acceptance.capture_web_protocol_pair(output, **args)
+    second = acceptance.capture_web_protocol_pair(output, extended_cases=("web:alpha:cold",), **args)
     assert second["status"] == "PASS"
     assert len(calls) == 20
 
@@ -448,7 +450,7 @@ def test_only_noisy_case_extends_to_seven_without_truncating_other_cases(tmp_pat
     # A later resume cannot silently shrink an already extended case.
     first["baseline"]["workload"]["paired_runs_by_case"]["web:alpha"]["cold"] = 3
     output.write_text(json.dumps(first), encoding="utf-8")
-    capture.capture_web_protocol_pair(output, **args)
+    acceptance.capture_web_protocol_pair(output, **args)
     assert len(calls) == 20
 
 
@@ -471,22 +473,22 @@ def test_resume_recovers_completed_atomic_sample_and_rejects_wrong_slot(tmp_path
             "peak_uss_bytes": 100,
         }
 
-    monkeypatch.setattr(capture, "_run_web_sample", run)
+    monkeypatch.setattr(web_runner, "_run_web_sample", run)
     output = tmp_path / "atomic.json"
     args = dict(
         protocol_path=protocol_path, baseline_root=baseline, candidate_root=candidate, cases=("cold",), paired_runs=1
     )
-    capture.capture_web_protocol_pair(output, **args)
+    acceptance.capture_web_protocol_pair(output, **args)
     sample = tmp_path / "atomic_samples/cold/alpha/pair_000/baseline/sample.json"
     pending = sample.with_name("sample.json.tmp")
     sample.replace(pending)
-    capture.capture_web_protocol_pair(output, **args)
+    acceptance.capture_web_protocol_pair(output, **args)
     assert calls == ["baseline", "candidate"] and sample.exists() and not pending.exists()
     data = json.loads(sample.read_text(encoding="utf-8"))
     data["side"] = "candidate"
     sample.write_text(json.dumps(data), encoding="utf-8")
     with pytest.raises(ValueError, match="identity does not match"):
-        capture.capture_web_protocol_pair(output, **args)
+        acceptance.capture_web_protocol_pair(output, **args)
 
 
 @pytest.mark.parametrize("metric", ["core_wall_sec", "wall_sec", "peak_working_set_bytes", "peak_uss_bytes"])
@@ -509,8 +511,8 @@ def test_zero_measurements_cannot_establish_performance_acceptance(tmp_path, mon
         sample[metric] = 0
         return sample
 
-    monkeypatch.setattr(capture, "_run_web_sample", run)
-    report = capture.capture_web_protocol_pair(
+    monkeypatch.setattr(web_runner, "_run_web_sample", run)
+    report = acceptance.capture_web_protocol_pair(
         tmp_path / "zero.json",
         protocol_path=protocol_path,
         baseline_root=baseline,
@@ -602,9 +604,9 @@ def test_web_protocol_pair_interleaves_sides_and_financial_only_keeps_raw_sample
             "minimum_available_bytes": 10,
         }
 
-    monkeypatch.setattr(capture, "_run_web_sample", fake_run_web_sample)
+    monkeypatch.setattr(web_runner, "_run_web_sample", fake_run_web_sample)
     output = tmp_path / "web27.json"
-    report = capture.capture_web_protocol_pair(
+    report = acceptance.capture_web_protocol_pair(
         output,
         protocol_path=protocol_path,
         baseline_root=baseline_root,
@@ -875,7 +877,7 @@ def test_frozen_indices_are_verified_in_the_bound_stock_data_root(tmp_path: Path
     from tools._support.rewrite_acceptance_capture_web_protocol import _protocol_data_paths
 
     protocol_path, _, candidate_root = _protocol(tmp_path)
-    protocol = capture.load_web_protocol(protocol_path)
+    protocol = load_web_protocol(protocol_path)
     data_root = Path(protocol["inputs"]["files"][0]["frozen_path"]).parent
     index = data_root / "prices" / "399006.SZ.csv"
     index.parent.mkdir()
@@ -986,7 +988,7 @@ def test_capture_owner_report_runs_real_offline_owner_and_publishes_full_artifac
     monkeypatch.setattr(orchestration, "run_prepared_backtest", run)
     monkeypatch.setattr(artifact_runtime, "project_run_result_artifacts", project)
     output = tmp_path / "owner_capture.json"
-    report = capture.capture_owner_report(output, include_web=False)
+    report = acceptance.capture_owner_report(output, include_web=False)
 
     assert calls == ["run", "project"]
     assert report["status"] == "captured"

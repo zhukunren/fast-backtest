@@ -13,12 +13,9 @@ if __package__ in {None, ""}:
     if str(_ROOT) not in sys.path:
         sys.path.insert(0, str(_ROOT))
 
-from tools._support.rewrite_acceptance_capture import (
-    WEB_CASES,
-    capture_offline_report,
-    capture_owner_report,
-    capture_web_protocol_pair,
-)
+from tools._support.rewrite_acceptance_capture_common import WEB_CASES
+from tools._support.rewrite_acceptance_capture_offline import capture_offline_report, capture_owner_report
+from tools._support.rewrite_acceptance_capture_web_report import capture_web_protocol_pair
 from tools._support.rewrite_acceptance_compare import compare_reports
 from tools._support.rewrite_acceptance_projection import financial_digest_from_result  # noqa: F401
 

@@ -11,7 +11,6 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any
 
 from tools._support.rewrite_acceptance_capture_common import _process_tree_memory_bytes, _write_json
 from tools._support.rewrite_acceptance_compare import REPORT_SCHEMA_VERSION
@@ -93,16 +92,13 @@ print("REWRITE_ACCEPTANCE_SAMPLE_READY")
         sample_path.unlink(missing_ok=True)
 
 
-def capture_offline_report(
-    output_path: Path, *, paired_runs: int = 15, warmup_runs: int = 1, sample_runner: Any | None = None
-) -> dict[str, object]:
+def capture_offline_report(output_path: Path, *, paired_runs: int = 15, warmup_runs: int = 1) -> dict[str, object]:
     """Run the fixed token-free workload and write a paired report."""
     if int(paired_runs) < 1 or int(warmup_runs) < 0:
         raise ValueError("paired_runs must be >= 1 and warmup_runs must be >= 0")
-    runner = _capture_offline_sample if sample_runner is None else sample_runner
     for _ in range(int(warmup_runs)):
-        runner()
-    samples = [runner() for _ in range(int(paired_runs))]
+        _capture_offline_sample()
+    samples = [_capture_offline_sample() for _ in range(int(paired_runs))]
     digests = [str(sample.get("financial_digest") or "") for sample in samples]
     if not digests or any(not digest for digest in digests):
         raise RuntimeError("offline acceptance samples must contain financial digests")

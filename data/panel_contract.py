@@ -20,6 +20,7 @@ import pandas as pd
 
 from core.exceptions import DataValidationError
 from core.invariants import PANEL_SORTED_ATTR
+from core.panel_snapshot_paths import panel_manifest_path
 
 from .incomplete_ohlcv import (
     DEFAULT_INCOMPLETE_OHLCV_POLICY,
@@ -199,11 +200,7 @@ class PanelContract:
         out.attrs[PANEL_SORTED_ATTR] = True
         return attach_incomplete_ohlcv_diagnostic(out, diagnostic)
 
-    @staticmethod
-    def manifest_path(panel_path: Path) -> Path:
-        if panel_path.suffix.lower() == ".parquet":
-            return panel_path.with_suffix(".manifest.json")
-        return panel_path.with_name(f"{panel_path.name}.manifest.json")
+    manifest_path = staticmethod(panel_manifest_path)
 
     def load_manifest(self, panel_path: Path) -> dict[str, object] | None:
         manifest_path = self.manifest_path(panel_path)

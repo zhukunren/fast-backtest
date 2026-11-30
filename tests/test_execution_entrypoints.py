@@ -31,13 +31,10 @@ def test_cli_resolves_one_request_and_uses_the_declared_session_contract(monkeyp
             assert request.config == cfg
             assert print_summary is True
             calls.append(request)
-            return SimpleNamespace(ctx=SimpleNamespace(meta={"status": "completed"}), result=object())
+            return SimpleNamespace(ctx=SimpleNamespace(meta={"extra": {"status": "completed"}}), result=object())
 
-    monkeypatch.setattr(
-        app,
-        "_load_run_application_deps",
-        lambda: (lambda: cfg, Session(), lambda meta: meta["status"], lambda meta: ""),
-    )
+    monkeypatch.setattr("config.get_config", lambda: cfg)
+    monkeypatch.setattr(sessions, "run_backtest_session", Session())
     assert app.run_application() == 0
     assert len(calls) == 1
 

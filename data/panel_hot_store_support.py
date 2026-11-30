@@ -11,13 +11,11 @@ from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Any, Mapping
-from uuid import uuid4
 
 import numpy as np
 import pandas as pd
@@ -26,7 +24,8 @@ from core.exceptions import DataValidationError
 from core.invariants import PANEL_SORTED_ATTR
 from core.panel_identity import DataIdentityError, canonical_manifest_hash, validate_manifest_identity_contract
 from core.panel_native import PricePanel
-from core.panel_snapshot import PanelSnapshotError, resolve_panel_snapshot
+from core.panel_snapshot import PanelSnapshotError, resolve_panel_snapshot, snapshot_file_sha256
+from core.panel_snapshot_paths import panel_manifest_path
 from core.research_identity import stable_hash
 
 HOT_PANEL_PROTOCOL_VERSION = 1
@@ -144,23 +143,6 @@ class PanelHotLease:
         return getattr(self.panel, name)
 
 
-def _json_bytes(payload: Mapping[str, Any]) -> bytes:
-    return (json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n").encode("utf-8")
-
-
-def _write_json_atomic(path: Path, payload: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(f".{path.name}.{os.getpid()}.{uuid4().hex}.tmp")
-    try:
-        temporary.write_bytes(_json_bytes(payload))
-        os.replace(temporary, path)
-    finally:
-        try:
-            temporary.unlink()
-        except FileNotFoundError:
-            pass
-
-
 def _load_json(path: Path, *, label: str) -> dict[str, Any]:
     try:
         payload = json.loads(path.read_text(encoding="utf-8"))
@@ -169,14 +151,6 @@ def _load_json(path: Path, *, label: str) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise PanelHotStoreError(f"{label} must be a JSON object: {path}")
     return payload
-
-
-def _sha256_file(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as handle:
-        for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _validate_hex_id(value: object, *, label: str) -> str:
@@ -248,17 +222,11 @@ def _normalise_sidecar_identity(value: Any, manifest: Mapping[str, Any]) -> Any:
     return _canonical_value(manifest.get("sidecars", {}))
 
 
-def _manifest_path_for_panel(panel_path: Path) -> Path:
-    if panel_path.suffix.casefold() == ".parquet":
-        return panel_path.with_suffix(".manifest.json")
-    return panel_path.with_name(f"{panel_path.name}.manifest.json")
-
-
 def _source_content_hash(path: Path) -> str:
     """Hash a file or a partitioned Parquet directory deterministically."""
 
     if path.is_file():
-        return _sha256_file(path)
+        return snapshot_file_sha256(path)
     if not path.is_dir():
         raise PanelHotStoreError(f"source panel does not exist: {path}")
     digest = hashlib.sha256()
@@ -311,7 +279,7 @@ def _source_identity(panel_path: str | Path) -> tuple[Path, Path, dict[str, Any]
             },
         )
 
-    manifest_path = _manifest_path_for_panel(configured)
+    manifest_path = panel_manifest_path(configured)
     if not manifest_path.is_file():
         raise PanelHotStoreError(f"source panel manifest does not exist: {manifest_path}")
     manifest = _load_json(manifest_path, label="source panel manifest")
@@ -323,7 +291,7 @@ def _source_identity(panel_path: str | Path) -> tuple[Path, Path, dict[str, Any]
         # their hot identity is conservative and includes a one-time content
         # hash instead of pretending that the old manifest was immutable.
         content_sha256 = _source_content_hash(configured)
-        manifest_sha256 = _sha256_file(manifest_path)
+        manifest_sha256 = snapshot_file_sha256(manifest_path)
         dataset_id = stable_hash(
             {
                 "content_sha256": content_sha256,
@@ -447,7 +415,7 @@ def _array_manifest_entry(name: str, array: np.ndarray, path: Path, relative: st
         "shape": list(array.shape),
         "size_bytes": int(array.nbytes),
         "file_size_bytes": int(path.stat().st_size),
-        "sha256": _sha256_file(path),
+        "sha256": snapshot_file_sha256(path),
     }
 
 

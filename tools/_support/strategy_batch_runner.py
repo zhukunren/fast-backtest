@@ -114,7 +114,6 @@ class BatchWorker:
                 env=env,
                 **batch_api._child_creation_kwargs(),
             )
-            batch_api._ACTIVE_CHILD_PROCESSES.add(self.process)
             self.send(
                 {
                     **setup,
@@ -198,7 +197,6 @@ class BatchWorker:
                 except (OSError, subprocess.TimeoutExpired):
                     pass
             self.batch_api._terminate_process_tree(self.process, force_tree=True)
-            self.batch_api._ACTIVE_CHILD_PROCESSES.discard(self.process)
             if self.process.stdin is not None:
                 try:
                     self.process.stdin.close()

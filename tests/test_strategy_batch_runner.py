@@ -64,29 +64,90 @@ def test_explicit_legacy_directory_error_does_not_suggest_invalid_resume(tmp_pat
     assert old.read_text(encoding="utf-8") == "preserve"
 
 
-def test_admission_refusal_keeps_pending_tasks(tmp_path, monkeypatch):
+@pytest.mark.parametrize("memory_error", [False, True], ids=["insufficient", "measurement_failed"])
+def test_admission_refusal_keeps_pending_tasks(tmp_path, monkeypatch, memory_error):
     source = tmp_path / "one.py"
     source.write_text("value = 1\n", encoding="utf-8")
     ledger = BatchLedger(tmp_path / "batch.sqlite", identity="same", resume=False)
     ledger.seed([str(source)], root=tmp_path, resume=False)
-    monkeypatch.setattr(runner, "available_bytes", lambda: 1)
+    measure_memory = Mock(side_effect=OSError("memory unavailable")) if memory_error else Mock(return_value=1)
+    monkeypatch.setattr(runner, "available_bytes", measure_memory)
     cli = batch.BatchCliOptions(tmp_path, False, None, (), 30, 1)
     try:
         with batch.SummaryCsvWriter(tmp_path) as writer:
-            code = runner._supervise(
+
+            def supervise():
+                return runner._supervise(
+                    batch_api=batch,
+                    ledger=ledger,
+                    writer=writer,
+                    setup={},
+                    cli=cli,
+                    output_dir=tmp_path,
+                    worker_factory=lambda **kw: pytest.fail("worker admitted"),
+                )
+
+            if memory_error:
+                with pytest.raises(OSError, match="memory unavailable"):
+                    supervise()
+            else:
+                assert supervise() == 2
+        assert ledger.finished == 0
+        assert ledger.claim()["id"] == 1
+        checkpoint = json.loads((tmp_path / "checkpoint.json").read_text(encoding="utf-8"))
+        assert checkpoint["status"] == ("interrupted" if memory_error else "blocked_memory")
+    finally:
+        ledger.close()
+
+
+def test_timeout_commits_before_next_worker_when_only_one_fits(tmp_path, monkeypatch):
+    paths = [tmp_path / f"{name}.py" for name in ("alpha", "beta")]
+    for path in paths:
+        path.write_text("value = 1\n", encoding="utf-8")
+    # One GiB for the parent, two per worker. Four GiB cannot admit both.
+    monkeypatch.setattr(runner, "available_bytes", lambda: 4 * 1024**3)
+    monkeypatch.setattr(runner, "private_tree_bytes", lambda _pid: 0)
+    cli = batch.BatchCliOptions(tmp_path, False, None, (), 30, 2, worker_memory_mb=2048)
+    with (
+        closing(BatchLedger(tmp_path / "batch.sqlite", identity="same", resume=False)) as ledger,
+        batch.SummaryCsvWriter(tmp_path) as writer,
+    ):
+        ledger.seed([str(path) for path in paths], root=tmp_path, resume=False)
+
+        def launch(*, slot, **kwargs):
+            worker = Mock(slot=slot, job=None, jobs=0, ready_at=None, peak_private_bytes=0)
+            worker.process.poll.return_value = None
+            worker.submit.side_effect = lambda job: setattr(worker, "job", job)
+            timed_out = not ledger.finished
+            path = paths[0] if timed_out else paths[1]
+            result = batch.StrategyResult(
+                str(path), "timeout" if timed_out else "completed", 0, tmp_path, timed_out=timed_out
+            )
+            if not timed_out:
+                with writer.path.open(encoding="utf-8-sig", newline="") as stream:
+                    assert [row["status"] for row in csv.DictReader(stream)] == ["timeout"]
+            worker.poll.side_effect = [None, batch._result_to_payload(result)]
+            return worker
+
+        assert (
+            runner._supervise(
                 batch_api=batch,
                 ledger=ledger,
                 writer=writer,
                 setup={},
                 cli=cli,
                 output_dir=tmp_path,
-                worker_factory=lambda **kw: (_ for _ in ()).throw(AssertionError("worker admitted")),
+                worker_factory=launch,
             )
-        assert code == 2 and ledger.finished == 0
-        assert ledger.claim()["id"] == 1
-        assert json.loads((tmp_path / "checkpoint.json").read_text(encoding="utf-8"))["status"] == "blocked_memory"
-    finally:
-        ledger.close()
+            == 1
+        )
+        assert [(row["module"], row["status"]) for row in ledger.results()] == [
+            (str(paths[0]), "timeout"),
+            (str(paths[1]), "completed"),
+        ]
+    checkpoint = json.loads((tmp_path / "checkpoint.json").read_text(encoding="utf-8"))
+    assert checkpoint["batch_counters"]["peak_active_tasks"] == 1
+    assert checkpoint["completed_count"] == 2
 
 
 @pytest.mark.parametrize("prior_jobs", [0, 1], ids=["new_worker", "reused_worker"])
@@ -103,7 +164,6 @@ def test_submit_failure_is_recorded_when_closing_the_pipe_also_fails(tmp_path, m
     process.stdin.close.side_effect = BrokenPipeError("close pipe broke")
     monkeypatch.setattr(runner.subprocess, "Popen", lambda *args, **kwargs: process)
     monkeypatch.setattr(runner, "available_bytes", lambda: 64 * 1024**3)
-    monkeypatch.setattr(batch, "_ACTIVE_CHILD_PROCESSES", set())
 
     def completed_result(worker, timeout):
         return batch._result_to_payload(
@@ -157,8 +217,8 @@ def test_submit_failure_is_recorded_when_closing_the_pipe_also_fails(tmp_path, m
         assert resumed.claim() is None
 
 
-@pytest.mark.parametrize("close_error", [False, True], ids=["normal_cleanup", "first_close_raises"])
-def test_fatal_input_change_reaps_all_workers_and_keeps_uncommitted_jobs(tmp_path, monkeypatch, close_error):
+@pytest.mark.parametrize("stop", ["input_changed", "close_error", "interrupt"])
+def test_stopped_supervisor_reaps_all_workers_and_keeps_uncommitted_jobs(tmp_path, monkeypatch, stop):
     modules = []
     for index in range(3):
         source = tmp_path / f"strategy_{index}.py"
@@ -175,6 +235,8 @@ def test_fatal_input_change_reaps_all_workers_and_keeps_uncommitted_jobs(tmp_pat
 
         def poll(_timeout):
             if slot == 0 and len(workers) == 2:
+                if stop == "interrupt":
+                    raise KeyboardInterrupt
                 result = batch.StrategyResult(
                     module=worker.job["module"], status="failed", duration=0, output_dir=tmp_path
                 )
@@ -182,7 +244,7 @@ def test_fatal_input_change_reaps_all_workers_and_keeps_uncommitted_jobs(tmp_pat
             return None
 
         worker.poll.side_effect = poll
-        if slot == 0 and close_error:
+        if slot == 0 and stop == "close_error":
             worker.close.side_effect = OSError("worker close failed")
         workers.append(worker)
         return worker
@@ -206,19 +268,23 @@ def test_fatal_input_change_reaps_all_workers_and_keeps_uncommitted_jobs(tmp_pat
                 worker_factory=launch,
             )
 
-        if close_error:
+        if stop == "close_error":
             with pytest.raises(OSError, match="worker close failed"):
                 supervise()
+        elif stop == "interrupt":
+            assert supervise() == 130
         else:
             assert supervise() == 2
-        assert ledger.finished == ledger.failed == 1
+        committed = 0 if stop == "interrupt" else 1
+        assert ledger.finished == ledger.failed == committed
     assert len(workers) == 2
     for worker in workers:
         worker.close.assert_called_once_with()
-    assert json.loads((tmp_path / "checkpoint.json").read_text(encoding="utf-8"))["status"] == "input_changed"
+    checkpoint = json.loads((tmp_path / "checkpoint.json").read_text(encoding="utf-8"))
+    assert checkpoint["status"] == ("interrupted" if stop == "interrupt" else "input_changed")
     with closing(BatchLedger(database, identity="same", resume=True)) as ledger:
         ledger.seed(modules, root=tmp_path, resume=True)
-        assert [job["module"] for job in ledger.claim_many(3)] == modules[1:]
+        assert [job["module"] for job in ledger.claim_many(3)] == modules[committed:]
 
 
 @pytest.mark.parametrize("interrupt_summary", [False, True], ids=["completed", "interrupted_summary"])

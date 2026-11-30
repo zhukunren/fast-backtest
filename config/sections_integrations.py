@@ -11,59 +11,10 @@ from .loader_utils import pick_bool, pick_float, pick_int, pick_text
 from .models import BacktestConfig, DiagnosticsConfig, TushareConfig
 
 
-def _pick_section_text(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    fallback: str,
-    env: str | None = None,
-    default: str | None = None,
-) -> str:
-    return pick_text(
-        parser, section, option, env=env, fallback=fallback, default=fallback if default is None else default
-    )
-
-
-def _pick_section_bool(
-    parser: configparser.ConfigParser, section: str, option: str, *, env: str, fallback: str, default: bool
-) -> bool:
-    return pick_bool(parser, section, option, env=env, fallback=fallback, default=default)
-
-
-def _pick_section_int(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    env: str,
-    fallback: str,
-    default: int,
-    minimum: int | None = None,
-) -> int:
-    return pick_int(parser, section, option, env=env, fallback=fallback, default=default, minimum=minimum)
-
-
-def _pick_section_float(
-    parser: configparser.ConfigParser,
-    section: str,
-    option: str,
-    *,
-    env: str,
-    fallback: str,
-    default: float,
-    minimum: float | None = None,
-    maximum: float | None = None,
-) -> float:
-    return pick_float(
-        parser, section, option, env=env, fallback=fallback, default=default, minimum=minimum, maximum=maximum
-    )
-
-
 def build_tushare(parser: configparser.ConfigParser, *, backtest: BacktestConfig) -> TushareConfig:
-    token_cfg = _pick_section_text(parser, "tushare", "token", fallback="", default="")
-    token_env = _pick_section_text(parser, "tushare", "token_env", fallback="TUSHARE_TOKEN")
-    token_env_alt = _pick_section_text(parser, "tushare", "token_env_alt", fallback="TS_TOKEN")
+    token_cfg = pick_text(parser, "tushare", "token")
+    token_env = pick_text(parser, "tushare", "token_env", default="TUSHARE_TOKEN")
+    token_env_alt = pick_text(parser, "tushare", "token_env_alt", default="TS_TOKEN")
     token = ""
     for env_name in (token_env, token_env_alt):
         env_token = str(os.environ.get(env_name) or "").strip()
@@ -72,88 +23,67 @@ def build_tushare(parser: configparser.ConfigParser, *, backtest: BacktestConfig
             break
     token = token or token_cfg
 
-    exchange = _pick_section_text(parser, "tushare", "exchange", env="TUSHARE_EXCHANGE", fallback="", default="")
-    cal_start = _pick_section_text(
-        parser, "tushare", "trade_cal_start", env="TRADE_CAL_START", fallback="", default=backtest.start_time
-    )
-    cal_end = _pick_section_text(
-        parser, "tushare", "trade_cal_end", env="TRADE_CAL_END", fallback="", default=backtest.end_time
-    )
+    exchange = pick_text(parser, "tushare", "exchange", env="TUSHARE_EXCHANGE")
+    cal_start = pick_text(parser, "tushare", "trade_cal_start", env="TRADE_CAL_START", default=backtest.start_time)
+    cal_end = pick_text(parser, "tushare", "trade_cal_end", env="TRADE_CAL_END", default=backtest.end_time)
 
     return TushareConfig(token=token, exchange=exchange, trade_cal_start=cal_start, trade_cal_end=cal_end)
 
 
 def build_diagnostics(parser: configparser.ConfigParser) -> DiagnosticsConfig:
     return DiagnosticsConfig(
-        enabled=_pick_section_bool(
-            parser, "diagnostics", "enabled", env="DIAGNOSTICS_ENABLED", fallback="1", default=True
+        enabled=pick_bool(parser, "diagnostics", "enabled", env="DIAGNOSTICS_ENABLED", default=True),
+        multi_start_enabled=pick_bool(
+            parser, "diagnostics", "multi_start_enabled", env="DIAGNOSTICS_MULTI_START_ENABLED", default=False
         ),
-        multi_start_enabled=_pick_section_bool(
-            parser,
-            "diagnostics",
-            "multi_start_enabled",
-            env="DIAGNOSTICS_MULTI_START_ENABLED",
-            fallback="0",
-            default=False,
-        ),
-        multi_start_step_days=_pick_section_int(
+        multi_start_step_days=pick_int(
             parser,
             "diagnostics",
             "multi_start_step_days",
             env="DIAGNOSTICS_MULTI_START_STEP_DAYS",
-            fallback="20",
             default=20,
             minimum=1,
         ),
-        multi_start_window_days=_pick_section_int(
+        multi_start_window_days=pick_int(
             parser,
             "diagnostics",
             "multi_start_window_days",
             env="DIAGNOSTICS_MULTI_START_WINDOW_DAYS",
-            fallback="250",
             default=250,
             minimum=2,
         ),
-        multi_start_max_starts=_pick_section_int(
+        multi_start_max_starts=pick_int(
             parser,
             "diagnostics",
             "multi_start_max_starts",
             env="DIAGNOSTICS_MULTI_START_MAX_STARTS",
-            fallback="8",
             default=8,
             minimum=1,
         ),
-        robust_lambda=_pick_section_float(
-            parser, "diagnostics", "robust_lambda", env="DIAGNOSTICS_ROBUST_LAMBDA", fallback="0.5", default=0.5
-        ),
-        robust_gamma=_pick_section_float(
-            parser, "diagnostics", "robust_gamma", env="DIAGNOSTICS_ROBUST_GAMMA", fallback="1.0", default=1.0
-        ),
-        max_top1_profit_share=_pick_section_float(
+        robust_lambda=pick_float(parser, "diagnostics", "robust_lambda", env="DIAGNOSTICS_ROBUST_LAMBDA", default=0.5),
+        robust_gamma=pick_float(parser, "diagnostics", "robust_gamma", env="DIAGNOSTICS_ROBUST_GAMMA", default=1.0),
+        max_top1_profit_share=pick_float(
             parser,
             "diagnostics",
             "max_top1_profit_share",
             env="DIAGNOSTICS_MAX_TOP1_PROFIT_SHARE",
-            fallback="1.0",
             default=1.0,
             minimum=0.0,
             maximum=1.0,
         ),
-        max_trade_return_hhi=_pick_section_float(
+        max_trade_return_hhi=pick_float(
             parser,
             "diagnostics",
             "max_trade_return_hhi",
             env="DIAGNOSTICS_MAX_TRADE_RETURN_HHI",
-            fallback="1.0",
             default=1.0,
             minimum=0.0,
         ),
-        min_multi_start_robust_score=_pick_section_float(
+        min_multi_start_robust_score=pick_float(
             parser,
             "diagnostics",
             "min_multi_start_robust_score",
             env="DIAGNOSTICS_MIN_MULTI_START_ROBUST_SCORE",
-            fallback="-1000000000",
             default=-1e9,
         ),
     )
