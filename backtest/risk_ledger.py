@@ -194,7 +194,7 @@ class RiskLedgerReplay(Generic[_LedgerT, _DayT]):
                 )
 
         if getattr(ledger, "action_account", None):
-            ledger.action_account.close_day(day.trade_date_text, lambda code: ledger.qty.get(code, 0))
+            ledger.cash += ledger.action_account.close_day(day.trade_date_text, lambda code: ledger.qty.get(code, 0))
         snapshot = daily_risk_snapshot(
             ledger,
             trade_date=day.trade_date,

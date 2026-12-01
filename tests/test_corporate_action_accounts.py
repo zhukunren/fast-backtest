@@ -173,7 +173,7 @@ def test_duplicate_delivery_and_future_disclosure():
     for date in dates:
         for _ in range(2):
             cash += account.open_day(date, lambda *_: None)
-            account.close_day(date, lambda _: 100)
+            cash += account.close_day(date, lambda _: 100)
     assert cash == 100 and account.receivable == 0
     assert [e["phase"] for e in account.journal] == ["register", "ex", "pay"]
     with pytest.raises(DataValidationError, match="conflicting"):
@@ -198,3 +198,16 @@ def test_fractional_shares_require_actual_allocation_and_late_terms_are_rejected
     assert not account.journal
     with pytest.raises(DataValidationError, match="out-of-order"):
         CorporateActionSchedule.compile(pd.DataFrame([dict(item, available_at=dates[3])]), dates, [CODE])
+
+
+@pytest.mark.parametrize(("payment_phase", "cash_at_open"), [(None, 0), ("open", 100)])
+def test_payment_date_does_not_imply_availability_at_the_open(payment_phase, cash_at_open):
+    dates = pd.date_range("2025-01-01", periods=9).strftime("%Y-%m-%d")
+    item = dict(event(dates, "cash"), cash_available_phase=payment_phase)
+    account = CorporateActionAccount(CorporateActionSchedule.compile(pd.DataFrame([item]), dates, [CODE]))
+    for day in dates[:5]:
+        account.open_day(day, lambda *_: None)
+        account.close_day(day, lambda _: 100)
+    assert account.open_day(dates[5], lambda *_: None) == cash_at_open
+    assert account.close_day(dates[5], lambda _: 100) == 100 - cash_at_open
+    assert account.receivable == 0

@@ -24,6 +24,7 @@ from backtest.engines import (
 from backtest.pipeline_result import SignalPipelineResult, TradeSegmentsBuildResult
 from backtest.result import (
     RUN_RESULT_SCHEMA_VERSION,
+    CurvePayload,
     RunDiagnostics,
     RunIdentity,
     RunProvenance,
@@ -109,6 +110,16 @@ class BacktestOrchestrator:
             duration_sec=time.time() - started_at,
         )
         self._print_timing_summary()
+        if getattr(getattr(self.cfg, "portfolio", None), "account_corporate_actions", False) and isinstance(
+            result.payload, CurvePayload
+        ):
+            metrics = result.payload.metrics
+            if metrics and metrics.actual_segment_avg_trade_return is not None:
+                log_metric(
+                    "ledger_avg_trade_return",
+                    logger=self.logger,
+                    value=f"{metrics.actual_segment_avg_trade_return:.2%}",
+                )
         return result
 
     @staticmethod
@@ -307,8 +318,13 @@ class BacktestOrchestrator:
         log_metric("trade_count", logger=self.logger, count=int(trade_count))
         if trade_count:
             average = _sum("单笔平均收益率*交易笔数") / trade_count
-            log_metric("avg_trade_return", logger=self.logger, value=f"{average:.2%}")
-            log_metric("win_rate", logger=self.logger, value=f"{positive_count / trade_count:.2%}")
+            basis = (
+                {"basis": "raw_price_signal"}
+                if getattr(getattr(self.cfg, "portfolio", None), "account_corporate_actions", False)
+                else {}
+            )
+            log_metric("avg_trade_return", logger=self.logger, value=f"{average:.2%}", **basis)
+            log_metric("win_rate", logger=self.logger, value=f"{positive_count / trade_count:.2%}", **basis)
 
     def _print_timing_summary(self) -> None:
         if not (self.timer.enabled and self.timer.times):

@@ -27,6 +27,7 @@ class CorporateAction:
     tradable: str
     cash: Decimal
     bonus: Decimal
+    pay_at_open: bool
 
     def dividend(self, quantity: int) -> Decimal:
         return (quantity * self.cash).quantize(_CENT, rounding=ROUND_HALF_UP)
@@ -50,6 +51,7 @@ class CorporateActionSchedule:
     records: Mapping[str, tuple[CorporateAction, ...]]
     openings: Mapping[str, tuple[tuple[str, CorporateAction], ...]]
     dates_by_code: Mapping[str, frozenset[pd.Timestamp]]
+    closing_payments: Mapping[str, tuple[CorporateAction, ...]]
 
     @classmethod
     def compile(
@@ -76,6 +78,7 @@ class CorporateActionSchedule:
         calendar = set(days)
         records: dict[str, list[CorporateAction]] = defaultdict(list)
         openings: dict[str, list[tuple[str, CorporateAction]]] = defaultdict(list)
+        closing_payments: dict[str, list[CorporateAction]] = defaultdict(list)
         eligible = frame.loc[frame.stock_code.isin(set(stock_codes))]
         unique: dict[str, CorporateAction] = {}
         for row in eligible.itertuples(index=False):
@@ -95,6 +98,10 @@ class CorporateActionSchedule:
             event_id = str(row.event_id).strip()
             if pd.isna(row.event_id) or not event_id:
                 raise DataValidationError("corporate action event_id is required")
+            phase_value = getattr(row, "cash_available_phase", None)
+            pay_phase = "after_close" if pd.isna(phase_value) else str(phase_value).strip()
+            if pay_phase not in {"open", "after_close"}:
+                raise DataValidationError(f"unknown cash availability phase: {event_id}")
             event = CorporateAction(
                 event_id,
                 str(row.stock_code),
@@ -105,6 +112,7 @@ class CorporateActionSchedule:
                 _date(row.share_trade_date) if bonus else ex,
                 cash,
                 bonus,
+                pay_phase == "open",
             )
             if not (visible <= record < ex <= event.pay and ex <= event.credit <= event.tradable):
                 raise DataValidationError(f"unconfirmed or out-of-order corporate action: {event_id}")
@@ -123,7 +131,10 @@ class CorporateActionSchedule:
             for phase, date in phases:
                 pos = bisect_left(days, date)
                 if pos < len(days):
-                    openings[days[pos]].append((phase, event))
+                    if phase == "pay" and days[pos] == date and not event.pay_at_open:
+                        closing_payments[date].append(event)
+                    else:
+                        openings[days[pos]].append((phase, event))
         if not records:
             return None
         dates_by_code: dict[str, set[pd.Timestamp]] = defaultdict(set)
@@ -133,10 +144,14 @@ class CorporateActionSchedule:
         for day, phases_on_day in openings.items():
             for _, item in phases_on_day:
                 dates_by_code[item.code].add(pd.Timestamp(day))
+        for day, items in closing_payments.items():
+            for item in items:
+                dates_by_code[item.code].add(pd.Timestamp(day))
         return cls(
             MappingProxyType({k: tuple(v) for k, v in records.items()}),
             MappingProxyType({k: tuple(v) for k, v in openings.items()}),
             MappingProxyType({code: frozenset(dates) for code, dates in dates_by_code.items()}),
+            MappingProxyType({k: tuple(v) for k, v in closing_payments.items()}),
         )
 
 
@@ -151,11 +166,19 @@ class CorporateActionAccount:
     _last_open: str = ""
     _last_close: str = ""
 
-    def close_day(self, date: str, quantity: Callable[[str], int]) -> None:
+    def close_day(self, date: str, quantity: Callable[[str], int]) -> float:
         if date == self._last_close:
-            return
+            return 0.0
         if date < self._last_close:
             raise DataValidationError("corporate action account dates must increase")
+        payment = Decimal(0)
+        for event in self.schedule.closing_payments.get(date, ()):
+            shares = self.registered.get(event.event_id, 0)
+            if shares:
+                cash = event.dividend(shares)
+                self.receivable -= cash
+                payment += cash
+                self._record(date, event, "pay", shares, cash=cash)
         for event in self.schedule.records.get(date, ()):
             shares = quantity(event.code)
             if shares:
@@ -163,6 +186,7 @@ class CorporateActionAccount:
                 self.registered[event.event_id] = shares
                 self._record(date, event, "register", shares)
         self._last_close = date
+        return float(payment)
 
     def open_day(self, date: str, add_bonus: Callable[[CorporateAction, int], None]) -> float:
         if date == self._last_open:

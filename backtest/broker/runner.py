@@ -289,6 +289,8 @@ def _run_broker_day(
     if phase != "snapshot":
         raise DataValidationError(f"unsupported broker execution phase: {phase!r}")
 
+    if broker.action_account:
+        broker.cash += broker.action_account.close_day(date.date().isoformat(), broker.position_qty)
     close_map_after = _build_price_map_for_codes(
         price_meta, codes=tuple(broker.positions), date_np=date_np, field="close"
     )
@@ -296,7 +298,6 @@ def _run_broker_day(
     snapshot = snapshot_account(broker, mark, date)
     snapshot_row = snapshot.to_record()
     if broker.action_account:
-        broker.action_account.close_day(date.date().isoformat(), broker.position_qty)
         snapshot_row["cash_receivable"] = broker.cash_receivable
         snapshot_row["pending_share_credit_qty"] = sum(broker.action_account.pending_credit.values())
         snapshot_row["locked_action_qty"] = sum(broker.action_account.locked.values())

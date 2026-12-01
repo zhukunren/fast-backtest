@@ -325,14 +325,14 @@ def iter_cash_execution(
         # The closing report returns to the plan on the day the old holding is fully sold.
         history.record(idx, row if retained else planned, retained=retained)
         suppress_next_entry = retained and ctx.buy_timing == "next_open"
-        _record_execution_state(idx=idx, state=state, shares_arr=shares_arr, cash_arr=cash_arr)
         if action_account is not None:
             if idx + 1 == n or _resolve_text(trade_date_arr, idx + 1) != action_day:
-                action_account.close_day(
+                state.cash += action_account.close_day(
                     action_day, lambda code: state.shares if code == state.active_stock_code else 0
                 )
             if receivables is not None:
                 receivables[idx] = float(action_account.receivable)
+        _record_execution_state(idx=idx, state=state, shares_arr=shares_arr, cash_arr=cash_arr)
 
     last_mark = history.last_mark
     if not collect_arrays:
