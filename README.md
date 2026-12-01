@@ -473,6 +473,10 @@ python tools\smoke_full_public_repo.py
 `--strategy-module`、`--threads` 和 `--timeout` 选择可选的 Panel 并行 A/B 测量。历史 panel-native 配对报告和
 冻结输入仍保留在 `output/` 或外部发布归档中，对应的旧 runner 不再作为日常命令维护。
 
+真实行情 profile 输出请求、实际载入、缺失及信号股票数，并列出缺行情代码。阶段耗时以秒计，计数和内存预算分别见 `stage_counts` 和 `stage_bytes`。
+
+`broker` 与 `slot_broker` 可使用实施公告的历史快照核对税前分红、应收现金及转增股份，见[现金分红与送转入账](docs/configuration/README.md#现金分红与送转入账)。
+
 ## 研究可复现性
 
 项目包含 SoftwareX 论文的完整评估证据：

@@ -40,6 +40,7 @@ class SlotBrokerRiskFillResult:
     strategy_rejections_df: pd.DataFrame
     daily_accounting_by_slot: dict[str, pd.DataFrame]
     risk_events_df: pd.DataFrame
+    corporate_actions: tuple[dict, ...] = ()
 
 
 def _record_daily_accounting(
@@ -129,6 +130,8 @@ def _iter_slot_risk_rows(
         trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
         point = None
         if synchronize and trade_date != previous_date:
+            if state.action_account:
+                replay.settle_actions(state, str(trade_date.date()))
             point = CashReentryPoint(
                 str(trade_date.date()),
                 state.cash,
@@ -174,6 +177,7 @@ def build_slot_broker_risk_fill_result(
     require_buy_eligibility: bool = False,
     quote_resolver: Any = None,
     rebalance_on_reentry: bool = False,
+    corporate_actions=None,
 ) -> SlotBrokerRiskFillResult:
     if not isinstance(raw_processed_dfs, dict) or not isinstance(risk_processed_dfs, dict):
         return SlotBrokerRiskFillResult(
@@ -207,6 +211,10 @@ def build_slot_broker_risk_fill_result(
             next_order_idx=state.next_order_idx,
         )
         slot_states[str(slot_id)] = slot_state
+        if corporate_actions is not None:
+            from .corporate_actions import CorporateActionAccount
+
+            slot_state.action_account = CorporateActionAccount(corporate_actions)
         steps = _iter_slot_risk_rows(
             slot_id=str(slot_id),
             raw_df=raw_df,
@@ -245,6 +253,12 @@ def build_slot_broker_risk_fill_result(
         strategy_rejections_df=_strategy_rejections_frame(cast(list[dict[str, Any]], state.strategy_rejections)),
         daily_accounting_by_slot=daily_accounting_by_slot,
         risk_events_df=risk_events_df,
+        corporate_actions=tuple(
+            {**row, "slot_id": name}
+            for name, slot in sorted(slot_states.items(), key=lambda item: str(item[0]).casefold())
+            if slot.action_account
+            for row in slot.action_account.journal
+        ),
     )
 
 

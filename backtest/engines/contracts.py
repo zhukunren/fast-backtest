@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Literal, Mapping, Protocol, TypeAlias, ca
 import pandas as pd
 
 if TYPE_CHECKING:
+    from backtest.corporate_actions import CorporateActionSchedule
     from backtest.panel_native import QuoteStore
     from config.models import (
         AppConfig,
@@ -454,6 +455,7 @@ class EngineRuntimeConfig:
     transaction_cost: TransactionCostConfig
     trade_constraints: TradeConstraintConfig
     require_buy_eligibility: bool = False
+    corporate_actions: CorporateActionSchedule | None = None
 
     @classmethod
     def from_app_config(cls, cfg: AppConfig, *, require_buy_eligibility: bool = False) -> EngineRuntimeConfig:
@@ -497,6 +499,8 @@ class SegmentAssessmentSource:
     trading_frames: Mapping[str, pd.DataFrame]
     accounting_mode: Literal["close", "cash"]
     quote_store: QuoteStore | None = None
+    corporate_actions: CorporateActionSchedule | None = None
+    trade_days: pd.DatetimeIndex | None = None
 
 
 @dataclass(frozen=True, slots=True)

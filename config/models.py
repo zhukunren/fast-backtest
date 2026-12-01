@@ -153,6 +153,7 @@ class PortfolioConfig:
     lot_size: int
     force_close_mode: str = "mark_to_market"
     rebalance_on_reentry: bool = False
+    account_corporate_actions: bool = False
 
 
 @dataclass(frozen=True)

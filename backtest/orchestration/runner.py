@@ -95,8 +95,18 @@ class BacktestOrchestrator:
         else:
             result = run_curve(self)
         self.ctx.check_cancelled()
+        diagnostics = dict(result.diagnostics.values)
+        if self.ctx.profile_stock_coverage:
+            diagnostics["stock_coverage"] = dict(self.ctx.profile_stock_coverage)
+        if self.timer.counts:
+            diagnostics["stage_counts"] = dict(self.timer.counts)
+        if self.timer.bytes_by_name:
+            diagnostics["stage_bytes"] = dict(self.timer.bytes_by_name)
         result = replace(
-            result, timings_sec=MappingProxyType(self.timer.snapshot()), duration_sec=time.time() - started_at
+            result,
+            diagnostics=RunDiagnostics(values=MappingProxyType(diagnostics)),
+            timings_sec=MappingProxyType(self.timer.snapshot()),
+            duration_sec=time.time() - started_at,
         )
         self._print_timing_summary()
         return result
@@ -206,14 +216,29 @@ class BacktestOrchestrator:
     def _engine_request(self, decision) -> EngineRequest:
         if self.ctx.risk_cfg is None:
             raise DataValidationError("engine request requires risk policy")
+        runtime_config = EngineRuntimeConfig.from_app_config(
+            self.cfg, require_buy_eligibility=self.ctx.prepared.require_buy_eligibility
+        )
+        if getattr(self.cfg.portfolio, "account_corporate_actions", False):
+            from backtest.corporate_actions import CorporateActionSchedule
+
+            snapshot = self.ctx.pit_snapshot
+            if snapshot is None:
+                raise DataValidationError("corporate action accounting requires PIT data")
+            # Both account engines start flat. Only selected and reserve entries can
+            # establish a holding. Filtering the event index does not change selection.
+            rows = np.union1d(decision.selection.selected_rows, decision.selection.candidate_rows)
+            candidate_codes = np.unique(decision.quote_store.stock_code_by_row[rows])
+            schedule = CorporateActionSchedule.compile(
+                snapshot.load_dataset("corporate_actions"), decision.trade_days, candidate_codes
+            )
+            runtime_config = replace(runtime_config, corporate_actions=schedule)
         return EngineRequest(
             run_spec=RunSpec(start_time=self.start_time, end_time=self.end_time),
             engine_spec=EngineSpec(
                 engine_id=self.engine_id,
                 calculation=self.ctx.execution.calculation,
-                runtime_config=EngineRuntimeConfig.from_app_config(
-                    self.cfg, require_buy_eligibility=self.ctx.prepared.require_buy_eligibility
-                ),
+                runtime_config=runtime_config,
                 strategy_spec=self.ctx.spec,
                 supports_reentry_rebalance=self.ctx.execution.profile.supports_reentry_rebalance,
             ),

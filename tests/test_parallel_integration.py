@@ -38,7 +38,8 @@ _CHILD = textwrap.dedent("""
             run_id="parallel_integration",
         )
     digest, payload = financial_digest_from_result(result)
-    print(json.dumps({"digest": digest, "payload": payload, "timings": dict(result.timings_sec)}))
+    print(json.dumps({"digest": digest, "payload": payload, "timings": dict(result.timings_sec),
+                      "counts": result.diagnostics.values["stage_counts"]}))
 """)
 
 
@@ -89,8 +90,9 @@ def test_parallel_vs_sequential_equivalence(isolated_environment):
     parallel = _run(isolated_environment, workers=4)
     assert "batch_panel_parallel_execution" not in sequential["timings"]
     assert "batch_panel_parallel_execution" in parallel["timings"]
-    assert sequential["timings"]["batch_shared_parallel_stock_tasks"] == 0
-    assert parallel["timings"]["batch_shared_parallel_stock_tasks"] == 4
+    assert sequential["counts"]["batch_shared_parallel_stock_tasks"] == 0
+    assert parallel["counts"]["batch_shared_parallel_stock_tasks"] == 4
+    assert "batch_shared_parallel_stock_tasks" not in parallel["timings"]
     assert sequential["payload"] == parallel["payload"]
     assert sequential["digest"] == parallel["digest"]
 

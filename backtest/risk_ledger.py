@@ -25,6 +25,7 @@ class _MarkedLedger(Protocol):
     cash: float
     initial_capital: float
     last_prices: dict[str, float]
+    action_account: Any
 
     @property
     def qty(self) -> dict[str, int]: ...
@@ -94,6 +95,20 @@ class RiskLedgerReplay(Generic[_LedgerT, _DayT]):
     _previous_state: tuple[str, str] = field(default=("NORMAL", "NORMAL"), init=False)
     _has_prior_risk_reduction: bool = field(default=False, init=False)
 
+    def settle_actions(self, ledger: _LedgerT, date: str) -> None:
+        account = getattr(ledger, "action_account", None)
+        if account is None:
+            return
+
+        def accrue(event, bonus):
+            ledger.qty[event.code] = ledger.qty.get(event.code, 0) + bonus
+            if event.code in ledger.last_prices:
+                ledger.last_prices[event.code] = (ledger.last_prices[event.code] - float(event.cash)) / (
+                    1 + float(event.bonus)
+                )
+
+        ledger.cash += account.open_day(date, accrue)
+
     def advance(
         self,
         ledger: _LedgerT,
@@ -102,6 +117,7 @@ class RiskLedgerReplay(Generic[_LedgerT, _DayT]):
         *,
         reported_ratios: tuple[Any, Any] | None = None,
     ) -> RiskLedgerDayResult:
+        self.settle_actions(ledger, day.trade_date_text)
         event_prefix = self.slot_id or ""
         current_state = (day.risk_state, day.dd_state)
         if current_state != self._previous_state:
@@ -177,6 +193,8 @@ class RiskLedgerReplay(Generic[_LedgerT, _DayT]):
                     exec_price_type="close",
                 )
 
+        if getattr(ledger, "action_account", None):
+            ledger.action_account.close_day(day.trade_date_text, lambda code: ledger.qty.get(code, 0))
         snapshot = daily_risk_snapshot(
             ledger,
             trade_date=day.trade_date,
@@ -243,11 +261,14 @@ def daily_risk_snapshot(
         int(qty) * float(ledger.last_prices.get(code, 0.0) or 0.0)
         for code, qty in sorted(ledger.qty.items(), key=lambda item: item[0].casefold())
     )
-    equity = float(ledger.cash + position_value)
+    account = getattr(ledger, "action_account", None)
+    receivable = float(account.receivable) if account else 0.0
+    equity = float(ledger.cash + position_value + receivable)
     return DailySnapshot(
         trade_date=trade_date,
         cash=float(ledger.cash),
         position_value=float(position_value),
+        cash_receivable=receivable,
         equity=equity,
         net_value=equity / ledger.initial_capital,
         utilization_rate=float(position_value / equity) if equity else 0.0,

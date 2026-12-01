@@ -46,6 +46,7 @@ class SlotShadowState:
     strategy_rejections: list[dict[str, object]] = field(default_factory=list)
     daily_rows: list[dict[str, object]] = field(default_factory=list)
     risk_events: list[dict[str, object]] = field(default_factory=list)
+    action_account: Any = None
 
     @property
     def qty(self) -> dict[str, int]:

@@ -39,6 +39,7 @@ class RiskExecutionResult:
     daily_accounting_df: pd.DataFrame
     daily_position_snapshots: tuple[dict[str, Any], ...]
     risk_events_df: pd.DataFrame
+    corporate_actions: tuple[dict, ...] = ()
 
 
 def _record_daily_accounting(ledger: RiskLedger, day: RiskDay, accounting: RiskLedgerDayResult) -> None:
@@ -84,6 +85,7 @@ def build_risk_execution_result(
     cost_cfg: Any,
     trade_constraints: Any = None,
     require_buy_eligibility: bool = False,
+    corporate_actions=None,
 ) -> RiskExecutionResult:
     if not math.isfinite(initial_cash):
         raise DataValidationError("broker 风控影子账本 initial_cash 必须为有限数值。")
@@ -115,6 +117,10 @@ def build_risk_execution_result(
         initial_capital=float(initial_cash),
         next_order_idx=_starting_risk_order_index(normalized_fills),
     )
+    if corporate_actions is not None:
+        from ..corporate_actions import CorporateActionAccount
+
+        ledger.action_account = CorporateActionAccount(corporate_actions)
     work, raw_util_col = prepare_risk_days(df_out, invalid_date_message="broker 风控净值 trade_date 存在 NaT。")
     for _, row in work.iterrows():
         trade_date = pd.Timestamp(row[COL_TRADE_DATE]).normalize()
@@ -135,6 +141,7 @@ def build_risk_execution_result(
         daily_accounting_df=pd.DataFrame(ledger.daily_rows) if ledger.daily_rows else pd.DataFrame(),
         daily_position_snapshots=tuple(ledger.daily_snapshots),
         risk_events_df=risk_events_df,
+        corporate_actions=tuple(ledger.action_account.journal) if ledger.action_account else (),
     )
 
 

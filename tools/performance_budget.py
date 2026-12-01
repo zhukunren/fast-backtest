@@ -5,8 +5,14 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 from typing import Any, Mapping
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+from core.profile_measurements import profile_unit
 
 DEFAULT_BUDGET: dict[str, Any] = {"max_elapsed_sec": None, "max_regression_pct": 20.0, "stages": {}}
 
@@ -45,7 +51,7 @@ def _stage_timings(payload: Mapping[str, Any]) -> dict[str, float]:
             out: dict[str, float] = {}
             for key, value in raw.items():
                 number = _to_float(value)
-                if number is not None:
+                if number is not None and profile_unit(str(key)) == "seconds":
                     out[str(key)] = number
             return out
     return {}

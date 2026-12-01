@@ -33,9 +33,10 @@ def build_slot_broker_artifacts(
     pd.DataFrame,
     dict[str, pd.DataFrame],
     dict[str, pd.DataFrame],
+    tuple[dict, ...],
 ]:
     if not collect_ledger_artifacts and not build_risk_accounting:
-        return None, None, None, None, None, pd.DataFrame(), {}, {}
+        return None, None, None, None, None, pd.DataFrame(), {}, {}, ()
     from ..slot_broker import build_slot_broker_orders_and_fills, build_slot_broker_risk_orders
     from ..slot_broker_risk_fills import build_slot_broker_risk_fill_result
     from .cash_quotes import build_cash_quote_resolver
@@ -51,7 +52,15 @@ def build_slot_broker_artifacts(
         if isinstance(result.fills_df, pd.DataFrame)
     }
     if collect_ledger_artifacts:
-        orders_df, fills_df = build_slot_broker_orders_and_fills(slot_orders=slot_orders, slot_fills=slot_fills)
+        orders_df, fills_df = build_slot_broker_orders_and_fills(
+            slot_orders=slot_orders,
+            slot_fills=slot_fills,
+            corporate_actions={
+                name: result.corporate_actions
+                for name, result in accounting_results.items()
+                if result.corporate_actions
+            },
+        )
     else:
         orders_df, fills_df = None, None
     strategy_fills_for_risk = slot_fills
@@ -73,6 +82,7 @@ def build_slot_broker_artifacts(
         "trade_constraints": cfg.trade_constraints,
         "require_buy_eligibility": getattr(cfg, "require_buy_eligibility", False),
         "quote_resolver": quote_resolver,
+        "corporate_actions": getattr(cfg, "corporate_actions", None),
         "rebalance_on_reentry": build_risk_accounting and bool(getattr(cfg.portfolio, "rebalance_on_reentry", False)),
     }
     risk_result = build_slot_broker_risk_fill_result(
@@ -100,6 +110,7 @@ def build_slot_broker_artifacts(
             risk_result.risk_events_df,
             risk_result.daily_accounting_by_slot,
             no_cost_daily,
+            risk_result.corporate_actions,
         )
     if not isinstance(fills_df, pd.DataFrame):
         fills_df = pd.DataFrame()
@@ -117,6 +128,7 @@ def build_slot_broker_artifacts(
         risk_result.risk_events_df,
         risk_result.daily_accounting_by_slot,
         no_cost_daily,
+        risk_result.corporate_actions,
     )
 
 
@@ -178,6 +190,10 @@ def apply_slot_risk_accounting(
             "utilization_rate",
         ):
             out[column] = pd.to_numeric(accounting[column], errors="raise").to_numpy(copy=False)
+        if "cash_receivable" in out or "cash_receivable" in accounting:
+            out["cash_receivable"] = (
+                accounting.get("cash_receivable", pd.Series(0.0, index=accounting.index)).fillna(0.0).to_numpy()
+            )
         for column in risk_columns + ("strategy_buy_count", "strategy_sell_count"):
             out[column] = pd.to_numeric(accounting[column], errors="raise").to_numpy(copy=False)
         if "cash_transfer" in accounting:

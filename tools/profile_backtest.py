@@ -16,6 +16,7 @@ import re
 import sys
 from pathlib import Path
 from time import perf_counter
+from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -64,7 +65,12 @@ def _profile_payload_from_result(
         "signal_stock_count": int(result.request.signal_stock_count),
         "final_net_value": metrics.final_net_value if metrics is not None else None,
         "stage_timings_sec": _stage_timings_from_result(result),
+        "stage_counts": result.diagnostics.values.get("stage_counts", {}),
+        "stage_bytes": result.diagnostics.values.get("stage_bytes", {}),
     }
+    coverage = result.diagnostics.values.get("stock_coverage")
+    if isinstance(coverage, dict):
+        payload.update(coverage)
     if extra:
         payload.update(extra)
     return payload
@@ -91,7 +97,9 @@ def _profile_offline_smoke() -> dict[str, object]:
     if backtest_elapsed_sec is not None:
         extra["backtest_elapsed_sec"] = float(backtest_elapsed_sec)
     extra["price_cache_mode"] = str(getattr(run, "price_cache_mode", price_cache_mode) or price_cache_mode)
-    return _profile_payload_from_result(case="offline_smoke", elapsed=elapsed, result=run.result, extra=extra)
+    return _profile_payload_from_result(
+        case="offline_smoke", elapsed=elapsed, result=cast(RunResult, run.result), extra=extra
+    )
 
 
 _STOCK_CODE_RE = re.compile(r"^(?P<code>\d{6})[_\.](?P<suffix>SH|SZ|BJ)$", re.IGNORECASE)
@@ -187,7 +195,7 @@ def _build_panel_profile_overrides(options: dict[str, object]) -> dict[str, obje
     if options.get("strategy_module"):
         overrides["strategy.module"] = str(options["strategy_module"])
     if options.get("offset_days") is not None:
-        overrides["backtest.offset_days"] = int(options["offset_days"])
+        overrides["backtest.offset_days"] = int(cast(int, options["offset_days"]))
     if options.get("panel_source"):
         overrides["panel.source"] = str(options["panel_source"])
     if options.get("panel_path"):
@@ -238,6 +246,11 @@ def _profile_panel_real(options: dict[str, object]) -> dict[str, object]:
     risk_cfg = descriptor.risk_control
 
     started = perf_counter()
+    pit_snapshot = None
+    if getattr(cfg.panel, "pit_snapshot_root", ""):
+        from data.pit_snapshot import configured_pit_snapshot
+
+        pit_snapshot = configured_pit_snapshot(cfg)
     prepared = prepare_backtest(
         start_time=cfg.backtest.start_time,
         end_time=cfg.backtest.end_time,
@@ -248,6 +261,7 @@ def _profile_panel_real(options: dict[str, object]) -> dict[str, object]:
         stock_code_list=stock_codes,
         strategy=strategy,
         strategy_descriptor=descriptor,
+        pit_snapshot=pit_snapshot,
     )
     result = run_prepared_backtest(prepared, run_id="profile_panel_real")
     elapsed = perf_counter() - started

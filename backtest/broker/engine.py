@@ -4,7 +4,7 @@ import logging
 import math
 from dataclasses import dataclass, field
 from numbers import Real
-from typing import Dict, Literal, Optional
+from typing import TYPE_CHECKING, Dict, Literal, Optional
 
 from trading.lot_rules import normalize_sell_qty
 
@@ -13,6 +13,9 @@ from .buy_execution import BuyOrderDecision, PreparedBuy, normalize_buy_request,
 from .engine_primitives import finite_positive_price as _finite_positive_price
 from .engine_primitives import finite_sum as _finite_sum
 from .order import Fill, Order, Position
+
+if TYPE_CHECKING:
+    from ..corporate_actions import CorporateAction, CorporateActionAccount
 
 logger = logging.getLogger(__name__)
 
@@ -44,6 +47,7 @@ class SimpleBroker:
     fills: list[Fill] = field(default_factory=list)
     _missing_price_logs: set[tuple[str, str]] = field(default_factory=set, init=False, repr=False)
     _settlement_date: str = field(default="", init=False, repr=False)
+    action_account: CorporateActionAccount | None = field(default=None, init=False, repr=False)
     _unsettled_buys: Dict[str, int] = field(default_factory=dict, init=False, repr=False)
 
     def __post_init__(self) -> None:
@@ -58,6 +62,7 @@ class SimpleBroker:
         self.fills.clear()
         self._missing_price_logs.clear()
         self._settlement_date = ""
+        self.action_account = None
         self._unsettled_buys.clear()
 
     def _next_order_id(self) -> str:
@@ -84,15 +89,33 @@ class SimpleBroker:
             self._settlement_date = day
 
     def sellable_qty(self, stock_code: str, *, trade_date: str) -> int:
-        if not self.cfg.enforce_t1:
-            return self.position_qty(stock_code)
-        self._advance_settlement(trade_date)
-        return max(0, self.position_qty(stock_code) - self._unsettled_buys.get(stock_code, 0))
+        if self.cfg.enforce_t1:
+            self._advance_settlement(trade_date)
+        locked = self.action_account.locked.get(stock_code, 0) if self.action_account else 0
+        return max(0, self.position_qty(stock_code) - self._unsettled_buys.get(stock_code, 0) - locked)
 
     def begin_trade_day(self, trade_date: str) -> None:
         """Release prior-session inventory at the shared account day boundary."""
         if self.cfg.enforce_t1:
             self._advance_settlement(trade_date)
+        if self.action_account:
+            self.cash += self.action_account.open_day(trade_date, self._apply_entitlement)
+
+    @property
+    def cash_receivable(self) -> float:
+        return float(self.action_account.receivable) if self.action_account else 0.0
+
+    def _apply_entitlement(self, event: CorporateAction, bonus: int) -> None:
+        pos = self.positions.get(event.code)
+        if pos is None:
+            if bonus:
+                self.positions[event.code] = Position(event.code, bonus, 0.0, 0.0)
+            return
+        if bonus:
+            pos.avg_cost *= pos.qty / (pos.qty + bonus)
+            pos.qty += bonus
+        if pos.last_price > 0:
+            pos.last_price = (pos.last_price - float(event.cash)) / (1.0 + float(event.bonus))
 
     def record_skipped_order(
         self,
@@ -154,6 +177,8 @@ class SimpleBroker:
             if trade_date is not None:
                 pos.last_date = str(trade_date)
             position_values.append(float(pos.qty) * float(pos.last_price))
+        if self.action_account:
+            position_values.append(self.cash_receivable)
         return float(math.fsum([float(self.cash)] + position_values))
 
     def buy(
@@ -294,7 +319,7 @@ class SimpleBroker:
         requested_qty = pos.qty if qty is None else min(int(qty), pos.qty)
         available_qty = int(pos.qty)
         settled_qty = requested_qty
-        if self.cfg.enforce_t1:
+        if self.cfg.enforce_t1 or self.action_account:
             available_qty = self.sellable_qty(stock_code, trade_date=trade_date)
             settled_qty = min(requested_qty, available_qty)
             if settled_qty <= 0 < requested_qty:

@@ -159,6 +159,9 @@ def financial_payload_from_result(result: object) -> dict[str, object]:
             for name in execution_fields
             if getattr(execution, name, None) is not None
         }
+        actions = getattr(execution, "corporate_actions", ())
+        if actions:
+            output["execution"]["corporate_actions"] = _canonical_financial_value(actions)
     return output
 
 

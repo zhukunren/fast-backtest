@@ -136,6 +136,7 @@ def build_assess_trades_from_broker_fills(
     logger: Any = None,
     terminal_marks: Mapping[str, tuple[object, object]] | None = None,
     require_terminal_marks: bool = False,
+    corporate_actions=(),
 ) -> pd.DataFrame:
     """Reconstruct realized round trips from ordered broker fills.
 
@@ -198,6 +199,23 @@ def build_assess_trades_from_broker_fills(
     else:
         norm["_order_num"] = pd.Series(float("nan"), index=norm.index, dtype="float64")
 
+    if corporate_actions:
+        events = [
+            {
+                "trade_date": pd.Timestamp(row["trade_date"]),
+                "stock_code": row["stock_code"],
+                "side": "entitlement",
+                "qty": row["bonus_qty"],
+                "price": 0.0,
+                "fill_cash_flow": row["dividend_income"],
+                "_order_num": -1,
+                "_seq": seq,
+            }
+            for seq, row in enumerate(corporate_actions)
+            if row["phase"] == "ex"
+        ]
+        if events:
+            norm = pd.concat([norm, pd.DataFrame(events)], ignore_index=True)
     trades: list[dict[str, object]] = []
     qty_eps = 1e-8
     groups = sorted(norm.groupby("stock_code", sort=False), key=lambda kv: str(kv[0]).casefold())
@@ -215,6 +233,10 @@ def build_assess_trades_from_broker_fills(
             price = float(getattr(row, "price"))
             trade_date = pd.Timestamp(getattr(row, "trade_date")).normalize()
             cash_flow = float(getattr(row, "fill_cash_flow"))
+            if side == "entitlement":
+                open_qty += qty
+                cycle_sell_cash += cash_flow
+                continue
             if qty <= qty_eps or price <= qty_eps:
                 continue
 
@@ -293,6 +315,7 @@ def build_actual_trade_segments_from_broker(
     logger: Any = None,
     terminal_marks: Mapping[str, tuple[object, object]] | None = None,
     require_terminal_marks: bool = False,
+    corporate_actions=(),
 ) -> pd.DataFrame:
     if fills_df is None:
         raise DataValidationError("broker trade segments require fills_df")
@@ -302,6 +325,7 @@ def build_actual_trade_segments_from_broker(
         logger=logger,
         terminal_marks=terminal_marks,
         require_terminal_marks=require_terminal_marks,
+        corporate_actions=corporate_actions,
     )
 
 

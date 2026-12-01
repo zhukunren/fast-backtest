@@ -13,7 +13,7 @@ from .cash_accounting import build_position_and_returns_cash_result, iter_positi
 from .merge_helpers import slot_initial_capital
 from .positions import build_position_and_returns_close_result
 from .result import PositionAccountingResult
-from .slot_rebalance import align_cash_slot_frames, run_rebalanced_slots
+from .slot_rebalance import align_action_slot_frames, align_cash_slot_frames, run_rebalanced_slots
 
 
 def process_trading_frames(
@@ -42,6 +42,8 @@ def process_trading_frames(
 
     cash_accounting = accounting_mode == "cash"
     rebalance = bool(getattr(cfg.portfolio, "rebalance_on_reentry", False))
+    if not rebalance and getattr(cfg, "corporate_actions", None) is not None:
+        trading_dfs = align_action_slot_frames(trading_dfs, trade_days=trade_days, schedule=cfg.corporate_actions)
     if rebalance:
         if not cash_accounting or trade_days is None:
             raise DataValidationError("rebalance_on_reentry requires cash slot accounting and a trade calendar.")

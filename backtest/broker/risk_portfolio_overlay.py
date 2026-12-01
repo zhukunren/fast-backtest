@@ -27,6 +27,7 @@ class RiskOverlayResult:
     strategy_rejections_df: pd.DataFrame
     daily_position_snapshots: tuple[dict[str, Any], ...]
     risk_control_events_df: pd.DataFrame
+    corporate_actions: tuple[dict, ...] = ()
 
     def __iter__(self) -> Iterator[object]:
         """Keep the historical five-value unpacking contract for callers."""
@@ -101,6 +102,9 @@ def apply_risk_overlay(run: Any, df_out: pd.DataFrame, fills_df: pd.DataFrame) -
             strategy_rejections_df=pd.DataFrame(),
             daily_position_snapshots=snapshots,
             risk_control_events_df=pd.DataFrame(),
+            corporate_actions=tuple(run.broker.action_account.journal)
+            if getattr(getattr(run, "broker", None), "action_account", None)
+            else (),
         )
     position, buy_exec, sell_exec = _risk_execution_flags(df_out, fills_df)
     raw_position_ratio = (
@@ -154,6 +158,7 @@ def apply_risk_overlay(run: Any, df_out: pd.DataFrame, fills_df: pd.DataFrame) -
         cost_cfg=run.cfg.transaction_cost,
         trade_constraints=run.constraints,
         require_buy_eligibility=getattr(run.cfg, "require_buy_eligibility", False),
+        corporate_actions=getattr(run.cfg, "corporate_actions", None),
     )
     risk_fills_df = risk_fill_result.fills_df
     accounting_df = risk_fill_result.daily_accounting_df
@@ -190,6 +195,10 @@ def apply_risk_overlay(run: Any, df_out: pd.DataFrame, fills_df: pd.DataFrame) -
     )
     for column in accounting_columns:
         df_out[column] = pd.to_numeric(accounting_df[column], errors="raise").to_numpy(copy=False)
+    if getattr(run.cfg, "corporate_actions", None):
+        df_out["cash_receivable"] = (
+            accounting_df.get("cash_receivable", pd.Series(0.0, index=accounting_df.index)).fillna(0.0).to_numpy()
+        )
     initial_capital = float(run.cfg.portfolio.initial_capital)
     df_out["net_value"] = df_out["equity"] / initial_capital
     df_out["equity_final"] = df_out["net_value"]
@@ -206,6 +215,7 @@ def apply_risk_overlay(run: Any, df_out: pd.DataFrame, fills_df: pd.DataFrame) -
         strategy_rejections_df=risk_fill_result.strategy_rejections_df,
         daily_position_snapshots=risk_fill_result.daily_position_snapshots,
         risk_control_events_df=risk_fill_result.risk_events_df,
+        corporate_actions=risk_fill_result.corporate_actions,
     )
 
 

@@ -26,6 +26,7 @@ class BrokerPortfolioResult:
     daily_position_snapshots: tuple[dict[str, object], ...]
     strategy_rejections_df: pd.DataFrame = field(default_factory=pd.DataFrame)
     risk_control_events_df: pd.DataFrame = field(default_factory=pd.DataFrame)
+    corporate_actions: tuple[dict, ...] = ()
 
 
 @dataclass(slots=True)
@@ -59,7 +60,11 @@ class BrokerResultProjector:
         )
 
     def build(self) -> BrokerPortfolioResult:
-        validate_ledger_invariants(self.state.broker.orders, self.state.broker.fills, self.state.daily_rows)
+        account = self.state.broker.action_account
+        actions = tuple(account.journal) if account else ()
+        validate_ledger_invariants(
+            self.state.broker.orders, self.state.broker.fills, self.state.daily_rows, corporate_actions=actions
+        )
         equity_curve, orders_df, fills_df = self._build_frames()
         risk_result = apply_risk_overlay(self.state, equity_curve, fills_df)
         if self.state.risk_cfg is not None and bool(getattr(self.state.risk_cfg, "enabled", False)):
@@ -67,7 +72,9 @@ class BrokerResultProjector:
                 orders_df, risk_result.strategy_fills_df, risk_result.strategy_rejections_df
             )
             validate_ledger_invariants(
-                orders_df.to_dict(orient="records"), risk_result.strategy_fills_df.to_dict(orient="records")
+                orders_df.to_dict(orient="records"),
+                risk_result.strategy_fills_df.to_dict(orient="records"),
+                corporate_actions=risk_result.corporate_actions,
             )
         return BrokerPortfolioResult(
             merged_df=risk_result.equity_curve,
@@ -77,6 +84,7 @@ class BrokerResultProjector:
             daily_position_snapshots=risk_result.daily_position_snapshots,
             strategy_rejections_df=risk_result.strategy_rejections_df,
             risk_control_events_df=risk_result.risk_control_events_df,
+            corporate_actions=risk_result.corporate_actions,
         )
 
     def _build_frames(self) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:

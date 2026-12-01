@@ -106,6 +106,11 @@ def project_assessment_summary(
             assess_stock_count=assess_stock_count,
             accounting_mode=assessment_source.accounting_mode,
             quote_store=assessment_source.quote_store,
+            **(
+                {"corporate_actions": assessment_source.corporate_actions, "trade_days": assessment_source.trade_days}
+                if assessment_source.corporate_actions is not None
+                else {}
+            ),
         )
     elif isinstance(assessment_source, LedgerAssessmentSource):
         summary_df = assess.build_assess_summary_from_broker(

@@ -259,6 +259,7 @@ _SPECS = (
         MEDIA_TYPE_CSV,
         _exact(
             "net_value_unique_date/portfolio_daily_state.csv",
+            "net_value_unique_date/portfolio_corporate_actions.csv",
             "net_value_unique_date/portfolio_fills.csv",
             "net_value_unique_date/portfolio_orders.csv",
             "net_value_unique_date/portfolio_rejections.csv",

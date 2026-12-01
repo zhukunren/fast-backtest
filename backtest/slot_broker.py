@@ -95,7 +95,7 @@ def _merge_slot_events(frames: list[pd.DataFrame], columns: tuple[str, ...]) -> 
 
 
 def build_slot_broker_orders_and_fills(
-    *, slot_orders: dict[str, pd.DataFrame] | None, slot_fills: dict[str, pd.DataFrame] | None
+    *, slot_orders: dict[str, pd.DataFrame] | None, slot_fills: dict[str, pd.DataFrame] | None, corporate_actions=None
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     order_map = slot_orders if isinstance(slot_orders, dict) else {}
     fill_map = slot_fills if isinstance(slot_fills, dict) else {}
@@ -146,7 +146,11 @@ def build_slot_broker_orders_and_fills(
 
     for slot_id, slot_order_rows in orders_df.groupby("slot_id", sort=False):
         slot_fill_rows = fills_df.loc[fills_df["slot_id"].eq(slot_id)]
-        validate_ledger_invariants(slot_order_rows.to_dict(orient="records"), slot_fill_rows.to_dict(orient="records"))
+        validate_ledger_invariants(
+            slot_order_rows.to_dict(orient="records"),
+            slot_fill_rows.to_dict(orient="records"),
+            corporate_actions=(corporate_actions or {}).get(slot_id, ()),
+        )
     return orders_df, fills_df
 
 

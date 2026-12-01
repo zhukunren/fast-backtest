@@ -93,6 +93,19 @@ def run_rebalanced_slots(
     return results
 
 
+def align_action_slot_frames(frames, *, trade_days, schedule):
+    """Only a missing corporate-action date needs extra calendar rows on a regular slot."""
+    aligned = dict(frames)
+    for name in sorted(frames, key=str.casefold):
+        frame = frames[name]
+        required = set()
+        for code in frame["stock_code"].dropna().unique():
+            required.update(schedule.dates_by_code.get(code, ()))
+        if required and not required.issubset(pd.DatetimeIndex(frame["trade_date"])):
+            aligned.update(align_cash_slot_frames({name: frame}, trade_days=trade_days, slot_count=1))
+    return aligned
+
+
 def align_cash_slot_frames(
     frames: dict[str, pd.DataFrame], *, trade_days: pd.DatetimeIndex, slot_count: int
 ) -> dict[str, pd.DataFrame]:
@@ -105,6 +118,10 @@ def align_cash_slot_frames(
         frame = ensure_trade_date_normalized(frames[name].copy(), col="trade_date")
         if frame["trade_date"].isna().any() or not frame["trade_date"].isin(trade_days).all():
             raise DataValidationError(f"{name}: slot dates must belong to the supplied trade calendar.")
+        if pd.DatetimeIndex(frame["trade_date"]).equals(trade_days):
+            frame["direction"] = frame["direction"].fillna("")
+            aligned[name] = frame
+            continue
         frame = calendar.merge(frame, on="trade_date", how="left", sort=True, indicator=True)
         inserted = frame.pop("_merge").eq("left_only")
         for column in ("stock_code", "stock_name"):

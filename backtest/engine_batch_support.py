@@ -15,6 +15,7 @@ from core.caching.price_frame import normalize_price_cache_code
 from core.exceptions import ConfigurationError, DataValidationError
 from core.logging import log_info, log_warn
 from core.panel_storage import frame_memory_bytes
+from core.profile_measurements import stock_coverage
 from core.universe import UniverseResolution, build_config_universe_spec, build_runtime_symbols_universe_spec
 from data import get_all_stocks
 from data.universe_utils import annotate_historical_st, historical_st_columns
@@ -116,6 +117,7 @@ def load_and_seal_panel(
     profile_timing: bool,
     timings: dict[str, float],
     market_inputs=None,
+    coverage: dict[str, object] | None = None,
 ) -> tuple[PricePanel, int, dict[str, object] | None]:
     from data.market_panel import read_price_panel
 
@@ -146,6 +148,7 @@ def load_and_seal_panel(
                 requested_codes,
                 source,
                 require_buy_eligibility=require_buy_eligibility,
+                coverage=coverage,
             )
         panel_frame = market_inputs.frame(shared)
     else:
@@ -197,18 +200,22 @@ def load_and_seal_panel(
         requested_codes,
         source,
         require_buy_eligibility=require_buy_eligibility,
+        coverage=coverage,
     )
 
 
 def _finish_panel_load(
-    panel, panel_memory_bytes, stock_industry_map, requested_codes, source, *, require_buy_eligibility
+    panel, panel_memory_bytes, stock_industry_map, requested_codes, source, *, require_buy_eligibility, coverage=None
 ):
     panel_codes = list(panel.index.stock_codes)
     if not panel_codes:
         raise DataValidationError(f"panel.source={source} 未读取到任何股票")
     if require_buy_eligibility and panel.universe_eligible is None:
         raise DataValidationError("the configured universe requires buy eligibility on the sealed market panel")
-    missing_codes = sorted(set(requested_codes) - set(panel_codes), key=str.casefold)
+    observed = stock_coverage(requested_codes, panel_codes)
+    missing_codes = observed["missing_stock_codes"]
+    if coverage is not None:
+        coverage.update(observed)
     if missing_codes:
         log_warn(
             "panel 未覆盖全部请求股票，已过滤缺行情股票: "

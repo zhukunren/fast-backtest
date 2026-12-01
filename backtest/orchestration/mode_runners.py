@@ -16,6 +16,7 @@ from backtest.engines import EngineResult
 from backtest.pipeline_result import SignalPipelineResult, TradeSegmentsBuildResult
 from backtest.result import AssessPayload, CurvePayload, RunResult, compute_curve_metrics
 from core.exceptions import DataValidationError
+from core.profile_measurements import profile_unit, stock_coverage
 
 
 @dataclass(slots=True)
@@ -24,6 +25,8 @@ class StageTimer:
 
     enabled: bool = False
     times: dict[str, float] = field(default_factory=dict)
+    counts: dict[str, int] = field(default_factory=dict)
+    bytes_by_name: dict[str, int] = field(default_factory=dict)
 
     @contextmanager
     def measure(self, name: str) -> Iterator[None]:
@@ -37,7 +40,10 @@ class StageTimer:
             self.times[name] = self.times.get(name, 0.0) + (time.perf_counter() - started_at)
 
     def summary(self) -> list[str]:
-        return [f"{name}={self.times[name]:.2f}s" for name in sorted(self.times, key=str.casefold)]
+        formatted = {name: f"{value:.2f}s" for name, value in self.times.items()}
+        formatted.update({name: str(value) for name, value in self.counts.items()})
+        formatted.update({name: f"{value} B" for name, value in self.bytes_by_name.items()})
+        return [f"{name}={formatted[name]}" for name in sorted(formatted, key=str.casefold)]
 
     def snapshot(self) -> dict[str, float]:
         return {name: float(self.times[name]) for name in sorted(self.times, key=str.casefold)}
@@ -47,7 +53,13 @@ class StageTimer:
             return
         for name, value in timings.items():
             key = str(name)
-            self.times[key] = self.times.get(key, 0.0) + float(value)
+            unit = profile_unit(key)
+            if unit == "count":
+                self.counts[key] = int(value)
+            elif unit == "bytes":
+                self.bytes_by_name[key] = int(value)
+            else:
+                self.times[key] = self.times.get(key, 0.0) + float(value)
 
 
 class ModeRuntime(Protocol):
@@ -122,6 +134,9 @@ def run_single(runtime: ModeRuntime) -> RunResult:
     )
     frame = payload.frame
     count = 1 if isinstance(frame, pd.DataFrame) and not frame.empty else 0
+    if runtime.timer.enabled:
+        code = runtime.cfg.backtest.default_stock_code
+        runtime.ctx.profile_stock_coverage.update(stock_coverage((code,), (code,) if count else ()))
     return runtime._base_result(payload=payload, signal_stock_count=count)
 
 
@@ -149,6 +164,10 @@ def run_fixed_rebalance(runtime: ModeRuntime) -> RunResult:
             )
 
     engine_result = runtime._run_engine(decision, nested_stage="fixed_rebalance")
+    if runtime.timer.enabled:
+        runtime.ctx.profile_stock_coverage.update(
+            stock_coverage(decision.target_weights, decision.quote_store.stock_codes)
+        )
     with runtime.timer.measure("result_projection"):
         from .result_projection import execution_equity_curve, log_curve_metrics
 

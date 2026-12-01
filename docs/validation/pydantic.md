@@ -1734,3 +1734,18 @@ Windows 符号链接九项已在 UAC 管理员 Python 进程中全部通过，�
 同一进程的完整作者门禁结果为 1,314 项通过、1 项既有跳过，离线回测 smoke 通过，总退出码为 0。原有全仓库运行和本次本地补验分别记录，远端 CI 仍按用户要求暂缓。
 
 任务展示回归由 `CodexBriefPanel.test.ts`、`CodexRunCard.test.ts`、`PortfolioRulesDemo.test.ts` 与 `CodexPage.test.ts` 覆盖：同语义新预设提交后按能力展示固定条件、阶段和适用指标，`demo_kind` 选择已有演示，未知规则无槽位默认回退。历史请求按已保存字段回显，缺少条件时明确未披露。`tests/test_codex_input_policy.py` 同时检查演示语义与共享前端样本；不以组件渲染替代浏览器端到端验证。
+
+## 真实行情 profile 口径
+
+`profile_backtest.py --case panel_real` 在读取窗口（含预热期）内按不同股票代码计数。报告的
+`requested_stock_count = loaded_stock_count + missing_stock_count`，缺失明细见 `missing_stock_codes`。
+`signal_stock_count` 沿用执行模式的原有定义。`stock_count` 保留历史含义，即传给 profile 的股票列表长度。
+构建新报告时，`stage_timings_sec` 仅保存秒数，`stage_counts` 保存计数，`stage_bytes` 保存字节数。
+`panel_parallel_scratch_bytes` 是调度预算。与旧报告比较耗时时排除已知计数和内存字段。
+
+## 现金分红和送转对账
+
+`tests/test_corporate_action_accounts.py` 对 `broker` 和 `slot_broker` 的原始账户及风控账户运行相同的
+零税费算例。对账检查登记日资格、现金到账前的购买力、送转股份可卖日期、重复处理和未披露事件；
+空事件窗口比较完整金融产物。账户日终满足现金、股票权益市值及应收现金之和等于总权益。
+公司行为与真实订单、成交分别审计。字段及支持范围见[配置说明](../configuration/README.md#现金分红与送转入账)。

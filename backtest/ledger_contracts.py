@@ -250,9 +250,15 @@ class DailySnapshot:
     net_value: float | None = None
     utilization_rate: float | None = None
     positions: tuple[Mapping[str, object], ...] = ()
+    cash_receivable: float = 0.0
 
     def __post_init__(self) -> None:
-        values = {"cash": self.cash, "position_value": self.position_value, "equity": self.equity}
+        values = {
+            "cash": self.cash,
+            "position_value": self.position_value,
+            "equity": self.equity,
+            "cash_receivable": self.cash_receivable,
+        }
         for name, value in values.items():
             try:
                 number = float(value)
@@ -260,12 +266,15 @@ class DailySnapshot:
                 raise DataValidationError(f"snapshot {name} must be numeric") from exc
             if not math.isfinite(number):
                 raise DataValidationError(f"snapshot {name} must be finite")
-        if float(self.cash) < -1e-8 or float(self.position_value) < -1e-8:
+        if min(float(self.cash), float(self.position_value), float(self.cash_receivable)) < -1e-8:
             raise DataValidationError("snapshot cash and position_value must be non-negative")
         if not math.isclose(
-            float(self.equity), float(self.cash) + float(self.position_value), rel_tol=0.0, abs_tol=1e-7
+            float(self.equity),
+            float(self.cash) + float(self.position_value) + float(self.cash_receivable),
+            rel_tol=0.0,
+            abs_tol=1e-7,
         ):
-            raise DataValidationError("snapshot equity != cash + position_value")
+            raise DataValidationError("snapshot equity != cash + position_value + cash_receivable")
         if self.net_value is not None and not math.isfinite(float(self.net_value)):
             raise DataValidationError("snapshot net_value must be finite")
         if self.utilization_rate is not None and not math.isfinite(float(self.utilization_rate)):
@@ -283,6 +292,7 @@ class DailySnapshot:
             "trade_date": self.trade_date,
             "cash": float(self.cash),
             "position_value": float(self.position_value),
+            **({"cash_receivable": self.cash_receivable} if self.cash_receivable else {}),
             "equity": float(self.equity),
             "net_value": self.net_value,
             "utilization_rate": self.utilization_rate,
@@ -431,17 +441,26 @@ def _validate_snapshots(snapshots: Iterable[object]) -> None:
             trade_date=_record_value(snapshot, "trade_date", ""),
             cash=float(cash),
             position_value=float(position_value),
+            cash_receivable=float(_record_value(snapshot, "cash_receivable", 0.0)),
             equity=float(equity),
         )
 
 
 def validate_ledger_invariants(
-    orders: Iterable[object], fills: Iterable[object], snapshots: Iterable[object] = ()
+    orders: Iterable[object],
+    fills: Iterable[object],
+    snapshots: Iterable[object] = (),
+    *,
+    corporate_actions: Iterable[Mapping] = (),
 ) -> None:
     """Validate order/fill links, non-negative holdings, and snapshots."""
     order_by_id = _index_orders(orders)
     filled_by_order, quantities = _collect_fill_links(fills, order_by_id=order_by_id)
     _validate_fill_totals(order_by_id=order_by_id, filled_by_order=filled_by_order)
+    for action in corporate_actions:
+        if action["phase"] == "ex":
+            code = str(action["stock_code"])
+            quantities[code] = quantities.get(code, 0) + int(action["bonus_qty"])
     _validate_position_quantities(quantities)
     _validate_snapshots(snapshots)
 

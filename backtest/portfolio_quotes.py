@@ -99,13 +99,14 @@ def snapshot_account(
     clamp_position_value: bool = False,
 ) -> DailySnapshot:
     """Seal the shared cash/position/equity identity after that day's executions."""
-    position_value = mark.equity - broker.cash
+    position_value = mark.equity - broker.cash - broker.cash_receivable
     if clamp_position_value:
         position_value = max(position_value, 0.0)
     return DailySnapshot(
         trade_date=account_trade_date(day),
         equity=float(mark.equity),
         cash=float(broker.cash),
+        cash_receivable=broker.cash_receivable,
         position_value=float(position_value),
         utilization_rate=position_value / mark.equity if mark.equity else 0.0,
         net_value=mark.equity / initial_capital if initial_capital is not None else None,

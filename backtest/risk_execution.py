@@ -87,6 +87,7 @@ def strategy_buy_rejection(
     qty: int,
     cash_delta: float,
     valuation_price: Callable[[str], float],
+    receivable: float = 0.0,
 ) -> str | None:
     """Project a buy against the current ledger without changing its holdings."""
     code = str(fill.get("stock_code", "")).strip()
@@ -102,7 +103,7 @@ def strategy_buy_rejection(
         if not math.isfinite(price) or price <= 0:
             return "missing_valuation_price"
         position_value += int(held_qty) * price
-    equity = float(cash + cash_delta + position_value)
+    equity = float(cash + cash_delta + position_value + receivable)
     if not math.isfinite(equity) or equity <= 0 or position_value > cap * equity + 1e-9:
         return "risk_position_cap"
     return None
@@ -124,9 +125,15 @@ def strategy_buy_guard(
             qty=qty,
             cash_delta=cash_delta,
             valuation_price=lambda code: valuation_price(ledger, day, code),
+            receivable=_cash_receivable(ledger),
         )
 
     return guard
+
+
+def _cash_receivable(ledger) -> float:
+    account = getattr(ledger, "action_account", None)
+    return float(account.receivable) if account else 0.0
 
 
 def risk_buy_preserves_constraints(
@@ -149,7 +156,7 @@ def risk_buy_preserves_constraints(
         int(current_qty) * valuation_price(ledger, day, current_code)
         for current_code, current_qty in ledger.qty.items()
     ) + qty * valuation_price(ledger, day, code)
-    equity = cash + position_value
+    equity = cash + position_value + _cash_receivable(ledger)
     if cash < -1e-9 or equity <= 0:
         return False
     tolerance = buy_qty_step(code, lot_size=lot_size) * valuation_price(ledger, day, code) / equity
@@ -238,7 +245,7 @@ def project_post_sell_account(
                 return math.nan, math.nan, math.nan
             cash += execution.cash_delta
         position_value += target_qty * valuation
-    return cash, position_value, cash + position_value
+    return cash, position_value, cash + position_value + _cash_receivable(ledger)
 
 
 def position_ratio_tolerance(
@@ -322,7 +329,7 @@ def desired_risk_quantities(
         int(qty) * valuation_price(ledger, day, code)
         for code, qty in sorted(ledger.qty.items(), key=lambda item: item[0].casefold())
     )
-    equity = float(ledger.cash + current_position_value)
+    equity = float(ledger.cash + current_position_value + _cash_receivable(ledger))
     target_position_value = max(equity, 0.0) * max(float(day.effective_ratio), 0.0)
     raw_values = {
         code: int(item["qty"]) * valuation_price(ledger, day, code)
@@ -405,7 +412,11 @@ def _prepare_risk_order(
     if rejection is not None:
         return None, rejection
     if side == "sell":
-        qty = _normalize_risk_sell_qty(code, requested_qty, position_qty=current_qty, lot_size=rules.lot_size)
+        account = getattr(ledger, "action_account", None)
+        unlocked = current_qty - (account.locked.get(code, 0) if account else 0)
+        qty = _normalize_risk_sell_qty(
+            code, min(requested_qty, unlocked), position_qty=current_qty, lot_size=rules.lot_size
+        )
     else:
         qty = affordable_risk_buy_qty(
             ledger, day, code=code, qty=requested_qty, price=price, rules=rules, valuation_price=valuation_price

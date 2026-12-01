@@ -164,6 +164,7 @@
         "backtest/engines/**",
         "backtest/constraints.py",
         "backtest/ledger_contracts.py",
+        "backtest/corporate_actions.py",
         "backtest/portfolio_quotes.py",
         "backtest/evaluation/assess_broker_projection.py",
         "backtest/evaluation/trade_segment_summary.py",

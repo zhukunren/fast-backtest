@@ -21,6 +21,7 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
         result = {"counts": counts, "total": sum(counts.values()), "best_final_net_value": None}
         timings = Counter()
         diagnostics = Counter()
+        byte_peaks = Counter()
         node_counters = Counter()
         raw_counters = Counter()
         prefix_index_counters = Counter()
@@ -58,9 +59,16 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
             validity = validity_status(payload, candidate_id)
             validity_counts[validity] += 1
             observation_rows += bool(payload.get("observations"))
+            diagnostics.update(payload.get("stage_counts", {}))
+            for name, value in payload.get("stage_bytes", {}).items():
+                byte_peaks[name] = max(byte_peaks[name], value)
             for name, value in payload.get("timings_sec", {}).items():
-                if name == "batch_shared_feature_node_count" or (
-                    name.startswith("batch_shared_parallel_") and not name.endswith("_sec")
+                if name == "panel_parallel_scratch_bytes":
+                    byte_peaks[name] = max(byte_peaks[name], value)
+                elif (
+                    name in {"panel_parallel_cpu_tokens", "panel_parallel_workers", "panel_parallel_requested_workers"}
+                    or name == "batch_shared_feature_node_count"
+                    or (name.startswith("batch_shared_parallel_") and not name.endswith("_sec"))
                 ):
                     diagnostics[name] += value
                 else:
@@ -112,6 +120,7 @@ def report_run(directory: Path, *, export_csv: Path | None = None) -> dict:
         result["diversity"] = diversity.report()
         result["timing_totals_sec"] = dict(sorted(timings.items()))
         result["diagnostic_totals"] = dict(sorted(diagnostics.items()))
+        result["stage_bytes_max"] = dict(sorted(byte_peaks.items()))
         result["cache_task_delta_totals"] = {
             "pure_nodes": dict(sorted(node_counters.items())),
             "market_inputs": dict(sorted(raw_counters.items())),

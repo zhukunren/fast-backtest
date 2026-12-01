@@ -72,6 +72,18 @@ class PreparedBacktest:
         )
         if adjustment_errors:
             raise DataValidationError("; ".join(adjustment_errors))
+        if getattr(getattr(self.cfg, "portfolio", None), "account_corporate_actions", False):
+            if self.execution.engine_id not in {"broker", "slot_broker"} or self.execution.data_scope == "single_stock":
+                raise DataValidationError("corporate action accounting requires broker or slot_broker")
+            if self.pit_snapshot is None:
+                from data.pit_snapshot import configured_pit_snapshot
+
+                object.__setattr__(self, "pit_snapshot", configured_pit_snapshot(self.cfg))
+            if self.pit_snapshot is None:
+                raise DataValidationError("corporate action accounting requires a verified PIT snapshot")
+            if not self.pit_snapshot.verified:
+                raise DataValidationError("corporate action accounting requires content-verified PIT datasets")
+            self.pit_snapshot.dataset_entry("corporate_actions")
         start = normalize_trade_date_bound(self.start_time, name="prepared.start_time")
         end = normalize_trade_date_bound(self.end_time, name="prepared.end_time")
         if start is not None and end is not None and start > end:
@@ -135,6 +147,7 @@ class BacktestContext:
     logger: logging.Logger | None = None
     run_id: str | None = None
     panel_signal_check: Callable[[BatchBacktestResult], None] | None = None
+    profile_stock_coverage: dict[str, object] = field(default_factory=dict, compare=False, repr=False)
 
     @property
     def cfg(self) -> AppConfig:

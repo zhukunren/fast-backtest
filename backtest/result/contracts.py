@@ -59,6 +59,7 @@ class LedgerExecutionArtifacts:
     rejections_df: pd.DataFrame
     daily_state_df: pd.DataFrame | None
     daily_position_snapshots: tuple[Mapping[str, object], ...] = ()
+    corporate_actions: tuple[Mapping[str, object], ...] = ()
     trading_frames: Mapping[str, pd.DataFrame] | None = None
     processed_frames: Mapping[str, pd.DataFrame] | None = None
     trade_segments_df: pd.DataFrame | None = None

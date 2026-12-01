@@ -27,7 +27,7 @@ from .slot_rebalance import CashReentryPoint, finish_cash_steps
 
 
 def _apply_cash_accounting(
-    *, shares_arr: np.ndarray, cash_arr: np.ndarray, close_arr: np.ndarray, initial_capital: float
+    *, shares_arr: np.ndarray, cash_arr: np.ndarray, close_arr: np.ndarray, initial_capital: float, receivables=None
 ) -> dict:
     marks = np.asarray(close_arr, dtype="float64")
     position_value_arr: NDArray[np.float64] = np.zeros(len(shares_arr), dtype="float64")
@@ -35,6 +35,8 @@ def _apply_cash_accounting(
     if bool(held.any()):
         position_value_arr[held] = shares_arr[held] * marks[held]
     equity_arr = cash_arr + position_value_arr
+    if receivables is not None:
+        equity_arr += receivables
     try:
         initial_capital_value = float(initial_capital)
     except Exception:
@@ -190,7 +192,11 @@ def iter_position_cash_result(
     mark_close_arr = sim["mark_price"]
     df["mark_price"] = mark_close_arr
     accounting = _apply_cash_accounting(
-        shares_arr=sim["shares"], cash_arr=sim["cash"], close_arr=mark_close_arr, initial_capital=initial_capital
+        shares_arr=sim["shares"],
+        cash_arr=sim["cash"],
+        close_arr=mark_close_arr,
+        initial_capital=initial_capital,
+        receivables=sim.get("cash_receivable"),
     )
     init_cap = float(initial_capital) if float(initial_capital) > 0 else np.nan
     df["position"] = accounting["position"]
@@ -198,6 +204,8 @@ def iter_position_cash_result(
     df["buy_price"] = sim["buy_price"]
     df["sell_price"] = sim["sell_price"]
     df["cash"] = sim["cash"]
+    if "cash_receivable" in sim:
+        df["cash_receivable"] = sim["cash_receivable"]
     df["position_value_abs"] = accounting["position_value_abs"]
     df["position_value"] = accounting["position_value_abs"] / init_cap
     df["equity"] = accounting["equity"]
@@ -231,7 +239,11 @@ def iter_position_cash_result(
             pre_net_value=pre_nv,
         )
     return PositionAccountingResult(
-        frame=df, cost_summary=cost_summary, orders_df=slot_orders_df, fills_df=slot_fills_df
+        frame=df,
+        cost_summary=cost_summary,
+        orders_df=slot_orders_df,
+        fills_df=slot_fills_df,
+        corporate_actions=sim.get("corporate_actions", ()),
     )
 
 

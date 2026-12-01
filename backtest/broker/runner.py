@@ -255,7 +255,7 @@ def _run_broker_day(
             price_meta, codes=tuple(broker.positions), date_np=date_np, field="open"
         )
         open_equity_for_budget = mark_account_prices(broker, open_map_for_budget, date, log_missing=True).equity
-        open_invested_value = open_equity_for_budget - broker.cash
+        open_invested_value = open_equity_for_budget - broker.cash - broker.cash_receivable
         entry_executor.process_entries(
             entry_executor.plans_for_phase(date=date, phase="open"),
             date=date,
@@ -273,7 +273,7 @@ def _run_broker_day(
             price_meta, codes=tuple(broker.positions), date_np=date_np, field="close"
         )
         close_equity_for_budget = mark_account_prices(broker, close_map_for_budget, date, log_missing=True).equity
-        close_invested_value = close_equity_for_budget - broker.cash
+        close_invested_value = close_equity_for_budget - broker.cash - broker.cash_receivable
         entry_executor.process_entries(
             entry_executor.plans_for_phase(date=date, phase="close"),
             date=date,
@@ -295,6 +295,11 @@ def _run_broker_day(
     mark = mark_account_prices(broker, close_map_after, date, log_missing=True)
     snapshot = snapshot_account(broker, mark, date)
     snapshot_row = snapshot.to_record()
+    if broker.action_account:
+        broker.action_account.close_day(date.date().isoformat(), broker.position_qty)
+        snapshot_row["cash_receivable"] = broker.cash_receivable
+        snapshot_row["pending_share_credit_qty"] = sum(broker.action_account.pending_credit.values())
+        snapshot_row["locked_action_qty"] = sum(broker.action_account.locked.values())
     snapshot_row[COL_TRADE_DATE] = snapshot_row.pop("trade_date")
     run.daily_rows.append(snapshot_row)
     run.daily_position_snapshots.append(
@@ -389,6 +394,11 @@ def run_broker_portfolio(
             check_cancelled()
         if isinstance(prepared, BrokerPortfolioResult):
             return prepared
+        schedule = getattr(cfg, "corporate_actions", None)
+        if schedule is not None:
+            from ..corporate_actions import CorporateActionAccount
+
+            prepared.broker.action_account = CorporateActionAccount(schedule)
         _run_broker_days(prepared, check_cancelled=check_cancelled)
         return BrokerResultProjector(prepared).build()
     finally:
