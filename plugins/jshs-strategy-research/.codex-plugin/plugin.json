@@ -1,13 +1,10 @@
 {
   "name": "jshs-strategy-research",
-  "version": "0.1.0+codex.20260821092429",
-  "description": "Codex companion plugin for authoring and validating daily A-share strategies in a complete JSHS checkout.",
+  "version": "0.2.0",
+  "description": "Set up the JSHS V1 workspace and backtest daily A-share rules on your computer.",
   "author": {
-    "name": "JSHS contributors",
-    "url": "https://github.com/zhukunren/fast-backtest"
+    "name": "JSHS contributors"
   },
-  "homepage": "https://github.com/zhukunren/fast-backtest#readme",
-  "repository": "https://github.com/zhukunren/fast-backtest",
   "license": "MIT",
   "keywords": [
     "backtesting",
@@ -16,23 +13,30 @@
     "Codex"
   ],
   "skills": "./skills/",
+  "requires_local_executor": true,
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/jshs-workspace-setup/SKILL.md"
+    }
+  },
   "interface": {
     "displayName": "JSHS Strategy Research",
-    "shortDescription": "Author and validate JSHS backtest strategies",
-    "longDescription": "A companion plugin for the full JSHS checkout. It helps Codex prepare a safe local workspace, author one deterministic daily strategy, run the fixed backtest contract, and report valid results. It does not bundle the engine, market data, output artifacts, credentials, or a data vendor.",
+    "shortDescription": "A-share strategy backtesting",
+    "longDescription": "Prepare the JSHS V1 engine and its Python dependencies in a local workspace, then run a reproducible historical backtest on generated sample prices. Author daily strategy rules and backtest them with compatible market data supplied as local files. The setup downloads Python and its dependencies. Backtest computation and output files stay in the selected workspace.",
     "developerName": "JSHS contributors",
-    "category": "Research",
+    "category": "Developer Tools",
     "capabilities": [
       "Authoring",
       "Backtesting",
       "Write"
     ],
-    "websiteURL": "https://github.com/zhukunren/fast-backtest",
     "defaultPrompt": [
-      "Set up this JSHS checkout for strategy research.",
+      "Set up JSHS and run the sample backtest.",
       "Author and backtest one daily TopN strategy.",
       "Explain why this backtest result is invalid or unmet."
     ],
-    "brandColor": "#1F6FEB"
+    "brandColor": "#174879",
+    "logo": "./assets/jshs.svg",
+    "composerIcon": "./assets/jshs.svg"
   }
 }

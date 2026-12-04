@@ -558,6 +558,10 @@
         "category": "public",
         "change_rule": "framework_runtime"
       },
+      "tools/build_codex_plugin.py": {
+        "category": "automation",
+        "change_rule": "authoring_surface"
+      },
       "tools/build_validation_protocol.py": {
         "category": "public",
         "change_rule": "governance"
@@ -591,6 +595,10 @@
         "category": "public",
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
+      },
+      "tools/collect_plugin_market_data.py": {
+        "category": "public",
+        "change_rule": "authoring_surface"
       },
       "tools/compare_web_result_digest.py": {
         "category": "public",

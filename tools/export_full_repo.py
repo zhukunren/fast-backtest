@@ -87,6 +87,8 @@ TOOL_EXCLUDES = (
     "tools/v1_d4_",
     "tools/updata_data.py",
     "tools/agent_strategy_backtest.py",
+    "tools/build_codex_plugin.py",
+    "tools/collect_plugin_market_data.py",
     "tools/codex_campaign.py",
     "tools/codex_strategy.py",
     "tools/compare_experiments.py",

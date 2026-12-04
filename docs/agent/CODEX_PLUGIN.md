@@ -1,81 +1,54 @@
-# Codex Companion Plugin
+# JSHS Desktop Plugin
 
-This repository includes `jshs-strategy-research`, a skills-only Codex companion
-for the complete JSHS workspace.
+The assembled skills-only release provisions the public V1 workspace and runs
+a synthetic-price example. Select **Start setup** in a local Codex workspace.
+Setup creates a JSHS subdirectory, provisions managed Python 3.12 and the
+pinned project dependencies, and returns a JSON summary and an equity curve.
+Windows x64 and macOS have native setup entry points. The first run needs
+network permission for the dependency downloads.
 
-## What Is Distributed
+The V1 source is included and readable by the user. Setup reuses the directory
+for the same packaged release. Each subsequent release gets its own directory,
+so it can be installed alongside user work from an earlier release.
 
-The plugin contains only:
+## Assemble the review artifacts
 
-- a manifest under `plugins/jshs-strategy-research/.codex-plugin/plugin.json`;
-- `jshs-workspace-setup`, which verifies the checkout and offline smoke;
-- `strategy-research`, which runs the fixed single-module authoring loop;
-- one reference-only panel strategy skeleton for interface discovery;
-- a repo-local marketplace descriptor at `marketplace.json`.
-
-It deliberately excludes the backtest engine, real or vendor market data,
-database configuration, `output/`, and credentials.
-The engine remains in the complete checkout and its curated full-public source
-export.
-
-## Installation Shape
-
-The plugin is intended to be installed from a local checkout:
-
-1. Clone the complete repository and install its Python dependencies.
-2. Add the checkout as a local marketplace using the Codex CLI's explicit
-   marketplace command when required by the host.
-3. Install `jshs-strategy-research@jshs-local`.
-4. Open a new Codex thread in the checkout root and run
-   `$jshs-workspace-setup`.
-
-The conventional repo marketplace path is
-`.agents/plugins/marketplace.json`. The repository also keeps an equivalent
-root-level `marketplace.json` so a host can add the checkout as an explicit local
-marketplace even when it does not allow marketplace metadata under `.agents`.
-Copy the descriptor to the conventional path when the target host requires it.
-
-## Desktop Installation
-
-Run these commands from the complete checkout in a normal desktop terminal:
+Build from the intended Git revision in a clean checkout.
 
 ```powershell
-New-Item -ItemType Directory -Force .agents\plugins | Out-Null
-Copy-Item marketplace.json .agents\plugins\marketplace.json -Force
-codex plugin marketplace add (Get-Location).Path
-codex plugin add jshs-strategy-research@jshs-local
-codex plugin list
+python tools/build_codex_plugin.py --output output/tools/plugin-review
 ```
 
-The first two commands are only needed because this repository keeps the descriptor at
-the root for hosts that cannot write the protected `.agents` directory. Start a new
-Codex thread in the checkout root after installation.
+The builder produces three files.
 
-## Compatibility Contract
+- `jshs-strategy-research.zip` is the ZIP for the OpenAI **Skills only** upload.
+  It contains the two skills, local setup scripts, and a projection of the
+  existing full-public V1 export for CLI and strategy authoring. The release
+  projection excludes paper materials and scripts, local data, and credentials.
+- `jshs-tushare-local-collector.zip` is distributed separately as a terminal
+  utility for users with their own TuShare access. The plugin reads the local
+  files that the utility creates. See [local collection](../full/plugin_local_market_data.md).
+- `sha256.json` records the V1 Git revision, plugin version, and both hashes.
 
-The plugin assumes:
+The portal uses your verified publisher identity. To include public listing,
+support, and privacy pages in the ZIP, supply their HTTPS URLs to
+`--website-url`, `--support-url` and `--privacy-url`.
 
-- Python 3.11 or newer;
-- the dependencies in `requirements.txt`;
-- the canonical commands in `tools/codex_strategy.py`;
-- a writable checkout for generated strategies and run outputs;
-- a local `stock_basic.csv` and `trade_calendar.csv` sidecar for curve/assess and
-  local-price smoke; no TuShare token or database is required for that fixture.
-- a TuShare token is required only when a maintainer builds a new
-  distributable panel with `tools/build_panel_parquet.py`.
+## Review the first run
 
-It does not claim to sandbox uploaded Python. Treat strategies as trusted local
-code and use process or container isolation for untrusted workloads.
+Install the review ZIP on the desktop and start setup in an empty local
+workspace. Verify that it returns `status=completed`, `data_kind=synthetic`,
+the equity curve and the summary. Invoke Strategy Research with the sample
+Panel to try the authoring commands locally. The sample can run with a fresh
+Python installation and no market-data account.
 
-## Release Checklist
+The repository's `tools/llm_authoring_gate.py` checks the authoring workflow.
+Run `tools/verify_changed.py` for the applicable local gates. The portal
+handles directory submission and publication separately.
 
-Before publishing a GitHub repository or plugin archive:
+## Development checkout
 
-- run `python tools/audit_full_release.py` and the full-public source checks;
-- run the plugin validator from the Codex plugin-creator skill;
-- run `python tests/test_codex_plugin_bundle.py`;
-- inspect the bundle list for secrets, local paths, data, and generated artifacts;
-- test installation from a clean clone, not from the developer's cached plugin.
-
-Keep the plugin version and marketplace entry aligned. Use the Codex cachebuster
-helper for local iteration instead of hand-editing marketplace metadata.
+The Git checkout still supports the `jshs-local` marketplace. Install
+`jshs-strategy-research@jshs-local` from that marketplace and run
+`$jshs-workspace-setup` in the checkout. The unassembled skill verifies the
+checkout and runs the local smoke.

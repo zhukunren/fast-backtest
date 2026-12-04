@@ -1,4 +1,4 @@
 interface:
   display_name: "JSHS Workspace Setup"
-  short_description: "Verify and prepare a full JSHS checkout"
-  default_prompt: "Use $jshs-workspace-setup to verify this JSHS checkout."
+  short_description: "Prepare JSHS and run the sample backtest"
+  default_prompt: "Use $jshs-workspace-setup to prepare JSHS and run the sample backtest."

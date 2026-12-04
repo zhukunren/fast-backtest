@@ -2,10 +2,14 @@ from __future__ import annotations
 
 import json
 import re
+import runpy
 from pathlib import Path
 from types import ModuleType
 
 import pandas as pd
+import pytest
+
+from tools.build_codex_plugin import COLLECTOR_FILES, COLLECTOR_TOOL, runtime_member, write_zip
 
 ROOT = Path(__file__).resolve().parents[1]
 PLUGIN_ROOT = ROOT / "plugins" / "jshs-strategy-research"
@@ -26,6 +30,12 @@ def test_manifest_has_a_supported_skills_only_shape() -> None:
     assert "mcpServers" not in manifest
     assert "apps" not in manifest
     assert "hooks" not in manifest
+    assert manifest["requires_local_executor"] is True
+    onboarding = manifest["extensions"]["com.openai"]["onboardingSkill"]
+    assert (PLUGIN_ROOT / onboarding).is_file()
+    assert len(manifest["interface"]["shortDescription"]) <= 30
+    for field in ("logo", "composerIcon"):
+        assert (PLUGIN_ROOT / manifest["interface"][field]).is_file()
     assert manifest["interface"]["defaultPrompt"]
 
 
@@ -88,9 +98,59 @@ def test_reference_skeleton_emits_no_signals_or_indicator_preferences() -> None:
 
 
 def test_bundle_has_no_runtime_or_sensitive_payloads() -> None:
-    bundle_paths = sorted(path.relative_to(PLUGIN_ROOT).as_posix() for path in PLUGIN_ROOT.rglob("*") if path.is_file())
+    bundle_paths = sorted(
+        (path.relative_to(PLUGIN_ROOT).as_posix() for path in PLUGIN_ROOT.rglob("*") if path.is_file()),
+        key=str.casefold,
+    )
     assert bundle_paths
     for relative in bundle_paths:
         parts = set(Path(relative).parts)
         assert not parts.intersection(FORBIDDEN_PARTS), relative
         assert not relative.endswith((".csv", ".parquet", ".sqlite3", ".db"))
+
+
+def test_public_runtime_projection_omits_paper_and_private_files() -> None:
+    assert all(runtime_member(path) for path in ("backtest/context.py", "config/config.ini", "data/market_panel.py"))
+    assert not any(
+        runtime_member(path)
+        for path in (
+            "config/config.local.ini",
+            "config/users.json",
+            "docs/paper_submission/README.md",
+            "tools/eswa_experiment_runner.py",
+            "tools/paper_q2_study/revise.py",
+            "data/panel_cache/stock_daily.parquet",
+            *COLLECTOR_FILES,
+            COLLECTOR_TOOL,
+        )
+    )
+
+
+@pytest.mark.parametrize("path", ["tools/paper_q2_study/revise.py", "market-data/prices.parquet"])
+def test_zip_rejects_paper_scripts_and_market_data(tmp_path, path) -> None:
+    archive = tmp_path / "release.zip"
+    with pytest.raises(ValueError, match="Unexpected release file"):
+        write_zip(archive, {path: b"x"})
+    assert not archive.exists()
+
+
+def test_setup_reuses_the_workspace_without_overwriting_user_files(tmp_path) -> None:
+    setup = PLUGIN_ROOT / "skills/jshs-workspace-setup/scripts/setup_workspace.py"
+    install_workspace = runpy.run_path(str(setup))["install_workspace"]
+    bundle = tmp_path / "bundle"
+    bundle.mkdir()
+    release_file = ".jshs-release.json"
+    (bundle / release_file).write_text('{"source_commit":"123456789abcdef","plugin_version":"0.2.0"}', encoding="utf-8")
+    (bundle / "strategy.py").write_text("# original", encoding="utf-8")
+    destination = tmp_path / "installed"
+    destination.mkdir()
+    workspace = install_workspace(bundle, destination)
+    strategy = workspace / "strategy.py"
+    strategy.write_text("# user rule", encoding="utf-8")
+
+    assert install_workspace(bundle, destination) == workspace
+    assert strategy.read_text(encoding="utf-8") == "# user rule"
+    (workspace / release_file).write_text("{}", encoding="utf-8")
+    with pytest.raises(ValueError, match="Existing directory"):
+        install_workspace(bundle, destination)
+    assert strategy.read_text(encoding="utf-8") == "# user rule"

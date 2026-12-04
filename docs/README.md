@@ -177,6 +177,7 @@ python -m web
 
 ### Agent 工作流
 - `docs/agent/README.md` - Codex 单策略高速迭代入口，以及显式正式验证和兼容边界索引；目录内已实施 proposal 仅作历史记录，并显式指向当前合同。
+- [Codex 插件](agent/CODEX_PLUGIN.md)与[本地行情采集](full/plugin_local_market_data.md)说明首次设置、审核 ZIP 和独立行情工具。
 
 ### 完整发布
 - `docs/full/README.md` - 完整工作区交付说明；正式候选步骤由 `docs/full/release_candidate.md` 定义，公共源码发布合同见 `docs/full/public_release.md`。

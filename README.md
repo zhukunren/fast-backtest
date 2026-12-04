@@ -658,11 +658,10 @@ Linux 每天北京时间 04:30 的定时任务安装与查看命令见 [存储�
 
 ## Codex 伴侣插件
 
-仓库包含 `plugins/jshs-strategy-research/` 的纯技能伴侣插件。它需要完整检出，不捆绑引擎、市场数据、凭据或 `output/`。
-
-详见：
-- `docs/agent/CODEX_PLUGIN.md`
-- `docs/OPEN_SOURCE_RELEASE.md`
+桌面发布包可通过「开始设置」准备 V1 工作区和 Python 依赖，并用合成行情跑出示例净值。
+真实 A 股行情由用户在自己的终端通过独立 TuShare 采集器生成，也可提供已有的本地 Panel。
+构建与送审步骤见 [Codex 插件](docs/agent/CODEX_PLUGIN.md)。公共源码范围见
+[开源发行指南](docs/OPEN_SOURCE_RELEASE.md)。
 
 ## 许可
 

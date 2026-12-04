@@ -67,11 +67,12 @@ unless a separately reviewed research release explicitly includes them.
 
 ## Codex Companion Plugin
 
-The source-controlled `jshs-strategy-research` plugin is a skills-only companion
-to the complete checkout. It does not contain the engine, data, credentials, or
-run artifacts. Before distributing the plugin, run its validator,
-`python tests/test_codex_plugin_bundle.py`, and the repository authoring gate,
-then test installation from a clean complete checkout.
+The source-controlled `jshs-strategy-research` plugin supports both the local
+development checkout and an assembled desktop release. The assembled release
+projects the same V1 public export into a CLI and authoring workspace.
+Its example generates synthetic prices at setup time. The distribution puts
+the user-operated TuShare collector in a separate archive.
+See [plugin assembly and review](agent/CODEX_PLUGIN.md).
 
 ## Security And Disclaimer
 

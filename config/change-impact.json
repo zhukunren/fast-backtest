@@ -114,7 +114,9 @@
       "label": "strategy and factor authoring surface",
       "patterns": [
         ".agents/skills/strategy-research/SKILL.md",
-        "plugins/jshs-strategy-research/skills/strategy-research/**",
+        "plugins/jshs-strategy-research/**",
+        "tools/build_codex_plugin.py",
+        "tools/collect_plugin_market_data.py",
         "strategies/API.md",
         "strategies/api.py",
         "strategies/authoring/**",

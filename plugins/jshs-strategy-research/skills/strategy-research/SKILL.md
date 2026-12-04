@@ -5,18 +5,22 @@ description: Author or improve one deterministic daily rule strategy, using TopN
 
 # Strategy Research
 
-Use `$strategy-research` from the root of a complete JSHS checkout. Begin with
-`$jshs-workspace-setup` if the checkout has not been verified. The bundled
+Use `$strategy-research` in the installed V1 workspace or a complete development
+checkout. Begin with `$jshs-workspace-setup` if the workspace has not been
+verified. The bundled
 `references/panel_strategy_skeleton.py` is an interface example, not a strategy.
 
-1. Read `AGENTS.md`, then `strategies/templates/README.md`, the single authoring
-   entry. Forward the user's fixed measurement conditions and existing strategy
-   into that workflow; preserve unrelated work.
+1. In a development checkout, read `AGENTS.md`. In an installed workspace, use
+   its `.venv/Scripts/python.exe` on Windows or `.venv/bin/python` on macOS to run
+   the documented authoring commands. Start with `strategies/templates/README.md`
+   and forward the user's fixed measurement conditions and existing strategy.
 2. Read `strategies/templates/CONTRACT.md` for interfaces and invariants, and
    `strategies/templates/CAPABILITIES.md` for the complete capability map.
    Load only the selected `reference/` topics or query task-specific capability
    details when needed. The catalog is not an algorithm whitelist or search order.
-3. Follow the README's same-file, fixed-command iteration loop and
+3. Use a user-selected local Panel for real-market work. The setup example
+   produces a synthetic Panel for trying commands. Follow the README's same-file,
+   fixed-command iteration loop and
    `strategies/templates/reference/feedback.md` for validity and result interpretation. Current source
    remains readable when a concrete question requires it.
 4. Finish with the strategy path, fixed command, final target metrics and output

@@ -1,13 +1,34 @@
 ---
 name: jshs-workspace-setup
-description: Prepare and verify a complete JSHS checkout before using the strategy-research workflow.
+description: Install the bundled JSHS V1 workspace on a desktop computer and run the synthetic-price example, or verify an existing development checkout.
 ---
 
 # Workspace Setup
 
-This plugin is a companion to the complete JSHS repository. Start here when the
-current thread has not yet established that the working directory is a full
-checkout.
+## Installed Plugin
+
+When this skill includes a `runtime/.jshs-release.json` file, run the setup
+script from this skill's `scripts/` directory. Use the user's active writable
+workspace as the working directory. The setup creates a `jshs-workspace/`
+subdirectory unless the user chose another destination.
+
+- Windows x64: run `powershell.exe -NoProfile -File <absolute-skill-path>/scripts/start.ps1`.
+- macOS: run `/bin/sh <absolute-skill-path>/scripts/start.sh`.
+
+Use the absolute path of the installed skill file to locate the scripts. The
+setup downloads pinned uv, prepares managed Python and the V1 dependencies,
+then generates sample prices and runs V1 locally. Use the desktop's ordinary
+command network permission if requested. Report the JSON summary's workspace,
+Python executable, cumulative return, drawdown, and result paths. Label the
+example as synthetic.
+
+For real-market research, use an existing local Parquet bundle selected by the
+user. The independent JSHS TuShare collector prepares such a bundle from the
+user's terminal. Refer to the distribution's local market data guide.
+
+## Existing Development Checkout
+
+When the runtime bundle is absent, use a full JSHS development checkout.
 
 ## Locate The Checkout
 
