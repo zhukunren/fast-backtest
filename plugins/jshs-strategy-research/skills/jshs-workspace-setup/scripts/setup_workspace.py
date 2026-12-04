@@ -68,6 +68,7 @@ def main() -> int:
     args = parser.parse_args()
     destination = args.destination.resolve()
     os.environ.pop("TUSHARE_TOKEN", None)
+    os.environ.pop("TS_TOKEN", None)
     sys.path.insert(0, str(BUNDLE))
     from core.output_lock import output_run_lock
 

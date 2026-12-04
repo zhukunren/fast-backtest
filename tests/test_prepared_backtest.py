@@ -88,14 +88,19 @@ def test_application_and_calculation_share_one_sealed_preparation(tmp_path):
         app_context.finish_preparation()
 
 
-def test_every_execution_gets_its_own_account_and_temporal_state(tmp_path):
+def test_every_execution_gets_its_own_account_and_temporal_state(tmp_path, monkeypatch):
+    from data import timing_readers
+
+    monkeypatch.setattr(
+        timing_readers, "create_board_member_cache", lambda: pytest.fail("unused board membership was loaded")
+    )
     prepared = _context(tmp_path).finish_preparation()
     first = create_prepared_context(prepared)
     second = create_prepared_context(prepared)
     assert first.prepared is second.prepared is prepared
+    assert first.board_member_cache is second.board_member_cache is None
     for name in (
         "timing_cache",
-        "board_member_cache",
         "board_time_cache",
         "trade_state_runtime",
         "trade_calendar_cache",

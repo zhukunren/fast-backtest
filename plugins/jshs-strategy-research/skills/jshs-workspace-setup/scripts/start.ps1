@@ -46,6 +46,7 @@ try {
         $archive.Dispose()
     }
     Remove-Item -LiteralPath Env:TUSHARE_TOKEN -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath Env:TS_TOKEN -ErrorAction SilentlyContinue
     $env:UV_PYTHON_INSTALL_DIR = Join-Path $cache 'python'
     $env:UV_CACHE_DIR = Join-Path $cache 'uv'
     Write-Host '[SETUP] Preparing managed Python 3.12'

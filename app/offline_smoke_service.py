@@ -323,7 +323,6 @@ def run_offline_smoke_backtest(
             from backtest.orchestration import run_prepared_backtest
             from config import apply_config_overrides, get_config
             from core.execution_policy import get_execution_policy
-            from core.market_timing import BoardMemberCache
             from runtime_lifecycle.reset import reset_runtime_state
             from strategies.api import load_strategy_descriptor
 
@@ -349,7 +348,7 @@ def run_offline_smoke_backtest(
                 artifact_policy=artifact_policy,
             )
             control = RunControl()
-            result = run_prepared_backtest(prepared, control=control, board_member_cache=BoardMemberCache({}))
+            result = run_prepared_backtest(prepared, control=control)
             if prepared.artifact_policy.writes_outputs:
                 result = project_run_result_artifacts(
                     cfg=cfg,

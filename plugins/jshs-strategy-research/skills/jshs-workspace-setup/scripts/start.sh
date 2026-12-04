@@ -40,7 +40,7 @@ uv="$scratch/uv"
 unzip -p "$wheel" 'uv-0.13.12.data/scripts/uv' > "$uv"
 chmod u+x "$uv"
 
-unset TUSHARE_TOKEN
+unset TUSHARE_TOKEN TS_TOKEN
 export UV_PYTHON_INSTALL_DIR="$cache/python"
 export UV_CACHE_DIR="$cache/uv"
 echo '[SETUP] Preparing managed Python 3.12'

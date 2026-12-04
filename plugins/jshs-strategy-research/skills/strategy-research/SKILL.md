@@ -18,9 +18,10 @@ verified. The bundled
    `strategies/templates/CAPABILITIES.md` for the complete capability map.
    Load only the selected `reference/` topics or query task-specific capability
    details when needed. The catalog is not an algorithm whitelist or search order.
-3. Use a user-selected local Panel for real-market work. The setup example
-   produces a synthetic Panel for trying commands. Follow the README's same-file,
-   fixed-command iteration loop and
+3. Use a user-selected local Panel for real-market work. Run commands on these
+   files without inheriting `TUSHARE_TOKEN` or `TS_TOKEN` in plugin-launched
+   processes. The setup example produces a synthetic Panel for trying commands.
+   Follow the README's same-file, fixed-command iteration loop and
    `strategies/templates/reference/feedback.md` for validity and result interpretation. Current source
    remains readable when a concrete question requires it.
 4. Finish with the strategy path, fixed command, final target metrics and output
