@@ -36,7 +36,7 @@ Last verified: 2026-12-08
 - [策略作者入口](../strategies/templates/README.md)提供默认工作流、模板选择和停止条件。
 - [作者合同](../strategies/templates/CONTRACT.md)、[能力目录](../strategies/templates/CAPABILITIES.md)和[专题参考](../strategies/templates/reference/)覆盖接口、数据与金融不变量。
 - [完整复杂策略闭环](../strategies/templates/reference/complex_iteration.md)、[能力示例](../strategies/templates/capability_showcase.py)和[回测反馈](../strategies/templates/reference/feedback.md)覆盖模板、迭代和结构化产物。
-- [作者验收](../strategies/templates/reference/validation.md)和 [Agent 文档索引](agent/README.md)汇总策略生产、插件和验证入口。
+- [作者验收](../strategies/templates/reference/validation.md)、[作者回测 worker](agent/AGENT_STRATEGY_BACKTEST_RUNNER.md)和 [Agent 文档索引](agent/README.md)汇总策略生产、插件和验证入口。
 - [统一策略库](../web/README.md#策略目录)说明共享源码和 Web 发布范围。
 - [固定配置回测](../README.md#固定配置回测)与[目标权重风控合同](../strategies/templates/reference/target_weight.md#实际账户-navdd-风控)说明账户政策和成交时点。
 - [动态目标仓位验证边界](validation/pydantic.md#动态目标仓位计划的验证边界)说明 CLI 与 Web 适用范围。

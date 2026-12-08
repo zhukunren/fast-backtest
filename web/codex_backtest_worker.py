@@ -75,8 +75,8 @@ def main() -> int:
 def run_trusted(command: dict) -> int:
     import json
 
+    from app.authoring_worker import run_trusted_backtest
     from backtest.engines.contracts import ResolvedExecution, resolve_execution
-    from tools.codex_strategy import main as run_canonical
     from web.strategy_execution_plan import StrategyExecutionPlan
 
     transfer = command["execution_plan"]
@@ -86,7 +86,9 @@ def run_trusted(command: dict) -> int:
     args = list(command["args"])
     if not args or args[0] != "backtest" or any(item.split("=", 1)[0] == "--execution-profile-json" for item in args):
         raise ValueError("trusted backtest command has an invalid execution-profile transfer")
-    return run_canonical([*args, "--execution-profile-json", json.dumps(plan.execution.to_dict(), sort_keys=True)])
+    return run_trusted_backtest(
+        [*args[1:], "--execution-profile-json", json.dumps(plan.execution.to_dict(), sort_keys=True)]
+    )
 
 
 def run_experiment(command):
@@ -119,9 +121,9 @@ def run_isolated(command: dict, *, engine_catalog=None) -> int:
     """Compose the existing authoring runner with a sandbox-owned candidate."""
     from pathlib import Path
 
+    from app.agent_backtest_service import run_agent_strategy_backtest
     from strategies.isolation.adapter import isolated_descriptor
     from strategies.isolation.client import DockerStrategySession, SandboxLimits
-    from tools.agent_strategy_backtest import run_agent_strategy_backtest
     from web.codex_contract import execution_overrides, request_execution
     from web.strategy_execution_plan import StrategyExecutionPlan
 
@@ -173,8 +175,8 @@ def run_fixed_configuration(configuration: dict, *, execution_plan, engine_catal
     import ast
     from pathlib import Path
 
+    from app.agent_backtest_service import run_agent_strategy_backtest
     from strategies.isolation.adapter import fixed_configuration_descriptor
-    from tools.agent_strategy_backtest import run_agent_strategy_backtest
     from web.codex_contract import execution_overrides, fixed_candidate, request_execution
     from web.strategy_execution_plan import StrategyExecutionPlan
 

@@ -19,6 +19,12 @@ def test_application_layer_does_not_depend_on_tool_entrypoints() -> None:
     _assert_no_forbidden_import_prefixes(base_dirs=("app",), forbidden_prefixes=("tools",))
 
 
+def test_web_authoring_worker_does_not_depend_on_tool_entrypoints() -> None:
+    imports = _imported_modules(ROOT / "web" / "codex_backtest_worker.py")
+
+    assert sorted((name for name in imports if name.split(".")[0] == "tools"), key=str.casefold) == []
+
+
 def test_backtest_csv_writes_are_owned_by_reporting_layer() -> None:
     violations: list[str] = []
     for path in sorted((ROOT / "backtest").rglob("*.py"), key=lambda item: str(item).casefold()):

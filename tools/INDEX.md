@@ -79,12 +79,11 @@ Status: active
 </details>
 
 <details>
-<summary>内部实现与 worker（44 个模块）</summary>
+<summary>内部实现与 worker（43 个模块）</summary>
 
 | 模块 | 类别 | 用途 |
 | --- | --- | --- |
 | [_support/__init__.py](_support/__init__.py) | internal | Private implementations used by the tool command entrypoints. |
-| [_support/agent_backtest_feedback.py](_support/agent_backtest_feedback.py) | internal | Pure objective checks and advisory feedback for the strategy backtest CLI. |
 | [_support/authoring_autonomous_eval.py](_support/authoring_autonomous_eval.py) | internal | Opt-in CLI agent evaluation with an isolated source copy and trusted replay. |
 | [_support/authoring_model_probe.py](_support/authoring_model_probe.py) | internal | Bounded structured Codex calls for engineering evaluation; never execute answers. |
 | [_support/build_web27_protocol_support.py](_support/build_web27_protocol_support.py) | internal | Freeze the replay identity for all 29 active Web strategy owners. |
@@ -126,7 +125,7 @@ Status: active
 | [_support/strategy_batch_worker.py](_support/strategy_batch_worker.py) | worker | Serial, trusted local-strategy worker with independent strategy modules. |
 | [_support/strategy_publish_client.py](_support/strategy_publish_client.py) | internal | Authenticated upload and task polling for an existing JSHS Web service. |
 | [_support/strategy_publish_package.py](_support/strategy_publish_package.py) | internal | Build a frozen strategy upload using the server's installation contracts. |
-| [agent_strategy_backtest.py](agent_strategy_backtest.py) | worker | Agent-safe single strategy backtest runner. |
+| [agent_strategy_backtest.py](agent_strategy_backtest.py) | worker | Compatibility entrypoint for the single-candidate backtest worker. |
 
 </details>
 

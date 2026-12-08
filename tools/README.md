@@ -489,7 +489,8 @@ python tools/data_quality_audit.py --target panel-manifest --input data/panel_ca
   `--target-weight-assess` 基于实际 broker 账本做评估。两个 flag 共享 after-close/next-open/T+1 合同且互斥；
   promotion 时显式启用严格 profile。worker 使用独立 `python -I` 进程和超时。
 - `tools/codex_campaign.py`：计算 sealed protocol 语义 hash、预注册候选预算、查询状态和冻结 shortlist。
-- `tools/agent_strategy_backtest.py`：Codex worker 调用的底层单候选 runner；不是另一个主动 agent 入口。
+- `tools/agent_strategy_backtest.py` 提供单候选回测的兼容命令与导入接口，共享实现见
+  [作者回测 worker](../docs/agent/AGENT_STRATEGY_BACKTEST_RUNNER.md)。
   `--target-weight-curve` 和 `--target-weight-assess` 是互斥的动态 mode helpers，会锁定同一
   after-close/next-open/T+1 执行合同，分别选择账户曲线或实际账本评估投影。
 - `tools/strategy_static_check.py`：底层 AST authoring 诊断；`--enforce-independence` 还会拒绝完成策略导入、重复 signal family、

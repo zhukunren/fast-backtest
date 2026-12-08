@@ -102,7 +102,7 @@ def test_new_preset_creates_and_closes_the_admitted_sessions(command, monkeypatc
 
     monkeypatch.setattr("strategies.isolation.client.DockerStrategySession", Session)
     monkeypatch.setattr("strategies.isolation.adapter.isolated_descriptor", descriptor)
-    monkeypatch.setattr("tools.agent_strategy_backtest.run_agent_strategy_backtest", backtest)
+    monkeypatch.setattr("app.agent_backtest_service.run_agent_strategy_backtest", backtest)
     if fails:
         with pytest.raises(RuntimeError, match="worker calculation failed"):
             codex_backtest_worker.run_isolated(payload, engine_catalog=catalog)
@@ -142,9 +142,10 @@ def test_trusted_worker_forwards_only_the_verified_policy(monkeypatch):
     execution = resolve_execution("slot_broker", "curve")
     plan = StrategyExecutionPlan(execution, isolated=False)
     calls = []
-    monkeypatch.setattr("tools.codex_strategy.main", lambda args: calls.append(args) or 0)
+    monkeypatch.setattr("app.authoring_worker.run_trusted_backtest", lambda args: calls.append(args) or 0)
     command = {"args": ["backtest", "--module", "strategy_library.generated.fixture"], "execution_plan": plan.to_dict()}
     assert codex_backtest_worker.run_trusted(command) == 0
+    assert calls[0][:2] == ["--module", "strategy_library.generated.fixture"]
     assert calls[0][-2] == "--execution-profile-json"
     assert json.loads(calls[0][-1]) == execution.to_dict()
     command["execution_plan"]["execution"]["api_version"] = 2

@@ -577,8 +577,9 @@ perf/hotpath 与带 `external_evidence` marker 的外部验证合同，只由定
 数量/总量/最大值用于观察趋势，超过参考预算输出 `[WARN]`，不会单独使检查失败；改善或已消除的
 历史例外不再触发过期预算失败。职责和耦合的改善优先于机械拆文件，覆盖率、金融语义、安全和性能门槛不变。
 
-工具直接入口还必须在 inventory 中归类为 `public`、`automation` 或 `worker`。当前 worker 只有
-`agent_strategy_backtest.py`，由 `codex_strategy.py` 和研究 runner 调用；删除或合并入口必须先给出替代
+工具直接入口还必须在 inventory 中归类为 `public`、`automation` 或 `worker`。单候选兼容入口
+`agent_strategy_backtest.py` 供研究 runner 和旧调用方使用。CLI 与 Web 由应用层运行可信子进程。
+删除或合并入口必须先给出替代
 调用链和回归证据，不得仅因文件数量而移除。
 
 `verify_changed.py` 的结构化计划还记录 `change_surface`：变更路径数、Python 模块数、测试文件数、owner

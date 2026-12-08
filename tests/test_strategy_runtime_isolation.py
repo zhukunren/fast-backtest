@@ -77,7 +77,7 @@ def test_completed_scaffolds_run_formal_chain_without_manual_graph_wiring(profil
             node.body = ast.parse(replacements[node.name]).body
     path = tmp_path / f"formal_{profile}.py"
     path.write_text(ast.unparse(ast.fix_missing_locations(tree)), encoding="utf-8")
-    monkeypatch.setattr("tools.agent_strategy_backtest.ROOT", tmp_path)
+    monkeypatch.setattr("app.agent_backtest_service.ROOT", tmp_path)
     monkeypatch.syspath_prepend(str(tmp_path))
     result = _formal_run(str(path), tmp_path, monkeypatch)
     assert result["metrics"]["actual_segment_trade_count"] > 0

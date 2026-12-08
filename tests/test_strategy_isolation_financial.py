@@ -145,9 +145,9 @@ def _financial_exact(actual, expected, *, path="payload", digests=None):
 def test_real_canonical_backtest_accepts_only_a_host_owned_isolated_descriptor(
     image, tmp_path, monkeypatch, pytestconfig, engine, mode, graph_kind
 ):
-    import tools.agent_strategy_backtest as runner
+    import app.agent_backtest_service as runner
+    from app.agent_backtest_service import run_agent_strategy_backtest
     from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
-    from tools.agent_strategy_backtest import run_agent_strategy_backtest
 
     captures = []
     get_config, real_session = runner._load_runtime_deps()

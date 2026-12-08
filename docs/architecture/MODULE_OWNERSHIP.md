@@ -21,10 +21,12 @@ Last verified: 2026-11-10
 | 主体费用与风险执行 | `backtest.costs`、`backtest.risk_execution` | 规范费用、可负担数量、风险成交行及费用汇总；broker 与 slot ledger 消费 |
 | 主体结果 | `backtest.result`、`backtest.evaluation`、`backtest.artifacts` | RunResult、金融账本投影、generation 与只读产物目录；CLI / Web 使用 |
 | 主体运行服务 | `app.backtest_session_service`、`app.session_metadata`、`runtime_lifecycle` | 会话初始化/清理、结果/失败状态、缓存和 CoW 生命周期；CLI / Web 使用 |
+| 作者候选回测 | `app.agent_backtest_service`、`app.authoring_worker` | CLI 与 Web 共用候选回测服务、受保护的子进程和结构化失败产物 |
 | 主体因子读合同 | `core.factor_config` | 配置解析、规范哈希、结果可比较字段；因子与 Web 因子目录共同使用，公式和评估对象仍在因子业务 |
 | 主体因子作者服务合同 | `core.factor_authoring.FactorAuthoring` | 模板列表、脚手架与定义比较的三个既有签名；因子 CLI 与可选 Web host 消费，实现仍归因子业务 |
 
-共享服务均为同进程 Python API。配置 / DTO / artifact 不负责调用业务实现。
+CLI 与 Web 通过 Python API 调用共享业务服务。作者 worker 管理可信请求的独立进程。
+配置 / DTO / artifact 不负责调用业务实现。
 `backtest/artifacts/catalog.py` 中的 Web writer/reader 名称是声明性产物归属记录，不执行 Web 导入。
 会话各阶段由 `app.backtest_session_service` 直接编排，不再维护仅为文件拆分而存在的 workflow 回调表。
 
@@ -115,7 +117,8 @@ CLI/Web 共享会话入口和三个业务之间的实现隔离；策略 lazy exp
 
 ## 维护范围与功能保留
 
-`tools/` 根层拥有 CLI 及其专用命令与编排，复用的私有实现保留在 `tools/_support/`，不保留旧路径转发模块。
+`tools/` 根层拥有 CLI 及其专用命令与编排，CLI 私有实现归 `tools/_support/`。
+`tools/agent_strategy_backtest.py` 提供既有命令与导入接口。Web worker 直接调用应用层。
 研究工作线仍在各自目录；日常操作入口和合并命令见 `tools/README.md`。
 
 工具索引按公共命令、自动化、内部实现和独立研究分组，保留原路径、验证要求及冻结研究来源。

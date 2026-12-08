@@ -94,13 +94,16 @@ def test_web_uses_shared_session_services_without_importing_cli_entry() -> None:
         if dep == "app" or dep.startswith("app.")
     }
     assert imported_app == {
+        "app.agent_backtest_service",
         "app.authoring_inputs",
+        "app.authoring_worker",
         "app.backtest_session_service",
         "app.session_metadata",
         "app.runtime_host",
         "app.runtime_request",
     }
     assert "app.runtime_request" in graph["web.execution"]
+    assert {"app.agent_backtest_service", "app.authoring_worker"}.issubset(graph["web.codex_backtest_worker"])
     runtime_host_consumers = {
         module
         for module, deps in graph.items()

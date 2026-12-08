@@ -7,9 +7,11 @@ Status: internal worker reference
 
 ## 执行链
 
-`tools/codex_strategy.py backtest` 在受保护的独立进程中调用 `tools/agent_strategy_backtest.py`：
-路径/输出预检 → 源码安全和编译 → draft 静态诊断 → import/loader/config →
-`app.backtest_session_service.run_backtest_session()` → 结构化摘要与运行产物。
+CLI 与 Web 的可信回测请求由 `app.authoring_worker` 校验选项、输出路径和超时，
+并由独立 Python 进程执行 `app.agent_backtest_service`。服务完成源码安全检查、编译、
+draft 静态诊断和配置加载，调用 `app.backtest_session_service.run_backtest_session()` 后写出结构化产物。
+Web 的隔离候选与固定配置回测通过同一应用服务投影结果。
+`tools/agent_strategy_backtest.py` 提供兼容的单候选命令与导入入口。
 公共会话请求和准备/计算/发布所有权见 [当前架构](../architecture/CURRENT_ARCHITECTURE.md#session-execution-contract)。
 
 底层 runner 不实现另一套引擎或主动研究 agent。默认策略源位于 generated，诊断用的
