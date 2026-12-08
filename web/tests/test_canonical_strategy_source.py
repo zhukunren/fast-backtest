@@ -9,6 +9,7 @@ import web.library_cache_identity as library_cache_identity
 import web.library_catalog as library_catalog
 import web.library_metadata as library_metadata
 import web.library_runtime as library_runtime
+from web.domains.library import catalog_views
 from web.tools import check_strategy_library_health as health_tool
 
 
@@ -78,7 +79,7 @@ def test_summary_cache_hit_reuses_configuration_and_projection(tmp_path: Path, m
         raise AssertionError("warm summary performed cold catalog work")
 
     monkeypatch.setattr(library_catalog, "_read_strategy_config_snapshot", unexpected_work)
-    monkeypatch.setattr(library_catalog, "_build_catalog_evaluation", unexpected_work)
+    monkeypatch.setattr(catalog_views, "build_catalog_evaluation", unexpected_work)
     monkeypatch.setattr(library_catalog, "get_library_catalog", unexpected_work)
     monkeypatch.setattr(library_catalog, "json", SimpleNamespace(dumps=unexpected_work))
     assert library_catalog.get_library_catalog_summary()["items"][0]["name"] == strategy_dir.name

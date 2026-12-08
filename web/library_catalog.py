@@ -13,14 +13,13 @@ from typing import Any, cast
 from core.strategy_catalog import publication_directories
 from web import library_cache
 from web.cache_generation import web_cache_current_pointer_path
+from web.domains.library.catalog_entry import build_library_entry as _build_library_entry
+from web.domains.library.catalog_entry import scan_library_entries as _scan_library_entries_impl
+from web.domains.library.catalog_views import build_catalog_filters as _build_catalog_filters
+from web.domains.library.catalog_views import build_catalog_overview as _build_catalog_overview
+from web.domains.library.catalog_views import build_catalog_summary
 from web.library_analysis import derive_curve_metrics as _derive_curve_metrics
 from web.library_analysis import normalize_drawdown_metric as _normalize_drawdown_metric
-from web.library_catalog_entry import build_library_entry as _build_library_entry
-from web.library_catalog_entry import scan_library_entries as _scan_library_entries_impl
-from web.library_catalog_entry import sort_library_entries as _sort_library_entries  # noqa: F401 - test owner handle
-from web.library_catalog_views import build_catalog_evaluation as _build_catalog_evaluation
-from web.library_catalog_views import build_catalog_filters as _build_catalog_filters
-from web.library_catalog_views import build_catalog_overview as _build_catalog_overview
 from web.library_metadata import (
     LIBRARY_ROOT,
     StrategyConfigSnapshot,
@@ -43,12 +42,6 @@ class _CatalogSnapshot:
 
 
 _library_catalog_cache: _CatalogSnapshot | None = None
-
-# The catalog route is a navigation index. Keep source-level strategy prose in
-# the detail endpoint so a list refresh does not transfer every full manifest.
-_CATALOG_SUMMARY_EXCLUDED_FIELDS = frozenset(
-    {"buy_logic", "sell_logic", "position_text", "strategy_description", "description_diagnostics"}
-)
 
 
 def _catalog_path_signature(path: Path) -> tuple[int, int] | None:
@@ -130,26 +123,10 @@ def _catalog_snapshot() -> _CatalogSnapshot:
         catalog = {"overview": overview, "filters": _build_catalog_filters(entries), "items": entries}
         canonical = cast(dict[str, Any], json.loads(json.dumps(catalog, ensure_ascii=False)))
         snapshot = _CatalogSnapshot(
-            time.monotonic(), source_signature, configurations, canonical, _build_catalog_summary(canonical)
+            time.monotonic(), source_signature, configurations, canonical, build_catalog_summary(canonical)
         )
         _library_catalog_cache = snapshot
         return snapshot
-
-
-def _build_catalog_summary(catalog: dict[str, Any]) -> dict[str, Any]:
-    items = catalog["items"]
-    return {
-        "overview": catalog.get("overview", {}),
-        "filters": catalog.get("filters", {}),
-        "evaluation": _build_catalog_evaluation(
-            [item for item in items if isinstance(item, dict) and item.get("cache_status") == "valid"]
-        ),
-        "items": [
-            {key: value for key, value in item.items() if key not in _CATALOG_SUMMARY_EXCLUDED_FIELDS}
-            for item in items
-            if isinstance(item, dict)
-        ],
-    }
 
 
 def get_library_catalog() -> dict[str, Any]:

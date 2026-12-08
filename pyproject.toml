@@ -83,6 +83,7 @@ packages = [
     "web",
     "web.domains",
     "web.domains.factors",
+    "web.domains.library",
     "web.holdings",
     "web.insights",
     "web.shared",

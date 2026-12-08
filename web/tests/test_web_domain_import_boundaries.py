@@ -16,14 +16,40 @@ def _imports(path: Path) -> tuple[str, ...]:
             imports.extend(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom) and node.module:
             imports.append(node.module)
+            if node.level == 0:
+                imports.extend(f"{node.module}.{alias.name}" for alias in node.names)
     return tuple(imports)
 
 
 def test_factor_domain_does_not_import_strategy_library_or_strategy_web_owners() -> None:
-    forbidden = ("strategy_library", "strategies", "web.library_", "web.strategy_admin")
+    forbidden = ("strategy_library", "strategies", "web.domains.library", "web.library_", "web.strategy_admin")
     for path in sorted((ROOT / "web" / "domains" / "factors").glob("*.py"), key=lambda item: item.name.casefold()):
         imports = _imports(path)
         assert not [name for name in imports if name.startswith(forbidden)], path
+
+
+def test_strategy_library_projections_do_not_import_catalog_or_mutation_owners() -> None:
+    forbidden = (
+        "web.library_catalog",
+        "web.library_cache_publication",
+        "web.library_queue",
+        "web.library_runtime",
+        "web.server",
+        "web.strategy_admin",
+        "web.strategy_routes",
+        "web.task_",
+    )
+    for path in sorted((ROOT / "web" / "domains" / "library").glob("*.py"), key=lambda item: item.name.casefold()):
+        assert not [name for name in _imports(path) if name.startswith(forbidden)], path
+
+
+def test_legacy_catalog_imports_resolve_to_the_read_domain() -> None:
+    from web import library_catalog_entry, library_catalog_views
+    from web.domains.library import catalog_entry, catalog_views
+
+    for legacy, owner in ((library_catalog_entry, catalog_entry), (library_catalog_views, catalog_views)):
+        for name in legacy.__all__:
+            assert getattr(legacy, name) is getattr(owner, name)
 
 
 def test_shared_web_primitives_do_not_import_factor_or_strategy_domains() -> None:

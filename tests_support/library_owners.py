@@ -20,6 +20,7 @@ from web import (
     library_runtime,
     task_states,
 )
+from web.domains.library import catalog_entry
 from web.insights import health, holding_review, metrics, strategy_analysis
 
 _OWNER_BY_NAME: dict[str, tuple[Any, str]] = {
@@ -40,7 +41,7 @@ _OWNER_BY_NAME: dict[str, tuple[Any, str]] = {
     "_resolve_latest_backtest_end_time": (library_metadata, "_resolve_latest_backtest_end_time"),
     "_resolve_module_file": (library_metadata, "_resolve_module_file"),
     "_run_single": (library_runtime, "_run_single"),
-    "_sort_library_entries": (library_catalog, "_sort_library_entries"),
+    "_sort_library_entries": (catalog_entry, "sort_library_entries"),
     "_today_yyyymmdd": (library_metadata, "_today_yyyymmdd"),
     "_write_json_atomic": (library_cache_publication, "_write_json_atomic"),
     "build_library_catalog_csv": (library_reports, "build_library_catalog_csv"),

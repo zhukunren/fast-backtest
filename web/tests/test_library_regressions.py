@@ -18,7 +18,7 @@ from backtest.artifacts import ArtifactGenerationError
 from tests_support.library_owners import library, patch_library
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from tests_support.web_cache import publish_web_cache_fixture
-from web import library_catalog as library_catalog_module
+from web.domains.library.catalog_views import build_catalog_evaluation
 from web.export_common import _clean_float, _clean_int
 from web.exporter import build_daily_holdings_payload, build_net_value_payload
 from web.holdings import broker
@@ -76,7 +76,7 @@ def test_sort_library_entries_treats_zero_return_as_real_value():
 
 
 def test_catalog_evaluation_compares_only_the_backtest_window():
-    result = library_catalog_module._build_catalog_evaluation(
+    result = build_catalog_evaluation(
         [
             {
                 "evaluation_context_id": "context-a",
