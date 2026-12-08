@@ -1,5 +1,9 @@
 # 因子研究快速入门
 
+从[因子研究子项目](../projects/factor_research/README.md)开始组织试验。
+在仓库根目录可用 `python -m projects.factor_research` 运行下文列出的各个子命令。
+八套模板和评价实现分别位于子项目的 `src/factor_library/templates/` 和 `src/factor_runtime/`。
+
 ## 5 分钟开始因子研究
 
 ### 1. 使用模板快速创建因子
@@ -322,7 +326,7 @@ factor_library/
 
 - [因子库 README](../factor_library/README.md)
 - [因子运行时文档](../factor_runtime/README.md)
-- [模板使用指南](../factor_library/templates/README.md)
+- [模板使用指南](../projects/factor_research/src/factor_library/templates/README.md)
 - [项目文档索引](README.md)
 - [完整架构文档](./architecture/CURRENT_ARCHITECTURE.md)
 

@@ -12,7 +12,7 @@ Last verified: 2026-11-10
 | A 股日线业务 | `main.py → app.run_application`；`strategy_library/` | 具体策略源码、参数、信号属于各自 owner；通过共享会话运行 |
 | Web 业务 | `python -m web → web.server`；`web/frontend` | 目录、详情、比较、任务、导出、管理 API；消费会话结果、配置和 generation 合同 |
 | Web 策略发布 | `strategy_library/published/*/config.ini` | Web 发布名称绑定共享源码、独立运行参数和已校验描述；CLI 策略数量与 Web 发布数量分别统计 |
-| 因子业务 | `tools/codex_factor.py`；`factor_runtime/`、`factor_library/` | 因子公式、标签与评估约束由因子所有；`web/factor_library/` 中的因子源码也归因子业务 |
+| 因子业务 | `projects/factor_research/src/`；候选位于 `factor_library/generated/` 和 `web/factor_library/` | 子项目提供模板、因果性检查、评估和报告，公开模块名为 `factor_runtime` 和 `factor_library.templates` |
 | 主体数据 | `data.market_panel`、`data.market_data`；`core.panel_native` | 显式 cfg、PricePanel / PanelView / QuoteStore、键与 OHLCV 合同；供回测和因子使用 |
 | 主体数值 | `core.array_ops` | 稳定分组/偏移、shift、有限样本 rolling、平均并列排名、拓扑排序；策略与因子消费 |
 | 主体计算计划 | `quant_runtime/` | 共享 RowSpace、typed stores、图计划与节点执行；策略与因子消费，独立于因子业务实现 |

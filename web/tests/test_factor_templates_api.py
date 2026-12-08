@@ -8,7 +8,7 @@ import pytest
 from flask import Flask
 
 from factor_runtime import authoring_tools
-from factor_runtime.authoring import invoke_factor_factory
+from factor_runtime.authoring import factor_template_directory, invoke_factor_factory
 from factor_runtime.config import bind_factor_definition, load_factor_config
 from web.domains.factors.templates import create_template_blueprint
 
@@ -23,7 +23,7 @@ def app(tmp_path: Path) -> Flask:
     generated_dir = repo_root / "factor_library" / "generated"
     generated_dir.mkdir(parents=True)
 
-    source_templates = Path(__file__).resolve().parents[2] / "factor_library" / "templates"
+    source_templates = factor_template_directory(Path(__file__).resolve().parents[2])
     for name in ("momentum_template.py", "momentum_template.config.ini"):
         (templates_dir / name).write_text((source_templates / name).read_text(encoding="utf-8"), encoding="utf-8")
 

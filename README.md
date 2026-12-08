@@ -107,6 +107,9 @@ objectives、固定 LLM/operator metadata，并先通过 `tools\eswa_protocol_au
 
 **因子研究候选入口**
 
+[因子研究子项目](projects/factor_research/README.md)承载八套通用模板、CLI 编排、评估和报告实现，包含 M5 复跑示例。
+在仓库根目录运行 `python -m projects.factor_research`，既有 `python tools/codex_factor.py` 接受同样的命令和参数。
+
 因子 CLI 和 Web 只读工作区仍与策略执行隔离。因子目录的 `config.ini` 是 RunContract 的权威配置，
 配置 canonical hash 会绑定运行身份；源码重复声明不一致时返回 `Invalid`。
 
@@ -115,8 +118,8 @@ objectives、固定 LLM/operator metadata，并先通过 `tools\eswa_protocol_au
 [因子研究快速入门](docs/FACTOR_RESEARCH_QUICKSTART.md)。
 
 ```powershell
-python tools\codex_factor.py check --module factor_library.generated.<name> --config <name>.config.ini
-python tools\codex_factor.py evaluate --module factor_library.generated.<name> --config <name>.config.ini --panel <panel.csv-or-parquet> --calendar <trade_calendar.csv-or-parquet> --output output\factor_runs\<name>
+python -m projects.factor_research check --module factor_library.generated.<name> --config <name>.config.ini
+python -m projects.factor_research evaluate --module factor_library.generated.<name> --config <name>.config.ini --panel <panel.csv-or-parquet> --calendar <trade_calendar.csv-or-parquet> --output output\factor_runs\<name>
 python web\server.py
 ```
 

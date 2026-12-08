@@ -22,6 +22,8 @@ ACTIVE_LINT_PATHS = (
     "factor_library",
     "factor_runtime",
     "main.py",
+    "projects/factor_research/__main__.py",
+    "projects/factor_research/src",
     "projects/strategy_lab/src",
     "projects/strategy_lab/tests",
     "quant_runtime",

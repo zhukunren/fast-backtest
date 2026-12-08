@@ -471,6 +471,9 @@ source 绑定，不存在快照发布器或 publication manifest。源码发生�
 
 ### 9.1 因子只读工作区与 S8 边界
 
+通用模板和评估实现在[因子研究子项目](../projects/factor_research/README.md)。仓库根目录用
+`python -m projects.factor_research` 列出模板、生成脚手架、检查、评估和报告。
+
 因子 Web owner 位于 `web/factor_library/<name>/`，由目录内 `factor.py`、`config.ini`、描述文件和独立
 generation root 共同组成。`config.ini` 是因子 RunContract 的权威输入；`factor_runtime.config` 负责
 defaults、invalid 校验、canonical hash 和源码/config mismatch。catalog、detail、health 读取同一 loader

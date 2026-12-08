@@ -62,7 +62,7 @@ def _business_owner(module: str) -> str:
         return "daily_cli"
     # quant_runtime is the v1.quant_runtime shared owner in module_inventory;
     # the same shared-to-business prohibition must also cover its own imports.
-    if module.startswith(("factor_runtime", "factor_library", "web.factor_library")):
+    if module.startswith(("factor_runtime", "factor_library", "web.factor_library", "projects.factor_research")):
         return "factor"
     if module.startswith("web"):
         return "web"
@@ -117,6 +117,8 @@ def test_web_uses_shared_session_services_without_importing_cli_entry() -> None:
 
 def test_factor_runtime_does_not_import_cli_or_web_implementations() -> None:
     graph = build_dependency_graph(collect_source_files(ROOT), root=ROOT)
+    assert "factor_runtime.contracts" in graph["factor_runtime.evaluator"]
+    assert "factor_runtime.cli" in graph["projects.factor_research.__main__"]
     violations = [
         (module, dep)
         for module, deps in graph.items()

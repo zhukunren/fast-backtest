@@ -11,10 +11,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _run(*args: str) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        [sys.executable, "tools/codex_factor.py", *args], cwd=ROOT, check=False, capture_output=True, text=True
-    )
+def _run(*args: str, entry: tuple[str, ...] = ("tools/codex_factor.py",)) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, *entry, *args], cwd=ROOT, check=False, capture_output=True, encoding="utf-8")
 
 
 def test_codex_factor_check_and_evaluate_write_structured_artifacts(tmp_path: Path) -> None:
@@ -90,6 +88,75 @@ def test_codex_factor_report_round_trips_evaluation_directory(tmp_path: Path) ->
 
     snapshot = FactorGenerationStore(output).publish("roundtrip-generation", output / "web_generation", activate=False)
     assert snapshot.generation_id == "roundtrip-generation"
+
+
+def test_factor_research_m5_matches_legacy_entry(tmp_path: Path) -> None:
+    from web.domains.factors.generation import FACTOR_WEB_ARTIFACT_SPECS, FactorGenerationStore, read_factor_artifact
+
+    days = pd.bdate_range("2025-03-24", periods=40)
+    panel, calendar = tmp_path / "panel.csv", tmp_path / "calendar.csv"
+    pd.DataFrame(
+        [
+            {
+                "trade_date": day,
+                "stock_code": f"{300001 + stock}.SZ",
+                "close": 10 + stock + ((position + 1) * (stock + 2) % 17) * 0.1,
+            }
+            for position, day in enumerate(days)
+            for stock in range(6)
+        ]
+    ).to_csv(panel, index=False)
+    pd.DataFrame({"trade_date": days}).to_csv(calendar, index=False)
+    factor_args = ("--module", "web/factor_library/m5/factor.py", "--config", "web/factor_library/m5/config.ini")
+
+    checks = []
+    evaluations = []
+    snapshots = []
+    entries = {"legacy": ("tools/codex_factor.py",), "project": ("-m", "projects.factor_research")}
+    for name, entry in entries.items():
+        output = tmp_path / name
+        checked = _run("check", *factor_args, entry=entry)
+        assert checked.returncode == 0, checked.stdout + checked.stderr
+        checks.append(json.loads(checked.stdout))
+        evaluated = _run(
+            "evaluate",
+            *factor_args,
+            "--panel",
+            str(panel),
+            "--calendar",
+            str(calendar),
+            "--output",
+            str(output),
+            entry=entry,
+        )
+        assert evaluated.returncode == 0, evaluated.stdout + evaluated.stderr
+        evaluations.append(json.loads(evaluated.stdout))
+        reported = _run("report", str(output), "--output", str(output / "report.json"), entry=entry)
+        assert reported.returncode == 0, reported.stdout + reported.stderr
+        store = FactorGenerationStore(tmp_path / "web" / name)
+        store.publish("entry-parity", output / "web_generation", activate=False)
+        snapshots.append(store.resolve("entry-parity"))
+
+    assert checks[0] == checks[1] and checks[1]["status"] == "Passed"
+    legacy_result, project_result = evaluations
+    assert legacy_result["status"] == project_result["status"] == "Diagnostic"
+    assert legacy_result["run_contract_hash"] == project_result["run_contract_hash"]
+    assert legacy_result["metrics"] == project_result["metrics"]
+    assert [metric["horizon"] for metric in project_result["metrics"]] == [1, 5, 10, 20]
+    assert all(metric["mean_rank_ic"] is not None for metric in project_result["metrics"])
+    assert (tmp_path / "legacy" / "report.json").read_bytes() == (tmp_path / "project" / "report.json").read_bytes()
+
+    for spec in sorted(FACTOR_WEB_ARTIFACT_SPECS, key=lambda spec: spec.filename.casefold()):
+        filename = spec.filename
+        if filename == "meta.json":
+            legacy, project = (read_factor_artifact(snapshot, filename) for snapshot in snapshots)
+            assert legacy.pop("generated_at")
+            assert project.pop("generated_at")
+            assert legacy == project
+        else:
+            legacy, project = (snapshot.artifact_path(filename) for snapshot in snapshots)
+            assert legacy.read_bytes() == project.read_bytes(), filename
+    assert read_factor_artifact(snapshots[1], "causality.json")["status"] == "passed"
 
 
 def test_codex_factor_evaluate_reports_invalid_as_structured_output(tmp_path: Path) -> None:

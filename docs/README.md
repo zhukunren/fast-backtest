@@ -103,8 +103,9 @@ python -m web
 - [唯一作者合同](../strategies/templates/CONTRACT.md)、[完整能力目录](../strategies/templates/CAPABILITIES.md)
   与[按需专题参考](../strategies/templates/reference/)：接口、金融不变量、数据、横截面、风控、参数和反馈。
 - [Agent 文档索引](agent/README.md)：companion plugin、底层 runner 与用户显式要求的正式研究工作流。
+- [因子研究子项目](../projects/factor_research/README.md)包含模板、评估实现、研究入口和 M5 复跑示例。
 - [因子研究快速入门](FACTOR_RESEARCH_QUICKSTART.md)：模板、配置绑定、CLI 评价与报告。
-- [因子库](../factor_library/README.md)、[因子模板](../factor_library/templates/README.md)
+- [因子库](../factor_library/README.md)、[因子模板](../projects/factor_research/src/factor_library/templates/README.md)
   与[因子运行时](../factor_runtime/README.md)：公式、参数、统计、产物和只读 Web 边界。
 - [策略字段字典](strategy_field_dictionary.md)：字段、单位与加载声明。
 
@@ -133,7 +134,7 @@ python -m web
 ### 策略开发
 - `docs/FACTOR_RESEARCH_QUICKSTART.md` - 八个因子模板、配置绑定、CLI 评价与报告命令；分层、暴露、衰减统计和静态股票池边界。
 - `factor_runtime/README.md` - 因子计算与评价合同、分组加权中性化、分层/衰减分析、完整产物读取、只读资源接口和比较诊断。
-- `factor_runtime/visualization.py` - 因子图表的无界面 PNG/HTML 导出；渲染不创建桌面窗口，退出时恢复调用方样式。
+- [因子图表导出](../projects/factor_research/src/factor_runtime/visualization.py)使用无界面画布生成 PNG/HTML，退出时恢复调用方样式。
 - **`strategies/templates/README.md`** - 唯一策略作者入口：默认工作流、合同、能力目录和按需参考
 - `strategies/templates/CONTRACT.md` - 唯一作者接口、元数据、数据所有权和金融不变量
 - `strategies/templates/CAPABILITIES.md` - 从注册表生成的完整能力索引，链接按需详情

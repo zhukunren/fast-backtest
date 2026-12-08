@@ -34,6 +34,21 @@ class AuthoringCheck:
         return self.status == "Passed"
 
 
+def factor_template_directory(repo_root: Path) -> Path:
+    project_templates = repo_root / "projects/factor_research/src/factor_library/templates"
+    if project_templates.is_dir():
+        return project_templates
+    return repo_root / "factor_library/templates"
+
+
+def resolve_template_path(path: Path, *, repo_root: Path) -> Path:
+    resolved = path.resolve()
+    legacy_root = (repo_root / "factor_library/templates").resolve()
+    if not resolved.is_file() and resolved.is_relative_to(legacy_root):
+        return (factor_template_directory(repo_root) / resolved.relative_to(legacy_root)).resolve()
+    return resolved
+
+
 def resolve_module_path(module: str, *, repo_root: Path) -> Path:
     raw = str(module).strip()
     candidate = Path(raw)
@@ -41,7 +56,7 @@ def resolve_module_path(module: str, *, repo_root: Path) -> Path:
         resolved = candidate if candidate.is_absolute() else repo_root / candidate
     else:
         resolved = repo_root.joinpath(*raw.split(".")).with_suffix(".py")
-    resolved = resolved.resolve()
+    resolved = resolve_template_path(resolved, repo_root=repo_root)
     if not resolved.is_file():
         raise FileNotFoundError(f"factor module not found: {module}")
     return resolved
@@ -116,7 +131,9 @@ __all__ = [
     "AuthoringCheck",
     "FORBIDDEN_SOURCE_PATTERNS",
     "check_factor_source",
+    "factor_template_directory",
     "invoke_factor_factory",
     "load_factor_factory",
     "resolve_module_path",
+    "resolve_template_path",
 ]

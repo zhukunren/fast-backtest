@@ -17,6 +17,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 
 from tools._support.module_inventory import (
     DEFAULT_INVENTORY,
+    factor_project_source_path,
     load_inventory,
     render_tools_index,
     tool_entries,
@@ -55,6 +56,7 @@ V1_CORE_IMPORT_ROOTS = frozenset(
 EXPERIMENTAL_IMPORT_PREFIXES = (
     "factor_library",
     "factor_runtime",
+    "projects.factor_research",
     "tools.eswa_experiments",
     "tools.eswa_experiment_runner",
     "tools.eswa_freeze",
@@ -86,7 +88,11 @@ def _is_audited_python_path(path: str) -> bool:
     parts = tuple(_normalize(path).casefold().split("/"))
     if not parts or not parts[-1].endswith(".py"):
         return False
-    if parts[0] not in INVENTORY_SOURCE_ROOTS and path not in {"main.py", "conftest.py"}:
+    if (
+        parts[0] not in INVENTORY_SOURCE_ROOTS
+        and path not in {"main.py", "conftest.py"}
+        and factor_project_source_path(path) is None
+    ):
         return False
     return not any(part in {"__pycache__", "node_modules", "web_cache"} for part in parts)
 

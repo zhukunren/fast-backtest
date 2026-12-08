@@ -182,8 +182,7 @@ main.py
 - `quant_runtime/`：共享 RowSpace、typed stores、Feature/Label graph、plan lowering 和节点执行合同；
   panel 策略生产计划通过 descriptor-owned `SharedStrategyPlan` 消费其中的 feature nodes。因子研究仍可
   复用 typed stores，但不拥有策略交易执行链。
-- `factor_runtime/`、`factor_library/`：因子定义、评价、配置合同和结构化结果；当前 Web 只读入口不开放
-  evaluate 或交易组合实验。
+- `projects/factor_research/src/` 提供因子模板、定义、评价和结构化结果。Web 因子入口消费只读配置和版本化产物。
 - `tools/`：验证、性能、数据维护和 CLI；应用层不依赖工具入口。
   在线行情入口 `tools/update_panel_online.py` 直接编排全量、增量、字段修复和进度；
   `panel_daily_sources`、`panel_daily_checkpoint`、`panel_daily_catalog`、`panel_daily_sink` 和

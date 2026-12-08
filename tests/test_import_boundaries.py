@@ -316,7 +316,8 @@ def test_removed_core_boundary_modules_stay_removed() -> None:
         ROOT / "data" / "shared_price_cache.py",
         ROOT / "runtime_lifecycle" / "process_reset.py",
         ROOT / "research",
-        ROOT / "projects" / "factor_research",
+        ROOT / "projects" / "factor_research" / "factorlab",
+        ROOT / "projects" / "factor_research" / "factors",
         ROOT / "app" / "session_engine_selector.py",
         ROOT / "app" / "engine_v2_session_runner.py",
         ROOT / "app" / "engine_v2_rule_loader.py",
@@ -354,10 +355,12 @@ def test_source_tree_has_no_removed_core_boundary_imports() -> None:
         "app.engine_v2_rule_loader",
         "web.backtest_runner",
         "web.codex_bridge",
-        "projects.factor_research",
+        "projects.factor_research.factorlab",
+        "projects.factor_research.factors",
         legacy_runtime_name,
         legacy_surface_name,
     )
+    forbidden_imports = (legacy_generation_pkg, "research", "projects.factor_research")
     violations: list[str] = []
     current_test = Path(__file__).resolve()
     for path in _iter_python_files():
@@ -368,7 +371,7 @@ def test_source_tree_has_no_removed_core_boundary_imports() -> None:
         found.extend(
             module
             for module in sorted(_absolute_imported_modules(path), key=str.casefold)
-            if any(_module_matches_prefix(module, prefix) for prefix in (legacy_generation_pkg, "research"))
+            if any(_module_matches_prefix(module, prefix) for prefix in forbidden_imports)
         )
         if found:
             violations.append(f"{path.relative_to(ROOT)} -> {found}")

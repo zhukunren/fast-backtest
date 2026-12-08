@@ -1058,6 +1058,14 @@ Web 历史研究接口逐个校验 immutable generation 的 manifest、READY 与
 canonical hash 作为 `RunContract` identity。配置字段、源码重复声明或已发布 generation 不一致时必须
 fail closed 为 `Invalid`/stale；这与下文的数据行质量审计是两个独立边界。
 
+[因子研究子项目](../../projects/factor_research/README.md)与脚本 CLI 的对照回归用固定 M5 源码、配置、
+行情和日历分别执行 `check`、`evaluate` 和 `report`，比对 RunContract、因果性、指标和报告。
+两个 `web_generation/` 都交给 Web 版本库读取，`meta.json` 的 `generated_at` 单独记录，其余内容逐项比较。
+模板迁移验收覆盖旧模板模块名、源码路径和显式配置路径，核对实际加载的模板与评估器位置。
+因子源码、模板配置、新旧入口和打包配置一起交付。隔离构建从 sdist 生成 wheel，在源码树之外
+复验 `factor_runtime`、`factor_library.templates` 与 `python -m projects.factor_research`。
+发布验收检查因子运行包、模板配置及子项目入口的可用性，并校验私有候选和研究任务的导出边界。
+
 ## 开关
 
 ```powershell

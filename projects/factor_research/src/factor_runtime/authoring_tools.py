@@ -13,7 +13,13 @@ from typing import Any
 from quant_runtime.features import FeatureGraph
 from quant_runtime.planning import FeatureCompiler
 
-from .authoring import AuthoringCheck, check_factor_source, invoke_factor_factory, load_factor_factory
+from .authoring import (
+    AuthoringCheck,
+    check_factor_source,
+    factor_template_directory,
+    invoke_factor_factory,
+    load_factor_factory,
+)
 from .config import bind_factor_definition, load_factor_config, resolve_factor_config_path
 from .contracts import FactorDefinition
 
@@ -188,7 +194,7 @@ def list_templates(repo_root: Path) -> list[dict[str, Any]]:
     Returns:
         List of template metadata dictionaries with name, path, family, and description.
     """
-    templates_dir = repo_root / "factor_library" / "templates"
+    templates_dir = factor_template_directory(repo_root)
     if not templates_dir.exists():
         return []
 
@@ -234,7 +240,7 @@ def scaffold_from_template(
     Returns:
         Dictionary with status, output_path, and generated source.
     """
-    template_path = repo_root / "factor_library" / "templates" / f"{template_name}.py"
+    template_path = factor_template_directory(repo_root) / f"{template_name}.py"
     if not _NAME_RE.fullmatch(str(output_name)):
         return {"status": "error", "message": "output_name must match [a-z][a-z0-9_]{0,79}"}
     if not _NAME_RE.fullmatch(str(template_name)):

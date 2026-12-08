@@ -144,10 +144,13 @@
       "id": "research.factor_runtime",
       "paths": [
         "factor_library/**",
-        "factor_runtime/**"
+        "factor_runtime/**",
+        "projects/factor_research/__main__.py",
+        "projects/factor_research/src/factor_library/templates/**",
+        "projects/factor_research/src/factor_runtime/**"
       ],
       "status": "experimental",
-      "owner": "factor_runtime",
+      "owner": "projects/factor_research",
       "consumers": [
         "tools/codex_factor.py",
         "web/factor_library/**",
@@ -159,7 +162,7 @@
         "tests/test_quant_runtime_contracts.py",
         "web/tests/test_factor_routes.py"
       ],
-      "notes": "Candidate factor research surface; it does not own the standard V1 strategy execution chain."
+      "notes": "Factor templates, scoring, evaluation, and reporting with stable factor_runtime and factor_library import names."
     },
     {
       "id": "v1.quant_runtime",

@@ -194,7 +194,8 @@ def test_repo_hygiene() -> None:
     assert not (ROOT / "strategies" / "_probe_runtime").exists()
     assert not (ROOT / "strategies" / "_tmp_reversal_probe").exists()
     assert not (ROOT / "research").exists()
-    assert not (ROOT / "projects" / "factor_research").exists()
+    assert not (ROOT / "projects" / "factor_research" / "factorlab").exists()
+    assert not (ROOT / "projects" / "factor_research" / "factors").exists()
 
 
 def main() -> bool:

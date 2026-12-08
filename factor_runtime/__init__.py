@@ -1,46 +1,8 @@
-"""Factor research runtime built on the candidate quant runtime."""
+"""Expose the factor runtime's public imports from the research project."""
 
-from .analysis import build_horizon_decay, build_layer_analysis
-from .causality import verify_factor_prefix_causality, verify_feature_prefix_causality
-from .config import (
-    FACTOR_CONFIG_SCHEMA_VERSION,
-    FactorConfig,
-    FactorConfigError,
-    assert_factor_definition_matches_config,
-    bind_factor_definition,
-    load_factor_config,
-)
-from .contracts import FactorDefinition, FactorEvaluationSpec, FactorMetrics, FactorRunResult
-from .evaluator import FactorEvaluator
-from .objective import QualificationObjective
-from .visualization import (
-    create_factor_dashboard,
-    plot_factor_comparison,
-    plot_factor_correlation_matrix,
-    plot_ic_time_series,
-    plot_layer_returns_heatmap,
-)
+from pathlib import Path as _Path
 
-__all__ = [
-    "FactorDefinition",
-    "FactorEvaluationSpec",
-    "FactorEvaluator",
-    "build_horizon_decay",
-    "build_layer_analysis",
-    "verify_factor_prefix_causality",
-    "verify_feature_prefix_causality",
-    "FactorMetrics",
-    "FactorRunResult",
-    "QualificationObjective",
-    "FACTOR_CONFIG_SCHEMA_VERSION",
-    "FactorConfig",
-    "FactorConfigError",
-    "assert_factor_definition_matches_config",
-    "bind_factor_definition",
-    "load_factor_config",
-    "create_factor_dashboard",
-    "plot_factor_comparison",
-    "plot_factor_correlation_matrix",
-    "plot_ic_time_series",
-    "plot_layer_returns_heatmap",
-]
+__path__.append(str(_Path(__file__).resolve().parents[1] / "projects/factor_research/src/factor_runtime"))
+
+from ._api import *  # noqa: E402, F403
+from ._api import __all__ as __all__  # noqa: E402

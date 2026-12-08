@@ -7,6 +7,8 @@
       "projects/strategy_lab/AUTHORING.md",
       "projects/strategy_lab/docs/validation.md"
     ],
+    "factor_research_workload": ["projects/factor_research/README.md", "docs/validation/pydantic.md"],
+    "factor_evaluation": ["factor_runtime/README.md", "docs/validation/pydantic.md"],
     "generated_strategy": [
       "docs/handbook.md",
       "docs/agent/CODEX_ONLY_WORKFLOW.md",
@@ -92,6 +94,14 @@
       "notes": "Batch authoring, parameter identity, cache ownership and resident execution require dedicated regression plus the unchanged main authoring/financial/performance gates."
     },
     {
+      "id": "factor_research_workload",
+      "label": "factor research workloads",
+      "patterns": ["projects/factor_research/workloads/**"],
+      "local_gates": ["ruff", "python_format", "changed_tests"],
+      "test_files": ["tests/test_codex_factor_runtime.py"],
+      "notes": "Evaluate the workload on its fixed inputs and check CLI and Web artifact compatibility."
+    },
+    {
       "id": "generated_strategy",
       "label": "generated strategy implementation",
       "patterns": [
@@ -114,7 +124,13 @@
       "label": "strategy and factor authoring surface",
       "patterns": [
         ".agents/skills/strategy-research/SKILL.md",
+        "docs/FACTOR_RESEARCH_QUICKSTART.md",
         "plugins/jshs-strategy-research/skills/strategy-research/**",
+        "projects/factor_research/__main__.py",
+        "projects/factor_research/README.md",
+        "projects/factor_research/src/factor_library/templates/**",
+        "projects/factor_research/src/factor_runtime/authoring*.py",
+        "projects/factor_research/src/factor_runtime/cli.py",
         "strategies/API.md",
         "strategies/api.py",
         "strategies/authoring/**",
@@ -232,6 +248,22 @@
       "test_files": ["tests/test_update_panel_online.py", "tests/test_server_panel_online.py"]
     },
     {
+      "id": "factor_evaluation",
+      "label": "factor input, evaluation and causal checks",
+      "patterns": [
+        "projects/factor_research/src/factor_runtime/causality.py",
+        "projects/factor_research/src/factor_runtime/cli.py",
+        "projects/factor_research/src/factor_runtime/evaluator.py",
+        "projects/factor_research/src/factor_runtime/input.py"
+      ],
+      "local_gates": ["changed_tests", "hotpath"],
+      "test_files": [
+        "tests/test_codex_factor_runtime.py",
+        "tests/test_factor_prefix_causality.py",
+        "tests/test_factor_runtime_evaluator.py"
+      ]
+    },
+    {
       "id": "assistant_turn_contracts",
       "label": "assistant diagnosis budget, cancellation and reply ownership",
       "patterns": ["web/strategy_assistant_service.py", "web/strategy_assistant_store.py"],
@@ -289,6 +321,7 @@
         "data/**",
         "factor_library/**",
         "factor_runtime/**",
+        "projects/factor_research/src/**",
         "quant_runtime/**",
         "tools/panel_build_*.py",
         "tools/_support/panel_build_*.py",
@@ -377,6 +410,7 @@
       "patterns": [
         "README.md",
         "docs/**",
+        "projects/factor_research/**/*.md",
         "web/README.md",
         "web/docs/**",
         "strategies/**/*.md",
