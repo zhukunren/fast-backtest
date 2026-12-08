@@ -18,6 +18,7 @@ from web.domains.library.catalog_entry import scan_library_entries as _scan_libr
 from web.domains.library.catalog_views import build_catalog_filters as _build_catalog_filters
 from web.domains.library.catalog_views import build_catalog_overview as _build_catalog_overview
 from web.domains.library.catalog_views import build_catalog_summary
+from web.domains.library.results import _read_snapshot_net_value
 from web.library_analysis import derive_curve_metrics as _derive_curve_metrics
 from web.library_analysis import normalize_drawdown_metric as _normalize_drawdown_metric
 from web.library_metadata import (
@@ -209,9 +210,6 @@ def get_library_detail(name: str) -> dict[str, Any] | None:
         # current library identity without rewriting cache artifacts on disk.
         detail["library_strategy"] = {**cached_library_strategy, "name": name}
     detail["name"] = name
-    # Curves own artifact reads; keep the import lazy to avoid an import cycle.
-    from web.library_curves import _read_snapshot_net_value
-
     curve_metrics = _derive_curve_metrics(_read_snapshot_net_value(snapshot)) if has_config and not failed else {}
     if curve_metrics:
         detail.update(curve_metrics)

@@ -30,8 +30,10 @@ def test_factor_domain_does_not_import_strategy_library_or_strategy_web_owners()
 
 def test_strategy_library_projections_do_not_import_catalog_or_mutation_owners() -> None:
     forbidden = (
+        "web.library_benchmark",
         "web.library_catalog",
         "web.library_cache_publication",
+        "web.library_curves",
         "web.library_queue",
         "web.library_runtime",
         "web.library_summary_views",
@@ -45,16 +47,23 @@ def test_strategy_library_projections_do_not_import_catalog_or_mutation_owners()
 
 
 def test_legacy_library_imports_resolve_to_the_read_domain() -> None:
-    from web import library_catalog_entry, library_catalog_views, library_summary_views
-    from web.domains.library import catalog_entry, catalog_views, summary_views
+    from web import library_catalog_entry, library_catalog_views, library_curves, library_summary_views
+    from web.domains.library import catalog_entry, catalog_views, results, summary_views
 
     for legacy, owner in (
         (library_catalog_entry, catalog_entry),
         (library_catalog_views, catalog_views),
+        (library_curves, results),
         (library_summary_views, summary_views),
     ):
         for name in legacy.__all__:
             assert getattr(legacy, name) is getattr(owner, name)
+
+
+def test_cache_publication_uses_the_benchmark_owner_directly() -> None:
+    imports = _imports(ROOT / "web" / "library_cache_publication.py")
+    assert "web.library_benchmark" in imports
+    assert not any(name.startswith(("web.library_curves", "web.domains.library.results")) for name in imports)
 
 
 def test_shared_web_primitives_do_not_import_factor_or_strategy_domains() -> None:

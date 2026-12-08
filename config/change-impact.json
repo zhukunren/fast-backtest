@@ -226,6 +226,7 @@
         "web/*cache*.py",
         "web/domains/library/**",
         "web/task_*.py",
+        "web/library_benchmark.py",
         "web/library_catalog.py",
         "web/library_metadata.py",
         "web/library_metadata_contract.py",

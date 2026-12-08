@@ -106,7 +106,7 @@ def test_web_entrypoints_use_direct_web_owners_without_library_facade():
     server_imported = _imported_modules(ROOT / "web" / "server.py")
     execution_imported = _imported_modules(ROOT / "web" / "execution.py")
 
-    assert {"web.library_catalog", "web.library_curves", "web.library_runtime"} <= server_imported
+    assert {"web.library_catalog", "web.domains.library.results", "web.library_runtime"} <= server_imported
     assert "app.backtest_session_service" in execution_imported
 
 

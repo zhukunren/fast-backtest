@@ -11,7 +11,8 @@ Last verified: 2026-11-10
 | --- | --- | --- |
 | A 股日线业务 | `main.py → app.run_application`；`strategy_library/` | 具体策略源码、参数、信号属于各自 owner；通过共享会话运行 |
 | Web 业务 | `python -m web → web.server`；`web/frontend` | 目录、详情、比较、任务、导出、管理 API；消费会话结果、配置和 generation 合同 |
-| Web 策略库只读投影 | `web.domains.library` | `catalog_entry` 和 `catalog_views` 负责目录投影，`summary_views` 负责成交与持仓摘要。目录缓存由 `web.library_catalog` 管理，结果摘要通过只读缓存 API 加载已发布代次 |
+| Web 策略库只读投影 | `web.domains.library` | `catalog_entry` 和 `catalog_views` 负责目录投影，`results` 读取已发布代次，`summary_views` 负责成交与持仓摘要。目录缓存由 `web.library_catalog` 管理 |
+| Web 基准产物 | `web.library_benchmark`、`web.library_cache_publication` | 发布阶段选择基准源并生成基准及超额序列，计算规则由 `backtest.reporting.benchmark` 提供 |
 | Web 策略发布 | `strategy_library/published/*/config.ini` | Web 发布名称绑定共享源码、独立运行参数和已校验描述；CLI 策略数量与 Web 发布数量分别统计 |
 | 因子业务 | `projects/factor_research/src/`；候选位于 `factor_library/generated/` 和 `web/factor_library/` | 子项目提供模板、因果性检查、评估和报告，公开模块名为 `factor_runtime` 和 `factor_library.templates` |
 | 主体数据 | `data.market_panel`、`data.market_data`；`core.panel_native` | 显式 cfg、PricePanel / PanelView / QuoteStore、键与 OHLCV 合同；供回测和因子使用 |
