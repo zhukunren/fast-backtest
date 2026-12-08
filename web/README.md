@@ -379,6 +379,9 @@ python tools/audit_web_strategy_drift.py --current-catalog
 
 迁移按原名称移动本地文件，发现目的地冲突时在搬运前报出路径。中断后可重跑。自行设置 `WEB_STRATEGY_DEPLOYMENT_MANIFEST` 的部署需把已登记的旧路径映射到发布配置指向的模块，保留原登记的哈希。
 
+**回切。** 停止相关进程，将新版发布配置移入备份位置，再恢复迁移前的目录、缓存代次和可信部署清单。
+旧路径会优先解析仍然生效的新版发布配置。恢复旧布局后，按发布名核对旧源码哈希、当前代次和结果读取。
+
 策略库回测固定使用 `curve`。策略可在源码中声明实际账户净值和回撤上限，遵循收盘决策、下一官方交易日开盘执行与 T+1。
 详情页的 `daily_holdings.json` 通过 `dynamic_portfolio` 呈现目标、实际仓位、现金、偏离和订单受阻原因，
 `holdings_by_date` 记录实际持仓。严格开盘执行要求 `enable_volume_limit=0`。策略配置与报告字段见

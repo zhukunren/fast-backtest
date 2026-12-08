@@ -901,6 +901,10 @@ Web 索引浏览的详情读取区分回测结果与策略定义。已登记但�
 定义视图不回退读取旧缓存、不触发结果计算，也不改变 generation 的 manifest/READY 校验。
 相应 API、数据空态和按需加载验证由 `web/tests/test_strategy_library_catalog.py` 及前端目录/详情测试覆盖。
 
+`tests/test_unified_strategy_library.py` 覆盖单条旧发布配置迁移后的共享源码与旧路径解析。
+预检保持原指针，重跑幂等，迁移后能够读回相同 generation 的元数据、净值及成交字节。
+回切步骤见 [策略目录](../../web/README.md#策略目录)。
+
 Web 策略测试按 `strategy_library/published/*/config.ini` 动态发现发布条目，并读取该配置实际绑定的源码。统一目录审计校验模块存在、描述哈希和重复源码，冻结的旧双库基线留在历史验收流程。
 `tests_support/web_strategy_inventory.py` 要求每个配置解析到统一库中声明 `Strategy` 类的源码。
 缺源码、无效配置、越界路径及重复发布名称均使验证失败。历史迁移对照从受审计的

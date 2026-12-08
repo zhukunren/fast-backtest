@@ -7,10 +7,19 @@ import zipfile
 import pytest
 
 from core.research_identity import resolve_strategy_source
-from core.strategy_catalog import library_sources, publication_directories, published_source, resolve_profile_source
+from core.strategy_catalog import (
+    bind_profile_module,
+    library_sources,
+    publication_directories,
+    published_source,
+    resolve_profile_source,
+)
+from tests_support.web_cache import publish_web_cache_fixture
 from tools._support.strategy_publish_package import build_strategy_upload
 from tools.multi_strategy_backtest import _module_slug
-from web import strategy_admin_service
+from web import library_cache, strategy_admin_service
+from web.cache_generation import resolve_current_web_cache, web_cache_current_pointer_path
+from web.domains.library.results import get_library_net_value, get_library_trades
 from web.maintenance_common import MaintenanceRequestError
 from web.tests.test_strategy_admin_service import SAFE_STRATEGY, _description_manifest
 from web.tools.migrate_strategy_library import migrate_library
@@ -167,3 +176,54 @@ def test_server_only_publication_reuses_shared_source_even_after_interruption(tm
     assert json.loads((moved / "strategy_description.json").read_text(encoding="utf-8"))["source"]["file"] == (
         "strategy_library/generated/original.py"
     )
+
+
+def test_deployment_migration_reopens_same_historical_generation(tmp_path, monkeypatch):
+    library = tmp_path / "strategy_library"
+    source = library / "generated/candidate.py"
+    source.parent.mkdir(parents=True)
+    source.write_bytes(SAFE_STRATEGY)
+
+    legacy = tmp_path / "web/strategy_library/demo"
+    legacy.mkdir(parents=True)
+    old_config = b"[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20250102\nend_time = 20250103\n"
+    (legacy / "config.ini").write_bytes(old_config)
+    (legacy / "strategy.py").write_bytes(SAFE_STRATEGY)
+    (legacy / "strategy_description.json").write_text(
+        json.dumps(_description_manifest(SAFE_STRATEGY)), encoding="utf-8"
+    )
+    flat = tmp_path / "flat-cache"
+    flat.mkdir()
+    (flat / "net_value.json").write_text(
+        json.dumps({"dates": ["2025-01-02", "2025-01-03"], "net_value": [1.0, 1.02]}), encoding="utf-8"
+    )
+    (flat / "trades.json").write_text(json.dumps({"records": [{"stock_code": "300001.SZ"}]}), encoding="utf-8")
+    publish_web_cache_fixture(legacy, flat_cache_dir=flat, generation_id="historic-run")
+
+    monkeypatch.setattr(library_cache, "LIBRARY_ROOT", legacy.parent)
+    baseline_value = get_library_net_value("demo")
+    baseline_trades = get_library_trades("demo")
+    assert baseline_value is not None and baseline_trades is not None
+    before = resolve_current_web_cache(legacy)
+    pointer = web_cache_current_pointer_path(legacy).read_bytes()
+    artifact_names = ("meta.json", "net_value.json", "trades.json")
+    original_artifacts = {name: before.artifact_path(name).read_bytes() for name in artifact_names}
+
+    assert migrate_library(tmp_path) == 1
+    assert web_cache_current_pointer_path(legacy).read_bytes() == pointer
+    assert migrate_library(tmp_path, apply=True) == 1
+    assert migrate_library(tmp_path, apply=True) == 0
+
+    published = library / "published/demo"
+    assert (published / "config.ini").read_bytes() == bind_profile_module(
+        old_config, "strategy_library.generated.candidate"
+    )
+    assert published_source(published, library=library) == source
+    assert resolve_strategy_source("web.strategy_library.demo.strategy", repo_root=tmp_path) == source
+    assert web_cache_current_pointer_path(published).read_bytes() == pointer
+    after = resolve_current_web_cache(published)
+    assert after.generation_id == before.generation_id == "historic-run"
+    assert {name: after.artifact_path(name).read_bytes() for name in artifact_names} == original_artifacts
+    monkeypatch.setattr(library_cache, "LIBRARY_ROOT", published.parent)
+    assert get_library_net_value("demo") == baseline_value
+    assert get_library_trades("demo") == baseline_trades

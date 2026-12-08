@@ -11,7 +11,7 @@ Last verified: 2026-12-08
 - [架构图与调用图](DIAGRAMS.md)显示分层、核心调用关系和维护范围。
 - [模块所有权](MODULE_OWNERSHIP.md)与[行情维护所有权](MODULE_OWNERSHIP.md#行情维护)说明主体、Web、因子、按日采集和共享工具边界。
 - [维护性债务登记](MAINTAINABILITY_DEBT_REGISTER.md)记录现行红线、告警和重开规则。
-- [主线与服务器集成](SERVER_MAIN_INTEGRATION_2026-11-09.md)记录部署模式和集成验证。
+- [主线与服务器集成](SERVER_MAIN_INTEGRATION_2026-11-09.md)记录部署模式和集成验证。[策略库迁移与回切](../../web/README.md#策略目录)记录发布路径和历史缓存的操作入口。
 
 ## 实施中与待验收计划
 
