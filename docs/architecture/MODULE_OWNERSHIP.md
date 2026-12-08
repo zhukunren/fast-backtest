@@ -20,6 +20,7 @@ Last verified: 2026-11-10
 | 主体计算计划 | `quant_runtime/` | 共享 RowSpace、typed stores、图计划与节点执行；策略与因子消费，独立于因子业务实现 |
 | 主体策略执行合同 | `strategies.api`、`strategies.native_feature_runtime` | BaseStrategy、FeatureGraph、批量信号、通用 native kernel 构建与计算；不含具体业务公式 |
 | 主体执行 | `backtest.engines.registry`、`backtest.orchestration` | 冻结的六种内置 preset，EngineRequest / EngineResult；无运行期注册平台 |
+| 执行标识 | `core.enums`、`config.enums` | 主体执行标识值由 `core.enums` 提供，`config` 的公开兼容枚举复用这些值，并提供历史成员和字符串表示 |
 | 主体费用与风险执行 | `backtest.costs`、`backtest.risk_execution` | 规范费用、可负担数量、风险成交行及费用汇总；broker 与 slot ledger 消费 |
 | 主体结果 | `backtest.result`、`backtest.evaluation`、`backtest.artifacts` | RunResult、金融账本投影、generation 与只读产物目录；CLI / Web 使用 |
 | 主体运行服务 | `app.backtest_session_service`、`app.session_metadata`、`runtime_lifecycle` | 会话初始化/清理、结果/失败状态、缓存和 CoW 生命周期；CLI / Web 使用 |
@@ -31,6 +32,12 @@ CLI 与 Web 通过 Python API 调用共享业务服务。作者 worker 管理可
 配置 / DTO / artifact 不负责调用业务实现。
 `backtest/artifacts/catalog.py` 中的 Web writer/reader 名称是声明性产物归属记录，不执行 Web 导入。
 会话各阶段由 `app.backtest_session_service` 直接编排，不再维护仅为文件拆分而存在的 workflow 回调表。
+
+## 日历、股票池与交易数量
+
+- `data.trade_calendar` 负责日历加载、缓存与偏移。 `backtest.trade_calendar` 负责回测显式日期序列、请求边界和排序校验。
+- `core.universe` 提供股票池声明和解析合同。 `data.universe_utils` 读取并对齐历史资格，`quant_runtime.universe` 提供固定股票池掩码。
+- `trading.lot_rules` 提供市场整手规则。 `backtest.risk_lot_rules` 复用整手规则确定风险回补或减仓的可成交数量。
 
 ## 六种执行模式
 

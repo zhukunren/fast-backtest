@@ -10,6 +10,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from config import EngineId as LegacyEngineId
+from config import RunMode as LegacyRunMode
 from config.config_cache import TRACKED_CONFIG_ENV_KEYS
 from config.sections import (
     build_backtest,
@@ -24,7 +26,7 @@ from config.sections import (
     build_transaction_cost,
     build_tushare,
 )
-from core.enums import RunMode
+from core.enums import EngineId, RunMode
 
 pytestmark = pytest.mark.unit
 
@@ -33,6 +35,25 @@ def _parser(data: dict[str, dict[str, str]]) -> configparser.ConfigParser:
     parser = configparser.ConfigParser()
     parser.read_dict(data)
     return parser
+
+
+def test_public_engine_enum_shares_runtime_values_and_keeps_legacy_text() -> None:
+    names = ("LEGACY", "SLOT", "SLOT_BROKER", "BROKER", "FIXED_REBALANCE", "TARGET_WEIGHT")
+    assert tuple((member.name, member.value) for member in LegacyEngineId) == tuple(
+        (name, EngineId[name].value) for name in names
+    )
+    assert [str(member) for member in LegacyEngineId] == [f"EngineId.{name}" for name in names]
+
+
+def test_public_run_mode_enum_keeps_historical_members_and_text() -> None:
+    expected = (
+        ("CURVE", RunMode.CURVE.value),
+        ("SINGLE", RunMode.SINGLE.value),
+        ("ASSESS", RunMode.ASSESS.value),
+        ("FIXED_REBALANCE", EngineId.FIXED_REBALANCE.value),
+    )
+    assert tuple((member.name, member.value) for member in LegacyRunMode) == expected
+    assert [str(member) for member in LegacyRunMode] == [f"RunMode.{name}" for name, _ in expected]
 
 
 def test_slot_reentry_rebalance_defaults_ini_env_and_cache_tracking(monkeypatch):
@@ -112,7 +133,7 @@ def test_build_run_prefers_canonical_env_override(monkeypatch) -> None:
     assert run_cfg.run_mode == RunMode.SINGLE or run_cfg.run_mode == "single"
 
 
-@pytest.mark.parametrize("run_mode", ["signal", "single_stock", "unknown"])
+@pytest.mark.parametrize("run_mode", ["signal", "single_stock", "fixed_rebalance", "unknown"])
 def test_build_run_rejects_noncanonical_modes(run_mode: str) -> None:
     with pytest.raises(ValueError, match="run.run_mode invalid"):
         build_run(_parser({"run": {"run_mode": run_mode}}))

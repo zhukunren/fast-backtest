@@ -19,6 +19,12 @@
 并保持未知路径 fail closed 及 generated 策略目标回测合同。`--quick` 仅验证测量链；required CI
 及 canonical 性能协议保持原要求。路由说明见 [变更验证路由](../CHANGE_RECIPES.md)。
 
+## 执行标识与公开配置兼容
+
+配置解析和执行注册表使用 `core.enums` 的标识值，公开 `config` 枚举继续提供历史成员及字符串表示。
+`tests/test_config_sections.py` 核对枚举的顺序和值，并校验配置仅接受当前运行模式。
+旧枚举的 `RunMode.FIXED_REBALANCE` 使用固定调仓引擎标识，固定调仓通过 `portfolio.engine` 配置。
+
 ## 作者尝试源码与任务简报（2026-11-14）
 
 单策略 runner 在编译或执行前保存 `strategy_source/<sha256>.py` 和 `source_snapshot.json`，
