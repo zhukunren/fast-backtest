@@ -25,6 +25,7 @@ Last verified: 2026-11-10
 | 主体结果 | `backtest.result`、`backtest.evaluation`、`backtest.artifacts` | RunResult、金融账本投影、generation 与只读产物目录；CLI / Web 使用 |
 | 主体运行服务 | `app.backtest_session_service`、`app.session_metadata`、`runtime_lifecycle` | 会话初始化/清理、结果/失败状态、缓存和 CoW 生命周期；CLI / Web 使用 |
 | 作者候选回测 | `app.agent_backtest_service`、`app.authoring_worker` | CLI 与 Web 共用候选回测服务、受保护的子进程和结构化失败产物 |
+| 隔离策略组装 | `app.strategy_execution` | Web 策略库和 Codex worker 传入已准入会话与源码快照，应用层按角色启停会话并组装执行描述 |
 | 主体因子读合同 | `core.factor_config` | 配置解析、规范哈希、结果可比较字段；因子与 Web 因子目录共同使用，公式和评估对象仍在因子业务 |
 | 主体因子作者服务合同 | `core.factor_authoring.FactorAuthoring` | 模板列表、脚手架与定义比较的三个既有签名；因子 CLI 与可选 Web host 消费，实现仍归因子业务 |
 

@@ -460,8 +460,8 @@ def test_untrusted_descriptor_owns_separate_feature_and_decision_sessions(tmp_pa
         descriptors.append(result)
         return result
 
-    monkeypatch.setattr(trust, "DockerStrategySession", Session)
-    monkeypatch.setattr(trust, "isolated_descriptor", descriptor)
+    monkeypatch.setattr("strategies.isolation.client.DockerStrategySession", Session)
+    monkeypatch.setattr("strategies.isolation.adapter.isolated_descriptor", descriptor)
     cfg = SimpleNamespace(
         strategy=SimpleNamespace(module=str(source)),
         portfolio=SimpleNamespace(engine=engine),

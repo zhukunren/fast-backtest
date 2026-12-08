@@ -113,6 +113,33 @@ def test_new_preset_creates_and_closes_the_admitted_sessions(command, monkeypatc
     assert closed == list(reversed(opened))
 
 
+def test_worker_releases_feature_session_if_decision_session_fails_to_open(command, monkeypatch):
+    from contextlib import contextmanager
+
+    payload, catalog, _admitted = command
+    closed = []
+
+    @contextmanager
+    def session(*, container_name, **_kwargs):
+        if container_name == payload["isolated"]["decision_container_name"]:
+            raise RuntimeError("decision session failed to start")
+        try:
+            yield object()
+        finally:
+            closed.append(container_name)
+
+    monkeypatch.setattr("strategies.isolation.client.DockerStrategySession", session)
+    monkeypatch.setattr(
+        "strategies.isolation.adapter.isolated_descriptor",
+        lambda **_kwargs: pytest.fail("built a descriptor before all sessions were ready"),
+    )
+
+    with pytest.raises(RuntimeError, match="decision session failed to start"):
+        codex_backtest_worker.run_isolated(payload, engine_catalog=catalog)
+
+    assert closed == [payload["isolated"]["container_name"]]
+
+
 @pytest.mark.parametrize("tamper", ["roles", "version", "version_bool", "mode", "missing_decision"])
 def test_worker_rejects_protocol_drift_before_creating_any_session(command, monkeypatch, tamper):
     payload, catalog, _admitted = command

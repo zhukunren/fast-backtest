@@ -1327,6 +1327,8 @@ artifact contract 或外部验证的既有要求。
   V2/V3 已为仓库外独立项目，旧仓库内轨道路径检查已退役；pre-commit 继续执行上述 staged 检查。
 - Web 批量回归直接覆盖 `submit_library_backtest`、队列和独立 worker：名称筛选、日期覆盖、
   preflight、初始化失败与过期租约发布阻断均在现用链路验证。已删除的顺序线程链不再单独维护测试和类型清单。
+- Web 策略库与 Codex worker 通过 `app.strategy_execution` 组装隔离策略。回归用例覆盖角色校验、
+  成功和计算失败时的会话释放，以及决策会话启动失败时回收已启动的特征会话。
 - 策略库只读目录由 `web.domains.library` 投影条目、筛选、概览、评估和轻量摘要。
   目录快照继续由 `web.library_catalog` 读取与复用。定向测试覆盖有效及失效缓存、摘要字段裁剪、
   排序、兼容导入和读侧依赖边界。

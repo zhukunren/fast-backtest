@@ -468,7 +468,8 @@ CLI、Web 和 Strategy Lab 在各自入口完成解析，策略模块的公开�
 
 Web 的 `StrategyExecutionPlan` 由解析结果和部署隔离方式确定 session roles；内存预留、实际会话
 创建及关闭消费同一计划。worker 在创建隔离会话前复验声明版本、模式、角色和会话集合，并将已验证的
-执行值送入标准 session。CLI 与 Web 的可信回测由 `app.authoring_worker` 启动受保护子进程，
+执行值送入标准 session。策略库和 Codex worker 由 `app.strategy_execution` 组装并释放已准入的
+特征与决策会话。CLI 与 Web 的可信回测由 `app.authoring_worker` 启动受保护子进程，
 将冻结政策传给 `app.agent_backtest_service` 复验。展示、登录和产品开放
 范围仍归 Web 所有。新 run_metadata 和 summary 携带 execution_profile，
 有效性检查拒绝它与固定请求政策不一致；旧 summary 的解析只留在工具边界。

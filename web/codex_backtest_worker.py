@@ -116,14 +116,12 @@ def run_experiment(command):
 
 
 def run_isolated(command: dict, *, engine_catalog=None) -> int:
-    from contextlib import ExitStack
-
     """Compose the existing authoring runner with a sandbox-owned candidate."""
     from pathlib import Path
 
     from app.agent_backtest_service import run_agent_strategy_backtest
-    from strategies.isolation.adapter import isolated_descriptor
-    from strategies.isolation.client import DockerStrategySession, SandboxLimits
+    from app.strategy_execution import prepare_isolated_strategy
+    from strategies.isolation.client import SandboxLimits
     from web.codex_contract import execution_overrides, request_execution
     from web.strategy_execution_plan import StrategyExecutionPlan
 
@@ -135,25 +133,18 @@ def run_isolated(command: dict, *, engine_catalog=None) -> int:
     if not plan.session_roles or ("decision_container_name" in isolated) != ("decision" in plan.session_roles):
         raise ValueError("sandbox sessions differ from the admitted execution roles")
     owner = "strategy_library.generated." + source_path.stem
+    names = (isolated["container_name"],)
+    if "decision" in plan.session_roles:
+        names += (isolated["decision_container_name"],)
     limits = SandboxLimits(memory_bytes=isolated["memory_bytes"], timeout_sec=isolated["timeout_sec"])
-    with ExitStack() as stack:
-        session = stack.enter_context(
-            DockerStrategySession(image=isolated["image"], limits=limits, container_name=isolated["container_name"])
-        )
-        decision = None
-        if "decision_container_name" in isolated:
-            decision = stack.enter_context(
-                DockerStrategySession(
-                    image=isolated["image"], limits=limits, container_name=isolated["decision_container_name"]
-                )
-            )
-        descriptor = isolated_descriptor(
-            source=source_path.read_bytes().decode("utf-8"),
-            session=session,
-            owner=owner,
-            source_path=source_path,
-            decision_session=decision,
-        )
+    with prepare_isolated_strategy(
+        source=source_path.read_bytes(),
+        source_path=source_path,
+        owner=owner,
+        image=isolated["image"],
+        container_names=names,
+        limits=limits,
+    ) as descriptor:
         summary = run_agent_strategy_backtest(
             module_or_path=owner,
             start_time=request["start_date"],

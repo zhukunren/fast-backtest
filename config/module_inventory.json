@@ -39,7 +39,8 @@
         "main.py",
         "tools/codex_strategy.py",
         "web/codex_backtest_worker.py",
-        "web/server.py"
+        "web/server.py",
+        "web/strategy_execution_trust.py"
       ],
       "tests": [
         "tests/test_agent_strategy_backtest_tool.py",
@@ -48,9 +49,10 @@
         "tests/test_backtest_session_service.py",
         "tests/test_codex_strategy_runtime.py",
         "tests/test_runtime_host.py",
+        "tests/test_strategy_execution_trust.py",
         "web/tests/test_strategy_execution_plan.py"
       ],
-      "notes": "CLI and Web share the embedded runtime host and single-candidate backtest service. The authoring worker validates arguments and owns the protected subprocess and failure artifacts. Descriptors own strategy plans; the host accounts for resource reservations and the execution cache."
+      "notes": "CLI and Web share the embedded runtime host and single-candidate backtest service. The authoring worker owns the protected subprocess and failure artifacts. The strategy execution service assembles admitted feature and decision sessions. Descriptors own strategy plans; the host accounts for resource reservations and the execution cache."
     },
     {
       "id": "v1.backtest",
