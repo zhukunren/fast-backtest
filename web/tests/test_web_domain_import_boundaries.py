@@ -34,6 +34,7 @@ def test_strategy_library_projections_do_not_import_catalog_or_mutation_owners()
         "web.library_cache_publication",
         "web.library_queue",
         "web.library_runtime",
+        "web.library_summary_views",
         "web.server",
         "web.strategy_admin",
         "web.strategy_routes",
@@ -43,11 +44,15 @@ def test_strategy_library_projections_do_not_import_catalog_or_mutation_owners()
         assert not [name for name in _imports(path) if name.startswith(forbidden)], path
 
 
-def test_legacy_catalog_imports_resolve_to_the_read_domain() -> None:
-    from web import library_catalog_entry, library_catalog_views
-    from web.domains.library import catalog_entry, catalog_views
+def test_legacy_library_imports_resolve_to_the_read_domain() -> None:
+    from web import library_catalog_entry, library_catalog_views, library_summary_views
+    from web.domains.library import catalog_entry, catalog_views, summary_views
 
-    for legacy, owner in ((library_catalog_entry, catalog_entry), (library_catalog_views, catalog_views)):
+    for legacy, owner in (
+        (library_catalog_entry, catalog_entry),
+        (library_catalog_views, catalog_views),
+        (library_summary_views, summary_views),
+    ):
         for name in legacy.__all__:
             assert getattr(legacy, name) is getattr(owner, name)
 

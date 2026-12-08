@@ -25,6 +25,7 @@ if str(_project_root) not in sys.path:
 from web.admin_routes import admin_api
 from web.codex_routes import codex_api
 from web.domains.factors.routes import create_factor_library_blueprint
+from web.domains.library.summary_views import get_library_daily_holdings_summary, get_library_trades_summary
 from web.frontend_entry import resolve_vue_entry
 from web.insights.health import get_library_health
 from web.insights.holding_review import compute_library_holding_trade_review
@@ -41,7 +42,6 @@ from web.library_queue_runtime import cancel_library_run, get_library_run_progre
 from web.library_queue_runtime import submit_library_backtest as start_library_backtest
 from web.library_reports import build_library_catalog_csv, build_library_export_payload, build_strategy_markdown_report
 from web.library_runtime import clear_library_cache
-from web.library_summary_views import get_library_daily_holdings_summary, get_library_trades_summary
 from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
 from web.operations_routes import OperationsRouteServices, create_operations_blueprint
 from web.page_routes import PageRouteServices, create_page_blueprint

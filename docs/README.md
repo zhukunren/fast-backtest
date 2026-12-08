@@ -18,7 +18,7 @@ Last verified: 2026-12-08
 - [产品边界 `docs/PRODUCT_BOUNDARY.md`](PRODUCT_BOUNDARY.md)说明产品能力和执行信任边界。
 - [当前架构 `docs/architecture/CURRENT_ARCHITECTURE.md`](architecture/CURRENT_ARCHITECTURE.md)说明会话、准备、执行、发布和数据所有权。
 - [架构图 `docs/architecture/DIAGRAMS.md`](architecture/DIAGRAMS.md)追踪 CLI 入口到回测执行。
-- [模块所有权](architecture/MODULE_OWNERSHIP.md)和[机器清单](../config/module_inventory.json)定位运行时与 Web 只读目录投影的维护职责。
+- [模块所有权](architecture/MODULE_OWNERSHIP.md)和[机器清单](../config/module_inventory.json)定位运行时与 Web 只读目录、结果摘要的维护职责。
 - [架构目录](architecture/README.md)汇总当前合同、实施与验收状态、历史证据。
 - [维护性债务登记](architecture/MAINTAINABILITY_DEBT_REGISTER.md)和[清债证据合同 `docs/architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md`](architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md)说明告警、恢复与重开规则。
 - [工具说明 `tools/README.md`](../tools/README.md)、[工具索引](../tools/INDEX.md)和[依赖图工具](../tools/generate_dependency_diagram.py)定位常用命令和依赖诊断。
