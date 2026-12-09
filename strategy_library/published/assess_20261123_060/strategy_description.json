@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/distinct89_pd_open_disruption__low_reclaim_46467c.py",
     "sha256": "4f704970b79cdb9de4d4f0adb78a8ab07587bbe8c845fa0055177b6b809579aa",
     "original_file": "strategy_library/generated/distinct89_pd_open_disruption__low_reclaim_46467c.py"
   },

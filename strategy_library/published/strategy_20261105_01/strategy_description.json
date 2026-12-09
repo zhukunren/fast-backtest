@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/strategy_20261105_01.py",
     "sha256": "011b57d544b8dd148e4ca923d9eeb6f975ebe6a90cc1f849855b59dfde7f84d2",
     "original_file": "strategy_library/generated/strategy_20261105_01.py"
   },

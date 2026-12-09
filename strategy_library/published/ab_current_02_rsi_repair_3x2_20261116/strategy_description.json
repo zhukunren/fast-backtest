@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/ab_current_02_rsi_repair_3x2_20261116.py",
     "sha256": "ce7f0da69e22a123da6df1b760942e01538e0042a87a193f19dee14bec80419a",
     "original_file": "strategy_library/generated/ab_current_02_rsi_repair_3x2_20261116.py"
   },

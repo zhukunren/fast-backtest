@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/distinct89_down_limit_supply_ad7911.py",
     "sha256": "31208e13b67d06186863dff3343715e9365445619de2e5d374b8140204ee0cd6",
     "original_file": "strategy_library/generated/distinct89_down_limit_supply_ad7911.py"
   },

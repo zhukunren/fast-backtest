@@ -147,7 +147,7 @@ def _is_signal_web_owner(root: Path, web_path: str, *, engine_catalog=None) -> b
 
 
 def _published_report(root: Path, threshold: float, engine_catalog) -> dict[str, Any]:
-    from core.strategy_catalog import publication_directories, resolve_profile_source
+    from core.strategy_catalog import original_generated_source, publication_directories, resolve_profile_source
     from web.library_metadata_contract import read_strategy_description_manifest
 
     library = root / "strategy_library"
@@ -177,6 +177,9 @@ def _published_report(root: Path, threshold: float, engine_catalog) -> dict[str,
             description = read_strategy_description_manifest(owner, source)
             if description["status"] != "verified":
                 raise ValueError(f"source-bound description: {description['status']}")
+            original = original_generated_source(owner, source, library=library)
+            if original is not None:
+                raise ValueError(f"migration copy must bind to shared source {original.relative_to(root).as_posix()}")
             rows.append(
                 {
                     "name": owner.name,

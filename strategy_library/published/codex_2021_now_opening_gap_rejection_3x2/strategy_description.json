@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/codex_2021_now_opening_gap_rejection_3x2.py",
     "sha256": "44601b3635303fe5a7d92ff8cc5c947d40fdb8cdf319dbd9ededa814f59ee081",
     "original_file": "strategy_library/generated/codex_2021_now_opening_gap_rejection_3x2.py"
   },

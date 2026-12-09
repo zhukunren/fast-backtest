@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/distinct100_negative_beta_residual.py",
     "sha256": "b7d4b87ce275f93345b68423e310b96982f68e5c3754f81e31a06e7b0f2b1f06",
     "original_file": "strategy_library/generated/distinct100_negative_beta_residual.py"
   },

@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/ab_current_01_impulse_trailing_3x2_20261116.py",
     "sha256": "faf2aae27372ac495dddc19a9660a38869572247b6b7e3c1e5151bade5d57302",
     "original_file": "strategy_library/generated/ab_current_01_impulse_trailing_3x2_20261116.py"
   },

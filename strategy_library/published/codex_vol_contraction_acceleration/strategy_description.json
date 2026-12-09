@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/codex_vol_contraction_acceleration.py",
     "sha256": "c4f45ea015f6141c13de9e35b07b067bd2626abb1667d2cceb35f32d7f0de8ac",
     "original_file": "strategy_library/generated/codex_vol_contraction_acceleration.py"
   },

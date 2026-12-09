@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/codex_2021_now_deep_gap_reversal_3x2.py",
     "sha256": "5b5bf4507de109014b56178eadee96055cdcdcf2a0202d21bf5f6a0b2b1456f5",
     "original_file": "strategy_library/generated/codex_2021_now_deep_gap_reversal_3x2.py"
   },

@@ -13,6 +13,7 @@ from core.strategy_catalog import library_sources, publication_directories, publ
 from tools import multi_strategy_backtest
 from tools import stage_strategy_migration as strategy_migration
 from tools._support.strategy_publish_package import build_strategy_upload
+from tools.audit_web_strategy_drift import build_drift_report
 from tools.multi_strategy_backtest import _module_slug
 from web import strategy_admin_service
 from web.maintenance_common import MaintenanceRequestError
@@ -79,6 +80,35 @@ def _published_migration_fixture(library: Path, name: str, content: bytes) -> Pa
     description["source"]["file"] = f"strategy_library/generated/{name}.py"
     (profile / "strategy_description.json").write_text(json.dumps(description), encoding="utf-8")
     return profile
+
+
+def test_catalog_audit_requires_a_shared_binding_for_a_verified_migration_copy(tmp_path):
+    library = tmp_path / "strategy_library"
+    profile = _published_migration_fixture(library, "migrated", SAFE_STRATEGY)
+    config = profile / "config.ini"
+    shared_config = config.read_bytes()
+    local_source = profile / "strategy.py"
+    description_file = profile / "strategy_description.json"
+    shared_description = json.loads(description_file.read_bytes())
+    local_description = _description_manifest(SAFE_STRATEGY)
+    config.write_bytes(shared_config.replace(b"strategy_library.generated.migrated", b"strategy.py"))
+    local_source.write_bytes(SAFE_STRATEGY)
+    description_file.write_text(json.dumps(local_description), encoding="utf-8")
+    assert build_drift_report(tmp_path, current_catalog=True)["status"] == "ok"
+
+    local_description["source"]["original_file"] = shared_description["source"]["file"]
+    description_file.write_text(json.dumps(local_description), encoding="utf-8")
+    report = build_drift_report(tmp_path, current_catalog=True)
+    assert report["catalog_failures"] == [
+        "migrated: migration copy must bind to shared source strategy_library/generated/migrated.py"
+    ]
+
+    local_source.unlink()
+    config.write_bytes(shared_config)
+    description_file.write_text(json.dumps(shared_description), encoding="utf-8")
+    report = build_drift_report(tmp_path, current_catalog=True)
+    assert report["status"] == "ok"
+    assert report["rows"][0]["source"] == "strategy_library/generated/migrated.py"
 
 
 def test_library_batch_skips_only_verified_copies_of_a_generated_source(tmp_path, monkeypatch):

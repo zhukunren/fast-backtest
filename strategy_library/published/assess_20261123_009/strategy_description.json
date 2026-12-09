@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/distinct100_dollar_volume_reversal.py",
     "sha256": "cef2e90943c5f02536715eca1f3b718f0468714df149fe7892190c51db8837dc",
     "original_file": "strategy_library/generated/distinct100_dollar_volume_reversal.py"
   },

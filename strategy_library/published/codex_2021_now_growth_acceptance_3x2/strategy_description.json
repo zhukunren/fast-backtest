@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/codex_2021_now_growth_acceptance_3x2.py",
     "sha256": "3316d8b5e89a422e495cee1d35bca281388fa01809c6c9fb89ff9f4bf5195bd7",
     "original_file": "strategy_library/generated/codex_2021_now_growth_acceptance_3x2.py"
   },
