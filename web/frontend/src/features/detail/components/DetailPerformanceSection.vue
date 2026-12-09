@@ -16,14 +16,13 @@ const context = useDetailPageContext()
 
 <template>
   <section id="performance" class="detail-section" tabindex="-1" aria-label="研究分析">
-    <DetailSectionHeader index="06" title="研究分析" description="从风险、交易分布、样本质量和市场适应性验证策略。">
+    <DetailSectionHeader title="研究诊断" :description="context.visibleDateRangeText">
       <template #icon><ChartNoAxesCombined :size="19" /></template>
       <template #actions>
-        <span class="section-context-chip"
-          >{{ context.activeRangeOption.label }} · {{ context.visibleDateRangeText }}</span
-        >
+        <slot name="range" />
       </template>
     </DetailSectionHeader>
+    <slot name="navigation" />
 
     <section v-if="context.activeRange !== 'all'" class="panel performance-interval-panel performance-interval-wide">
       <header class="panel-head">

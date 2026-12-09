@@ -13,7 +13,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from web import progress_state, task_coordinator, task_store
+from web import progress_state, task_store
 from web.progress_state import finish_progress
 from web.task_coordinator import (
     SharedProgressState,
@@ -31,7 +31,7 @@ def lease_clock(monkeypatch: pytest.MonkeyPatch):
     """Advance lease expiry explicitly while real thread/SQLite synchronization runs."""
     now = [time.time()]
     clock = SimpleNamespace(time=lambda: now[0], sleep=time.sleep)
-    for module in (progress_state, task_coordinator, task_store):
+    for module in (progress_state, task_store):
         monkeypatch.setattr(module, "time", clock)
 
     def advance(seconds: float) -> None:
@@ -76,7 +76,6 @@ def _state(
         state_key=state_key,
         current_key="current",
         include_error=True,
-        include_task_metadata=True,
         heartbeat_sec=heartbeat_sec,
     )
 
@@ -134,6 +133,39 @@ def test_owned_domain_mutations_are_atomic_and_rejections_roll_back(tmp_path: Pa
         lease.stop_heartbeat()
 
 
+@pytest.mark.parametrize("remove_record", [False, True])
+def test_finished_lease_cannot_recreate_running_progress(tmp_path: Path, remove_record: bool) -> None:
+    state = _state(tmp_path / "task-state.sqlite3", "backtest")
+    lease = state.start_task(total=1)
+    assert lease is not None
+    lease.finish()
+    if remove_record:
+        with state.task_store.connection(write=True) as connection:
+            connection.execute("DELETE FROM web_task_state WHERE state_key = ?", ("backtest",))
+
+    finished = state.read()
+    with pytest.raises(TaskOwnershipError):
+        lease.update_metadata(running=True)
+    with pytest.raises(TaskOwnershipError):
+        lease.checkpoint()
+    assert state.read() == finished
+
+
+def test_terminal_metadata_requires_the_matching_completed_task(tmp_path: Path) -> None:
+    state = _state(tmp_path / "task-state.sqlite3", "research")
+    lease = state.start_task(total=0, task_id="saved-task")
+    assert lease is not None
+    with pytest.raises(TaskOwnershipError, match="running task"):
+        state.update_terminal_metadata(task_id=lease.task_id, saved=True)
+
+    lease.finish()
+    with pytest.raises(TaskOwnershipError, match="replaced or removed"):
+        state.update_terminal_metadata(task_id="older-task", saved=True)
+    state.update_terminal_metadata(task_id=lease.task_id, saved=True)
+    assert state.read()["task_id"] == lease.task_id
+    assert state.read()["saved"] is True
+
+
 def test_exclusive_group_start_is_atomic_across_task_kinds(tmp_path: Path) -> None:
     path = tmp_path / "task-state.sqlite3"
     backtest = _state(path, "backtest")
@@ -182,7 +214,7 @@ def test_exclusive_group_start_is_atomic_across_python_processes(tmp_path: Path)
             "state = SharedProgressState(",
             "    store=SQLiteTaskStore(path, lease_timeout_sec=30.0),",
             "    state_key=state_key.name, current_key='current',",
-            "    include_error=True, include_task_metadata=True, heartbeat_sec=1.0,",
+            "    include_error=True, heartbeat_sec=1.0,",
             ")",
             "lease = state.start_task(total=1, task_id=f'{state_key.name}-task')",
             "print(json.dumps({'started': lease is not None, 'state_key': state_key.name}))",
@@ -231,7 +263,7 @@ def test_shared_progress_is_visible_from_another_python_process(tmp_path: Path) 
             "state = SharedProgressState(",
             "    store=SQLiteTaskStore(Path(sys.argv[1]), lease_timeout_sec=30.0),",
             "    state_key='backtest', current_key='current',",
-            "    include_error=True, include_task_metadata=True, heartbeat_sec=1.0,",
+            "    include_error=True, heartbeat_sec=1.0,",
             ")",
             "print(json.dumps(state.snapshot(), sort_keys=True))",
         ]
@@ -318,11 +350,10 @@ def test_expired_owner_lease_is_recovered_without_stale_writes(tmp_path: Path, l
     with pytest.raises(TaskOwnershipError, match="ownership lost"):
         stale_lease.set_current("must-not-overwrite")
 
-    stale_owner.reset()
     replacement_lease.finish()
 
 
-def test_replaced_owner_cannot_reset_same_task_record(tmp_path: Path, lease_clock) -> None:
+def test_replaced_owner_cannot_append_to_same_task_record(tmp_path: Path, lease_clock) -> None:
     path = tmp_path / "task-state.sqlite3"
     stale_owner = _state(path, "backtest", lease_timeout_sec=0.2, heartbeat_sec=10.0)
     replacement = _state(path, "backtest", lease_timeout_sec=0.2, heartbeat_sec=0.01)
@@ -333,15 +364,16 @@ def test_replaced_owner_cannot_reset_same_task_record(tmp_path: Path, lease_cloc
     assert replacement_lease is not None
 
     with pytest.raises(TaskOwnershipError, match="ownership lost"):
-        stale_lease.reset()
+        stale_lease.append_result({"name": "late result"})
 
     active = replacement.snapshot()
     assert active["running"] is True
     assert active["task_id"] == "replacement-task"
+    assert active["results"] == []
     replacement_lease.finish()
 
 
-@pytest.mark.parametrize("action", ("finish", "cancel", "reset"))
+@pytest.mark.parametrize("action", ("finish", "cancel"))
 def test_stale_lease_cannot_terminate_replacement_started_by_same_instance(
     tmp_path: Path, action: str, lease_clock
 ) -> None:

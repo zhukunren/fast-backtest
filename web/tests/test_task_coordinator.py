@@ -10,6 +10,7 @@ import pytest
 from flask import Flask
 
 from web import admin_routes, maintenance_common, task_states
+from web.backtest_queue import BacktestQueueError, WebBacktestQueue, WebWorkerSettings
 from web.task_coordinator import SharedProgressState, SQLiteTaskStore, resolve_task_state_path
 
 pytestmark = pytest.mark.integration
@@ -25,9 +26,9 @@ _STRATEGY_MUTATIONS = (
 @pytest.fixture
 def admin_task_app(tmp_path: Path, monkeypatch):
     store = SQLiteTaskStore(tmp_path / "task-state.sqlite3", lease_timeout_sec=30.0)
-    backtest = SharedProgressState(store=store, state_key="backtest", current_key="current")
+    backtest = WebBacktestQueue(store)
     maintenance = SharedProgressState(store=store, state_key="maintenance", current_key="current")
-    monkeypatch.setattr(task_states, "BACKTEST_PROGRESS", backtest)
+    monkeypatch.setattr(task_states, "BACKTEST_QUEUE", backtest)
     monkeypatch.setattr(maintenance_common, "MAINTENANCE_PROGRESS", maintenance)
     monkeypatch.setattr(admin_routes, "authorize_sensitive_request", lambda: None)
     app = Flask(__name__)
@@ -84,11 +85,15 @@ def test_legacy_payload_with_pending_cleanup_still_blocks_exclusive_admission(tm
     store = SQLiteTaskStore(tmp_path / "cleanup.sqlite", lease_timeout_sec=10.0)
     old = SharedProgressState(store=store, state_key="old", current_key="current")
     next_state = SharedProgressState(store=store, state_key="next", current_key="current")
-    pending = {"running": False, "isolation_cleanup_pending": True, "legacy_metric": float("nan")}
-    old.replace(pending)
+    pending = {"isolation_cleanup_pending": True, "legacy_metric": float("nan")}
+    old_lease = old.start_task(total=0, initial_metadata=pending)
+    assert old_lease is not None
+    old_lease.finish()
     assert next_state.start_task(total=1) is None
 
-    old.replace({**pending, "isolation_cleanup_pending": False})
+    old.update_task(
+        task_id=old_lease.task_id, transform=lambda payload: payload.update(isolation_cleanup_pending=False)
+    )
     lease = next_state.start_task(total=1)
     assert lease is not None
     lease.finish()
@@ -117,7 +122,8 @@ def test_strategy_mutation_holds_exclusive_task_lease(
         try:
             assert entered.wait(timeout=5.0)
             assert maintenance.is_running()
-            assert backtest.start_task(total=1) is None
+            with pytest.raises(BacktestQueueError, match="maintenance"):
+                backtest.enqueue(["demo"], WebWorkerSettings())
             with app.test_client() as client:
                 competing = client.open(path, method=method, json=payload)
             assert competing.status_code == 409
@@ -131,8 +137,7 @@ def test_strategy_mutation_holds_exclusive_task_lease(
     assert progress["running"] is False
     assert progress["completed"] == 1
     assert progress["failed"] is False
-    next_task = backtest.start_task(total=1)
-    assert next_task is not None
+    next_task = backtest.enqueue(["demo"], WebWorkerSettings())
     next_task.finish()
 
 
@@ -157,8 +162,7 @@ def test_strategy_mutation_releases_lease_after_service_error(
     progress = maintenance.snapshot()
     assert progress["running"] is False
     assert progress["failed"] is True
-    next_task = backtest.start_task(total=1)
-    assert next_task is not None
+    next_task = backtest.enqueue(["demo"], WebWorkerSettings())
     next_task.finish()
 
 
@@ -173,8 +177,7 @@ def test_invalid_strategy_rename_payload_releases_lease(admin_task_app) -> None:
     assert progress["running"] is False
     assert progress["completed"] == 1
     assert progress["failed"] is True
-    next_task = backtest.start_task(total=1)
-    assert next_task is not None
+    next_task = backtest.enqueue(["demo"], WebWorkerSettings())
     next_task.finish()
 
 
@@ -185,8 +188,7 @@ def test_strategy_mutation_rejects_existing_backtest(
     app, backtest, maintenance = admin_task_app
     calls = []
     monkeypatch.setattr(admin_routes, service_name, lambda *args, **kwargs: calls.append(args))
-    task = backtest.start_task(total=1)
-    assert task is not None
+    task = backtest.enqueue(["demo"], WebWorkerSettings())
     try:
         with app.test_client() as client:
             response = client.open(path, method=method, json=payload)
@@ -194,6 +196,6 @@ def test_strategy_mutation_rejects_existing_backtest(
         assert response.get_json()["error"] == "backtest_running"
         assert calls == []
         assert maintenance.is_running() is False
-        assert backtest.is_running()
+        assert backtest.latest_active()["task_id"] == task.task_id
     finally:
         task.finish()

@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct100_dollar_volume_level.py",
-    "sha256": "242266ba44627d614046bfcf19f120ce9e31da4425756082e6fb36e1e45395eb"
+    "file": "strategy.py",
+    "sha256": "242266ba44627d614046bfcf19f120ce9e31da4425756082e6fb36e1e45395eb",
+    "original_file": "strategy_library/generated/distinct100_dollar_volume_level.py"
   },
   "profile": {
     "title": "003 · 成交额相对自身历史回落",

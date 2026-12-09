@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import tools.agent_strategy_backtest as agent_strategy_backtest
+import app.agent_backtest_service as agent_strategy_backtest
 from backtest.result import CurveMetrics, RunDiagnostics
 from config import get_config
 from tests_support.run_result_factory import assess_result, curve_result, single_result

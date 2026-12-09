@@ -10,7 +10,7 @@ if str(ROOT) not in sys.path:
 FORBIDDEN_SOURCE_DIRS = (
     ROOT / "ai",
     ROOT / "research",
-    ROOT / "projects" / "factor_research",
+    ROOT / "projects" / "factor_research" / "output",
     ROOT / "strategies" / "_probe_runtime",
     ROOT / "strategies" / "_tmp_reversal_probe",
 )

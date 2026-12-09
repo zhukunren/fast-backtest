@@ -460,8 +460,8 @@ def test_untrusted_descriptor_owns_separate_feature_and_decision_sessions(tmp_pa
         descriptors.append(result)
         return result
 
-    monkeypatch.setattr(trust, "DockerStrategySession", Session)
-    monkeypatch.setattr(trust, "isolated_descriptor", descriptor)
+    monkeypatch.setattr("strategies.isolation.client.DockerStrategySession", Session)
+    monkeypatch.setattr("strategies.isolation.adapter.isolated_descriptor", descriptor)
     cfg = SimpleNamespace(
         strategy=SimpleNamespace(module=str(source)),
         portfolio=SimpleNamespace(engine=engine),
@@ -472,6 +472,30 @@ def test_untrusted_descriptor_owns_separate_feature_and_decision_sessions(tmp_pa
         assert len(sessions) == count
         assert closed == []
     assert closed == list(reversed(sessions))
+
+
+def test_invalid_sandbox_limits_fail_before_library_ownership(tmp_path, monkeypatch):
+    from web.backtest_queue import WebWorkerSettings
+
+    source = tmp_path / "strategy.py"
+    source.write_text("# candidate\n", encoding="utf-8")
+    monkeypatch.setattr(trust, "_source_path", lambda _module: source)
+    monkeypatch.setattr(trust, "_trusted", lambda *_args: False)
+    settings = WebWorkerSettings(memory_bytes=64 * 1024**2)
+    monkeypatch.setattr(WebWorkerSettings, "from_environment", lambda: settings)
+    monkeypatch.setattr(
+        "web.codex_isolation_lifecycle.library_sandbox_ownership",
+        lambda _count: pytest.fail("registered a sandbox with invalid limits"),
+    )
+    cfg = SimpleNamespace(
+        strategy=SimpleNamespace(module=str(source)),
+        portfolio=SimpleNamespace(engine="slot_broker"),
+        run=SimpleNamespace(run_mode="curve"),
+    )
+
+    with pytest.raises(ValueError, match="invalid sandbox memory limit"):
+        with trust.strategy_execution_port(cfg):
+            pytest.fail("accepted invalid sandbox limits")
 
 
 @pytest.mark.parametrize(

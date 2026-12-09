@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_post_burst_quiet_reclaim.py",
-    "sha256": "3e85a71d6013e95dcc6f80bd995fe179159c631bc05c642b399f8d60e4e479a5"
+    "file": "strategy.py",
+    "sha256": "3e85a71d6013e95dcc6f80bd995fe179159c631bc05c642b399f8d60e4e479a5",
+    "original_file": "strategy_library/generated/codex_post_burst_quiet_reclaim.py"
   },
   "profile": {
     "title": "爆发后静默修复",

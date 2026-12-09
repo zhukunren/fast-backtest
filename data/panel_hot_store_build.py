@@ -4,8 +4,11 @@ from __future__ import annotations
 
 import os
 import shutil
+import stat
 import time
+from collections import OrderedDict
 from collections.abc import Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -19,6 +22,7 @@ from core.panel_native import PricePanel
 from core.panel_snapshot import snapshot_file_sha256
 from core.research_identity import stable_hash
 
+from .panel_hot_file_identity import file_revision
 from .panel_hot_store_support import (
     HOT_ARRAY_DIR,
     HOT_CURRENT_NAME,
@@ -54,11 +58,14 @@ from .price_adjustment import adjustment_read_columns, apply_price_adjustment, p
 class PanelHotStoreBuildMixin:
     """Build and lease immutable hot views under one managed root."""
 
-    def __init__(self, root: str | Path) -> None:
+    def __init__(self, root: str | Path, *, trust_readonly_publication: bool = False) -> None:
         self.root = Path(root).resolve()
+        self._trust_readonly_publication = bool(trust_readonly_publication)
         self.views_root = self.root / HOT_VIEWS_DIR
         self._mapped: dict[tuple[str, str], _MappedView] = {}
-        self._validated_versions: set[tuple[str, str]] = set()
+        self._validated_versions: OrderedDict[tuple[str, str], tuple[str, tuple[tuple[int, ...] | None, ...]]] = (
+            OrderedDict()
+        )
         self._leases: dict[Path, int] = {}
 
     def open(
@@ -78,6 +85,8 @@ class PanelHotStoreBuildMixin:
         build: bool = True,
         input_stamp: str | None = None,
         max_disk_views: int | None = None,
+        max_mapped_bytes: int | None = None,
+        preserve_text: bool = False,
     ) -> PanelHotLease:
         source_panel, _manifest_path, source_manifest, source = _source_identity(panel_path)
         if input_stamp is not None:
@@ -93,6 +102,10 @@ class PanelHotStoreBuildMixin:
         adjustment = price_adjustment_mode(cfg)
         if adjustment != "none":
             window_key = {"request": window_key, "price_adjustment": adjustment}
+        if preserve_text:
+            window_key = {"request": window_key, "text_encoding": "dictionary-v1"}
+        if self._trust_readonly_publication:
+            window_key = {"request": window_key, "readonly_publication": "v1"}
         codes = _normalise_stock_codes(stock_codes)
         pit = _normalise_pit_identity(pit_identity, cfg)
         sidecars = _normalise_sidecar_identity(sidecar_identity, source_manifest)
@@ -111,7 +124,11 @@ class PanelHotStoreBuildMixin:
         if current_path.is_file():
             try:
                 snapshot = self._resolve_current(view_id, identity)
+                if max_mapped_bytes is not None and snapshot.mapped_size_bytes > max_mapped_bytes:
+                    raise PanelHotViewLimit("market view exceeds the mapped input budget")
                 return self._lease(snapshot)
+            except PanelHotViewLimit:
+                raise
             except PanelHotStoreError:
                 if not build:
                     raise
@@ -136,7 +153,10 @@ class PanelHotStoreBuildMixin:
             end_date=end_date,
             columns=requested,
             panel_frame=panel_frame,
+            preserve_text=preserve_text,
         )
+        if max_mapped_bytes is not None and snapshot.mapped_size_bytes > max_mapped_bytes:
+            raise PanelHotViewLimit("market view exceeds the mapped input budget")
         lease = self._lease(snapshot)
         lease.built_view = True
         return lease
@@ -186,7 +206,14 @@ class PanelHotStoreBuildMixin:
                 ):
                     continue
                 _safe_child(self.root, version_dir, label="hot version")
+                if os.name == "nt":
+                    for path in sorted((version_dir / HOT_ARRAY_DIR).glob("*.npy"), key=lambda p: p.name.casefold()):
+                        array_path = _safe_child(version_dir, path, label="retired hot array")
+                        mode = array_path.stat().st_mode
+                        if stat.S_ISREG(mode) and not mode & stat.S_IWRITE:
+                            array_path.chmod(stat.S_IREAD | stat.S_IWRITE)
                 shutil.rmtree(version_dir)
+                self._validated_versions.pop((view_dir.name, version_dir.name), None)
                 removed.append(version_dir)
         return removed
 
@@ -204,6 +231,7 @@ class PanelHotStoreBuildMixin:
         end_date: str | None,
         columns: list[str],
         panel_frame: pd.DataFrame | None,
+        preserve_text: bool = False,
     ) -> PanelHotSnapshot:
         if source.get("verified"):
             # Strict immutable snapshots are fully checked once at publication
@@ -237,7 +265,7 @@ class PanelHotStoreBuildMixin:
         frame = frame.loc[:, columns].copy()
         frame.attrs[PANEL_SORTED_ATTR] = True
         panel = PricePanel.from_frame(frame)
-        arrays = self._storage_arrays(panel, columns)
+        arrays, text_dictionaries = self._storage_arrays(panel, columns, preserve_text=preserve_text)
         version_id = stable_hash(
             {
                 "view_id": view_id,
@@ -302,6 +330,14 @@ class PanelHotStoreBuildMixin:
                 },
                 "columns": list(columns),
                 "arrays": array_entries,
+                **(
+                    {
+                        "text_dictionaries": text_dictionaries,
+                        "object_stock_codes": panel.stock_code_by_row.dtype.kind == "O",
+                    }
+                    if preserve_text
+                    else {}
+                ),
                 "created_at_ns": time.time_ns(),
             }
             manifest_path = staging / HOT_MANIFEST_NAME
@@ -321,34 +357,64 @@ class PanelHotStoreBuildMixin:
             ready_path = staging / HOT_READY_NAME
             ready_path.write_bytes(canonical_json_bytes(ready))
             if version_dir.exists():
-                existing = self._resolve_version(view_id, version_id, verify_content=True)
+                snapshot = self._resolve_version(view_id, version_id, verify_content=True)
                 if (
-                    existing.manifest.get("source") != manifest["source"]
-                    or existing.manifest.get("view") != manifest["view"]
+                    snapshot.manifest.get("source") != manifest["source"]
+                    or snapshot.manifest.get("view") != manifest["view"]
                 ):
                     raise PanelHotStoreError(f"hot panel version collision: {version_id}")
             else:
                 version_dir.parent.mkdir(parents=True, exist_ok=True)
                 os.replace(staging, version_dir)
+                snapshot = self._resolve_version(view_id, version_id, verify_content=True)
+            if self._trust_readonly_publication:
+                snapshot = self._record_readonly_publication(snapshot)
             pointer = {
                 "artifact_type": HOT_PANEL_CURRENT_TYPE,
                 "protocol_version": HOT_PANEL_PROTOCOL_VERSION,
                 "view_id": view_id,
                 "version_id": version_id,
-                "manifest_sha256": ready["manifest_sha256"],
+                "manifest_sha256": snapshot.ready["manifest_sha256"],
                 "activated_at_ns": time.time_ns(),
             }
             write_json_atomic(view_dir / HOT_CURRENT_NAME, pointer)
-            return self._resolve_version(view_id, version_id, verify_content=True)
+            return snapshot
         finally:
             shutil.rmtree(staging, ignore_errors=True)
 
+    def _record_readonly_publication(self, snapshot: PanelHotSnapshot) -> PanelHotSnapshot:
+        revisions = {}
+        for name, entry in sorted(snapshot.manifest["arrays"].items(), key=lambda item: item[0].casefold()):
+            path = _safe_child(snapshot.version_dir, snapshot.version_dir / entry["file"], label="published hot array")
+            mode = path.stat().st_mode
+            if mode & 0o222:
+                path.chmod(mode & ~0o222)
+            revision = file_revision(path)
+            if revision is None:
+                return snapshot
+            if snapshot_file_sha256(path) != str(entry["sha256"]) or file_revision(path) != revision:
+                raise PanelHotStoreError(f"published hot array changed while being sealed: {name}")
+            revisions[name] = list(revision)
+        ready = {**snapshot.ready, "readonly_file_revisions": revisions}
+        write_json_atomic(snapshot.ready_path, ready)
+        return replace(snapshot, ready=ready)
+
     @staticmethod
-    def _storage_arrays(panel: PricePanel, columns: list[str]) -> dict[str, np.ndarray]:
+    def _storage_arrays(
+        panel: PricePanel, columns: list[str], *, preserve_text: bool = False
+    ) -> tuple[dict[str, np.ndarray], dict[str, list[str | None]]]:
         arrays: dict[str, np.ndarray] = {}
+        text_dictionaries: dict[str, list[str | None]] = {}
         for name in columns:
             values = panel.columns[name]
-            arrays[name] = _as_storage_array(name, values)
+            if preserve_text and name != "stock_code" and values.dtype.kind == "O":
+                if any(value is not None and type(value) is not str for value in values):
+                    raise PanelHotStoreError(f"panel column {name!r} cannot use the lossless text codec")
+                ids, labels = pd.factorize(values)
+                arrays[name] = (ids + 1).astype(np.int32, copy=False)
+                text_dictionaries[name] = [None, *labels.tolist()]
+            else:
+                arrays[name] = _as_storage_array(name, values)
         arrays.update(
             {
                 "stock_id_by_row": _as_storage_array("stock_id_by_row", panel.index.stock_id_by_row),
@@ -360,4 +426,4 @@ class PanelHotStoreBuildMixin:
                 "next_row_by_row": _as_storage_array("next_row_by_row", panel.index.next_row_by_row),
             }
         )
-        return arrays
+        return arrays, text_dictionaries

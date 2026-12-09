@@ -58,6 +58,7 @@ class BrokerPreset:
             logger=request.services.logger,
             terminal_marks=terminal_marks,
             require_terminal_marks=True,
+            corporate_actions=broker_result.corporate_actions,
         )
         trade_segments_summary_df = build_trade_segments_summary_df(trade_segments_df, prefix="实际交易段")
         risk_orders_df = build_slot_broker_risk_orders(broker_result.risk_fills_df)
@@ -82,6 +83,7 @@ class BrokerPreset:
             trade_segments_summary_df=trade_segments_summary_df,
             risk_control_events_df=broker_result.risk_control_events_df,
             cost_summary_df=cost_summary_df,
+            corporate_actions=broker_result.corporate_actions,
         )
         return EngineResult(
             engine_id=self.engine_id,

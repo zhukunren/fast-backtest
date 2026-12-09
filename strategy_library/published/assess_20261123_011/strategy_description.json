@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct100_opening_followthrough.py",
-    "sha256": "849a75cdc34decf4fec04ebe2b84774d18d5546c031c3613602d96f373ef1cee"
+    "file": "strategy.py",
+    "sha256": "849a75cdc34decf4fec04ebe2b84774d18d5546c031c3613602d96f373ef1cee",
+    "original_file": "strategy_library/generated/distinct100_opening_followthrough.py"
   },
   "profile": {
     "title": "011 · 高开后盘内同向发力",

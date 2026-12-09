@@ -5,14 +5,7 @@ Shared progress-state helpers for Web background runners.
 from __future__ import annotations
 
 import time
-from itertools import count
 from typing import Any, Mapping
-
-_TASK_COUNTER = count(1)
-
-
-def _new_task_id() -> str:
-    return f"task-{int(time.time() * 1000)}-{next(_TASK_COUNTER)}"
 
 
 def _touch_progress(progress: dict[str, Any], *, finished: bool = False) -> None:
@@ -34,9 +27,7 @@ def _update_task_age(progress: dict[str, Any]) -> None:
     progress["task_age_sec"] = round(max(end_time - start_time, 0.0), 1)
 
 
-def empty_progress(
-    *, current_key: str, include_error: bool = False, include_task_metadata: bool = False
-) -> dict[str, Any]:
+def empty_progress(*, current_key: str, include_error: bool = False) -> dict[str, Any]:
     progress = {
         "running": False,
         "total": 0,
@@ -45,35 +36,24 @@ def empty_progress(
         "results": [],
         "elapsed_sec": 0.0,
         "start_time": 0.0,
+        "task_id": "",
+        "updated_at": 0.0,
+        "finished_at": 0.0,
+        "task_age_sec": 0.0,
+        "cancelled": False,
     }
     if include_error:
         progress["error"] = ""
-    if include_task_metadata:
-        progress["task_id"] = ""
-        progress["updated_at"] = 0.0
-        progress["finished_at"] = 0.0
-        progress["task_age_sec"] = 0.0
-        progress["cancelled"] = False
     return progress
 
 
-def start_progress(
-    *,
-    total: int,
-    current_key: str,
-    include_error: bool = False,
-    include_task_metadata: bool = False,
-    task_id: str | None = None,
-) -> dict[str, Any]:
-    progress = empty_progress(
-        current_key=current_key, include_error=include_error, include_task_metadata=include_task_metadata
-    )
+def start_progress(*, total: int, current_key: str, task_id: str, include_error: bool = False) -> dict[str, Any]:
+    progress = empty_progress(current_key=current_key, include_error=include_error)
     progress["running"] = True
     progress["total"] = total
     progress["start_time"] = time.time()
-    if include_task_metadata:
-        progress["task_id"] = str(task_id or "").strip() or _new_task_id()
-        progress["updated_at"] = progress["start_time"]
+    progress["task_id"] = task_id
+    progress["updated_at"] = progress["start_time"]
     return progress
 
 

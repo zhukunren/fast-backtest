@@ -16,7 +16,7 @@ export function useCatalogPreviewLayout(
       ? Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, saved.width))
       : 340,
   )
-  const collapsed = ref(saved?.collapsed === true)
+  const collapsed = ref(saved?.collapsed !== false)
   const containerWidth = ref(0)
   const maxWidth = computed(() =>
     containerWidth.value ? Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, containerWidth.value - 536)) : MAX_WIDTH,

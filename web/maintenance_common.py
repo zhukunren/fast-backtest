@@ -184,9 +184,8 @@ def run_command(
         }
 
 
-def set_last_task_kind(kind: str, *, task_lease: TaskLease | None = None) -> None:
-    target = task_lease or MAINTENANCE_PROGRESS
-    target.update_metadata(task_kind=str(kind))
+def set_last_task_kind(kind: str, *, task_lease: TaskLease) -> None:
+    task_lease.update_metadata(task_kind=str(kind))
 
 
 def start_maintenance_task(*, total: int) -> TaskLease | None:
@@ -208,9 +207,9 @@ def get_maintenance_progress() -> dict[str, Any]:
 
 def _data_anomaly_paths() -> tuple[Path, Path]:
     from config import get_config
-    from data.market_panel import _resolve_panel_path
+    from data.market_panel import resolve_panel_path
 
-    panel = _resolve_panel_path(None, cfg=get_config())
+    panel = resolve_panel_path(None, cfg=get_config())
     return panel.with_suffix(".anomalies.json"), panel.with_suffix(".anomalies.csv")
 
 
@@ -273,11 +272,11 @@ def get_data_anomalies(*, offset=0, limit=20) -> dict[str, Any]:
 def _latest_market_trade_date() -> str | None:
     """Read only local metadata; polling must not load the price panel."""
     from config import get_config
-    from data.market_panel import _resolve_panel_path
+    from data.market_panel import resolve_panel_path
     from data.panel_contract import PANEL_CONTRACT
 
     try:
-        panel_path = _resolve_panel_path(None, cfg=get_config())
+        panel_path = resolve_panel_path(None, cfg=get_config())
         if not panel_path.is_file():
             return None
         manifest = PANEL_CONTRACT.load_manifest(panel_path) or {}
@@ -297,10 +296,9 @@ def is_maintenance_running() -> bool:
     return MAINTENANCE_PROGRESS.is_running()
 
 
-def finish_task(kind: str, *, failed_count: int, task_lease: TaskLease | None = None) -> bool:
-    target = task_lease or MAINTENANCE_PROGRESS
+def finish_task(kind: str, *, failed_count: int, task_lease: TaskLease) -> bool:
     try:
-        progress = target.finish(deep=True)
+        progress = task_lease.finish(deep=True)
     except TaskOwnershipError as exc:
         log_event(
             "WARNING",

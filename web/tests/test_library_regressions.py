@@ -40,10 +40,6 @@ def _write_current_strategy_fixture(
     return strategy_dir / "cache"
 
 
-def _snapshot_progress() -> dict:
-    return library.get_progress()
-
-
 def test_sort_library_entries_treats_zero_return_as_real_value():
     entries = [
         {

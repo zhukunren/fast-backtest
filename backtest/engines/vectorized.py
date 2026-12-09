@@ -60,10 +60,13 @@ class VectorizedPreset:
         )
         request.services.check_cancelled()
         diagnostics = dict(allocation.diagnostics or {})
+        actions = getattr(request.engine_spec.runtime_config, "corporate_actions", None)
         assessment_source = SegmentAssessmentSource(
             trading_frames=dict(allocation.trading_dfs),
             accounting_mode=calculation.accounting_mode,
             quote_store=decision.quote_store,
+            corporate_actions=actions,
+            trade_days=decision.trade_days if actions else None,
         )
         if calculation.kind == "segments":
             execution = VectorizedExecutionArtifacts(
@@ -96,6 +99,7 @@ class VectorizedPreset:
         request.services.check_cancelled()
         if calculation.kind == "ledger":
             execution = LedgerExecutionArtifacts(
+                corporate_actions=getattr(merge_result, "corporate_actions", ()),
                 equity_curve=merge_result.merged_df,
                 orders_df=_frame_or_empty(merge_result.portfolio_orders_df),
                 fills_df=_frame_or_empty(merge_result.portfolio_fills_df),

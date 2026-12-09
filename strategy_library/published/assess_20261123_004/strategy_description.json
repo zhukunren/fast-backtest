@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct100_raw_gap_risk.py",
-    "sha256": "e304bf29d1ffed4c9464509d64ae0eb24859b50e03160633e7206169be582ee9"
+    "file": "strategy.py",
+    "sha256": "e304bf29d1ffed4c9464509d64ae0eb24859b50e03160633e7206169be582ee9",
+    "original_file": "strategy_library/generated/distinct100_raw_gap_risk.py"
   },
   "profile": {
     "title": "004 · 隔夜跳空波动扩张",

@@ -1,6 +1,6 @@
 \section{Candidate themes and a complete example}\label{app:themes}
 
-Table~\ref{tab:themes} lists all assigned themes and original candidate keys. Replication uses those same themes, with its 192 request keys and 48 blocks listed in the separate protocol and candidate manifest. The companion mappings identify generators and judging batches. The second judge reverses presentation within the same memberships; it does not create another independent partition. Complete source and packets permit inspection beyond theme names.
+Table~\ref{tab:themes} lists all assigned themes and original candidate keys. The replication protocol assigns 192 requests to 48 blocks across the same themes. Both judges score the same members of each batch, with the second judge seeing them in reverse order. The statistical materials include the candidate sources and group assignments. The authors' full audit archives also contain the model packets.
 
 \input{table_revision_themes}
 
@@ -18,23 +18,23 @@ Table~\ref{tab:screening} preserves the original, alternate-prompt, and raw-pric
 \input{table_screening}
 
 \subsection{Original paired scheduling}\label{app:paired}
-Table~\ref{tab:paired} controls candidate order in the original pool. Full-attempt and successful-call-only rows are different cost scenarios, not independent samples.
+Table~\ref{tab:paired} compares frozen and permuted batch orders at 120 seconds. It charges all scoring attempts. Charging only successful attempts gives the same values at this budget.
 \input{table_revision_paired}
 
 \section{Original activity, influence, and joint-task tables}\label{app:activity}
 
-Table~\ref{tab:activity} exposes the behavior supporting every qualifying primary label. The full activity CSV also includes nonqualifying candidates, invested-day fraction, maximum holding duration, fill counts, and evidence hashes. Table~\ref{tab:influence} reports deletion ranges; individual omitted-group results remain available in JSON. Table~\ref{tab:joint} keeps the three joint-task rewards distinct.
+Table~\ref{tab:activity} reports trading activity for every qualifying original program--scenario pair. Table~\ref{tab:influence} gives the range of estimates from omitting one group at a time. The authors' original audit archive contains the estimates for individual omissions and the full activity file, including nonqualifying programs, invested-day fractions, maximum holding durations and fill counts.
 
 \input{table_revision_activity}
 \input{table_revision_components}
 \input{table_revision_influence}
 \subsection{Joint-task sensitivity}\label{app:joint}
-Table~\ref{tab:joint} reports the original cohort with one shared scoring packet per candidate and both scenario evaluations charged. Any-scenario success, both-scenario success, and program--scenario-pair counts remain separate rewards; the displayed results are conditional schedule replays.
+In Table~\ref{tab:joint}, each original judging packet contains eight programs and supplies scores for both scenarios. The joint-task replay charges scoring once per packet scored and charges both evaluation costs for each program evaluated. Its three rewards count programs qualifying in either scenario, programs qualifying in both, and qualifying program--scenario pairs.
 \input{table_revision_joint}
 
 \section{Call costs and chronology}\label{app:calls}
 
-Table~\ref{tab:calls} lists the original judging calls. Full prompts, structured responses, token records, attempt statuses, and all generation/alternate-prompt costs accompany the table. The failed call belongs to Astra batch 08; it travels with that batch in every reordered replay. Removing it from its batch or silently charging zero would define a different policy.
+Table~\ref{tab:calls} lists the original judging calls. The statistical materials include per-attempt timing, status and recorded token usage for generation and both judging rounds. The authors' full audit archive also holds the prompts and structured responses. The full-attempt replay charges Astra's failed call to batch 08 wherever that batch appears in the schedule.
 
 The original chronology file records its protocol freeze, model calls, score locks, warmup amendment, outcome times, benchmark protocol, and exploratory plans. Replication separately records protocol and analysis locks, all attempts, the generation interruption, and stage supervision. Original exploratory analyses follow original outcomes; replication decisions precede its new outcomes. These local timestamps support the documented order but are not an independently notarized commitment.
 
@@ -47,7 +47,7 @@ The component audit uses retained process, worker and response measurements. Ser
 
 \section{Deterministic account examples}\label{app:account}
 
-The executable examples use the frozen core rather than the live development tree. Four cases run the production broker phases with typed fixture inputs; two more exercise quantity/settlement/segment components. The source, expected arithmetic, actual fills, orders, curves, and pass report are supplied. They cover a richer subset than the zero-cost, single-position cross-engine benchmark.
+All six examples use the frozen core. Four exercise the production broker phases with synthetic inputs, and two isolate quantity, settlement and segment rules. The authors' original audit archive holds the executable checks, synthetic order and fill records, account curves and verification report. The examples below give the arithmetic behind the principal checks.
 
 \paragraph{Competing entries, fees, and partial fills.}
 Start with CNY 10,000, a 5\% cash buffer, two slots, and a 50\% per-position cap. Three candidates quote CNY 10; the first two tie in priority and security code breaks the tie. The initial spendable budget is CNY 9,500. The first requested allocation is CNY 4,750, yielding 400 default-lot shares. Five-basis-point slippage followed by adverse tick rounding gives a buy price of 10.01, and minimum commission is 5, so debit is $400(10.01)+5=4,009$. The second request is 500 shares under the cap, but its CNY 5,010 debit including commission is unaffordable within the CNY 5,000 cap. Partial filling reduces it to 400 shares and another CNY 4,009 debit. Cash is CNY 1,982 and the third candidate is excluded by the slot limit. Reversing input rows preserves the fills; changing priority changes the selected security as expected.

@@ -1,0 +1,289 @@
+\section{Candidate themes and a complete example}\label{app:themes}
+
+Table~\ref{tab:themes} lists all assigned themes and original candidate keys. The replication protocol assigns 192 requests to 48 blocks across the same themes. Both judges score the same members of each batch, with the second judge seeing them in reverse order. The review archive supplies the complete candidate sources and per-program threshold indicators. The example below traces the first original program.
+
+\begin{table}[tb]
+\centering\small
+\caption{Original-cohort assignments for the 16 predefined themes, with two variants per generating profile. Replication repeats these themes in three blocks each. The themes are not a random sample of all economic mechanisms.}\label{tab:themes}
+\begin{tabular}{lp{8.3cm}l}
+\toprule
+Family & Assigned mechanism theme & Candidate IDs \\
+\midrule
+01 & trend continuation after consolidation & f001, f002, f003, f004 \\
+02 & temporary reversal after unusual selling & f005, f006, f007, f008 \\
+03 & price and volume divergence & f009, f010, f011, f012 \\
+04 & volatility contraction followed by expansion & f013, f014, f015, f016 \\
+05 & relative strength across the same-day universe & f017, f018, f019, f020 \\
+06 & relative weakness and recovery across stocks & f021, f022, f023, f024 \\
+07 & market breadth conditional entry & f025, f026, f027, f028 \\
+08 & quiet pullback within an established trend & f029, f030, f031, f032 \\
+09 & overnight gap followed by intraday confirmation & f033, f034, f035, f036 \\
+10 & range location and directional persistence & f037, f038, f039, f040 \\
+11 & liquidity or volume regime transitions & f041, f042, f043, f044 \\
+12 & asymmetric upside and downside variation & f045, f046, f047, f048 \\
+13 & repeated price events and their decay & f049, f050, f051, f052 \\
+14 & low volatility with improving participation & f053, f054, f055, f056 \\
+15 & trend acceleration versus exhaustion & f057, f058, f059, f060 \\
+16 & multi-horizon disagreement and subsequent confirmation & f061, f062, f063, f064 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{First candidate in manifest order}\label{app:example}
+
+Candidate \texttt{f001} is used as an example because it is first in the manifest, not because it qualifies. Its mechanism proposes trend continuation after a narrow consolidation with renewed volume. The generated alternative explanation is an exhaustion move or false breakout. The stock-level rule requires the 20-day mean to exceed the 60-day mean, a rising 60-day mean relative to ten bars earlier, and the prior ten-bar high/low range to be narrower than 9\%. Entry additionally requires a close above that prior high but below 105\% of it, volume exceeding 1.3 times the lagged 20-bar average, and a closing location above 0.65 of the daily range. Exit occurs below the 20-day mean or 90\% of the rolling 20-day high. The source computes grouped temporal features before emitting signals and a deterministic priority.
+
+The original judges receive this complete source, its hypothesis and alternative, and the common account brief, without generator identity or measured outcomes. Astra assigns joint-target probability 0.25 in each scenario; Sol assigns 0.28. The static and behavioral checks pass, so both historical evaluations proceed even though a screening policy might discard it. Returns are -24.85\% and +12.68\%; drawdowns are 29.13\% and 32.02\%; segment win rates are 19.44\% and 34.48\%, over 36 and 29 cycles. It fails both joint targets. These outcomes are not fed back to revise the candidate in this experiment. This sequence illustrates code validity, judgment, historical labeling, and policy replay as separate operations.
+
+\section{Original screening and paired scheduling}\label{app:original_screening}
+
+\begin{table}[tb]
+\centering\small
+\caption{Original financial cohort. All 64 programs passed the authoring checks in each scenario. One no-signal program has no numeric return; positive-return counts therefore use 63 observed returns. Median time includes process and validity-check costs.}\label{tab:cohort}
+\begin{tabular}{llrrrr}
+\toprule
+Prices & Scenario & Joint / 64 & Joint + $\geq12$ cycles & Positive & Median s \\
+\midrule
+Primary & 2022--2023 & 4 & 2 & 13/63 & 7.71 \\
+Primary & 2024--2025 & 12 & 7 & 31/63 & 7.47 \\
+Raw & 2022--2023 & 3 & 1 & 8/63 & 7.24 \\
+Raw & 2024--2025 & 10 & 6 & 29/63 & 7.36 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:screening} preserves the original, alternate-prompt, and raw-price estimates without replacing the primary series. The alternate prompt's residual-cycle description is inaccurate; it is not a correctly aligned clarification experiment.
+\begin{table}[tb]
+\centering\small
+\caption{The original primary endpoint is unchanged. Alternate prompts were issued before outcomes but incorrectly described residual-segment valuation; they are not a validated clarification treatment. Active enrichment adds the frozen 12-segment requirement.}\label{tab:screening}
+\begin{tabular}{lllrrr}
+\toprule
+Prices & Context & Judge & $\Delta$ (pp) & 95\% family CI & Active $\Delta$ \\
+\midrule
+Primary & Original & Astra & 19.4 & [7.0, 33.1] & 9.6 \\
+Primary & Original & Sol & 9.4 & [-3.9, 22.4] & 11.7 \\
+Primary & Alt. prompt & Astra & 15.6 & [1.7, 27.0] & 8.6 \\
+Primary & Alt. prompt & Sol & 12.1 & [2.3, 25.8] & 7.7 \\
+Raw & Original & Astra & 17.3 & [7.0, 29.3] & 9.8 \\
+Raw & Original & Sol & 8.6 & [-3.1, 20.5] & 11.7 \\
+Raw & Alt. prompt & Astra & 14.8 & [3.1, 26.8] & 7.0 \\
+Raw & Alt. prompt & Sol & 10.8 & [2.9, 18.8] & 7.5 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Original paired scheduling}\label{app:paired}
+Table~\ref{tab:paired} compares frozen and permuted batch orders at 120 seconds. It charges all scoring attempts. Charging only successful attempts gives the same values at this budget.
+\begin{table}[tb]
+\centering\small
+\caption{Post hoc paired controls at 120 seconds. Direct (D) evaluates all batch members; streaming (S) evaluates the top two after scoring. Both use the same batch order. Full scoring costs are charged; successful-call-only values happen to coincide at this budget. These are conditional schedule averages, not market-population probabilities.}\label{tab:paired}
+\begin{tabular}{llrrrr}
+\toprule
+Scenario & Batch order & $P_D(\geq1)$ & $P_S(\geq1)$ & $E[N_D]$ & $E[N_S]$ \\
+\midrule
+2022--2023 & Frozen & 1.000 & 1.000 & 1.00 & 1.00 \\
+2022--2023 & Permuted & 0.733 & 0.323 & 0.89 & 0.32 \\
+2024--2025 & Frozen & 1.000 & 1.000 & 5.00 & 2.00 \\
+2024--2025 & Permuted & 0.970 & 0.729 & 2.77 & 1.01 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Original activity, influence, and joint-task tables}\label{app:activity}
+
+Table~\ref{tab:activity} reports trading activity for every qualifying original program--scenario pair. Table~\ref{tab:influence} gives the range of estimates from omitting one group at a time. The authors retained the individual omission estimates and activity records for the full cohort, including time invested, maximum holding duration and fill count for each program.
+
+\begin{table}[tb]
+\centering\small
+\caption{Every qualifying primary outcome in the original 64-program cohort. Open denotes a residual cycle projected at cost; none of these qualifying outcomes has one. Exposure is the mean daily invested-value/equity ratio. Days is mean calendar holding duration across cycles; for any residual cycle the activity audit uses window end, not its reported segment end date.}\label{tab:activity}
+\begin{tabular}{llrrrrrrr}
+\toprule
+ID & Scenario & Closed & Open & $R$\% & $D$\% & $W$\% & Expo.\% & Days \\
+\midrule
+f016 & 2022--2023 & 4 & 0 & 1.7 & 3.2 & 75.0 & 1.6 & 6.0 \\
+f026 & 2022--2023 & 40 & 0 & 46.4 & 12.5 & 60.0 & 10.8 & 4.1 \\
+f040 & 2022--2023 & 42 & 0 & 3.1 & 13.5 & 57.1 & 14.3 & 5.3 \\
+f060 & 2022--2023 & 6 & 0 & 4.8 & 4.6 & 50.0 & 1.4 & 4.5 \\
+f005 & 2024--2025 & 9 & 0 & 18.4 & 4.6 & 77.8 & 4.4 & 6.9 \\
+f009 & 2024--2025 & 14 & 0 & 2.8 & 13.3 & 64.3 & 5.8 & 7.0 \\
+f016 & 2024--2025 & 3 & 0 & 0.1 & 3.1 & 66.7 & 1.3 & 6.3 \\
+f021 & 2024--2025 & 24 & 0 & 24.8 & 6.8 & 62.5 & 9.4 & 5.5 \\
+f024 & 2024--2025 & 16 & 0 & 17.6 & 15.6 & 56.2 & 9.2 & 9.9 \\
+f026 & 2024--2025 & 53 & 0 & 67.7 & 9.7 & 69.8 & 16.4 & 4.6 \\
+f030 & 2024--2025 & 3 & 0 & 3.6 & 2.6 & 66.7 & 4.2 & 18.7 \\
+f032 & 2024--2025 & 9 & 0 & 53.1 & 6.3 & 66.7 & 12.3 & 20.6 \\
+f034 & 2024--2025 & 19 & 0 & 10.4 & 9.4 & 57.9 & 6.2 & 5.2 \\
+f036 & 2024--2025 & 28 & 0 & 22.7 & 11.8 & 71.4 & 5.4 & 3.1 \\
+f040 & 2024--2025 & 29 & 0 & 7.5 & 11.5 & 65.5 & 7.9 & 4.3 \\
+f060 & 2024--2025 & 10 & 0 & 23.5 & 4.6 & 60.0 & 3.9 & 7.3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[tb]
+\centering\small
+\caption{Post hoc component analysis of the original cohort, ranked by Astra's joint-target score. Base rates use all 64 programs. Top-quarter rates use 16 selections, with fractional weights for scores tied at the cutoff. Missing metrics count as failures for the corresponding condition. Rates are percentages and lift is their difference in percentage points.}\label{tab:components}
+\begin{tabular}{lrrrr}
+\toprule
+Condition & 2022--23 base / top & Lift & 2024--25 base / top & Lift \\
+\midrule
+$R\geq0$ & 20.3 / 24.3 & +4.0 & 48.4 / 60.4 & +12.0 \\
+$D\leq0.30$ & 42.2 / 61.1 & +18.9 & 54.7 / 76.4 & +21.7 \\
+$W\geq0.50$ & 12.5 / 24.3 & +11.8 & 23.4 / 54.9 & +31.4 \\
+$n_{\rm seg}\geq12$ & 85.9 / 75.7 & -10.2 & 87.5 / 72.2 & -15.3 \\
+Joint target & 6.2 / 15.3 & +9.0 & 18.8 / 48.6 & +29.9 \\
+Joint and $n_{\rm seg}\geq12$ & 3.1 / 6.2 & +3.1 & 10.9 / 27.1 & +16.1 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\begin{table}[tb]
+\centering\small
+\caption{Leave-one-group-out influence on the primary mean precision lift. Each remaining cohort is reranked with the same top-quarter and tie rules. Positive ranges do not establish independence among the crossed groups.}\label{tab:influence}
+\begin{tabular}{lrrr}
+\toprule
+Omitted grouping & Number of groups & Minimum lift (pp) & Maximum lift (pp) \\
+\midrule
+Mechanism family & 16 & 15.7 & 22.8 \\
+Generation job & 16 & 17.6 & 21.9 \\
+Scoring batch & 8 & 15.2 & 24.0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+\subsection{Joint-task sensitivity}\label{app:joint}
+In Table~\ref{tab:joint}, each original judging packet contains eight programs and supplies scores for both scenarios. The joint-task replay charges scoring once per packet scored and charges both evaluation costs for each program evaluated. Its three rewards count programs qualifying in either scenario, programs qualifying in both, and qualifying program--scenario pairs.
+\begin{table}[tb]
+\centering\small
+\caption{Amortized joint tasks at 600 seconds, with randomly permuted batches. Each evaluated program pays both scenarios' costs; scoring is paid once. Entries are expected reward counts. The full direct pool costs 1,024.43 seconds and is not exhausted at this budget. Full-cost global Astra completes no evaluation.}\label{tab:joint}
+\begin{tabular}{lrrrrr}
+\toprule
+Reward definition & Pool & Direct & Stream full & Stream succ. & Global succ. \\
+\midrule
+Either scenario & 12 & 6.97 & 3.25 & 5.76 & 3.79 \\
+Both scenarios & 4 & 2.33 & 1.00 & 2.30 & 2.00 \\
+Program--scenario pairs & 16 & 9.30 & 4.25 & 8.06 & 5.79 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Call costs and chronology}\label{app:calls}
+
+Table~\ref{tab:calls} lists the original judging calls. The authors recorded elapsed time, completion status and token usage for attempts in the generation stage and both judging rounds. They retained the corresponding prompts and structured responses in their audit records. The full-attempt replay charges Astra's failed call to batch 08 wherever that batch appears in the schedule.
+
+The original study log records the protocol freeze, model calls, score locks, warmup amendment, outcome times, benchmark protocol and exploratory plans. A separate replication log records the protocol and analysis locks, call attempts, generation interruption and stage supervision. In the original cohort the exploratory analyses followed outcome collection. In the replication the protocol and analysis locks preceded outcome collection. The chronology relies on author-recorded timestamps.
+
+\begin{table}[tb]
+\centering\small
+\caption{All original scoring calls. Outer cost includes fresh-thread setup and attempt handling. Turn-event time is not server-only compute; missing completion is retained as missing. The authors also recorded generation and alternate-prompt costs for each call.}\label{tab:calls}
+\begin{tabular}{lllrrr}
+\toprule
+Judge batch & Attempt & Status & Outer s & Thread s & Turn-event s \\
+\midrule
+astra-01 & 01 & OK & 69.63 & 1.77 & 67.84 \\
+astra-02 & 01 & OK & 55.97 & 0.21 & 55.75 \\
+astra-03 & 01 & OK & 33.54 & 0.20 & 33.34 \\
+astra-04 & 01 & OK & 66.27 & 0.23 & 66.04 \\
+astra-05 & 01 & OK & 46.16 & 0.27 & 45.87 \\
+astra-06 & 01 & OK & 50.00 & 0.24 & 49.75 \\
+astra-07 & 01 & OK & 49.68 & 0.24 & 49.43 \\
+astra-08 & 01 & Failed & 4194.14 & 0.40 & -- \\
+astra-08 & 02 & OK & 134.68 & 9.71 & 124.93 \\
+sol-01 & 01 & OK & 46.00 & 2.91 & 42.94 \\
+sol-02 & 01 & OK & 42.85 & 0.63 & 42.22 \\
+sol-03 & 01 & OK & 37.98 & 0.70 & 37.27 \\
+sol-04 & 01 & OK & 39.59 & 0.45 & 39.10 \\
+sol-05 & 01 & OK & 33.87 & 0.89 & 32.97 \\
+sol-06 & 01 & OK & 39.17 & 0.64 & 38.42 \\
+sol-07 & 01 & OK & 42.27 & 0.74 & 41.52 \\
+sol-08 & 01 & OK & 40.20 & 1.59 & 38.59 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Replication scoring time and token use}\label{app:timing_components}
+The component audit uses retained process, worker and response measurements. Server initialization precedes thread setup; the recorded turn interval follows it. Residual work closes the process total and is not assumed entirely avoidable. The turn-only replay is a conditional cost scenario using the same scores and outcomes, not a new deployment measurement.
+
+\begin{table}[tb]
+\centering\small
+\caption{Scoring time and token use in the replication. Each judge made 48 calls, one per block, and each call scored programs for both historical periods. The four timing components sum to the full process time. Turn time includes transport and waiting. Residual time includes other client work, cleanup, interpreter finalization and polling. The service counts reasoning tokens in the output total.}\label{tab:time_components}
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrrrr@{}}
+\toprule
+ & \multicolumn{5}{c}{Total time across 48 calls (s)} & \multicolumn{2}{c}{Mean tokens per call} \\
+\cmidrule(lr){2-6}\cmidrule(l){7-8}
+Judge & Full process & Server setup & Thread setup & Turn elapsed & Residual & Input & Output \\
+\midrule
+Astra & 1,403.83 & 18.61 & 14.81 & 1,356.93 & 13.48 & 18,124.25 & 750.71 \\
+Sol & 1,217.17 & 20.65 & 18.87 & 1,164.00 & 13.65 & 16,158.96 & 796.94 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Deterministic account examples}\label{app:account}
+
+All six examples use the frozen core. Four exercise the production broker phases with synthetic inputs, and two isolate quantity, settlement and segment rules. The authors checked the synthetic order and fill records and account curves against the expected values. The calculations below show how the expected values were obtained.
+
+\paragraph{Competing entries, fees, and partial fills}
+Start with CNY 10,000, a 5\% cash buffer, two slots, and a 50\% per-position cap. Three candidates quote CNY 10; the first two tie in priority and security code breaks the tie. The initial spendable budget is CNY 9,500. The first requested allocation is CNY 4,750, yielding 400 default-lot shares. Five-basis-point slippage followed by adverse tick rounding gives a buy price of 10.01, and minimum commission is 5, so debit is $400(10.01)+5=4,009$. The second request is 500 shares under the cap, but its CNY 5,010 debit including commission is unaffordable within the CNY 5,000 cap. Partial filling reduces it to 400 shares and another CNY 4,009 debit. Cash is CNY 1,982 and the third candidate is excluded by the slot limit. Reversing input rows preserves the fills; changing priority changes the selected security as expected.
+
+At terminal quotes of 12 and 9, account equity is $1,982+400(12)+400(9)=10,382$. Both entirely unsold cycles nevertheless have zero default segment return because their residual value is projected at cost. No sale is fabricated in the fill ledger. This example demonstrates why the two valuation conventions must not share one description.
+
+\paragraph{Same-opening sale and replacement}
+After the first day's two fills, sell the first 400-share position at the next opening quote of 10. Adverse rounding gives 9.99; sale proceeds after commission and stamp tax are $400(9.99)-5-0.001[400(9.99)]=3,987.004$. The production phase order makes these proceeds available to a replacement buy of 400 shares for CNY 4,009 on that opening. Final cash is CNY 1,960.004. With the remaining and replacement positions closing at 9 and 11, final equity is CNY 9,960.004. Fill order, cash, equity, and the realized cycle return agree with this arithmetic.
+
+\paragraph{Partial exit and residual statistic}
+A zero-fee component case buys 200 shares at 10. T+1 enforcement rejects a same-day sale, then permits a next-day sale of 100 at 12. Remaining cost basis is CNY 1,000. Default cycle return is $(1,200+1,000)/2,000-1=10\%$; explicitly supplying a terminal mark of 15 changes it to $(1,200+1,500)/2,000-1=35\%$. The independently marked account equity is CNY 10,700. Thus a cost-projected cycle with a partial realized sale need not have zero return. A separate STAR case checks rejection below the 200-share minimum and preservation of a valid 250-share request despite the configured default lot of 100.
+
+These cases do not claim an independent oracle for every full financial run. They make the relevant boundary behaviors small enough to audit manually and reveal omissions in the original prose and score brief.
+
+\section{Original native comparison and follow-up probes}\label{app:benchmark}
+
+The original corrected series is retained in Table~\ref{tab:benchmark}. JSHS's changed workload writes a different source module; external adapters change a native period parameter. The unchanged programs are not rebuilt in an identical way across frameworks. The original Backtrader adapter uses standard \texttt{PandasData}; its timing includes loading and strategy/output work. The measured VectorBT pipelines are strong array baselines, and JSHS does not dominate them.
+
+\begin{table}[tb]
+\centering\small
+\caption{Original corrected native series: median [minimum, maximum] seconds across three processes. Changed means a source edit for JSHS and a rotation-period parameter edit for external adapters; they are different modification workloads. All five account comparisons passed exactly.}\label{tab:benchmark}
+\begin{tabular}{llrrr}
+\toprule
+Stocks $\times$ days & Pipeline & Setup + first & Repeat & Changed \\
+\midrule
+64$\times$252 & JSHS & 7.88 [3.27, 10.06] & 1.38 [1.34, 1.84] & 1.43 [1.40, 1.89] \\
+64$\times$252 & Backtrader & 2.01 [1.92, 2.03] & 1.41 [0.92, 2.08] & 7.61 [7.09, 10.43] \\
+64$\times$252 & VBT Numba & 70.17 [63.39, 87.43] & 0.18 [0.14, 0.19] & 0.14 [0.14, 0.18] \\
+64$\times$252 & VBT Rust & 12.04 [11.56, 15.53] & 0.18 [0.13, 0.18] & 0.16 [0.15, 0.19] \\
+64$\times$756 & JSHS & 6.06 [4.71, 6.90] & 2.09 [1.98, 2.34] & 2.32 [1.91, 2.40] \\
+64$\times$756 & Backtrader & 11.86 [9.73, 12.32] & 23.07 [21.31, 27.37] & 22.67 [22.11, 27.30] \\
+64$\times$756 & VBT Numba & 70.66 [67.92, 72.97] & 0.22 [0.21, 0.28] & 0.22 [0.21, 0.23] \\
+64$\times$756 & VBT Rust & 10.55 [10.46, 16.15] & 0.19 [0.18, 0.20] & 0.19 [0.19, 0.21] \\
+256$\times$756 & JSHS & 6.04 [5.14, 6.88] & 2.72 [2.53, 2.75] & 2.62 [2.56, 2.70] \\
+256$\times$756 & Backtrader & 93.75 [93.12, 97.51] & 100.90 [98.81, 106.00] & 98.48 [97.81, 116.34] \\
+256$\times$756 & VBT Numba & 65.18 [62.73, 88.12] & 0.51 [0.48, 0.61] & 0.57 [0.51, 0.59] \\
+256$\times$756 & VBT Rust & 12.79 [12.11, 14.39] & 0.51 [0.42, 0.58] & 0.64 [0.54, 0.69] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The host is an Intel Core i7-14650HX workstation with 16 physical cores, 24 logical processors, and 15.71 GiB of OS-visible memory, running Windows 11 build 26200 and CPython 3.12.5. NumPy is 2.4.6; pandas is 2.3.1 for JSHS/Backtrader and 3.0.3 for VectorBT. Baselines are Backtrader 1.9.78.123 and VectorBT 1.2.0, with Numba 0.68.0 or Rust 1.2.0. Empty per-process Numba caches are configured before imports; the operating-system page cache is not flushed.
+
+Five additional processes per method and each smaller size give 40 processes and 160 exact evaluations with randomized implementation order (Table~\ref{tab:revision_benchmark}). Median repeated JSHS times are 1.36 and 1.93 seconds, versus approximately 0.14--0.20 seconds for the measured VectorBT pipelines. Backtrader's repeated/changed medians are 0.92/7.85 seconds at 64-by-252 and 24.42/25.27 seconds at 64-by-756. These are measurements of specified adapters, not a universal ranking of frameworks.
+
+\begin{table}[tb]
+\centering\small
+\caption{Post hoc timing diagnostic: five new processes per cell with randomized implementation order, reported as median [minimum, maximum] seconds. The original series remains separate in \ref{app:benchmark}. Every run passed the exact account checks for the common task.}\label{tab:revision_benchmark}
+\begin{tabular}{llrrr}
+\toprule
+Stocks $\times$ days & Pipeline & Setup + first & Repeat & Changed \\
+\midrule
+64$\times$252 & JSHS & 2.65 [2.51, 6.82] & 1.36 [0.40, 1.59] & 1.41 [1.35, 1.59] \\
+64$\times$252 & Backtrader & 1.88 [1.81, 1.97] & 0.92 [0.89, 1.25] & 7.85 [6.69, 8.15] \\
+64$\times$252 & VBT Numba & 66.45 [64.87, 68.31] & 0.14 [0.14, 0.17] & 0.15 [0.13, 0.19] \\
+64$\times$252 & VBT Rust & 10.20 [6.95, 10.72] & 0.15 [0.13, 0.18] & 0.15 [0.13, 0.17] \\
+64$\times$756 & JSHS & 2.87 [2.55, 5.29] & 1.93 [1.46, 2.10] & 2.19 [1.98, 2.50] \\
+64$\times$756 & Backtrader & 9.26 [7.82, 11.62] & 24.42 [21.97, 26.00] & 25.27 [23.64, 25.56] \\
+64$\times$756 & VBT Numba & 69.09 [64.84, 73.65] & 0.20 [0.19, 0.21] & 0.21 [0.21, 0.22] \\
+64$\times$756 & VBT Rust & 10.17 [7.49, 31.24] & 0.19 [0.19, 0.26] & 0.20 [0.19, 0.24] \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The added randomized-order series uses the same synthetic inputs and oracle. Its wrapper records process CPU time and, for Backtrader, the native \texttt{Cerebro.run} interval separately from other adapter work. On one 64-by-252 replicate, native-run times are 0.91, 0.91, 7.92, and 7.71 seconds across first, repeated, changed, and repeated-changed evaluations; corresponding total pipeline times are 0.97, 0.96, 8.08, and 8.07 seconds. The gap is not primarily output serialization outside the timed adapter.
+
+Separate exploratory processes use period sequences $(43,43,42,42)$ and $(42,42,42,42)$. Their later evaluations are slow even when the parameter is unchanged. The latter sequence takes approximately 1.05, 4.10, 8.32, and 7.93 seconds, while observed in-run garbage-collection pauses are 0.04, 0.09, 0.01, and 0.13 seconds. A pre-collection sequence also remains slow, with inclusive times approximately 4.91, 6.77, 7.53, and 7.34 seconds. These single-process probes do not support a causal root-cause claim, but they rule out reading the table as direct evidence that changing period 42 to 43 causes the entire slowdown. Their full timings and exact-account checks remain separate from the repeated series.

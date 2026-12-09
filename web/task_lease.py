@@ -10,7 +10,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from pathlib import Path
 from sqlite3 import Connection
-from typing import Any, Callable, Mapping, Protocol
+from typing import Any, Callable, Protocol
 
 from web.progress_state import cancel_progress, finish_progress, snapshot_progress
 
@@ -46,14 +46,6 @@ class TaskLeaseState(Protocol):
 
     def _mutate_lease(self, lease: "TaskLease", transform: Callable[[dict[str, Any]], None]) -> dict[str, Any]: ...
 
-    def _replace_lease(self, lease: "TaskLease", progress: Mapping[str, Any]) -> None: ...
-
-    def _reset_lease(self, lease: "TaskLease", *, deep: bool) -> dict[str, Any]: ...
-
-    def _stop_heartbeat(self, lease: "TaskLease") -> None: ...
-
-    def _clear_thread_lease(self, lease: "TaskLease") -> None: ...
-
     def export_worker_binding(self, lease: "TaskLease") -> TaskLeaseBinding: ...
 
 
@@ -85,7 +77,7 @@ class TaskLease:
         return self._state.export_worker_binding(self)
 
     def stop_heartbeat(self) -> None:
-        self._state._stop_heartbeat(self)
+        self._heartbeat_stop.set()
 
     def mutate(self, transform: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
         """Apply a domain update atomically while this worker still owns the task."""
@@ -135,27 +127,27 @@ class TaskLease:
             _LOGGER.warning("Could not renew task lease after publication for %s", self.task_id, exc_info=True)
         return result[0]
 
-    def replace(self, progress: Mapping[str, Any]) -> None:
-        self._state._replace_lease(self, progress)
+    def finalize(self, transform: Callable[[dict[str, Any]], None], *, deep: bool = False) -> dict[str, Any]:
+        """Commit a terminal transition using the state owned inside the write transaction."""
 
-    def _finish_progress(self, transform: Callable[[dict[str, Any]], None], *, deep: bool) -> dict[str, Any]:
-        payload = self.mutate(transform)
-        self._state._stop_heartbeat(self)
-        self._state._clear_thread_lease(self)
+        def finish_owned(progress: dict[str, Any]) -> None:
+            transform(progress)
+            if progress.get("running"):
+                raise ValueError("task finalization must clear running state")
+
+        payload = self.mutate(finish_owned)
+        self.stop_heartbeat()
         return copy.deepcopy(payload) if deep else snapshot_progress(payload)
 
     def finish(self, *, deep: bool = False) -> dict[str, Any]:
-        return self._finish_progress(
+        return self.finalize(
             lambda progress: finish_progress(progress, current_key=self._state._current_key), deep=deep
         )
 
     def cancel(self, *, reason: str = "", deep: bool = False) -> dict[str, Any]:
-        return self._finish_progress(
+        return self.finalize(
             lambda progress: cancel_progress(progress, current_key=self._state._current_key, reason=reason), deep=deep
         )
-
-    def reset(self, *, deep: bool = False) -> dict[str, Any]:
-        return self._state._reset_lease(self, deep=deep)
 
 
 _ACTIVE_TASK_LEASE: ContextVar[TaskLease | None] = ContextVar("active_web_task_lease", default=None)

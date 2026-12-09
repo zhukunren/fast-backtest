@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_8f55b7ae9d_0ebe9d.py",
-    "sha256": "e701208d5d9b2f3117fb4807079dfafe6a82fd8fe786b9470142b19550dcc17c"
+    "file": "strategy.py",
+    "sha256": "e701208d5d9b2f3117fb4807079dfafe6a82fd8fe786b9470142b19550dcc17c",
+    "original_file": "strategy_library/generated/distinct89_stages_8f55b7ae9d_0ebe9d.py"
   },
   "profile": {
     "title": "074 · 超出预期的个股抛压后相对板块弱化结束等4类事件",

@@ -133,6 +133,7 @@ def test_compute_daily_returns_handles_empty_and_zero_denominators() -> None:
 def test_python_fallback_covers_intraday_signal_close_next_open_and_jit_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("JSHS_POSITIONS_RETURNS_AOT", "0")
     open_arr = _floats([10.0, 11.0, 12.0, 13.0])
     close_arr = _floats([11.0, 12.0, 13.0, 14.0])
     entry = _bools([True, False, True, False])
@@ -157,6 +158,7 @@ def test_python_fallback_covers_intraday_signal_close_next_open_and_jit_failure(
 
 
 def test_jit_loader_handles_missing_numba_cache_and_identity_compiled_path(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("JSHS_POSITIONS_RETURNS_AOT", "0")
     original_numba = sys.modules.get("numba")
     try:
         returns._NUMBA_JIT_RESOLVED = False

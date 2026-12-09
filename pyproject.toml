@@ -61,7 +61,9 @@ packages = [
     "data",
     "factor_library",
     "factor_library.generated",
+    "factor_library.templates",
     "factor_runtime",
+    "projects.factor_research",
     "quant_runtime",
     "quant_runtime.cross_section",
     "quant_runtime.features",
@@ -81,14 +83,20 @@ packages = [
     "web",
     "web.domains",
     "web.domains.factors",
+    "web.domains.library",
     "web.holdings",
     "web.insights",
     "web.shared",
     "web.tools",
 ]
 
+[tool.setuptools.package-dir]
+"factor_library.templates" = "projects/factor_research/src/factor_library/templates"
+factor_runtime = "projects/factor_research/src/factor_runtime"
+
 [tool.setuptools.package-data]
 config = ["strategy-deployment.json"]
+"factor_library.templates" = ["*_template.config.ini", "README.md"]
 strategy_library = ["published/*/config.ini", "published/*/strategy_description.json", "published/*/strategy.py"]
 web = [
     "templates/*.html",

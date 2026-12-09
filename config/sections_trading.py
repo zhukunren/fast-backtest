@@ -41,6 +41,9 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         rebalance_on_reentry=pick_bool(
             parser, section, "rebalance_on_reentry", env="PORTFOLIO_REBALANCE_ON_REENTRY", default=False
         ),
+        account_corporate_actions=pick_bool(
+            parser, section, "account_corporate_actions", env="PORTFOLIO_ACCOUNT_CORPORATE_ACTIONS", default=False
+        ),
         slot_assignment_mode=pick_text(
             parser,
             allocation,

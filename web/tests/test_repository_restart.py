@@ -7,18 +7,24 @@ import pytest
 from flask import Flask
 
 from web import maintenance_common, repository_update, server_restart
-from web.task_coordinator import TaskOwnershipError
+from web.task_coordinator import TaskOwnershipError, create_web_progress_state
 
 pytestmark = pytest.mark.unit
 
 
 @pytest.fixture(autouse=True)
-def reset_restart_state():
+def reset_restart_state(tmp_path, monkeypatch):
+    state = create_web_progress_state(
+        state_key="maintenance",
+        current_key="current",
+        include_error=True,
+        environ={"WEB_TASK_STATE_DB": str(tmp_path / "maintenance.sqlite3")},
+    )
+    monkeypatch.setattr(maintenance_common, "MAINTENANCE_PROGRESS", state)
+    monkeypatch.setattr(repository_update, "MAINTENANCE_PROGRESS", state)
     server_restart._PENDING.clear()
-    maintenance_common.MAINTENANCE_PROGRESS.reset(deep=True)
     yield
     server_restart._PENDING.clear()
-    maintenance_common.MAINTENANCE_PROGRESS.reset(deep=True)
 
 
 @pytest.fixture

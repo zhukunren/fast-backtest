@@ -10,7 +10,7 @@ import shutil
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path, PurePosixPath
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 from uuid import uuid4
 
 from core.output_utils import write_json_atomic as _write_json_atomic
@@ -371,10 +371,11 @@ def publish_artifact_generation(
         raise
 
 
-def resolve_current_generation(output_root: Path) -> GenerationSnapshot:
+def resolve_current_generation(output_root: Path, *, pointer: Mapping[str, Any] | None = None) -> GenerationSnapshot:
+    """Verify the current generation, optionally using a pointer the caller already read."""
     output_root = Path(output_root)
-    pointer_path = current_pointer_path(output_root)
-    pointer = _load_json(pointer_path)
+    if pointer is None:
+        pointer = _load_json(current_pointer_path(output_root))
     if pointer.get("artifact_type") != "artifact_generation_current":
         raise ArtifactGenerationError("current generation pointer has an invalid artifact_type")
     if pointer.get("protocol_version") != GENERATION_PROTOCOL_VERSION:

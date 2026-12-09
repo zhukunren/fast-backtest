@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_dual_momentum_breakout.py",
-    "sha256": "84b3522545b4e7a02a8f61d95c9ac370ea052544d4b3eecd91718904cf527878"
+    "file": "strategy.py",
+    "sha256": "84b3522545b4e7a02a8f61d95c9ac370ea052544d4b3eecd91718904cf527878",
+    "original_file": "strategy_library/generated/codex_dual_momentum_breakout.py"
   },
   "profile": {
     "title": "双动量突破与成长板脉冲扩张（2×4）",

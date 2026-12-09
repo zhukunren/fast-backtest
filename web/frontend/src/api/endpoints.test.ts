@@ -93,6 +93,21 @@ describe('API endpoint adapters', () => {
     expect(getJsonMock).toHaveBeenCalledWith('/api/strategies/alpha%2Fbeta/net_value', controller.signal)
   })
 
+  it('encodes the selected generation for strategy reads and both report formats', () => {
+    const generation = 'run+A'
+    const controller = new AbortController()
+    fetchLibraryNetValue('alpha', controller.signal, generation)
+    expect(getJsonMock).toHaveBeenLastCalledWith(
+      '/api/strategies/alpha/net_value?generation=run%2BA',
+      controller.signal,
+    )
+    fetchLibraryTradeRecords('alpha', generation)
+    expect(getJsonMock).toHaveBeenLastCalledWith('/api/strategies/alpha/trades/records?generation=run%2BA')
+    expect(libraryReportUrl('alpha', generation)).toBe('/api/strategies/alpha/report?generation=run%2BA')
+    fetchLibraryReport('alpha', generation)
+    expect(getJsonMock).toHaveBeenLastCalledWith('/api/strategies/alpha/report?generation=run%2BA&format=json')
+  })
+
   it('encodes the complete compare-name list and forwards cancellation', () => {
     const controller = new AbortController()
 

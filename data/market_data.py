@@ -138,11 +138,11 @@ def read_daily(
         return apply_price_adjustment(local_df, cfg=cfg) if use_adjustment else local_df
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     if symbol_type in {"stock", "etf"}:
-        from .market_panel import _resolve_panel_path, read_price_panel
+        from .market_panel import read_price_panel, resolve_panel_path
         from .panel_contract import PANEL_CONTRACT
 
         requested = list(columns or ())
-        manifest = PANEL_CONTRACT.load_manifest(_resolve_panel_path(None, cfg=cfg))
+        manifest = PANEL_CONTRACT.load_manifest(resolve_panel_path(None, cfg=cfg))
         available = manifest.get("columns", ()) if manifest is not None else ()
         if isinstance(available, (list, tuple)) and "stock_name" in available and "stock_name" not in requested:
             requested.append("stock_name")

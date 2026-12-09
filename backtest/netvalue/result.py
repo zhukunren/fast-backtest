@@ -15,6 +15,7 @@ class PositionAccountingResult:
     cost_summary: dict[str, object] | None = None
     orders_df: pd.DataFrame | None = None
     fills_df: pd.DataFrame | None = None
+    corporate_actions: tuple[dict, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -31,6 +32,7 @@ class NetValueMergeResult:
     risk_orders_df: pd.DataFrame | None = None
     risk_fills_df: pd.DataFrame | None = None
     strategy_rejections_df: pd.DataFrame | None = None
+    corporate_actions: tuple[dict, ...] = ()
 
 
 __all__ = ["NetValueMergeResult", "PositionAccountingResult"]

@@ -1,7 +1,7 @@
 # 论文材料索引
 
 Status: active
-Last verified: 2026-11-10
+Last verified: 2026-11-30
 
 当前论文工作线为 [current_q2/README.md](current_q2/README.md)。旧投稿路线的计划、执行清单和
 重复草稿已清理；历史版本可按 [Git 取回方法](../archive/README.md)查询。
@@ -14,12 +14,14 @@ CPPR 反例缩减设计已被本轮路线替代。
 
 - [工作线与复算入口](current_q2/README.md)：完成状态、输入与源码身份、统计材料和证据边界。
 - [冻结实验设计与修订记录](current_q2/experiment_plan.md)：已执行研究的方法及正式协议位置；保留原路径供复算包构建使用。
-- [英文主稿](current_q2/manuscript.tex)与[逐项修订回复](current_q2/revision_response.md)：正文、事后分析和独立复验的结果与限制。
-- [排版 PDF](../../output/pdf/current_q2_manuscript.pdf)与[最新投稿准备包](../../output/pdf/current_q2_presubmission_package_20261107.zip)。
+- [JSS 英文主稿源码](current_q2/jss_submission/manuscript.tex)与[逐项修订回复](current_q2/revision_response.md)说明主研究、后续实测与复验的范围。
+- [11 月 30 日研究稿 PDF](../../output/pdf/current_q2_manuscript.pdf)与[对应研究材料归档](../../output/pdf/current_q2_presubmission_package_20261130.zip)。
+- [JSS 投稿核查](current_q2/jss_submission_review_zh.md)、[英文投稿信](current_q2/JSS_Cover_Letter.docx)、[研究亮点](current_q2/JSS_Highlights.docx)与[投稿系统用数据声明](current_q2/data_permissions_zh.md)。
+- [12 月 1 日 JSS 主稿](../../output/pdf/JSS_Ready_20261201/JSS_Manuscript.pdf)、[五件投稿包](../../output/pdf/JSS_Submission_Ready_20261201.zip)、[审稿复算附件](../../output/pdf/JSS_Ready_20261201/JSS_Review_Materials.zip)和[内部作者确认单](current_q2/jss_author_review/author_confirmations_zh.md)。原[11 月 30 日四件包](../../output/pdf/JSS_Submission_Ready_20261130.zip)供逐版核对。
 
-2026-11-07 的投稿准备版为 28 页，提供 PDF、可编译源码和精简统计复算材料。
+2026-11-30 的投稿准备版补明了合格标准、批次计费与成本变化对筛选结果的影响，提供 PDF、可编译源码和精简统计复算材料。
 精简层不包含原始行情面板及真实成交价格账本，不重复底层账本重建；完整审计账本保留在本地。
-共享授权文件待补，尚无本轮公开托管 URL、DOI 或期刊提交记录。
+TuShare 已同意使用数据写作并投稿，当前主稿列出数据出处与访问方式。
 
 ## 保留的可执行实验合同
 

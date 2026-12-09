@@ -1,0 +1,174 @@
+\section{Results}
+
+\subsection{Cohorts, validity, and label semantics}
+
+The replication requests 192 programs and assembles 176 (90 Astra-generated and 86 Sol-generated); eight process-startup failures account for the 16 unavailable proposals, with no replacement. All 352 financial evaluations pass the checks (Table~\ref{tab:replication_cohort}). Both judges cover every assembled program. Audits find matching semantics in 192 packets, 184 distinct successful generation/scoring threads, no tool events, and no exact function-AST duplicate within or across cohorts. AST uniqueness does not establish economic independence.
+
+\begin{table}[tb]
+\centering\small
+\caption{Prospective replication funnel. Requested and assembled programs are shared across scenarios, not added across columns. Eight generation startup failures account for 16 unavailable proposals; none was replaced. Zero-cycle outcomes retain missing economic returns and fail the joint label.}\label{tab:replication_cohort}
+\begin{tabular}{lcc}
+\toprule
+Stage or outcome & 2022--23 & 2024--25 \\
+\midrule
+Requested programs (shared pool) & \multicolumn{2}{c}{192 (96 per generator)} \\
+Assembled programs (shared pool) & \multicolumn{2}{c}{176 (Astra 90; Sol 86)} \\
+Unavailable after generation & \multicolumn{2}{c}{16 (Astra 6; Sol 10)} \\
+Valid financial evaluations & 176 & 176 \\
+Joint qualifications & 19 & 30 \\
+Joint + $\geq12$ reported cycles & 8 & 18 \\
+Zero-cycle valid outcomes & 2 & 3 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+The original 64 programs underwent 256 evaluations across two periods and two price conventions (Table~\ref{tab:cohort}). With the primary prices, 4 programs qualified in 2022--2023 and 12 in 2024--2025. Requiring at least 12 reported cycles reduced those counts to 2 and 7. With raw prices, 3 and 10 programs met the original target, respectively. In both cohorts, zero-cycle outcomes have a win rate of zero and fail the joint target. Missing returns remain missing.
+
+The complete original-label audit reconstructs all 128 primary outcomes, including negatives, from fills and terminal holdings. It matches cycle summaries and terminal account values. Although 94 residual cycles occur, none belongs to an original qualifying outcome. More importantly, terminal-market-marked and closed-cycle-only alternatives produce no joint or activity-label conversions anywhere in the cohort. This establishes label-vector invariance for these alternatives, not correctness of the original description. Sparse original qualifications remain visible in \ref{app:activity}.
+
+\subsection{Screening information in the two cohorts}
+
+The original primary estimate is \StudyLift{} percentage points of mean precision lift, with a family-bootstrap interval of [\StudyCILow{}, \StudyCIHigh{}]. Astra's selected-quarter precision is 15.3\% versus a 6.25\% cohort rate in 2022--2023 and 48.6\% versus 18.75\% in 2024--2025. Original Sol lift is 9.4 points, with interval [$-3.9$, 22.4]. The paired judge difference is 10.1 points with interval [$-0.3$, 21.9], which does not establish superiority. Alternate-prompt and raw-price estimates remain separate in \ref{app:original_screening}.
+
+Original exploratory diagnostics retain positive Astra enrichment within both generators (22.4 and 17.2 points), after single-group deletion, and under scoring-batch resampling. Crossed dependencies still connect that cohort into one component. Fixed source-only heuristics do not reproduce the primary magnitude; full controls are retained in the original evidence.
+
+The prospective replication meets its predeclared positive primary criterion (Table~\ref{tab:replication_screening}). Astra's mean lift is \ReplicationLift{} points, with block interval [\ReplicationCILow{}, \ReplicationCIHigh{}] and theme-cluster resampling sensitivity interval [8.6, 32.1]. Scenario precisions are 35.5\% and 37.7\%, against base rates of 10.8\% and 17.0\%. Sol lift is 19.0 points, with block interval [9.9, 27.0]. The paired Astra-minus-Sol difference is 3.7 points with interval [$-3.5$, 12.5], not evidence of a judge difference. Within-generator effects are positive for both judges; Astra's lifts are 26.8 points on its own generated subset and 14.0 on Sol's subset, with positive block intervals. The primary interval's realized half-width is 9.35 points, wider than the eight-point planning target. No additional cohort was generated to narrow it.
+
+\begin{table}[tb]
+\centering\small
+\caption{Prospective replication screening effects. Lifts and interval endpoints are percentage points, equally averaged across scenarios. Complete-block resampling (48 blocks) is primary; theme-cluster resampling draws 16 predefined theme groups with all their blocks. Theme composition can change in a resample. Both use 10,000 paired draws.}\label{tab:replication_screening}
+\begin{tabular}{llrrr}
+\toprule
+Judge & Target & Lift & Block 95\% interval & Theme-cluster 95\% \\
+\midrule
+Astra & Joint & 22.7 & $[12.7, 31.4]$ & $[8.6, 32.1]$ \\
+Astra & Joint + $\geq12$ cycles & 9.9 & $[3.3, 17.6]$ & $[1.6, 17.4]$ \\
+Sol & Joint & 19.0 & $[9.9, 27.0]$ & $[6.8, 24.2]$ \\
+Sol & Joint + $\geq12$ cycles & 6.9 & $[-1.1, 17.0]$ & $[-1.0, 16.0]$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[tb]
+\centering\includegraphics[width=\linewidth]{replication_screening.pdf}
+\caption{Equal-scenario mean precision lift and 95\% percentile intervals. Original intervals resample 16 themes; replication block intervals are primary, with theme-cluster resampling as sensitivity. Original squares and replication circles identify cohorts. Between-cohort differences are not a causal estimate of corrected wording.}
+\label{fig:replication_screening}
+\end{figure}
+
+Figure~\ref{fig:replication_screening} shows how requiring at least 12 reported cycles changes the evidence. Original Astra lift falls to 9.6 points with interval [$-1.0$, 21.7]. In the replication, Astra retains a 9.9-point lift with block interval [3.3, 17.6] and theme interval [1.6, 17.4]. Sol's 6.9-point estimate has block interval [$-1.1$, 17.0]. The original component audit found larger gains for meeting the drawdown and win-rate thresholds than for earning a nonnegative return. Programs in the top quarter were also less likely to reach 12 cycles (Table~\ref{tab:components}).
+
+Table~\ref{tab:new_components} applies the same locked joint-target ranking to each component in the replication. In 2024--2025, 46.8\% of the selected quarter and 47.7\% of the complete pool had nonnegative net returns. The selected quarter met the drawdown and cycle win-rate thresholds more often in both periods and was less likely to reach 12 cycles. These descriptive comparisons use the original joint ranking throughout.
+
+\input{table_followup_components}
+
+Separately elicited positive-return scores have positive screening lift in the earlier scenario and slightly negative lift in the later one for both judges. Plausibility--return Spearman point estimates range from approximately $-0.20$ to $-0.04$. Joint-target Brier scores exceed the descriptive within-scenario prevalence baseline for both judges in both scenarios. The constant comparator uses the observed pool prevalence.
+
+\subsection{Global ranking and within-block selection}\label{sec:selection}
+
+The primary endpoint and streaming policy use different allocation constraints. In the selection-quality diagnostic without time charges, Astra's global quarter has precision 35.45\%/37.73\%, whereas its one-best-per-block selection has 18.75\%/25.00\%. The matched block-random comparator has 9.90\%/16.15\% (Table~\ref{tab:selection_constraints}). Thus local selection information is present in the observed pool, but the global effect cannot be assigned unchanged to a within-block workflow.
+
+\begin{table}[tb]
+\centering\small
+\caption{Post hoc selection quality without a time budget. Precision and recall are expectations under uniform score ties; the random comparator selects one member uniformly in each of the same 48 blocks. It is a constraint-matched diagnostic, not a deployment policy charged for scoring. Section~\ref{sec:selection} also reports Astra's precision when global selection retains 48 programs.}\label{tab:selection_constraints}
+\begin{tabular}{llrrrr}
+\toprule
+Selection & Kept $n$ (\%) & \multicolumn{2}{c}{2022--23 (\%)} & \multicolumn{2}{c}{2024--25 (\%)} \\
+ & & Precision & Recall & Precision & Recall \\
+\midrule
+Astra: global quarter & 44 (25.00) & 35.45 & 82.11 & 37.73 & 55.33 \\
+Astra: one best per block & 48 (27.27) & 18.75 & 47.37 & 25.00 & 40.00 \\
+Sol: global quarter & 44 (25.00) & 30.30 & 70.18 & 35.49 & 52.05 \\
+Sol: one best per block & 48 (27.27) & 16.67 & 42.11 & 18.75 & 30.00 \\
+One random per block & 48 (27.27) & 9.90 & 25.00 & 16.15 & 25.83 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Astra's mean local precision gain over block-random selection is 8.85 points, with exploratory paired-block interval [2.60, 15.63]; Sol's is 4.69 points, with interval [$-1.30$, 11.20]. These separate intervals do not establish a judge-by-constraint interaction. Matching the retained count at 48 still gives global precisions of 33.33\%/37.08\% for Astra, above its blockwise values. This is evidence about allocation flexibility in this pool, not a unique causal attribution to between-theme ranking.
+
+The existing zero-scoring-cost replay provides a complementary check. At half-pool budget, streaming yields 9.00/12.00 qualifications and global filtering about 15.60/16.60, versus direct evaluation's 9.49/15.00. Thus at that budget streaming remains limited even without scoring time: its quota and stopping rule cannot use all the global ranking information or the remaining budget. These are cost-counterfactual replays, not measured zero-latency deployments.
+
+\subsection{Observed costs and paired budget utility}
+
+The original direct pools cost 507.31 and 517.12 seconds, averaging 7.93 and 8.08 seconds per program. Astra scoring costs 4,700.06 seconds, including one 4,194.14-second failed attempt; successful attempts cost 505.92 seconds. Its incomplete trace contains transport/reconnection events but no completed turn interval, so the large gap cannot be assigned to model computation. The original 360-second client deadline was not an independent outer-process watchdog. Full-attempt and successful-call-only costs answer different questions; one failure does not estimate a stable failure rate (\ref{app:calls}).
+
+Ordering controls are necessary even before costs are generalized. Original frozen-order streaming reaches a first qualification by 120 seconds in every tie randomization, but direct evaluation using those same batches does too. That contrast with globally random direct evaluation does not isolate scoring. With complete batches jointly permuted, streaming's 120-second first-success probabilities are 0.323 and 0.729, below paired direct evaluation's 0.733 and 0.970. Successful-call-only replay has the same short-budget values. Full paired results are retained in \ref{app:paired}.
+
+The replication removes the failed-scoring-call explanation while retaining the cost disadvantage. All 96 scoring jobs succeed without a failed attempt. Astra and Sol process costs are 1,403.83 and 1,217.17 seconds, whereas the two full direct pools cost 653.06 and 642.10 seconds. Costs have changed with worker and transport boundaries and host conditions; these differences are not a controlled speedup experiment. Each scenario's replay charges the full two-scenario score packet as a standalone task. The 64 cells are $2$ judges $\times\,2$ scenarios $\times\,2$ policies $\times\,8$ pre-exhaustion budgets, sharing candidates and scores. They are not independent experiments. In the 32 global-filter cells, $B<T_D<S$: all-upfront scoring alone exceeds even the complete direct-pool cost, so no evaluation can start regardless of qualification labels. The 32 streaming comparisons are more informative about schedule utility: evaluation can start, yet paired mean discoveries remain lower under observed costs.
+
+At half the direct-pool budget, Astra streaming yields 1.76 and 2.32 expected qualifications, compared with direct evaluation's 9.49 and 15.00 (Table~\ref{tab:replication_budget}). At 120 seconds, streaming first-success probabilities are 0.484 and 0.599, versus 0.960 and 0.998 for the paired direct policy. Global filtering cannot start at these budgets because scoring alone costs more. The fixed rounding rule retains one program in each of eight two-member blocks left by generation failures: streaming therefore retains 48/176 (27.27\%), while global filtering retains 44/176 (25\%). This difference is disclosed rather than repaired by replacing proposals.
+
+\begin{table}[tb]
+\centering\small
+\caption{Replication qualified discoveries at half the complete direct-pool cost, before pool exhaustion. Values are means over 10,000 paired whole-block order/tie randomizations using Astra and all observed scoring costs. Each scenario is a standalone task charged the full score packet. These are conditional replay means, not population intervals.}\label{tab:replication_budget}
+\begin{tabular}{lrrrr}
+\toprule
+Scenario & Budget (s) & Paired direct & Streaming & Global quarter \\
+\midrule
+2022--2023 & 326.53 & 9.49 & 1.76 & 0.00 \\
+2024--2025 & 321.05 & 15.00 & 2.32 & 0.00 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:time_boundaries} puts charged and stage-elapsed time together. The gaps include memory-gate waiting and supervision; the replay does not establish that researchers receive complete results earlier in calendar time. Generation remains incompletely timed, with an observed process-cost lower bound of 4,860.84 seconds.
+
+\begin{table}[tb]
+\centering\small
+\caption{Replication time boundaries, in seconds. Scoring process time partitions into Astra 1,403.83 and Sol 1,217.17; evaluation process time partitions into 653.06 and 642.10 for the two scenarios. Stage gaps include resource-gate waiting and supervisory work, not identified pure inference. Generation total is incomplete and excluded from this summary.}\label{tab:time_boundaries}
+\begin{tabular}{lrrr}
+\toprule
+Observed series & Charged processes & Elapsed stage & Outside charged \\
+\midrule
+Scoring: 96 calls, both judges & 2,621.00 & 9,211.80 & 6,590.79 \\
+Evaluation: 352 outcomes & 1,295.16 & 21,500.34 & 20,205.19 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Recorded turn intervals account for 1,356.93/1,164.00 seconds of Astra/Sol process time. All other recorded components together account for 3.34\%/4.37\%, including setup and residual work (Table~\ref{tab:time_components}). Charging only turn intervals changes Astra's half-budget streaming means to 1.82/2.40, still below 9.49/15.00 for direct evaluation. This sensitivity uses the same recorded calls.
+
+\subsection{Relative cost, uncertainty, and objective choice}
+
+Equation~\ref{eq:relative_cost} reduces the comparison to relative scoring cost and normalized budget. Original replays agree in all 1,056 equal-ratio comparisons and 2,016 recomputed grid cells. Figure~\ref{fig:relative_frontier} shows how the decision changes for the replication pool. With evaluation times fixed and a half-pool budget, charging 10\% of Astra's observed scoring time gives global filtering a mean of 15.60 discoveries in 2022--2023 and 16.60 in 2024--2025. At 20\%, these means fall to 3.13 and 1.80 because less time remains to test the selected programs. Paired direct evaluation yields 9.49 and 15.00 under either assumption. These two grid points hold the programs, scores and outcomes fixed.
+
+\begin{figure}[tb]
+\centering\includegraphics[width=\linewidth]{replication_cost_budget.pdf}
+\caption{Serial budget replay for Astra in the replication. Color shows the mean difference in qualifying discoveries (screening minus paired direct evaluation) at each tested point. The replay scales observed scoring times, holds evaluation times fixed and charges the two sequentially. The budget axis is linear. The horizontal axis shows the resulting scoring-to-evaluation cost ratio on a logarithmic scale with a short linear segment at zero. Dashed lines mark observed ratios. Solid lines interpolate zero differences between tested points.}
+\label{fig:relative_frontier}
+\end{figure}
+
+Using unrounded replication values, Astra scoring averages 7.9763 seconds per program, while evaluation averages 3.7106/3.6483 seconds. Equation~\ref{eq:break_even} gives stationary crossover points of 13.97/26.30 seconds (Table~\ref{tab:crossover}). Holding the observed per-program scoring charge fixed and resampling the 48 blocks 10,000 times gives exploratory 95\% intervals of \CrossoverEarly{} and \CrossoverLate{} seconds. Both periods use the same resampled blocks. Each draw recomputes selection, including ties and the actual retention fraction. The empirical quantiles include draws with $q\le p$ at infinity and treat draws with $p=0$ separately. \CrossoverMass{}
+
+In the original cohort, with successful-call cost fixed, 7.72\% of earlier-scenario theme resamples have no finite positive crossover and 1\% have no positive example. Its upper 97.5th percentile is infinite among positive-example draws. The later-scenario interval is 11.7--42.6 seconds.
+
+\begin{table}[tb]
+\centering\small
+\caption{Illustrative stationary diagnostics for Astra using unrounded observations and global retention $f=0.25$. All times are seconds per program. $a_{\rm succ}$ excludes failed calls; $e^*$ is the evaluation-cost crossover from Equation~\ref{eq:break_even}. Replication full and successful scoring costs coincide. These are conditional point estimates, not portable thresholds or engine speedups.}\label{tab:crossover}
+\begin{tabular}{llrrrr}
+\toprule
+Cohort & Scenario & Observed $e$ & $a_{\rm succ}$ & $e^*_{\rm succ}$ & $e^*_{\rm full}$ \\
+\midrule
+Replication & 2022--2023 & 3.71 & 7.98 & 13.97 & 13.97 \\
+Replication & 2024--2025 & 3.65 & 7.98 & 26.30 & 26.30 \\
+Original & 2022--2023 & 7.93 & 7.90 & 21.89 & 203.37 \\
+Original & 2024--2025 & 8.08 & 7.90 & 19.85 & 184.45 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Qualification count and first discovery can prefer different policies. In an original-cohort cost scenario with scoring at one tenth of its full-attempt cost and a quarter-pool budget, streaming count differences are +0.017 and +0.222, but first-success differences are $-10.4$ and $-13.6$ percentage points. Jointly evaluating two scenarios amortizes score cost but changes the task: any-scenario success, both-scenario success, and successful program--scenario pairs are distinct rewards. The corresponding original exploratory results are retained in \ref{app:joint}; they are not a measured online or concurrent deployment.
+
+\subsection{Discoveries by a real 120-second deadline}\label{sec:deadline_results}
+
+Using only the original cohort's theme frequencies, the low-cost ranking selected a quarter with precision \ThemeEarly{}\% in 2022--2023 and \ThemeLate{}\% in 2024--2025. The corresponding full-pool rates were 10.8\% and 17.0\%. Table~\ref{tab:deadline} reports what each policy actually completed on the workstation. \DeadlineDetail{}
+
+\input{table_followup_deadlines}
+
+The third queue order illustrates the effect of workstation load. In 2022--2023 the concurrent arm spent 119 seconds waiting for memory and completed no evaluations. The matched direct arm completed 23. In 2024--2025, gate waits for all three arms rounded to zero for that order. Direct testing, theme ordering and concurrent scoring then completed 31, 32 and 31 programs, of which 9, 10 and 8 qualified.
+
+\subsection{Runtime and account-semantic checks}
+
+Native comparisons support the accounting and cost boundaries rather than a universal speed claim. The corrected original series comprises 36 processes and 144 evaluations on three synthetic sizes, all matching an independent oracle exactly in dates, cash, equity, holdings, and ordered fills. Forty randomized-order follow-up processes add 160 exact evaluations. The shared task is single-position, zero-fee, next-open execution on binary-representable prices; it does not validate every richer financial convention. Host, package, cache, timing distributions, and the Backtrader process-order anomaly are reported in \ref{app:benchmark}.
+
+Initialization and repeated calls give different answers to RQ1. For 64 stocks over 252 trading days in the randomized-order follow-up, median setup plus first evaluation took 2.65 seconds for JSHS and 66.45 seconds for the Numba-based VectorBT pipeline. Repeating the same rule within those processes took 1.36 and 0.14 seconds, respectively (Table~\ref{tab:revision_benchmark}). The ready-pool replay charges the observed financial-worker process times, which include startup and validity checks. Separate probes found slow later Backtrader runs even with unchanged parameters. Six hand-checkable production-account examples cover competing entries, fees, rounded slippage, partial fills, priority ties, T+1, STAR quantities, and residual-cycle valuation (\ref{app:account}).

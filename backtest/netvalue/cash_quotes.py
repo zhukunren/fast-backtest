@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 
 import numpy as np
 import pandas as pd
 
 from backtest.panel_native import QuoteStore
-from core.constants import COL_UNIVERSE_ELIGIBLE
+from core.array_ops import group_offsets
+from core.constants import COL_UNIVERSE_ELIGIBLE, FLOAT_TOLERANCE
 
 from .quote_utils import advance_mark_price, build_last_valid_mark_prices
 
@@ -195,29 +197,33 @@ def _index_quote_store(code: str, quotes: QuoteStore, *, require_pre_close: bool
     )
 
 
-def build_cash_quote_resolver(
-    quote_store: QuoteStore | None, *, require_pre_close: bool = False
-) -> CashQuoteResolver | None:
-    if quote_store is None:
-        return None
+@lru_cache(maxsize=4096)
+def _quote_day_ns(trade_date: str) -> np.datetime64:
+    # All slots walking the same calendar can reuse the normalized day key.
+    return np.datetime64(pd.Timestamp(trade_date).normalize(), "ns")
 
-    cache: dict[str, _PriceFrameIndex | None] = {}
 
-    def load(code: str) -> _PriceFrameIndex | None:
-        if code in cache:
-            return cache[code]
+class _IndexedCashQuoteResolver:
+    def __init__(self, quote_store: QuoteStore, *, require_pre_close: bool):
+        self.quote_store = quote_store
+        self.require_pre_close = require_pre_close
+        self.cache: dict[str, _PriceFrameIndex | None] = {}
+
+    def _load(self, code: str) -> _PriceFrameIndex | None:
+        if code in self.cache:
+            return self.cache[code]
         try:
-            indexed = _index_quote_store(code, quote_store, require_pre_close=require_pre_close)
+            indexed = _index_quote_store(code, self.quote_store, require_pre_close=self.require_pre_close)
         except KeyError:
             indexed = None
-        cache[code] = indexed
+        self.cache[code] = indexed
         return indexed
 
-    def resolve(code: str, trade_date: str) -> CashQuote | None:
-        index = load(code)
+    def __call__(self, code: str, trade_date: str) -> CashQuote | None:
+        index = self._load(code)
         if index is None:
             return None
-        target = np.datetime64(pd.Timestamp(trade_date).normalize(), "ns")
+        target = _quote_day_ns(trade_date)
         position = int(np.searchsorted(index.dates, target, side="left"))
         exact = position < len(index.dates) and index.dates[position] == target
         mark_position = position if exact else position - 1
@@ -225,7 +231,60 @@ def build_cash_quote_resolver(
             return None
         return _exact_quote(index, mark_position) if exact else _stale_quote(index, mark_position)
 
-    return resolve
+    def scheduled_columns(
+        self,
+        codes: np.ndarray,
+        dates: np.ndarray,
+        previous: np.ndarray,
+        upper: np.ndarray,
+        lower: np.ndarray,
+        *,
+        require_pre_close: bool,
+    ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Fetch the execution references needed by the pre-planned slot rows."""
+        previous = previous.copy()
+        upper = upper.copy()
+        lower = lower.copy()
+        ids, labels = pd.factorize(codes)
+        order = np.argsort(ids, kind="stable")
+        ordered_ids = ids[order]
+        boundaries = group_offsets(ordered_ids)
+        for start, stop in zip(boundaries[:-1], boundaries[1:], strict=True):
+            stock_id = int(ordered_ids[start])
+            if stock_id < 0:
+                continue
+            code = labels[stock_id]
+            if not code or code.casefold() == "nan":
+                continue
+            index = self._load(code)
+            if index is None or not len(index.dates):
+                continue
+            rows = order[start:stop]
+            rows = rows[~np.isnat(dates[rows])]
+            wanted = dates[rows]
+            insertion = np.searchsorted(index.dates, wanted, side="left")
+            exact = (insertion < len(index.dates)) & (
+                index.dates[np.minimum(insertion, len(index.dates) - 1)] == wanted
+            )
+            positions = insertion - (~exact)
+            available = positions >= 0
+            rows, positions, exact = rows[available], positions[available], exact[available]
+            references = np.where(exact, index.previous_close[positions], index.mark_close[positions])
+            valid = np.isfinite(references) & (references > FLOAT_TOLERANCE)
+            previous[rows[valid]] = references[valid]
+            if require_pre_close:
+                previous[rows[~valid]] = np.nan
+            upper[rows] = np.where(exact, index.up_limit[positions], np.nan)
+            lower[rows] = np.where(exact, index.down_limit[positions], np.nan)
+        return previous, upper, lower
+
+
+def build_cash_quote_resolver(
+    quote_store: QuoteStore | None, *, require_pre_close: bool = False
+) -> CashQuoteResolver | None:
+    return (
+        _IndexedCashQuoteResolver(quote_store, require_pre_close=require_pre_close) if quote_store is not None else None
+    )
 
 
 __all__ = ["CashQuote", "CashQuoteResolver", "SlotQuote", "build_cash_quote_resolver", "SlotQuoteHistory"]

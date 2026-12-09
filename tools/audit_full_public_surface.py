@@ -5,9 +5,15 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools._support.module_inventory import factor_project_source_path
+
 MAX_FILE_BYTES = 5_000_000
 TEXT_SUFFIXES = {"", ".cfg", ".csv", ".ini", ".json", ".md", ".py", ".toml", ".txt", ".yml", ".yaml"}
 
@@ -33,7 +39,6 @@ REQUIRED_FILES = (
 )
 
 FORBIDDEN_PREFIXES = (
-    "projects/",
     "output/",
     "research/",
     "docs/paper_submission/",
@@ -157,6 +162,8 @@ def _audit_release_manifest(root: Path) -> list[str]:
 
 
 def _is_forbidden(relative: str) -> bool:
+    if relative.startswith("projects/"):
+        return factor_project_source_path(relative) is None
     if relative == "libreoffice1.cab" or relative == "New-upload-Zenodo.png":
         return True
     if relative in {

@@ -298,7 +298,7 @@
   padding-top: 13px;
 }
 .research-shell-main.is-factors .factor-page {
-  padding: 28px 18px 25px;
+  padding: 0;
 }
 .research-shell-main.is-factors .factor-table th {
   font-size: var(--ui-font-size-meta);
@@ -322,7 +322,7 @@
     padding: 20px 15px;
   }
   .research-shell-main.is-factors .factor-page {
-    padding: 24px 14px;
+    padding: 0;
   }
   .research-shell-main.is-compare .compare-chart-grid {
     grid-template-columns: 1fr;
@@ -430,20 +430,60 @@
   font-family: var(--ui-font-sans);
   font-weight: 500;
 }
-.research-shell .research-shell-main :is(.catalog-toolbar, .factor-filter-band, .production-settings, .run-phase) {
+.research-shell .research-shell-main :is(.factor-filter-band, .production-settings, .run-phase) {
   background: transparent;
   box-shadow: none;
 }
-.research-shell .research-shell-main :is(.catalog-toolbar, .factor-filter-band) {
+.research-shell .research-shell-main .factor-filter-band {
   border-inline: 0;
   border-radius: 0;
   padding-inline: 0;
 }
-.research-shell .research-shell-main :is(.index-entry-kind > span:first-child, .record-tags span) {
-  background: transparent;
+.research-shell .research-shell-main .index-entry-kind > span {
+  margin-bottom: 4px;
+  background: var(--ui-surface-subtle);
   border: 0;
-  padding-inline: 0;
+  border-radius: 4px;
+  padding: 1px 6px;
   color: var(--ui-text-muted);
+}
+.research-shell .research-shell-main .index-entry-kind > span:first-child {
+  background: var(--ui-primary-soft);
+  color: var(--ui-primary);
+}
+.research-shell .research-shell-main .index-entry-toggle {
+  font-size: 16px;
+  text-align: left;
+}
+.catalog-key-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.catalog-key-hint kbd {
+  padding: 0 4px;
+  border: 1px solid var(--ui-border);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+  font: 10px/1.45 var(--ui-font-mono);
+}
+@media (min-width: 761px) {
+  .research-shell .index-entry-actions :is(.favorite-strategy, .index-preview-button) span {
+    display: none;
+  }
+  .research-shell
+    .repository-index
+    .index-entry-actions
+    :is(.favorite-strategy, .index-preview-button, .library-run-button) {
+    width: 29px;
+    min-height: 29px;
+    padding: 0;
+    flex: none;
+  }
+  .research-shell .repository-index .index-entry-actions .library-result-link {
+    min-height: 29px;
+    padding-inline: 5px;
+  }
 }
 .research-shell .research-shell-main :is(.repository-index-entry, .factor-table td) {
   padding-block: var(--ui-space-4);

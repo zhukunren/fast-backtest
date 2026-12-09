@@ -106,7 +106,7 @@ def test_web_entrypoints_use_direct_web_owners_without_library_facade():
     server_imported = _imported_modules(ROOT / "web" / "server.py")
     execution_imported = _imported_modules(ROOT / "web" / "execution.py")
 
-    assert {"web.library_catalog", "web.library_curves", "web.library_runtime"} <= server_imported
+    assert {"web.domains.library.results", "web.library_catalog", "web.library_runtime"} <= server_imported
     assert "app.backtest_session_service" in execution_imported
 
 
@@ -278,7 +278,8 @@ def test_engine_metrics_uses_execution_semantics_helper_layer():
 
 def test_research_and_factor_subsystems_stay_removed() -> None:
     assert not (ROOT / "research").exists()
-    assert not (ROOT / "projects" / "factor_research").exists()
+    assert not (ROOT / "projects" / "factor_research" / "factorlab").exists()
+    assert not (ROOT / "projects" / "factor_research" / "factors").exists()
     assert list((ROOT / "tools").glob("research_*.py")) == []
 
 

@@ -19,14 +19,17 @@ import web.run_config as run_config
 import web.server as server_module
 from tests_support.library_owners import library, patch_library
 from tests_support.run_result_factory import curve_result
-from web import library_metadata, library_queue_runtime, library_runtime
-from web.backtest_queue import BacktestQueueError, WebBacktestQueue
+from web import library_cache_publication, library_metadata, library_queue_runtime, library_runtime, task_states
+from web.backtest_queue import BacktestQueueError, WebBacktestQueue, WebWorkerSettings
 from web.server import app
 from web.task_coordinator import SQLiteTaskStore
 
 
-def _snapshot_progress() -> dict:
-    return library.get_progress()
+@pytest.fixture
+def backtest_queue(tmp_path, monkeypatch):
+    queue = WebBacktestQueue(SQLiteTaskStore(tmp_path / "queue.sqlite3", lease_timeout_sec=30))
+    monkeypatch.setattr(task_states, "BACKTEST_QUEUE", queue)
+    return queue
 
 
 def test_library_preserves_explicit_reference_and_buffer_execution_policy(tmp_path):
@@ -114,7 +117,9 @@ def test_start_library_backtest_rejects_empty_calendar_before_worker(tmp_path, m
 
     monkeypatch.setattr(library_metadata, "_latest_trade_calendar_day", raise_empty_calendar)
     monkeypatch.setattr(
-        library_queue_runtime, "_queue_owner", lambda: pytest.fail("invalid window reached queue admission")
+        task_states,
+        "BACKTEST_QUEUE",
+        SimpleNamespace(enqueue=lambda *args: pytest.fail("invalid window reached queue admission")),
     )
 
     with pytest.raises(library_metadata.BacktestWindowError, match="trade_cal 为空"):
@@ -154,56 +159,29 @@ def test_resolve_module_file_rejects_path_traversal_and_private_parts(tmp_path, 
     assert library._resolve_module_file("strategy_library/builtin/demo") is None
 
 
-def test_get_progress_returns_isolated_snapshot():
-    original_progress = _snapshot_progress()
+def test_get_progress_returns_isolated_snapshot(backtest_queue):
+    lease = backtest_queue.enqueue(["demo", "later"], WebWorkerSettings())
     try:
-        library._progress_state.replace(
-            {
-                "running": False,
-                "total": 1,
-                "completed": 0,
-                "current": "demo",
-                "results": [{"name": "demo", "detail": {"codes": ["AAA.SZ"]}}],
-                "elapsed_sec": 0.0,
-                "start_time": 123.0,
-            }
-        )
+        lease.append_result({"name": "demo", "detail": {"codes": ["AAA.SZ"]}})
+        snapshot = library_queue_runtime.get_library_run_progress(lease.task_id)
 
-        snapshot = library.get_progress()
+        def update(payload):
+            payload["results"][0]["detail"]["codes"].append("BBB.SZ")
 
-        live = library._progress_state.snapshot(deep=True)
-        live["results"][0]["detail"]["codes"].append("BBB.SZ")
-        live["results"].append({"name": "later"})
-        library._progress_state.replace(live)
-
+        lease.mutate(update)
+        lease.append_result({"name": "later"})
         assert snapshot["results"] == [{"name": "demo", "detail": {"codes": ["AAA.SZ"]}}]
     finally:
-        library._progress_state.replace(original_progress)
+        lease.finish()
 
 
-def test_reset_progress_state_clears_library_progress():
-    original_progress = _snapshot_progress()
+def test_latest_active_progress_clears_after_the_task_finishes(backtest_queue):
+    lease = backtest_queue.enqueue(["demo"], WebWorkerSettings())
     try:
-        library._progress_state.replace(
-            {
-                "running": True,
-                "total": 1,
-                "completed": 1,
-                "current": "demo",
-                "results": [{"name": "demo"}],
-                "elapsed_sec": 0.0,
-                "start_time": 123.0,
-            }
-        )
-
-        snapshot = library.reset_progress_state()
-        snapshot["results"].append({"name": "mutated"})
-
-        assert library.get_progress() == library._empty_progress()
-        assert snapshot["running"] is False
-        assert snapshot["results"] == [{"name": "mutated"}]
+        assert backtest_queue.latest_active()["task_id"] == lease.task_id
     finally:
-        library._progress_state.replace(original_progress)
+        lease.cancel()
+    assert backtest_queue.latest_active() is None
 
 
 def test_write_json_atomic_replaces_target_and_cleans_temp_files(tmp_path):
@@ -232,8 +210,8 @@ def test_export_cache_writes_all_json_outputs_via_atomic_helper(tmp_path, monkey
     patch_library(
         monkeypatch, "build_net_value_payload", lambda artifacts_arg: {"dates": ["2024-01-02"], "net_value": [1.0]}
     )
-    patch_library(
-        monkeypatch,
+    monkeypatch.setattr(
+        library_cache_publication,
         "_build_benchmark_curves",
         lambda payload: {
             "benchmark_name": "Example",
@@ -287,7 +265,7 @@ def test_submission_rejects_concurrent_requests_for_the_same_strategy(monkeypatc
 
     patch_library(monkeypatch, "list_library", lambda: [{"name": "demo"}])
     monkeypatch.setattr(library_runtime, "_preflight_library_backtest_windows", lambda *args, **kwargs: {})
-    monkeypatch.setattr(library_queue_runtime, "_queue_owner", lambda: owner)
+    monkeypatch.setattr(task_states, "BACKTEST_QUEUE", owner)
     monkeypatch.setattr(library_queue_runtime, "threading", SimpleNamespace(Thread=thread))
 
     def submit(_):
@@ -307,14 +285,9 @@ def test_submission_rejects_concurrent_requests_for_the_same_strategy(monkeypatc
             lease.cancel()
 
 
-def test_backtest_run_rejects_non_string_strategy_names():
-    original_progress = _snapshot_progress()
-    library.reset_progress_state()
-    try:
-        with app.test_client() as client:
-            response = client.post("/api/strategy-runs", json={"names": [123]})
-    finally:
-        library._progress_state.replace(original_progress)
+def test_backtest_run_rejects_non_string_strategy_names(backtest_queue):
+    with app.test_client() as client:
+        response = client.post("/api/strategy-runs", json={"names": [123]})
 
     assert response.status_code == 400
     assert response.get_json()["error"] == "invalid name: 123"
@@ -332,8 +305,7 @@ def test_backtest_run_rejects_non_string_strategy_names():
 )
 def test_backtest_run_rejects_non_object_or_empty_payload(body: str, content_type: str, monkeypatch):
     calls: list[object] = []
-    monkeypatch.setattr(server_module, "is_backtest_running", lambda: False)
-    monkeypatch.setattr(server_module, "start_library_backtest", lambda names, **kwargs: calls.append(names) or True)
+    monkeypatch.setattr(server_module, "start_library_backtest", lambda names, **kwargs: calls.append(names) or False)
 
     with app.test_client() as client:
         response = client.post("/api/strategy-runs", data=body, content_type=content_type)

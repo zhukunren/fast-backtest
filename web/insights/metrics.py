@@ -6,6 +6,7 @@ import math
 from typing import Any
 
 from web.cache_generation import WebCacheSnapshot
+from web.domains.library.results import get_library_net_value, get_library_trades
 from web.library_analysis import (
     _build_trade_profile,
     _daily_returns_from_points,
@@ -15,9 +16,9 @@ from web.library_analysis import (
     _extract_trade_holding_days,
     _extract_trade_pnl_values,
     _median,
+    _round_optional,
 )
 from web.library_cache import _resolve_library_cache_snapshot
-from web.library_curves import get_library_net_value, get_library_trades
 
 
 def _add_trade_metrics(result: dict[str, Any], trades_data: Any) -> list[float]:
@@ -83,16 +84,16 @@ def _drawdown_period_metrics(dates: list[str], nv_arr: list[float], dd_arr: list
 
 
 def _add_return_metrics(
-    result: dict[str, Any], points: list[dict[str, Any]], dates: list[str], nv_arr: list[float], dd_arr: list[float]
+    result: dict[str, Any],
+    points: list[dict[str, Any]],
+    dates: list[str],
+    nv_arr: list[float],
+    dd_arr: list[float],
+    ann_return: float | None,
 ) -> None:
-    interval_count = len(nv_arr)
-    if interval_count <= 0 or nv_arr[0] <= 0:
-        return
-
     total_return_ratio = nv_arr[-1]
     result["cum_return"] = round(total_return_ratio - 1.0, 6)
-    ann_return = (total_return_ratio ** (250.0 / interval_count)) - 1.0
-    result["ann_return"] = round(ann_return, 6)
+    result["ann_return"] = _round_optional(ann_return)
 
     daily_rets = _daily_returns_from_points(points, initial_value=1.0)
     if daily_rets:
@@ -106,7 +107,7 @@ def _add_return_metrics(
 
     max_dd = abs(min(dd_arr)) if dd_arr else 0.0
     result["max_drawdown"] = round(max_dd, 6)
-    result["calmar"] = round(ann_return / max_dd, 4) if max_dd > 0 else None
+    result["calmar"] = round(ann_return / max_dd, 4) if ann_return is not None and max_dd > 0 else None
     result.update(_drawdown_period_metrics(dates, nv_arr, dd_arr))
 
 
@@ -169,7 +170,9 @@ def _pnl_metrics(pnl_values: list[float]) -> dict[str, Any]:
     }
 
 
-def _compute_derived_metrics_from_payloads(nv_data: dict[str, Any] | None, trades_data: Any) -> dict[str, Any] | None:
+def _compute_derived_metrics_from_payloads(
+    nv_data: dict[str, Any] | None, trades_data: Any, *, annualized_return: float | None
+) -> dict[str, Any] | None:
     if not nv_data or "net_value" not in nv_data:
         return None
 
@@ -181,7 +184,7 @@ def _compute_derived_metrics_from_payloads(nv_data: dict[str, Any] | None, trade
     dd_arr = _drawdown_series_from_values(nv_arr, initial_value=1.0)
     result: dict[str, Any] = {}
     pnl_values = _add_trade_metrics(result, trades_data)
-    _add_return_metrics(result, points, dates, nv_arr, dd_arr)
+    _add_return_metrics(result, points, dates, nv_arr, dd_arr, annualized_return)
     result.update(_monthly_return_metrics(dates, nv_arr))
     result.update(_pnl_metrics(pnl_values))
 
@@ -195,4 +198,4 @@ def compute_derived_metrics(name: str, *, snapshot: WebCacheSnapshot | None = No
         return None
     nv_data = get_library_net_value(name, snapshot=snapshot, include_benchmark=False)
     trades_data = get_library_trades(name, snapshot=snapshot)
-    return _compute_derived_metrics_from_payloads(nv_data, trades_data)
+    return _compute_derived_metrics_from_payloads(nv_data, trades_data, annualized_return=snapshot.annualized_return)

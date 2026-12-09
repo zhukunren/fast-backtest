@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_bd7cc46557_c47525.py",
-    "sha256": "1c0514d851d33057ee9d255cfe63bab0e995f04d6e96eb8deead857c1f47d1ed"
+    "file": "strategy.py",
+    "sha256": "1c0514d851d33057ee9d255cfe63bab0e995f04d6e96eb8deead857c1f47d1ed",
+    "original_file": "strategy_library/generated/distinct89_stages_bd7cc46557_c47525.py"
   },
   "profile": {
     "title": "059 · 放量长阴后前收重新站稳等4类事件",

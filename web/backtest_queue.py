@@ -10,9 +10,9 @@ from typing import Any
 from uuid import uuid4
 
 from web.memory_admission import MemoryAdmissionSettings, memory_admission
-from web.progress_state import snapshot_progress
+from web.progress_state import cancel_progress, finish_progress, snapshot_progress
 from web.task_coordinator import DEFAULT_EXCLUSIVE_GROUP, SharedProgressState
-from web.task_lease import TaskLease
+from web.task_lease import TaskLease, TaskOwnershipError
 from web.task_store import SQLiteTaskStore, TaskRecord
 from web.worker_memory import available_memory_bytes as available_memory_bytes
 
@@ -37,6 +37,10 @@ def _integer_setting(name: str, default: int) -> int:
     if not value.is_integer():
         raise ValueError(f"{name} must be a positive integer")
     return int(value)
+
+
+def _terminal_status(progress: dict[str, Any]) -> str:
+    return "cancelled" if progress.get("cancelled") else "failed" if progress.get("failed") else "completed"
 
 
 @dataclass(frozen=True)
@@ -96,9 +100,7 @@ class WebBacktestQueue:
         self.store = store
 
     def _state(self, task_id: str) -> SharedProgressState:
-        return SharedProgressState(
-            store=self.store, state_key=RUN_PREFIX + task_id, current_key="current", include_task_metadata=True
-        )
+        return SharedProgressState(store=self.store, state_key=RUN_PREFIX + task_id, current_key="current")
 
     def enqueue(self, names: list[str], settings: WebWorkerSettings) -> TaskLease:
         from strategies.isolation.client import IsolationExecutionError
@@ -141,20 +143,15 @@ class WebBacktestQueue:
         if payload is None:
             return None
         if not payload.get("running"):
-            payload["status"] = (
-                "cancelled" if payload.get("cancelled") else "failed" if payload.get("failed") else "completed"
-            )
+            status = payload.get("status")
+            if status not in ("completed", "failed", "cancelled"):
+                status = _terminal_status(payload)
+            payload.update(status=status, failed=status == "failed", cancelled=status == "cancelled", active_workers=0)
         return snapshot_progress(payload)
 
-    def latest(self, *, active_only: bool = False) -> dict[str, Any] | None:
-        if active_only:
-            payload = self.store.latest_running_payload(state_key_prefix=RUN_PREFIX)
-            return snapshot_progress(payload) if payload is not None else None
-        for task_id in self.store.list_task_ids(state_key_prefix=RUN_PREFIX, limit=-1):
-            payload = self.get(task_id)
-            if payload:
-                return payload
-        return None
+    def latest_active(self) -> dict[str, Any] | None:
+        payload = self.store.latest_running_payload(state_key_prefix=RUN_PREFIX)
+        return snapshot_progress(payload) if payload is not None else None
 
     def request_cancel(self, task_id: str) -> dict[str, Any] | None:
         if not self.store.request_cancel(
@@ -166,6 +163,23 @@ class WebBacktestQueue:
         ):
             return None
         return self.get(task_id)
+
+    def finish(self, lease: TaskLease, *, cancel_reason: str = "") -> None:
+        """Commit the queue terminal state after its processes have been reaped."""
+
+        def finish(progress: dict[str, Any]) -> None:
+            if cancel_reason or progress.get("cancellation_requested"):
+                cancel_progress(progress, current_key="current", reason=cancel_reason or "user_cancelled")
+            else:
+                finish_progress(progress, current_key="current")
+            progress.update(status=_terminal_status(progress), active_workers=0)
+
+        try:
+            lease.finalize(finish)
+        except TaskOwnershipError:
+            pass
+        finally:
+            lease.stop_heartbeat()
 
     def claim_slot(
         self,

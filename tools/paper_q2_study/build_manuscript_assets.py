@@ -300,7 +300,7 @@ def main():
     ]
     table(
         DOC / "table_cohort.tex",
-        ["Prices", "Scenario", "Joint / 64", "$\\geq12$ seg.", "Positive", "Median s"],
+        ["Prices", "Scenario", "Joint / 64", "Joint + $\\geq12$ cycles", "Positive", "Median s"],
         cohort_rows,
         "Original financial cohort. All 64 programs passed the authoring checks in each scenario. One no-signal program has no numeric return; positive-return counts therefore use 63 observed returns. Median time includes process and validity-check costs.",
         "tab:cohort",

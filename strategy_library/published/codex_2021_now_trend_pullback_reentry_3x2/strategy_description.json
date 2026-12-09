@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_trend_pullback_reentry_3x2.py",
-    "sha256": "12b87f8043bcb4622283c501795621fc33744c3bc66c47c11dd94f68a479fe34"
+    "file": "strategy.py",
+    "sha256": "12b87f8043bcb4622283c501795621fc33744c3bc66c47c11dd94f68a479fe34",
+    "original_file": "strategy_library/generated/codex_2021_now_trend_pullback_reentry_3x2.py"
   },
   "profile": {
     "title": "趋势回撤再入场",

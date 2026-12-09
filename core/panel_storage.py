@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
+from sys import getsizeof
 from types import MappingProxyType
 from typing import cast
 
@@ -76,12 +77,26 @@ def array_identity_hash(values: np.ndarray) -> str:
     return digest.hexdigest()
 
 
-def frame_memory_bytes(frame: pd.DataFrame) -> int:
+def frame_memory_bytes(frame: pd.DataFrame, *, stock_index: PanelIndex | None = None) -> int:
     """Measure the input at its boundary; execution carries the byte count only."""
     total = int(frame.index.memory_usage(deep=True))
-    for _name, column in frame.items():
+    for name, column in frame.items():
         if column.dtype == np.dtype(object):
             values = column.to_numpy(copy=False)
+            if (
+                name == COL_STOCK_CODE
+                and stock_index is not None
+                and stock_index.row_count == len(column)
+                and frame.attrs.get(PANEL_SORTED_ATTR, False)
+            ):
+                # Canonical reader strings are repeated by complete stock
+                # run. Charge every reference's payload as the deep estimate
+                # does, even if the runtime happens to share Python strings.
+                total += values.nbytes + sum(
+                    int(length) * getsizeof(code)
+                    for length, code in zip(np.diff(stock_index.stock_offsets), stock_index.stock_codes, strict=True)
+                )
+                continue
             if not values.flags.writeable:
                 column = pd.Series(values.copy(), dtype=values.dtype, copy=False)
         total += int(column.memory_usage(index=False, deep=True))
@@ -397,9 +412,9 @@ class PricePanel:
         )
         if len(codes) != index.row_count:
             raise DataValidationError("mapped PricePanel stock_code length is invalid")
-        if not np.array_equal(codes, np.asarray([str(code) for code in codes])):
+        if codes.dtype.kind != "U" and not np.array_equal(codes, np.asarray([str(code) for code in codes])):
             raise DataValidationError("mapped PricePanel stock_code values are invalid")
-        if not np.array_equal(dates, index.trade_dates):
+        if dates is not index.trade_dates and not np.array_equal(dates, index.trade_dates):
             raise DataValidationError("mapped PricePanel trade_date values are invalid")
         expected_codes = np.asarray([str(code) for code in stock_codes], dtype=codes.dtype)
         if len(expected_codes) and not np.array_equal(codes[index.stock_offsets[:-1]], expected_codes):
@@ -439,9 +454,8 @@ class PricePanel:
     def stock_range(self, start_stock_id: int, stop_stock_id: int) -> "PricePanel":
         """Return a zero-copy view containing complete stock histories.
 
-        The view rebuilds only positional indexes. Base and derived input
-        columns remain views over the sealed parent arrays, so stock-local
-        feature tasks do not serialize or copy a Pandas frame.
+        Rebase the validated parent layout and reconstruct only the date
+        permutation for the child coordinates.
         """
         start_id = int(start_stock_id)
         stop_id = int(stop_stock_id)
@@ -452,7 +466,34 @@ class PricePanel:
         row_stop = int(self.index.stock_offsets[stop_id])
         codes = self.stock_code_by_row[row_start:row_stop]
         dates = self.index.trade_dates[row_start:row_stop]
-        sub_index = PanelIndex.build(codes, dates, assume_normalized=True)
+        rows = slice(row_start, row_stop)
+        count = row_stop - row_start
+        stock_ids = self.index.stock_id_by_row[rows].astype(np.int32, copy=False)
+        stock_offsets = self.index.stock_offsets[start_id : stop_id + 1]
+        next_rows = self.index.next_row_by_row[rows]
+        if stop_id == start_id + 1:
+            date_ids = np.arange(count, dtype=np.int32)
+            rows_by_date = np.arange(count, dtype=np.int64)
+            date_offsets = np.arange(count + 1, dtype=np.int64)
+        else:
+            parent_date_ids = self.index.date_id_by_row[rows]
+            present = np.zeros(len(self.index.date_offsets) - 1, dtype=bool)
+            present[parent_date_ids] = True
+            date_ids = (np.cumsum(present, dtype=np.int32) - 1)[parent_date_ids]
+            rows_by_date, date_offsets = group_index(date_ids)
+        sub_index = PanelIndex(
+            row_count=count,
+            stock_codes=self.index.stock_codes[start_id:stop_id],
+            stock_id_by_row=_readonly(stock_ids - start_id if start_id else stock_ids),
+            stock_offsets=_readonly(stock_offsets - row_start if row_start else stock_offsets),
+            trade_dates=_readonly(dates),
+            date_id_by_row=_readonly(date_ids),
+            rows_by_date=_readonly(rows_by_date),
+            date_offsets=_readonly(date_offsets),
+            next_row_by_row=_readonly(
+                np.where(next_rows < 0, next_rows, next_rows - row_start) if row_start else next_rows
+            ),
+        )
         sub_columns = {name: _readonly(np.asarray(values)[row_start:row_stop]) for name, values in self.columns.items()}
         sub_columns[COL_STOCK_CODE] = _readonly(codes)
         sub_columns[COL_TRADE_DATE] = sub_index.trade_dates

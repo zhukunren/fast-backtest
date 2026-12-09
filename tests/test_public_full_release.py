@@ -39,6 +39,20 @@ def test_full_public_include_policy_excludes_private_boundaries() -> None:
     assert public_export._include("factor_runtime/evaluator.py")
     assert public_export._include("factor_library/generated/__init__.py")
     assert public_export._include("factor_library/templates/momentum_template.py")
+    for relative in (
+        "projects/factor_research/__main__.py",
+        "projects/factor_research/src/factor_library/templates/momentum_template.config.ini",
+        "projects/factor_research/src/factor_runtime/evaluator.py",
+    ):
+        assert public_export._include(relative)
+        assert not public_audit._is_forbidden(relative)
+    for relative in (
+        "projects/factor_research/workloads/private/factor.py",
+        "projects/factor_research/src/factor_runtime/run.json",
+        "projects/paper_q2_study/__main__.py",
+    ):
+        assert not public_export._include(relative)
+        assert public_audit._is_forbidden(relative)
     assert not public_export._include("factor_library/generated/private_candidate.py")
     assert not public_export._include("factor_library/generated/private_candidate.config.ini")
     assert public_audit._is_forbidden("factor_library/generated/private_candidate.py")
@@ -140,8 +154,10 @@ def test_full_public_export_is_redacted_and_manifested(tmp_path: Path) -> None:
     assert project["project"]["name"] == "jshs-v1"
     assert project["project"]["readme"] == "README.md"
     assert "scripts" not in project["project"]
-    for package in project["tool"]["setuptools"]["packages"]:
-        assert (target / package.replace(".", "/")).is_dir(), f"missing declared package: {package}"
+    setuptools = project["tool"]["setuptools"]
+    for package in setuptools["packages"]:
+        package_dir = setuptools.get("package-dir", {}).get(package, package.replace(".", "/"))
+        assert (target / package_dir).is_dir(), f"missing declared package: {package}"
 
     release_manifest = json.loads((target / "FULL_PUBLIC_RELEASE_MANIFEST.json").read_text(encoding="utf-8"))
     assert release_manifest["source_commit"]

@@ -5,14 +5,18 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Mapping
+from dataclasses import replace
+from types import MappingProxyType
 from typing import Any
 from uuid import uuid4
 
 import numpy as np
 
+from core.exceptions import DataValidationError
 from core.panel_native import PricePanel
 from core.panel_snapshot import snapshot_file_sha256
 
+from .panel_hot_file_identity import file_revision
 from .panel_hot_store_support import (
     _INDEX_ARRAY_NAMES,
     _INDEX_DTYPES,
@@ -45,7 +49,7 @@ class PanelHotStoreMappingMixin:
         if str(pointer.get("view_id")) != view_id:
             raise PanelHotStoreError("hot current pointer view identity mismatch")
         snapshot = self._resolve_version(view_id, str(pointer.get("version_id")), verify_content=False)
-        if str(pointer.get("manifest_sha256")) != snapshot_file_sha256(snapshot.manifest_path):
+        if str(pointer.get("manifest_sha256")) != snapshot.ready.get("manifest_sha256"):
             raise PanelHotStoreError("hot current pointer manifest hash mismatch")
         if snapshot.manifest.get("source", {}).get("dataset_id") != identity["source_dataset_id"]:
             raise PanelHotStoreError("hot current source dataset identity mismatch")
@@ -78,18 +82,52 @@ class PanelHotStoreMappingMixin:
             raise PanelHotStoreError("hot READY marker is invalid")
         if str(ready.get("view_id")) != view_id or str(ready.get("version_id")) != version_id:
             raise PanelHotStoreError("hot READY identity mismatch")
-        if snapshot_file_sha256(manifest_path) != str(ready.get("manifest_sha256") or ""):
+        manifest_sha256 = snapshot_file_sha256(manifest_path)
+        if manifest_sha256 != str(ready.get("manifest_sha256") or ""):
             raise PanelHotStoreError("hot manifest hash mismatch")
         key = (view_id, version_id)
-        should_verify = verify_content or key not in self._validated_versions
+        files = []
+        for name in sorted(manifest["arrays"], key=str.casefold):
+            entry = manifest["arrays"][name]
+            path = _safe_child(version_dir, version_dir / entry["file"], label="hot array")
+            if not path.is_file():
+                raise PanelHotStoreError(f"hot array is incomplete: {path}")
+            status = path.stat()
+            if int(status.st_size) != int(entry["file_size_bytes"]):
+                raise PanelHotStoreError(f"hot array is incomplete: {path}")
+            files.append((name, path, entry, not (status.st_mode & 0o222)))
+        revisions = tuple(file_revision(path) for _, path, _, _ in files)
+        receipt = (manifest_sha256, revisions)
+        reusable = all(revision is not None for revision in revisions)
+        published_revisions = ready.get("readonly_file_revisions")
+        readonly_publication = (
+            self._trust_readonly_publication
+            and reusable
+            and isinstance(published_revisions, dict)
+            and len(published_revisions) == len(files)
+            and all(
+                readonly and revision is not None and published_revisions.get(name) == list(revision)
+                for (name, _, _, readonly), revision in zip(files, revisions, strict=True)
+            )
+        )
+        should_verify = (
+            verify_content
+            or not reusable
+            or (not readonly_publication and self._validated_versions.get(key) != receipt)
+        )
         if should_verify:
-            for name, entry in manifest["arrays"].items():
-                path = _safe_child(version_dir, version_dir / entry["file"], label="hot array")
-                if not path.is_file() or int(path.stat().st_size) != int(entry["file_size_bytes"]):
-                    raise PanelHotStoreError(f"hot array is incomplete: {path}")
+            self._validated_versions.pop(key, None)
+            for (name, path, entry, _), revision in zip(files, revisions, strict=True):
                 if snapshot_file_sha256(path) != str(entry["sha256"]):
                     raise PanelHotStoreError(f"hot array content hash mismatch: {name}")
-            self._validated_versions.add(key)
+                if revision is not None and file_revision(path) != revision:
+                    raise PanelHotStoreError(f"hot array changed during content validation: {name}")
+            if reusable:
+                self._validated_versions[key] = receipt
+                if len(self._validated_versions) > 32:
+                    self._validated_versions.popitem(last=False)
+        elif key in self._validated_versions:
+            self._validated_versions.move_to_end(key)
         return PanelHotSnapshot(
             root=self.root,
             view_id=view_id,
@@ -147,12 +185,27 @@ class PanelHotStoreMappingMixin:
             if name in _INDEX_ARRAY_NAMES and not isinstance(entry.get("dtype"), str):
                 raise PanelHotStoreError(f"hot index dtype is missing: {name}")
 
+        if not isinstance(manifest.get("object_stock_codes", False), bool):
+            raise PanelHotStoreError("hot object stock-code flag is invalid")
+        dictionaries = manifest.get("text_dictionaries", {})
+        if not isinstance(dictionaries, dict):
+            raise PanelHotStoreError("hot text dictionaries are invalid")
+        for name, labels in dictionaries.items():
+            if name not in columns or name in {"stock_code", "trade_date"} or not isinstance(labels, list):
+                raise PanelHotStoreError("hot text dictionary column is invalid")
+            if not labels or any(label is not None and not isinstance(label, str) for label in labels):
+                raise PanelHotStoreError(f"hot text dictionary is invalid: {name}")
+
     def _lease(self, snapshot: PanelHotSnapshot) -> PanelHotLease:
         key = (snapshot.view_id, snapshot.version_id)
         mapped = self._mapped.get(key)
         if mapped is None:
             arrays = self._map_arrays(snapshot)
-            mapped = _MappedView(snapshot=snapshot, arrays=arrays, panel=self._panel_from_arrays(snapshot, arrays))
+            try:
+                panel = self._panel_from_arrays(snapshot, arrays)
+            except DataValidationError as exc:
+                raise PanelHotStoreError("hot arrays do not match the sealed panel layout") from exc
+            mapped = _MappedView(snapshot=snapshot, arrays=arrays, panel=panel)
             self._mapped[key] = mapped
         lease_dir = snapshot.version_dir / ".leases"
         lease_dir.mkdir(parents=True, exist_ok=True)
@@ -188,8 +241,15 @@ class PanelHotStoreMappingMixin:
     @staticmethod
     def _panel_from_arrays(snapshot: PanelHotSnapshot, arrays: Mapping[str, np.ndarray]) -> PricePanel:
         columns = {name: arrays[name] for name in snapshot.manifest["columns"]}
+        for name, labels in snapshot.manifest.get("text_dictionaries", {}).items():
+            ids = columns[name]
+            if ids.dtype != np.dtype(np.int32) or (len(ids) and (ids.min() < 0 or ids.max() >= len(labels))):
+                raise PanelHotStoreError(f"hot text dictionary indices are invalid: {name}")
+            values = np.asarray(labels, dtype=object)[ids]
+            values.setflags(write=False)
+            columns[name] = values
         row_space = snapshot.manifest["row_space"]
-        return PricePanel.from_mapped_arrays(
+        panel = PricePanel.from_mapped_arrays(
             columns,
             stock_codes=row_space["stock_codes"],
             stock_id_by_row=arrays["stock_id_by_row"],
@@ -199,6 +259,13 @@ class PanelHotStoreMappingMixin:
             date_offsets=arrays["date_offsets"],
             next_row_by_row=arrays["next_row_by_row"],
         )
+        if snapshot.manifest.get("object_stock_codes", False):
+            codes = np.asarray(panel.index.stock_codes, dtype=object)[panel.index.stock_id_by_row]
+            codes.setflags(write=False)
+            panel = replace(
+                panel, stock_code_by_row=codes, columns=MappingProxyType({**panel.columns, "stock_code": codes})
+            )
+        return panel
 
     def _release(self, lease: PanelHotLease) -> None:
         try:
@@ -217,16 +284,8 @@ class PanelHotStoreMappingMixin:
 
     @staticmethod
     def _close_mapped(mapped: _MappedView) -> None:
-        arrays = list(mapped.arrays.values())
+        # Borrowed NumPy/pandas views retain their own base buffers. Closing
+        # those mappings explicitly can invalidate a result still being read.
+        # Dropping the store's references lets NumPy close them at last use.
         mapped.arrays.clear()
         mapped.panel = None  # type: ignore[assignment]
-        for array in arrays:
-            mmap = getattr(array, "_mmap", None)
-            if mmap is None:
-                continue
-            try:
-                mmap.close()
-            except (BufferError, OSError):
-                # An external diagnostic may still hold a view.  The lease is
-                # already gone, so a later collect can retry after it drops.
-                continue

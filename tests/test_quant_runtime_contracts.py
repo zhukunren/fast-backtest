@@ -170,6 +170,7 @@ def test_memory_plan_releases_internal_branch_after_last_use_and_preserves_alias
     assert result.has(alias_ref)
     assert result.get(alias_target) is result.get(alias_ref)
     assert execution_diagnostics == dict(result.execution_diagnostics)
+
     assert execution_diagnostics["released_outputs"] == ("temporary",)
     live_counts = execution_diagnostics["live_buffer_counts"]
     assert live_counts[-1] == 3
@@ -193,6 +194,26 @@ def test_memory_plan_releases_internal_branch_after_last_use_and_preserves_alias
     np.testing.assert_allclose(
         result.get(second_branch), frame["close"].to_numpy(dtype=float) + 1.0 - 3.0, equal_nan=True
     )
+
+
+def test_workspace_admission_uses_live_outputs_and_current_wave_scratch() -> None:
+    graph = FeatureGraph()
+    first = graph.add(
+        "add_scalar",
+        (BaseRef("close"),),
+        output_name="first",
+        params={"scalar": 1},
+        export=False,
+        scratch_bytes_per_row=256,
+    )
+    second = graph.add(
+        "add_scalar", (first,), output_name="second", params={"scalar": 2}, export=False, scratch_bytes_per_row=512
+    )
+    graph.add("add_scalar", (second,), output_name="final", params={"scalar": 3}, scratch_bytes_per_row=128)
+    plan = FeatureCompiler().compile(graph)
+    # The second result and its input are live together before the first
+    # result is released. The other waves' scratch has already been freed.
+    assert plan.memory_plan.peak_workspace_bytes_per_row(plan.nodes) == 512 + 2 * 8
 
 
 def test_order_preserving_fusion_on_off_and_barrier_are_exact() -> None:
@@ -285,6 +306,28 @@ def test_order_preserving_fusion_on_off_and_barrier_are_exact() -> None:
         enable_fusion=True,
     )
     np.testing.assert_array_equal(cached.get(terminal), fused.get(terminal))
+
+
+def test_binary_fusion_resolves_later_external_inputs_in_declared_order() -> None:
+    frame = _panel().sort_values(["stock_code", "trade_date"], kind="mergesort")
+    row_space = RowSpace.from_frame(frame)
+    base = BaseColumnStore(row_space)
+    close = BaseRef("close")
+    open_ = BaseRef("open")
+    closing = frame["close"].to_numpy(dtype=float, copy=True)
+    closing[1] = np.nan
+    base.register(close, closing)
+    base.register(open_, np.linspace(0.0, 5.0, len(frame)))
+    base.seal()
+
+    graph = FeatureGraph()
+    prior = graph.add("add_scalar", (close,), params={"scalar": 0.125}, output_name="prior", export=False)
+    spread = graph.add("subtract", (open_, prior), output_name="spread", export=False)
+    output = graph.add("multiply_scalar", (spread,), params={"scalar": 2.0}, output_name="output")
+    plan = FeatureCompiler().compile(graph)
+    assert plan.fusion_blocks[0].nodes[-1].output == output
+    assert plan.fusion_blocks[0].fused
+    np.testing.assert_array_equal(plan.execute(base).get(output), plan.execute(base, enable_fusion=False).get(output))
 
 
 def test_custom_kernel_rejects_implicit_io_and_captured_state() -> None:

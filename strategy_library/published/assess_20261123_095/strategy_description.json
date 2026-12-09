@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_aef74ee606_420853.py",
-    "sha256": "ed420e938fe02a73f7058a8573350a0aa2864e4423671572141ec19552f32fc5"
+    "file": "strategy.py",
+    "sha256": "ed420e938fe02a73f7058a8573350a0aa2864e4423671572141ec19552f32fc5",
+    "original_file": "strategy_library/generated/distinct89_stages_aef74ee606_420853.py"
   },
   "profile": {
     "title": "095 · 超出预期的个股抛压后收回事件中点等4类事件",

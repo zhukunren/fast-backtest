@@ -63,7 +63,8 @@ def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
     raise ConfigurationError("data.market_panel 需要显式传入 cfg。")
 
 
-def _resolve_panel_path(raw_path: str | os.PathLike[str] | None, *, cfg) -> Path:
+def resolve_panel_path(raw_path: str | os.PathLike[str] | None, *, cfg) -> Path:
+    """Resolve an explicit or configured panel path, including a snapshot's current version."""
     raw = str(raw_path or panel_path_from_env(cfg=cfg)).strip()
     path = Path(raw)
     if not path.is_absolute():
@@ -84,14 +85,14 @@ def _resolve_panel_path(raw_path: str | os.PathLike[str] | None, *, cfg) -> Path
 def latest_panel_trade_date(*, cfg, path: str | os.PathLike[str] | None = None) -> str:
     """Return the panel manifest's inclusive maximum trade date."""
     panel_source_from_env(cfg)
-    panel_path = _resolve_panel_path(path, cfg=cfg)
+    panel_path = resolve_panel_path(path, cfg=cfg)
     validate_sidecar_bundle(cfg=cfg)
     manifest = PANEL_CONTRACT.load_manifest(panel_path)
     if manifest is None:
         raise DataValidationError(f"Parquet panel 缺少 manifest: {PANEL_CONTRACT.manifest_path(panel_path)}")
 
     PANEL_CONTRACT.validate_manifest(
-        panel_path, start_date=None, end_date=None, required_columns=list(_BASE_PANEL_COLUMNS)
+        panel_path, start_date=None, end_date=None, required_columns=list(_BASE_PANEL_COLUMNS), manifest=manifest
     )
     max_ts = _parse_date_yyyymmdd_or_iso(manifest.get("max_trade_date"))
     if max_ts is None:
@@ -116,16 +117,20 @@ def read_price_panel_from_parquet(
     if not codes:
         return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
 
-    panel_path = _resolve_panel_path(path, cfg=cfg)
+    panel_path = resolve_panel_path(path, cfg=cfg)
     if not panel_path.exists():
         raise DataSourceError(f"Parquet panel 路径不存在: {panel_path}")
 
     validate_sidecar_bundle(cfg=cfg)
-    manifest = PANEL_CONTRACT.load_manifest(panel_path) or {}
+    manifest = PANEL_CONTRACT.load_manifest(panel_path)
+    if manifest is None:
+        raise DataValidationError(f"Parquet panel 缺少 manifest: {PANEL_CONTRACT.manifest_path(panel_path)}")
     requested = adjustment_read_columns(
         PANEL_CONTRACT.execution_read_columns(columns, cfg=cfg, available=manifest.get("columns", ())), cfg=cfg
     )
-    PANEL_CONTRACT.validate_manifest(panel_path, start_date=start_date, end_date=end_date, required_columns=requested)
+    PANEL_CONTRACT.validate_manifest(
+        panel_path, start_date=start_date, end_date=end_date, required_columns=requested, manifest=manifest
+    )
     try:
         raw = _read_parquet_with_pyarrow_dataset(
             panel_path=panel_path, columns=requested, stock_codes=codes, start_date=start_date, end_date=end_date
@@ -177,7 +182,7 @@ def read_price_panel_from_hot(
     """Read an immutable mmap view, building it from Parquet on a cold miss."""
 
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    source_path = _resolve_panel_path(path, cfg=cfg)
+    source_path = resolve_panel_path(path, cfg=cfg)
     from .panel_hot_store import read_price_panel_from_hot as _read_hot
 
     return _read_hot(
@@ -344,5 +349,6 @@ __all__ = [
     "read_price_panel",
     "read_price_panel_from_parquet",
     "read_price_panel_from_hot",
+    "resolve_panel_path",
     "split_panel_by_stock",
 ]

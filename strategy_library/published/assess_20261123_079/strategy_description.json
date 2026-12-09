@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_1b5169ea99_2fc17d.py",
-    "sha256": "8e511721ad0688f8babcd908b7c5c9e59599ab33a6c9ad2fa4c48804281f07e1"
+    "file": "strategy.py",
+    "sha256": "8e511721ad0688f8babcd908b7c5c9e59599ab33a6c9ad2fa4c48804281f07e1",
+    "original_file": "strategy_library/generated/distinct89_stages_1b5169ea99_2fc17d.py"
   },
   "profile": {
     "title": "079 · 放量长阴后缩量后盘中承接等4类事件",

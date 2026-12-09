@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_breadth_thrust_leaders_3x2.py",
-    "sha256": "58740facfdc2e30090ee7b690994cba9dd07e432a40bb8a979ba59b3f3c5994a"
+    "file": "strategy.py",
+    "sha256": "58740facfdc2e30090ee7b690994cba9dd07e432a40bb8a979ba59b3f3c5994a",
+    "original_file": "strategy_library/generated/codex_2021_now_breadth_thrust_leaders_3x2.py"
   },
   "profile": {
     "title": "市场广度冲击温和领涨",

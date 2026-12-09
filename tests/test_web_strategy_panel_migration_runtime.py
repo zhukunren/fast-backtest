@@ -10,8 +10,10 @@ import pytest
 from backtest.engines.decision_program_executor import DecisionProgramExecutor
 from backtest.panel_native import PricePanel
 from core.caching.plan_cache import ExecutionCache
+from core.constants import COL_UNIVERSE_ELIGIBLE
 from strategies.api import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
+from strategies.strategy_loader import import_strategy_module
 from tests_support.panel_native_fixtures import run_panel_strategy
 from tests_support.panel_native_fixtures import strategy_contract_panel as _panel_frame
 from tests_support.web_strategy_inventory import all_active_v1_strategy_modules
@@ -24,6 +26,9 @@ pytestmark = pytest.mark.integration
 
 
 ALL_ACTIVE_V1_STRATEGIES = all_active_v1_strategy_modules(ROOT, include_session_drafts=True)
+PUBLISHED_PANEL_MODULES = tuple(
+    name for name in ALL_ACTIVE_V1_STRATEGIES if name.startswith("strategy_library.published.")
+)
 
 
 def test_template_shared_executor_node_cache_cold_warm_input_edit_exact() -> None:
@@ -135,6 +140,18 @@ def test_generated_family_range_is_row_aligned_and_matches_direct_price_windows(
     pd.testing.assert_frame_equal(frame, untouched)
 
 
+def test_published_stock_episodes_reset_waiting_periods_at_each_stock() -> None:
+    stock_ids = np.repeat([0, 1], [5, 4])
+    entries = np.array([True, True, False, True, True, True, True, False, True])
+    phases = np.array([0, 0, 0, 1, 1, 0, 0, 0, 0])
+    horizons = np.array([2, 1])
+    expected = np.array([True, False, False, True, False, True, False, False, True])
+    for module_name in PUBLISHED_PANEL_MODULES:
+        guard = getattr(import_strategy_module(module_name), "stock_episode_guard", None)
+        if guard is not None:
+            np.testing.assert_array_equal(guard(entries, phases, stock_ids, horizons), expected, err_msg=module_name)
+
+
 @pytest.mark.parametrize(
     "module_name", ALL_ACTIVE_V1_STRATEGIES, ids=lambda module_name: module_name.replace("strategy_library.", "", 1)
 )
@@ -164,6 +181,10 @@ def test_each_active_v1_panel_strategy_executes_the_full_panel_pipeline(module_n
 
     pd.testing.assert_frame_equal(ordered, untouched)
     pd.testing.assert_frame_equal(actual, expected)
+    if module_name in PUBLISHED_PANEL_MODULES:
+        eligible = ordered.assign(**{COL_UNIVERSE_ELIGIBLE: True})
+        explicit = run_panel_strategy(strategy, eligible, spec=spec).signal_frame()
+        pd.testing.assert_frame_equal(explicit.drop(columns=COL_UNIVERSE_ELIGIBLE), expected)
     assert len(expected) == len(ordered)
     assert not expected.duplicated(["stock_code", "trade_date"]).any()
     assert expected_run.feature_names

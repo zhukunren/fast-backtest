@@ -4,11 +4,10 @@ import hashlib
 import json
 import os
 import re
-from contextlib import ExitStack, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
 
-from strategies.isolation.adapter import isolated_descriptor
-from strategies.isolation.client import DockerStrategySession, IsolationExecutionError, SandboxLimits
+from strategies.isolation.client import IsolationExecutionError, SandboxLimits
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "config/strategy-deployment.json"
@@ -99,31 +98,28 @@ def strategy_execution_port(cfg):
             raise IsolationExecutionError("strategy_source_changed")
         return
     image = os.environ.get("WEB_CODEX_SANDBOX_IMAGE", "")
-    from backtest.engines.contracts import resolve_execution
+    from app.strategy_execution import prepare_isolated_strategy, resolve_strategy_execution
     from web.backtest_queue import WebWorkerSettings
     from web.codex_isolation_lifecycle import library_sandbox_ownership
     from web.strategy_execution_plan import StrategyExecutionPlan
 
     settings = WebWorkerSettings.from_environment()
     limits = SandboxLimits(memory_bytes=settings.memory_bytes, timeout_sec=min(settings.timeout_sec, 600))
-    execution = resolve_execution(cfg.portfolio.engine, cfg.run.run_mode)
+    execution = resolve_strategy_execution(cfg.portfolio.engine, cfg.run.run_mode)
     plan = StrategyExecutionPlan(execution, isolated=True)
     if not plan.session_roles:
         raise IsolationExecutionError("strategy_execution_does_not_accept_source")
-    with library_sandbox_ownership(len(plan.session_roles)) as names, ExitStack() as stack:
-        features = stack.enter_context(DockerStrategySession(image=image, limits=limits, container_name=names[0]))
-        decisions = (
-            stack.enter_context(DockerStrategySession(image=image, limits=limits, container_name=names[1]))
-            if "decision" in plan.session_roles
-            else None
-        )
-        descriptor = isolated_descriptor(
-            source=source.decode("utf-8"),
-            session=features,
-            decision_session=decisions,
-            owner="strategy_library.generated.user_" + digest,
+    with (
+        library_sandbox_ownership(len(plan.session_roles)) as names,
+        prepare_isolated_strategy(
+            source=source,
             source_path=path,
-        )
+            owner="strategy_library.generated.user_" + digest,
+            image=image,
+            container_names=names,
+            limits=limits,
+        ) as descriptor,
+    ):
         yield descriptor
         if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
             raise IsolationExecutionError("strategy_source_changed")

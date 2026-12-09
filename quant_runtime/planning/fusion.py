@@ -90,7 +90,7 @@ def _can_append(
         return False
     if current.output_stage != previous.output_stage:
         return False
-    return current.inputs == (previous.output,)
+    return len(current.inputs) <= 2 and current.inputs.count(previous.output) == 1
 
 
 def build_fusion_blocks(

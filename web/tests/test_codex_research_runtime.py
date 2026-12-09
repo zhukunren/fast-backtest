@@ -12,8 +12,24 @@ from web import codex_service as service
 from web import strategy_artifact_store
 from web.codex_identity import CodexPrincipal
 from web.codex_research_runtime import ResearchSession
+from web.progress_state import start_progress
 
 TASK = "codex-" + "c" * 32
+
+
+def _seed_run_record(task_id, **payload):
+    state = service.runs.run_state(task_id)
+    progress = start_progress(total=0, current_key="current", task_id=task_id)
+    assert state.task_store.try_start(
+        state_key=state._state_key,
+        exclusive_group=state._exclusive_group,
+        current_key=state._current_key,
+        owner_token="fixture-owner",
+        task_id=task_id,
+        payload={**progress, **payload},
+        admit=lambda active: None,
+    )
+    return state
 
 
 @pytest.fixture
@@ -98,7 +114,7 @@ def test_native_loop_repairs_invalid_or_unmet_then_stops_and_saves_after_cleanup
     assert saved["source_sha256"] == task["source_hash"]
     from web.codex_saved_strategies import save_run_artifact
 
-    service.runs.run_state(TASK).update_metadata(error="previous save failure")
+    service.runs.run_state(TASK).update_terminal_metadata(task_id=TASK, error="previous save failure")
     assert save_run_artifact(TASK, principal=CodexPrincipal("alice"))["revision"] == saved["revision"]
     assert service.get_run(TASK)["error"] == ""
     assert len(strategy_artifact_store.list_user_strategies(CodexPrincipal("alice"))) == 1
@@ -327,10 +343,9 @@ def test_recovery_keeps_pending_until_cleanup_and_ownership_are_confirmed(monkey
     from web import codex_isolation_lifecycle as lifecycle
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "recovery.sqlite3"))
-    state = service.runs.run_state(TASK)
     names = ["jshs-strategy-" + "a" * 32, "jshs-strategy-" + "b" * 32]
-    state.update_metadata(
-        task_id=TASK,
+    state = _seed_run_record(
+        TASK,
         running=case == "running",
         status="failed",
         owner_id="alice",
@@ -342,7 +357,10 @@ def test_recovery_keeps_pending_until_cleanup_and_ownership_are_confirmed(monkey
     def remove(_docker, name):
         removed.append(name)
         if case == "owner_changed":
-            state.update_metadata(restarted=True)
+            with state.task_store.connection(write=True) as connection:
+                connection.execute(
+                    "UPDATE web_task_state SET owner_token = ? WHERE task_id = ?", ("restarted-owner", TASK)
+                )
         return case != "cleanup_failure"
 
     monkeypatch.setattr(lifecycle, "remove_owned_container", remove)
@@ -365,10 +383,9 @@ def test_recovery_rechecks_current_owner_and_names_after_removal_before_clearing
     from web import codex_isolation_lifecycle as lifecycle
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "recovery-race.sqlite3"))
-    state = service.runs.run_state(TASK)
     names = ["jshs-strategy-" + "a" * 32, "jshs-strategy-" + "b" * 32]
     replacement_name = "jshs-strategy-" + "d" * 32
-    state.update_metadata(task_id=TASK, running=False, isolation_cleanup_pending=True, active_sandbox_names=names)
+    state = _seed_run_record(TASK, running=False, isolation_cleanup_pending=True, active_sandbox_names=names)
     removing, release = threading.Event(), threading.Event()
     removed = []
 
@@ -427,9 +444,8 @@ def test_recovery_never_passes_an_unowned_container_identity_to_docker(monkeypat
     from web import codex_isolation_lifecycle as lifecycle
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "recovery-unowned.sqlite3"))
-    state = service.runs.run_state(TASK)
-    state.update_metadata(
-        task_id=TASK, running=False, isolation_cleanup_pending=True, active_sandbox_names=["database-production"]
+    state = _seed_run_record(
+        TASK, running=False, isolation_cleanup_pending=True, active_sandbox_names=["database-production"]
     )
 
     def reject_process(*args, **kwargs):
@@ -451,8 +467,8 @@ def test_resuming_research_reads_only_the_owned_verified_candidate(research, req
     directory.mkdir()
     (directory / "candidate.py").write_text(source, encoding="utf-8", newline="\n")
     (directory / "strategy_description.json").write_text(json.dumps(description), encoding="utf-8")
-    service.runs.run_state(previous_id).update_metadata(
-        task_id=previous_id,
+    _seed_run_record(
+        previous_id,
         running=False,
         owner_id="alice",
         source_hash="0" * 64 if tampered else hashlib.sha256(source.encode()).hexdigest(),
@@ -506,8 +522,8 @@ def test_saving_rejects_unverified_state_and_changed_artifact_bytes(
     if fault == "description":
         description["source"]["sha256"] = "0" * 64
     (tmp_path / "strategy_description.json").write_text(json.dumps(description), encoding="utf-8")
-    service.runs.run_state(TASK).update_metadata(
-        task_id=TASK,
+    _seed_run_record(
+        TASK,
         owner_id="alice",
         status="qualified",
         running=fault == "running",
@@ -563,8 +579,8 @@ def test_submission_preserves_owned_resume_and_strategy_revision_binding(monkeyp
         SimpleNamespace(Thread=lambda **kwargs: SimpleNamespace(start=lambda: created.append(kwargs))),
     )
     previous_id = "codex-" + "f" * 32
-    service.runs.run_state(previous_id).update_metadata(
-        task_id=previous_id,
+    _seed_run_record(
+        previous_id,
         request=request_data,
         owner_id=OPERATOR.user_id,
         status="qualified",

@@ -95,10 +95,10 @@
 
 Codex 策略研究：
 
-- 用户明确要求批量生成、参数扫描或数万/百万次回测时，先读
-  [批量作者合同](projects/strategy_lab/AUTHORING.md)；仓库内子项目
-  [Strategy Lab](projects/strategy_lab/README.md) 提供可复用工具、模板、约束和恢复流程。
-  普通单策略迭代继续使用下述作者入口，金融语义和不变量要求相同。
+- 策略生产默认走主仓库迭代流程。一次要求多个策略时，每个策略各用一个模块，在固定条件下回测、
+  根据反馈修改，首次有效达标后保留。此规则同样适用于指定数量、批量生成或参数扫描的请求。
+- 只有用户明确指定使用“批量策略生产回测子系统”或 Strategy Lab 时，才切换到
+  [Strategy Lab](projects/strategy_lab/README.md)，并先读[批量作者合同](projects/strategy_lab/AUTHORING.md)。
 - 技能入口 `.agents/skills/strategy-research/SKILL.md` 只负责路由到作者资料。
 - 默认流程与停止条件统一维护在 `strategies/templates/README.md`。
 - 唯一作者合同为 `strategies/templates/CONTRACT.md`；完整能力目录为 `strategies/templates/CAPABILITIES.md`。

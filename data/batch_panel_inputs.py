@@ -22,21 +22,21 @@ import pandas as pd
 from core.caching.price_frame import normalize_price_cache_code
 from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.exceptions import DataValidationError
-from core.output_lock import output_run_lock
+from core.output_lock import OutputRunLockTimeout, output_run_lock
 from core.panel_native import PricePanel
 from core.research_identity import stable_hash
 from data.catalog_paths import resolve_stock_basic_path, resolve_trade_calendar_path
-from data.market_panel import _resolve_panel_path
+from data.market_panel import resolve_panel_path
 from data.panel_contract import PANEL_CONTRACT
 from data.panel_hot_store import PanelHotLease, PanelHotStore, read_aligned_hot_columns
-from data.panel_hot_store_support import PanelHotViewLimit, _normalise_pit_identity, _panel_to_frame
+from data.panel_hot_store_support import PanelHotStoreError, PanelHotViewLimit, _normalise_pit_identity, _panel_to_frame
 from data.price_adjustment import adjustment_read_columns, price_adjustment_mode
 from data.universe_utils import annotate_historical_st, historical_non_st_mask, historical_st_columns
 
 
 def market_input_files(cfg) -> tuple[Path, ...]:
     """Enumerate the actual data bundle once, including partitioned inputs."""
-    panel = _resolve_panel_path(cfg.panel.path, cfg=cfg)
+    panel = resolve_panel_path(cfg.panel.path, cfg=cfg)
     paths = [
         PANEL_CONTRACT.manifest_path(panel),
         resolve_stock_basic_path(cfg=cfg),
@@ -102,11 +102,16 @@ class BatchPanelInputs:
         max_views: int = 4,
         max_disk_views: int = 16,
         before_retention_change: Callable[[], None] | None = None,
+        build_missing: bool = True,
+        cache_projected_views: bool = False,
+        store: PanelHotStore | None = None,
     ):
         if max_bytes < 1 or max_views < 1 or max_disk_views < 1:
             raise ValueError("batch panel limits must be positive")
-        self.store = PanelHotStore(root)
-        self.panel_path = _resolve_panel_path(cfg.panel.path, cfg=cfg)
+        if store is not None and store.root != root.resolve():
+            raise ValueError("batch cache store must use the requested root")
+        self.store = store if store is not None else PanelHotStore(root)
+        self.panel_path = resolve_panel_path(cfg.panel.path, cfg=cfg)
         self._source_columns = (PANEL_CONTRACT.load_manifest(self.panel_path) or {}).get("columns", ())
         self.files = market_input_files(cfg)
         self.stamp = market_input_stamp(self.files)
@@ -114,6 +119,8 @@ class BatchPanelInputs:
         self.max_bytes = int(max_bytes)
         self.max_views = int(max_views)
         self.max_disk_views = int(max_disk_views)
+        self.build_missing = bool(build_missing)
+        self.cache_projected_views = bool(cache_projected_views)
         self._before_retention_change = before_retention_change
         self._leases: OrderedDict[str, _RetainedWindow] = OrderedDict()
         self._temporary: list[PanelHotLease] = []
@@ -136,7 +143,7 @@ class BatchPanelInputs:
             "view_fallback_sec": 0.0,
             "column_read_sec": 0.0,
         }
-        self.view_builds = self.view_opens = 0
+        self.view_builds = self.view_opens = self.verified_view_opens = 0
         self.column_reads = self.columns_loaded = 0
 
     def _retained_bytes(self) -> int:
@@ -170,11 +177,10 @@ class BatchPanelInputs:
             self._temporary.clear()
 
     def load(self, *, cfg, stock_codes, start_date, end_date, columns, daily_st=False):
-        started = time.perf_counter()
         if not self._active:
             raise RuntimeError("borrowed batch panel inputs require an active run scope")
         self.check_inputs()
-        if _resolve_panel_path(cfg.panel.path, cfg=cfg) != self.panel_path:
+        if resolve_panel_path(cfg.panel.path, cfg=cfg) != self.panel_path:
             raise DataValidationError("batch panel source differs from the pinned input bundle")
         stock_codes = sorted(PANEL_CONTRACT.clean_stock_codes(stock_codes), key=str.casefold)
         if daily_st:
@@ -211,12 +217,24 @@ class BatchPanelInputs:
         base_columns = adjustment_read_columns(
             PANEL_CONTRACT.execution_read_columns(None, cfg=cfg, available=self._source_columns), cfg=cfg
         )
+        if self.cache_projected_views:
+            key, window = self._get_window(cfg, stock_codes, start_date, end_date, requested, preserve_text=True)
+            if window is not None:
+                return self._project_window(key, window, cfg, stock_codes, start_date, end_date, requested, daily_st)
+        key, window = self._get_window(cfg, stock_codes, start_date, end_date, base_columns)
+        if window is None:
+            return self._read_uncached(cfg, stock_codes, start_date, end_date, requested, daily_st)
+        return self._project_window(key, window, cfg, stock_codes, start_date, end_date, requested, daily_st)
+
+    def _get_window(self, cfg, stock_codes, start_date, end_date, columns, *, preserve_text=False):
+        started = time.perf_counter()
         key = stable_hash(
             {
                 "codes": stock_codes,
                 "start": start_date,
                 "end": end_date,
-                "base_columns": base_columns,
+                "base_columns": columns,
+                "preserve_text": preserve_text,
                 "incomplete_ohlcv_policy": cfg.panel.incomplete_ohlcv_policy,
                 "price_adjustment": price_adjustment_mode(cfg),
                 "pit": _normalise_pit_identity(None, cfg),
@@ -228,40 +246,51 @@ class BatchPanelInputs:
             self._leases.move_to_end(key)
             self.view_timings["lease_hit_sec"] += time.perf_counter() - started
         else:
-            window = self._open_window(key, cfg, stock_codes, start_date, end_date, base_columns)
-            if window is None:
-                return self._read_uncached(cfg, stock_codes, start_date, end_date, requested, daily_st)
-        return self._project_window(key, window, cfg, stock_codes, start_date, end_date, requested, daily_st)
+            window = self._open_window(
+                key, cfg, stock_codes, start_date, end_date, columns, preserve_text=preserve_text
+            )
+        return key, window
 
-    def _open_window(self, key, cfg, stock_codes, start_date, end_date, columns):
+    def _open_window(self, key, cfg, stock_codes, start_date, end_date, columns, *, preserve_text=False):
         self.misses += 1
         # A shared output-root lock also protects the first conversion from
         # simultaneous publishers in different worker processes.
         lease = None
         lock_started = time.perf_counter()
-        with output_run_lock(self.store.root, purpose="batch_market_inputs"):
-            opened_at = time.perf_counter()
-            self.view_timings["view_lock_wait_sec"] += opened_at - lock_started
-            try:
-                lease = self.store.open(
-                    self.panel_path,
-                    cfg=cfg,
-                    stock_codes=stock_codes,
-                    start_date=start_date,
-                    end_date=end_date,
-                    columns=columns,
-                    window_key={"incomplete_ohlcv_policy": cfg.panel.incomplete_ohlcv_policy},
-                    input_stamp=self.input_stamp_hash,
-                    max_disk_views=self.max_disk_views,
-                )
-            except PanelHotViewLimit:
-                pass
-            if lease is not None and lease.built_view:
+        try:
+            with output_run_lock(self.store.root, purpose="batch_market_inputs"):
+                opened_at = time.perf_counter()
+                self.view_timings["view_lock_wait_sec"] += opened_at - lock_started
                 try:
+                    lease = self.store.open(
+                        self.panel_path,
+                        cfg=cfg,
+                        stock_codes=stock_codes,
+                        start_date=start_date,
+                        end_date=end_date,
+                        columns=columns,
+                        window_key={"incomplete_ohlcv_policy": cfg.panel.incomplete_ohlcv_policy},
+                        input_stamp=self.input_stamp_hash,
+                        max_disk_views=self.max_disk_views,
+                        build=self.build_missing,
+                        max_mapped_bytes=self.max_bytes
+                        if self.cache_projected_views or not self.build_missing
+                        else None,
+                        preserve_text=preserve_text,
+                    )
+                except PanelHotViewLimit:
+                    pass
+                except PanelHotStoreError:
+                    if self.build_missing and not preserve_text:
+                        raise
+                if lease is not None and lease.built_view:
                     self.store.collect()
-                except BaseException:
-                    lease.close()
-                    raise
+        except BaseException as exc:
+            if lease is not None:
+                lease.close()
+            if self.build_missing or not isinstance(exc, (OSError, OutputRunLockTimeout)):
+                raise
+            return None
         if lease is None:
             return None
         elapsed = time.perf_counter() - opened_at
@@ -270,13 +299,14 @@ class BatchPanelInputs:
             self.view_timings["view_build_sec"] += elapsed
         else:
             self.view_opens += 1
+            self.verified_view_opens += int(lease.snapshot.content_verified)
             self.view_timings["view_open_sec"] += elapsed
         try:
             self.check_inputs()
         except BaseException:
             lease.close()
             raise
-        size = sum(int(item["file_size_bytes"]) for item in lease.snapshot.manifest["arrays"].values())
+        size = lease.snapshot.mapped_size_bytes
         window = _RetainedWindow(lease, size, lease.panel)
         if size > self.max_bytes:
             self._temporary.append(lease)
@@ -439,6 +469,7 @@ class BatchPanelInputs:
             "annotation_panel_sec": self.annotation_panel_sec,
             "view_builds": self.view_builds,
             "view_opens": self.view_opens,
+            "verified_view_opens": self.verified_view_opens,
             "column_reads": self.column_reads,
             "columns_loaded": self.columns_loaded,
             **self.view_timings,

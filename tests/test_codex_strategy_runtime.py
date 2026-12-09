@@ -7,23 +7,24 @@ from types import SimpleNamespace
 
 import pytest
 
+from app import authoring_worker
 from tools import codex_strategy
 
 pytestmark = pytest.mark.unit
 
 
 def test_worker_launch_failure_keeps_the_attempted_full_source(tmp_path, monkeypatch):
-    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
+    monkeypatch.setattr(authoring_worker, "ROOT", tmp_path)
     source = tmp_path / "strategy_library/generated/attempt.py"
     source.parent.mkdir(parents=True)
     source.write_bytes(b"# exact attempted source\n")
-    monkeypatch.setattr(codex_strategy, "_trusted_local_env", lambda output_root: {})
+    monkeypatch.setattr(authoring_worker, "_trusted_local_env", lambda output_root: {})
     monkeypatch.setattr(
-        codex_strategy.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("cannot launch"))
+        authoring_worker.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("cannot launch"))
     )
     output = tmp_path / "run"
     assert (
-        codex_strategy._run_worker(
+        authoring_worker._run_worker(
             entrypoint="backtest",
             args=["--module", "strategy_library.generated.attempt"],
             output_root=output,
@@ -77,7 +78,7 @@ def test_worker_help_bypasses_module_output_and_normal_worker(command, monkeypat
 
     monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
     monkeypatch.setattr(codex_strategy, "_run_entrypoint_help", _fake_help)
-    monkeypatch.setattr(codex_strategy, "_run_worker", _unexpected_worker)
+    monkeypatch.setattr(authoring_worker, "_run_worker", _unexpected_worker)
 
     rc = codex_strategy.main([command, "--help"])
 
@@ -524,7 +525,7 @@ def test_check_returns_failure_and_rejects_outside_source(monkeypatch, tmp_path,
 
 
 def test_script_entrypoint_reports_worker_parameter_errors_without_traceback(monkeypatch, tmp_path, capsys) -> None:
-    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
+    monkeypatch.setattr(authoring_worker, "ROOT", tmp_path)
 
     rc = codex_strategy._script_main(
         ["backtest", "--module", "strategy_library.generated.demo", "--output-dir", str(tmp_path / "outside")]
@@ -563,9 +564,9 @@ def test_codex_strategy_preserves_trusted_environment_and_arguments(monkeypatch,
     monkeypatch.setenv("BROKER_API_TOKEN", "available")
     monkeypatch.setenv("PYTHONPATH", str(tmp_path / "untrusted_imports"))
     monkeypatch.setattr(
-        codex_strategy, "_trusted_git_identity", lambda: {"commit": "a" * 40, "branch": "main", "dirty": False}
+        authoring_worker, "_trusted_git_identity", lambda: {"commit": "a" * 40, "branch": "main", "dirty": False}
     )
-    env = codex_strategy._trusted_local_env(tmp_path)
+    env = authoring_worker._trusted_local_env(tmp_path)
 
     assert env["SAFE_SETTING"] == "visible"
     assert env["BROKER_API_TOKEN"] == "available"
@@ -581,8 +582,8 @@ def test_codex_strategy_preserves_trusted_environment_and_arguments(monkeypatch,
         )
         return 0
 
-    monkeypatch.setattr(codex_strategy, "_run_worker", _fake_run_worker)
-    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
+    monkeypatch.setattr(authoring_worker, "_run_worker", _fake_run_worker)
+    monkeypatch.setattr(authoring_worker, "ROOT", tmp_path)
     output_root = tmp_path / "output" / "run"
 
     rc = codex_strategy.main(
@@ -623,8 +624,8 @@ def test_codex_strategy_forwards_target_weight_curve_flag(monkeypatch, tmp_path)
         )
         return 0
 
-    monkeypatch.setattr(codex_strategy, "_run_worker", fake_run_worker)
-    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
+    monkeypatch.setattr(authoring_worker, "_run_worker", fake_run_worker)
+    monkeypatch.setattr(authoring_worker, "ROOT", tmp_path)
     output_root = tmp_path / "output" / "dynamic"
 
     rc = codex_strategy.main(
@@ -659,8 +660,8 @@ def test_codex_strategy_forwards_target_weight_assess_flag(monkeypatch, tmp_path
         )
         return 0
 
-    monkeypatch.setattr(codex_strategy, "_run_worker", fake_run_worker)
-    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
+    monkeypatch.setattr(authoring_worker, "_run_worker", fake_run_worker)
+    monkeypatch.setattr(authoring_worker, "ROOT", tmp_path)
     output_root = tmp_path / "output" / "dynamic-assess"
 
     rc = codex_strategy.main(
@@ -684,7 +685,7 @@ def test_codex_strategy_forwards_target_weight_assess_flag(monkeypatch, tmp_path
 
 
 def test_codex_strategy_rejects_broad_output_roots_and_ambiguous_options(monkeypatch, tmp_path) -> None:
-    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
+    monkeypatch.setattr(authoring_worker, "ROOT", tmp_path)
 
     with pytest.raises(ValueError, match="output must be inside"):
         codex_strategy.main(
@@ -719,10 +720,10 @@ def test_codex_strategy_rejects_broad_output_roots_and_ambiguous_options(monkeyp
 
 
 def test_codex_strategy_limits_campaign_database_location(monkeypatch, tmp_path) -> None:
-    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
+    monkeypatch.setattr(authoring_worker, "ROOT", tmp_path)
     allowed_db = tmp_path / "output" / "codex_campaigns" / "research.sqlite3"
 
-    paths = codex_strategy._campaign_db_write_paths(["--campaign-id", "campaign-a", "--campaign-db", str(allowed_db)])
+    paths = authoring_worker._campaign_db_write_paths(["--campaign-id", "campaign-a", "--campaign-db", str(allowed_db)])
 
     assert paths[0] == allowed_db.resolve()
     assert {path.name for path in paths[1:]} == {
@@ -731,29 +732,31 @@ def test_codex_strategy_limits_campaign_database_location(monkeypatch, tmp_path)
         "research.sqlite3-wal",
     }
     with pytest.raises(ValueError, match="campaign DB must be inside"):
-        codex_strategy._campaign_db_write_paths(
+        authoring_worker._campaign_db_write_paths(
             ["--campaign-id", "campaign-a", "--campaign-db", str(tmp_path / "outside.sqlite3")]
         )
     with pytest.raises(ValueError, match="campaign DB must be inside"):
-        codex_strategy._campaign_db_write_paths(["--campaign-db", str(tmp_path / "outside-with-protocol-id.sqlite3")])
+        authoring_worker._campaign_db_write_paths(["--campaign-db", str(tmp_path / "outside-with-protocol-id.sqlite3")])
 
 
 def test_codex_strategy_returns_stable_timeout_code(monkeypatch, tmp_path, capsys) -> None:
-    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
-    monkeypatch.setattr(codex_strategy, "_trusted_git_identity", lambda: {})
+    monkeypatch.setattr(authoring_worker, "ROOT", tmp_path)
+    monkeypatch.setattr(authoring_worker, "_trusted_git_identity", lambda: {})
     output_root = tmp_path / "output" / "run"
     output_root.mkdir(parents=True)
     for name in ("summary.json", "static_check.json", "execution_stages.json"):
         (output_root / name).write_text(json.dumps({"status": "stale", "name": name}), encoding="utf-8")
 
     def _timeout(*args, **kwargs):
-        assert args[0][1] == "-I"
-        assert Path(args[0][2]).name == "agent_strategy_backtest.py"
+        assert args[0][1:4] == ["-I", "-X", "utf8"]
+        assert Path(args[0][4]) == authoring_worker.BACKTEST_WORKER_PATH
+        assert authoring_worker.BACKTEST_WORKER_PATH.is_file()
+        assert kwargs["encoding"] == "utf-8"
         raise subprocess.TimeoutExpired(args[0], timeout=3, output="partial\n", stderr="stalled\n")
 
-    monkeypatch.setattr(codex_strategy.subprocess, "run", _timeout)
+    monkeypatch.setattr(authoring_worker.subprocess, "run", _timeout)
 
-    rc = codex_strategy._run_worker(
+    rc = authoring_worker._run_worker(
         entrypoint="backtest",
         args=["--module", "strategy_library.generated.demo"],
         output_root=output_root,
@@ -777,18 +780,18 @@ def test_codex_strategy_returns_stable_timeout_code(monkeypatch, tmp_path, capsy
 
 
 def test_worker_synthesizes_artifacts_for_launch_and_missing_output(monkeypatch, tmp_path) -> None:
-    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
-    monkeypatch.setattr(codex_strategy, "_trusted_git_identity", lambda: {})
+    monkeypatch.setattr(authoring_worker, "ROOT", tmp_path)
+    monkeypatch.setattr(authoring_worker, "_trusted_git_identity", lambda: {})
     launch_root = tmp_path / "output" / "launch"
     launch_root.mkdir(parents=True)
     for name in ("summary.json", "static_check.json", "execution_stages.json"):
         (launch_root / name).write_text(json.dumps({"status": "stale", "name": name}), encoding="utf-8")
 
     monkeypatch.setattr(
-        codex_strategy.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("cannot start"))
+        authoring_worker.subprocess, "run", lambda *args, **kwargs: (_ for _ in ()).throw(OSError("cannot start"))
     )
     assert (
-        codex_strategy._run_worker(
+        authoring_worker._run_worker(
             entrypoint="backtest",
             args=["--module", "strategy_library.generated.demo"],
             output_root=launch_root,
@@ -805,10 +808,10 @@ def test_worker_synthesizes_artifacts_for_launch_and_missing_output(monkeypatch,
 
     missing_root = tmp_path / "output" / "missing"
     monkeypatch.setattr(
-        codex_strategy.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 0, "", "")
+        authoring_worker.subprocess, "run", lambda *args, **kwargs: subprocess.CompletedProcess(args[0], 0, "", "")
     )
     assert (
-        codex_strategy._run_worker(
+        authoring_worker._run_worker(
             entrypoint="backtest",
             args=["--module", "strategy_library.generated.demo"],
             output_root=missing_root,
@@ -827,19 +830,19 @@ def test_worker_synthesizes_artifacts_for_launch_and_missing_output(monkeypatch,
 def test_worker_replaces_stale_artifacts_after_early_exit(
     monkeypatch, tmp_path, return_code, expected_status, expected_return_code
 ) -> None:
-    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
-    monkeypatch.setattr(codex_strategy, "_trusted_git_identity", lambda: {})
+    monkeypatch.setattr(authoring_worker, "ROOT", tmp_path)
+    monkeypatch.setattr(authoring_worker, "_trusted_git_identity", lambda: {})
     output_root = tmp_path / "output" / f"stale-{return_code}"
     output_root.mkdir(parents=True)
     for name in ("summary.json", "static_check.json", "execution_stages.json"):
         (output_root / name).write_text(json.dumps({"status": "stale", "name": name}), encoding="utf-8")
     monkeypatch.setattr(
-        codex_strategy.subprocess,
+        authoring_worker.subprocess,
         "run",
         lambda *args, **kwargs: subprocess.CompletedProcess(args[0], return_code, "", ""),
     )
 
-    actual_return_code = codex_strategy._run_worker(
+    actual_return_code = authoring_worker._run_worker(
         entrypoint="backtest",
         args=["--module", "strategy_library.generated.demo"],
         output_root=output_root,
@@ -856,8 +859,8 @@ def test_worker_replaces_stale_artifacts_after_early_exit(
 
 
 def test_worker_preserves_child_failure_artifact(monkeypatch, tmp_path) -> None:
-    monkeypatch.setattr(codex_strategy, "ROOT", tmp_path)
-    monkeypatch.setattr(codex_strategy, "_trusted_git_identity", lambda: {})
+    monkeypatch.setattr(authoring_worker, "ROOT", tmp_path)
+    monkeypatch.setattr(authoring_worker, "_trusted_git_identity", lambda: {})
     output_root = tmp_path / "output" / "child"
     output_root.mkdir(parents=True)
     expected = {"ok": False, "status": "loader_failed", "reason": "bad Strategy"}
@@ -866,10 +869,10 @@ def test_worker_preserves_child_failure_artifact(monkeypatch, tmp_path) -> None:
         (output_root / "summary.json").write_text(json.dumps(expected), encoding="utf-8")
         return subprocess.CompletedProcess(args[0], 1, "", "")
 
-    monkeypatch.setattr(codex_strategy.subprocess, "run", _child_failure)
+    monkeypatch.setattr(authoring_worker.subprocess, "run", _child_failure)
 
     assert (
-        codex_strategy._run_worker(
+        authoring_worker._run_worker(
             entrypoint="backtest",
             args=["--module", "strategy_library.generated.demo"],
             output_root=output_root,

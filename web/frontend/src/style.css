@@ -1115,8 +1115,8 @@ a {
 
 .secondary-btn,
 .toolbar-btn {
-  border: 1px solid rgba(191, 203, 219, 0.95);
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.99), rgba(247, 249, 252, 0.98));
+  border: 1px solid var(--ui-border);
+  background: var(--ui-surface);
   color: var(--text-soft);
 }
 
@@ -1132,16 +1132,16 @@ a {
 
 .primary-btn {
   padding: 9px 14px;
-  border: 1px solid rgba(31, 79, 141, 0.32);
-  background: linear-gradient(180deg, rgba(38, 88, 148, 0.99), rgba(28, 66, 118, 0.99));
-  color: #f8fbff;
-  font-weight: 800;
-  box-shadow: 0 10px 22px rgba(31, 79, 141, 0.18);
+  border: 1px solid var(--ui-primary);
+  background: var(--ui-primary);
+  color: var(--ui-on-primary);
+  font-weight: 600;
+  box-shadow: none;
 }
 
 .toolbar-btn.active {
-  border-color: rgba(31, 79, 141, 0.3);
-  background: linear-gradient(180deg, rgba(31, 79, 141, 0.12), rgba(31, 79, 141, 0.08));
+  border-color: var(--ui-primary-border);
+  background: var(--ui-primary-soft);
   color: var(--accent);
   font-weight: 800;
 }
@@ -1149,9 +1149,8 @@ a {
 .primary-btn:hover,
 .secondary-btn:hover,
 .toolbar-btn:hover {
-  transform: translateY(-1px);
-  border-color: rgba(31, 79, 141, 0.3);
-  box-shadow: 0 12px 22px rgba(15, 23, 42, 0.08);
+  border-color: var(--ui-primary-border);
+  box-shadow: var(--ui-shadow-raised);
 }
 
 .primary-btn:disabled,

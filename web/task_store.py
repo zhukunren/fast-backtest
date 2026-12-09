@@ -68,6 +68,8 @@ def _payload_updated_at(payload: Mapping[str, Any], fallback: float) -> float:
 def _expire_payload(payload: dict[str, Any], *, current_key: str, now: float) -> None:
     payload["running"] = False
     payload[current_key] = ""
+    if "active_workers" in payload:
+        payload["active_workers"] = 0
     # Lease expiry is an execution failure, not a user cancellation.  Keeping
     # these states distinct prevents the UI from reporting a lost worker as a
     # successful or intentionally cancelled task.
@@ -389,15 +391,6 @@ class SQLiteTaskStore:
             return None
         return payload
 
-    def list_task_ids(self, *, state_key_prefix: str, limit: int = 30) -> list[str]:
-        """Select task identities in newest-first order."""
-        with self.connection() as connection:
-            rows = connection.execute(
-                "SELECT task_id FROM web_task_state WHERE state_key LIKE ? ORDER BY updated_at DESC, state_key LIMIT ?",
-                (state_key_prefix + "%", limit),
-            )
-            return [row["task_id"] for row in rows]
-
     def flagged_owners(self, *, state_key_prefix: str, flag: str) -> list[dict[str, str]]:
         """List identities for a persisted boolean flag. A later mutation must recheck the owner."""
         with self.connection() as connection:
@@ -410,22 +403,15 @@ class SQLiteTaskStore:
 
     def update_task(
         self, *, state_key: str, task_id: str, transform: Callable[[dict[str, Any]], None]
-    ) -> dict[str, Any]:
-        """Apply an external request to the current row without worker-lease policy."""
+    ) -> dict[str, Any] | None:
+        """Apply an external request to one existing task record."""
         with self._write_transaction() as connection:
-            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
+            row = self._record_row(connection, state_key=state_key, task_id=task_id)
+            if row is None:
+                return None
             payload = self._row_payload(row)
             transform(payload)
-            self._write_row(
-                connection,
-                state_key=row["state_key"],
-                exclusive_group=row["exclusive_group"],
-                current_key=row["current_key"],
-                owner_token=row["owner_token"],
-                task_id=task_id,
-                payload=payload,
-                updated_at=time.time(),
-            )
+            self._write_payload(connection, row, payload, updated_at=time.time())
             return payload
 
     def fail_worker_connection(self, *, state_key: str, task_id: str, owner_token: str) -> None:
@@ -552,45 +538,6 @@ class SQLiteTaskStore:
                 payload["finished_at"] = updated_at
             self._write_payload(connection, row, payload, updated_at=updated_at)
             return payload
-
-    def replace(
-        self,
-        *,
-        state_key: str,
-        exclusive_group: str,
-        current_key: str,
-        owner_token: str,
-        task_id: str,
-        payload: Mapping[str, Any],
-        expected_owner_token: str = "",
-        expected_task_id: str = "",
-    ) -> bool:
-        now = time.time()
-        with self._write_transaction() as connection:
-            row = connection.execute("SELECT * FROM web_task_state WHERE state_key = ?", (state_key,)).fetchone()
-            if row is not None:
-                current = self._row_payload(row)
-                stale = self._is_stale(row, current, now=now)
-                if stale:
-                    self._expire_row(connection, row, current, now=now)
-                if expected_owner_token or expected_task_id:
-                    if stale or (
-                        str(row["owner_token"]) != expected_owner_token or str(row["task_id"]) != expected_task_id
-                    ):
-                        return False
-                elif bool(current.get("running")):
-                    return False
-            self._write_row(
-                connection,
-                state_key=state_key,
-                exclusive_group=exclusive_group,
-                current_key=current_key,
-                owner_token=owner_token,
-                task_id=task_id,
-                payload=payload,
-                updated_at=now,
-            )
-            return True
 
 
 __all__ = ["SQLiteTaskStore"]

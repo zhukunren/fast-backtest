@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from web import progress_state, task_coordinator, task_store
+from web import progress_state, task_store
 from web.progress_state import cancel_progress, empty_progress, finish_progress, snapshot_progress, start_progress
 from web.task_coordinator import SharedProgressState, SQLiteTaskStore, TaskOwnershipError
 
@@ -22,7 +22,7 @@ pytestmark = pytest.mark.unit
 def shared_state(tmp_path, monkeypatch):
     now = [100.0]
     clock = SimpleNamespace(time=lambda: now[0], sleep=time.sleep)
-    for module in (progress_state, task_coordinator, task_store):
+    for module in (progress_state, task_store):
         monkeypatch.setattr(module, "time", clock)
     state = SharedProgressState(
         store=SQLiteTaskStore(tmp_path / "tasks.sqlite3", lease_timeout_sec=120),
@@ -35,10 +35,10 @@ def shared_state(tmp_path, monkeypatch):
 
 
 def test_progress_state_helpers_keep_shape_and_elapsed(monkeypatch) -> None:
-    timeline = iter([10.0, 14.2, 17.8])
+    timeline = iter([10.0, 14.2, 14.2, 17.8, 17.8])
     monkeypatch.setattr("web.progress_state.time.time", lambda: next(timeline))
 
-    progress = start_progress(total=3, current_key="current_module", include_error=True)
+    progress = start_progress(total=3, current_key="current_module", task_id="test", include_error=True)
     progress["current_module"] = "strategy_library.builtin.demo"
     snapshot = snapshot_progress(progress)
 
@@ -66,11 +66,16 @@ def test_empty_progress_supports_without_error_field() -> None:
         "results": [],
         "elapsed_sec": 0.0,
         "start_time": 0.0,
+        "task_id": "",
+        "updated_at": 0.0,
+        "finished_at": 0.0,
+        "task_age_sec": 0.0,
+        "cancelled": False,
     }
 
 
 def test_snapshot_progress_detaches_results_container_and_result_dicts() -> None:
-    progress = start_progress(total=1, current_key="current")
+    progress = start_progress(total=1, current_key="current", task_id="test")
     progress["results"].append({"name": "demo", "status": "completed"})
 
     snapshot = snapshot_progress(progress)
@@ -80,7 +85,7 @@ def test_snapshot_progress_detaches_results_container_and_result_dicts() -> None
     assert progress["results"] == [{"name": "demo", "status": "completed"}]
 
 
-def test_shared_progress_owns_start_append_finish_and_reset(shared_state) -> None:
+def test_shared_progress_owns_start_append_and_finish(shared_state) -> None:
     state, now = shared_state
     now[0] = 20.0
     lease = state.start_task(total=2)
@@ -105,7 +110,6 @@ def test_shared_progress_owns_start_append_finish_and_reset(shared_state) -> Non
     assert state.snapshot(deep=True)["results"] == [
         {"name": "demo", "status": "completed", "details": {"codes": ["AAA.SZ"]}}
     ]
-    assert state.reset() == state.empty()
 
 
 def test_shared_progress_keeps_completed_task_metadata_and_age(shared_state) -> None:
@@ -128,18 +132,15 @@ def test_shared_progress_keeps_completed_task_metadata_and_age(shared_state) -> 
     now[0] = 110.0
     assert state.snapshot()["task_age_sec"] == 4.0
     assert state.snapshot()["elapsed_sec"] == 4.0
-    assert state.reset()["task_id"] == ""
 
 
-def test_shared_progress_cancels_stale_task_and_revokes_lease(shared_state) -> None:
+def test_shared_progress_cancels_task_and_revokes_lease(shared_state) -> None:
     state, now = shared_state
     now[0] = 200.0
     lease = state.start_task(total=1, task_id="manual-task")
     assert lease is not None
     now[0] = 201.0
     lease.set_current("demo")
-    now[0] = 260.0
-    assert state.is_stale(stale_after_sec=30.0) is True
     now[0] = 262.0
     cancelled = lease.cancel(reason="user_cancelled", deep=True)
 
@@ -149,18 +150,17 @@ def test_shared_progress_cancels_stale_task_and_revokes_lease(shared_state) -> N
     assert cancelled["error"] == "user_cancelled"
     assert cancelled["finished_at"] == 262.0
     assert cancelled["elapsed_sec"] == 62.0
-    assert state.is_stale(stale_after_sec=30.0) is False
     with pytest.raises(TaskOwnershipError):
         lease.append_result({"name": "late"})
 
 
-def test_cancel_progress_helper_preserves_plain_progress_shape(monkeypatch) -> None:
-    timeline = iter([10.0, 12.0])
+def test_cancel_progress_helper_preserves_task_identity(monkeypatch) -> None:
+    timeline = iter([10.0, 12.0, 12.0])
     monkeypatch.setattr("web.progress_state.time.time", lambda: next(timeline))
-    progress = start_progress(total=1, current_key="current")
+    progress = start_progress(total=1, current_key="current", task_id="test")
 
     cancelled = cancel_progress(progress, current_key="current")
 
     assert cancelled["running"] is False
     assert cancelled["cancelled"] is True
-    assert "task_id" not in cancelled
+    assert cancelled["task_id"] == "test"

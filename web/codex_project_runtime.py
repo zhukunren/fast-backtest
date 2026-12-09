@@ -85,5 +85,5 @@ def install_project(task_id: str, *, principal) -> dict:
         config,
         (run_root / "strategy_description.json").read_text(encoding="utf-8"),
     )
-    runs.run_state(task_id).update_metadata(installed_strategy=result["name"])
+    runs.run_state(task_id).update_terminal_metadata(task_id=task_id, installed_strategy=result["name"])
     return result

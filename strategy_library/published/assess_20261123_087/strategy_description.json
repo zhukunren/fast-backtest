@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_2afc035519_c994ac.py",
-    "sha256": "e7a54cba88ddc6acf2d87115ceded1fc4c9f730df260ad87592a359397b434e4"
+    "file": "strategy.py",
+    "sha256": "e7a54cba88ddc6acf2d87115ceded1fc4c9f730df260ad87592a359397b434e4",
+    "original_file": "strategy_library/generated/distinct89_stages_2afc035519_c994ac.py"
   },
   "profile": {
     "title": "087 · 跌停附近的卖压扩张后连续两收上移等4类事件",

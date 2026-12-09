@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_2862ff4941_dcf4a9.py",
-    "sha256": "4f462ee134d378da9fba99749d4f760b9d6976bafe5c93ed60bc99f7e8b7a15d"
+    "file": "strategy.py",
+    "sha256": "4f462ee134d378da9fba99749d4f760b9d6976bafe5c93ed60bc99f7e8b7a15d",
+    "original_file": "strategy_library/generated/distinct89_stages_2862ff4941_dcf4a9.py"
   },
   "profile": {
     "title": "032 · 高流动性股领先时低流动性股失衡后连续收盘重新向日内高位集中等5类事件",

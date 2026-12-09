@@ -147,15 +147,15 @@
   border: 0;
   border-radius: 3px;
   background: var(--ui-success-soft);
-  color: var(--ui-success) !important;
+  color: var(--ui-success);
   font-size: var(--ui-font-size-meta);
 }
 .repository-detail .status-failed {
-  color: var(--ui-danger) !important;
+  color: var(--ui-danger);
   background: var(--ui-danger-soft);
 }
 .repository-detail :is(.status-idle, .status-no-signal) {
-  color: var(--ui-text-faint) !important;
+  color: var(--ui-text-faint);
   background: var(--ui-surface-subtle);
 }
 .repository-result-information {
@@ -2546,7 +2546,9 @@
   margin-bottom: 8px;
 }
 .repository-detail .strategy-identity-band {
-  padding-bottom: 14px;
+  padding: 4px 0 6px 14px;
+  margin-bottom: 16px;
+  border-left: 3px solid var(--ui-primary-border);
 }
 .repository-detail #strategy-detail-title {
   font-size: var(--research-title-size, 28px);

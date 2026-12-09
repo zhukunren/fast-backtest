@@ -6,8 +6,9 @@ import tempfile
 import threading
 import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
+from web import task_states
 from web.backtest_queue import BacktestQueueError, WebBacktestQueue, WebWorkerSettings, available_memory_bytes
 from web.library_worker_process import LibraryWorkerFactory, LibraryWorkerHandle, LibraryWorkerProcess
 from web.task_coordinator import TaskOwnershipError
@@ -15,18 +16,12 @@ from web.task_lease import TaskLease, task_lease_scope
 from web.worker_memory import available_commit_bytes
 
 
-def _queue_owner() -> WebBacktestQueue:
-    from web.task_states import BACKTEST_PROGRESS
-
-    return WebBacktestQueue(BACKTEST_PROGRESS.task_store)
-
-
 def get_library_run_progress(task_id: str) -> dict[str, Any] | None:
-    return _queue_owner().get(task_id)
+    return task_states.BACKTEST_QUEUE.get(task_id)
 
 
 def cancel_library_run(task_id: str) -> dict[str, Any] | None:
-    return _queue_owner().request_cancel(task_id)
+    return task_states.BACKTEST_QUEUE.request_cancel(task_id)
 
 
 def _failure(
@@ -119,20 +114,6 @@ def _append_failure_results(
         lease.append_result(result, deep=True)
 
 
-def _finish_queue_task(owner: WebBacktestQueue, lease: TaskLease, *, cancelled: bool, lost: bool) -> None:
-    try:
-        progress = owner.get(lease.task_id) or {}
-        cancelled = cancelled or bool(progress.get("running") and progress.get("cancellation_requested"))
-        if cancelled:
-            lease.cancel(reason="user_cancelled")
-        elif not lost:
-            lease.finish()
-        else:
-            lease.stop_heartbeat()
-    except TaskOwnershipError:
-        pass
-
-
 def _update_worker_metadata(
     workers: list[LibraryWorkerHandle],
     lease: TaskLease,
@@ -142,9 +123,13 @@ def _update_worker_metadata(
     active_names = [worker.name for worker in workers if worker.name]
     metadata = ("running" if workers else "queued", ", ".join(active_names), len(workers))
     if metadata != previous:
-        lease.update_metadata(
-            status=metadata[0], current=metadata[1], active_workers=metadata[2], kernel_threads=settings.kernel_threads
-        )
+
+        def update(progress: dict[str, Any]) -> None:
+            if not progress.get("cancellation_requested"):
+                progress["status"] = metadata[0]
+            progress.update(current=metadata[1], active_workers=metadata[2], kernel_threads=settings.kernel_threads)
+
+        lease.mutate(update)
     return metadata
 
 
@@ -191,8 +176,6 @@ def run_queued_library_task(
     next_target = 0
     next_result = 0
     waiting_since = time.monotonic()
-    cancelled = False
-    lost = False
     previous_metadata = None
     last_checkpoint = 0.0
     admission: dict[str, Any] | None = None
@@ -203,7 +186,6 @@ def run_queued_library_task(
                 while next_result < len(names):
                     progress = _active_queue_progress(owner, lease)
                     if progress.get("cancellation_requested"):
-                        cancelled = True
                         break
                     if time.monotonic() - last_checkpoint > 1.0:
                         lease.checkpoint()
@@ -259,26 +241,22 @@ def run_queued_library_task(
                     owner.release_slot(worker.slot)
                 workers.clear()
     except TaskOwnershipError:
-        progress = owner.get(lease.task_id) or {}
-        cancelled = bool(progress.get("running") and progress.get("cancellation_requested"))
-        lost = not cancelled
+        pass
     except Exception as exc:
         try:
             progress = owner.get(lease.task_id) or {}
-            if progress.get("cancellation_requested"):
-                cancelled = True
-            else:
+            if not progress.get("cancellation_requested"):
                 _append_failure_results(names[next_result:], received, exc, dates, windows, lease)
         except TaskOwnershipError:
-            lost = True
+            pass
         log_event("ERROR", "backtest_batch", "Web queue worker stopped", task_id=lease.task_id, error=str(exc))
     finally:
-        _finish_queue_task(owner, lease, cancelled=cancelled, lost=lost)
+        owner.finish(lease)
 
 
 def submit_library_backtest(
     names: list[str], *, date_overrides: dict[str, dict[str, str]] | None = None
-) -> dict[str, Any] | bool:
+) -> dict[str, Any] | Literal[False]:
     from web.library_catalog import list_library
     from web.library_runtime import _preflight_library_backtest_windows
 
@@ -294,29 +272,32 @@ def submit_library_backtest(
         raise BacktestQueueError("backtest_target_capacity_exceeded", status_code=429)
     dates = {name: dict(value) for name, value in (date_overrides or {}).items()}
     windows = _preflight_library_backtest_windows(names, date_overrides=dates)
-    owner = _queue_owner()
+    owner = task_states.BACKTEST_QUEUE
     lease = owner.enqueue(names, settings)
-    # Return the admitted run, independent of other users' latest task rows.
-    progress = owner.get(lease.task_id)
-    if progress is None:
-        lease.cancel(reason="task_state_unavailable")
-        raise BacktestQueueError("backtest_task_state_unavailable", status_code=503)
-    thread = threading.Thread(
-        target=run_queued_library_task,
-        kwargs={
-            "owner": owner,
-            "lease": lease,
-            "names": names,
-            "dates": dates,
-            "windows": windows,
-            "settings": settings,
-        },
-        name=f"web-backtest-{lease.task_id}",
-        daemon=True,
-    )
+    cancel_reason = "task_state_unavailable"
     try:
-        thread.start()
-    except Exception:
-        lease.cancel(reason="worker_start_failed")
+        # Return the admitted run, independent of other users' latest task rows.
+        progress = owner.get(lease.task_id)
+        if progress is None:
+            raise BacktestQueueError("backtest_task_state_unavailable", status_code=503)
+        cancel_reason = "worker_start_failed"
+        threading.Thread(
+            target=run_queued_library_task,
+            kwargs={
+                "owner": owner,
+                "lease": lease,
+                "names": names,
+                "dates": dates,
+                "windows": windows,
+                "settings": settings,
+            },
+            name=f"web-backtest-{lease.task_id}",
+            daemon=True,
+        ).start()
+    except Exception as exc:
+        try:
+            owner.finish(lease, cancel_reason=cancel_reason)
+        except Exception as cleanup_error:
+            exc.add_note(f"could not finalize Web backtest {lease.task_id}: {cleanup_error}")
         raise
     return progress

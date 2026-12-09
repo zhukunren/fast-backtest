@@ -12,7 +12,7 @@ from typing import Iterable, Mapping
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._support.module_inventory import workspace_python_paths
+from tools._support.module_inventory import factor_project_source_path, workspace_python_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOTS = frozenset(
@@ -41,8 +41,9 @@ def _normalize(path: str | Path) -> str:
 
 
 def _module_name(relative: str) -> str | None:
-    path = PurePosixPath(_normalize(relative))
-    if not path.parts or path.parts[0] not in SOURCE_ROOTS:
+    factor_source = factor_project_source_path(relative)
+    path = PurePosixPath(factor_source or _normalize(relative))
+    if not path.parts or (path.parts[0] not in SOURCE_ROOTS and factor_source is None):
         return None
     if any(part in EXCLUDED_PARTS for part in path.parts):
         return None
@@ -88,10 +89,36 @@ def _resolve_relative(module: str, level: int, imported: str | None, *, is_packa
     return ".".join((*package_parts, *(imported or "").split("."))).strip(".")
 
 
-def imported_module_names(path: Path, *, module: str, local_modules: set[str]) -> set[str]:
+def _type_checking_nodes(tree: ast.Module) -> set[ast.AST]:
+    guards: set[str] = set()
+    typing_packages = {"typing", "typing_extensions"}
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and not node.level and node.module in typing_packages:
+            guards.update(alias.asname or alias.name for alias in node.names if alias.name == "TYPE_CHECKING")
+        elif isinstance(node, ast.Import):
+            guards.update(
+                f"{alias.asname or alias.name}.TYPE_CHECKING" for alias in node.names if alias.name in typing_packages
+            )
+    if not guards:
+        return set()
+    return {
+        descendant
+        for node in ast.walk(tree)
+        if isinstance(node, ast.If) and ast.unparse(node.test) in guards
+        for statement in node.body
+        for descendant in ast.walk(statement)
+    }
+
+
+def imported_module_names(
+    path: Path, *, module: str, local_modules: set[str], include_type_checking: bool = True
+) -> set[str]:
     tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+    skipped_nodes = set() if include_type_checking else _type_checking_nodes(tree)
     names: set[str] = set()
     for node in ast.walk(tree):
+        if node in skipped_nodes:
+            continue
         if isinstance(node, ast.Import):
             names.update(alias.name for alias in node.names)
         elif isinstance(node, ast.ImportFrom):
@@ -109,17 +136,21 @@ def imported_module_names(path: Path, *, module: str, local_modules: set[str]) -
     return names
 
 
-def build_dependency_graph(paths: Iterable[Path], *, root: Path = ROOT) -> dict[str, tuple[str, ...]]:
+def build_dependency_graph(
+    paths: Iterable[Path], *, root: Path = ROOT, include_type_checking: bool = True
+) -> dict[str, tuple[str, ...]]:
     records: dict[str, Path] = {}
     for path in paths:
         relative = path.resolve().relative_to(root.resolve()).as_posix()
         module = _module_name(relative)
-        if module is not None:
+        if module is not None and (module not in records or factor_project_source_path(relative) is not None):
             records[module] = path
     local_modules = set(records)
     graph: dict[str, tuple[str, ...]] = {}
     for module in sorted(records, key=str.casefold):
-        imported = imported_module_names(records[module], module=module, local_modules=local_modules)
+        imported = imported_module_names(
+            records[module], module=module, local_modules=local_modules, include_type_checking=include_type_checking
+        )
         dependencies = sorted(
             {
                 candidate

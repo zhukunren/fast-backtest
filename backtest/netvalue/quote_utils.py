@@ -10,6 +10,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
+from core.array_ops import group_offsets
 from core.constants import COL_TRADE_DATE, FLOAT_TOLERANCE
 from core.invariants import ensure_trade_date_normalized
 
@@ -32,6 +33,22 @@ def advance_mark_price(last_mark: float, open_price: float, close_price: float) 
     return last_mark
 
 
+def _fill_numeric_mark_span(opens: np.ndarray, closes: np.ndarray, marks: np.ndarray) -> None:
+    valid_close = np.isfinite(closes) & (closes > FLOAT_TOLERANCE)
+    first_close = int(valid_close.argmax()) if valid_close.any() else len(closes)
+    if first_close < len(closes):
+        close_rows = np.arange(first_close, len(closes), dtype=np.intp)
+        close_rows[~valid_close[first_close:]] = first_close
+        np.maximum.accumulate(close_rows, out=close_rows)
+        marks[first_close:] = closes[close_rows]
+    if first_close:
+        initial_opens = opens[:first_close]
+        valid_open = np.isfinite(initial_opens) & (initial_opens > FLOAT_TOLERANCE)
+        if valid_open.any():
+            seed = int(valid_open.argmax())
+            marks[seed:first_close] = initial_opens[seed]
+
+
 def build_last_valid_mark_prices(
     open_arr: np.ndarray, close_arr: np.ndarray, *, stock_codes: np.ndarray | None = None
 ) -> np.ndarray:
@@ -48,6 +65,17 @@ def build_last_valid_mark_prices(
         raise ValueError("stock_codes and close_arr must have the same length")
 
     marks = np.full(len(close_arr), np.nan, dtype="float64")
+    if all(
+        isinstance(values, np.ndarray) and values.ndim == 1 and values.dtype.kind in "biuf" and values.itemsize <= 8
+        for values in (open_arr, close_arr)
+    ) and (stock_codes is None or isinstance(stock_codes, np.ndarray) and stock_codes.ndim == 1):
+        opens = open_arr.astype(np.float64, copy=False)
+        closes = close_arr.astype(np.float64, copy=False)
+        offsets = (0, len(closes)) if stock_codes is None else group_offsets(stock_codes)
+        for start, stop in zip(offsets[:-1], offsets[1:], strict=True):
+            _fill_numeric_mark_span(opens[start:stop], closes[start:stop], marks[start:stop])
+        return marks
+
     last_mark = np.nan
     owner = None
     for idx in range(len(close_arr)):

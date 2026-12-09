@@ -99,6 +99,11 @@ def test_companion_strategy_skill_uses_the_authoring_validation_contract(relativ
         ("tools/_support/panel_online_stream.py", {"offline_smoke", "perf", "hotpath"}),
         ("core/factor_authoring.py", {"authoring", "offline_smoke", "perf"}),
         ("factor_runtime/authoring_tools.py", {"authoring", "offline_smoke", "perf"}),
+        ("projects/factor_research/__main__.py", {"authoring", "perf"}),
+        ("projects/factor_research/workloads/m5/README.md", {"docs_contract", "changed_tests"}),
+        ("projects/factor_research/src/factor_runtime/authoring_tools.py", {"authoring", "offline_smoke", "perf"}),
+        ("projects/factor_research/src/factor_runtime/evaluator.py", {"changed_tests", "offline_smoke", "hotpath"}),
+        ("projects/paper_q2_study/__main__.py", {"docs_contract", "changed_tests"}),
         ("web/domains/factors/templates.py", {"authoring", "web_tests"}),
         ("web/domains/factors/routes.py", {"authoring", "web_tests"}),
         ("web/systemd/fast-backtest-daily-refresh.timer", {"web_tests"}),
@@ -213,6 +218,11 @@ def test_panel_execution_and_batch_owners_keep_hotpath_validation_after_module_s
 @pytest.mark.parametrize(
     "path",
     (
+        "app/agent_backtest_feedback.py",
+        "app/agent_backtest_service.py",
+        "app/authoring_worker.py",
+        "app/strategy_execution.py",
+        "backtest/metrics/authoring_curve.py",
         "strategies/templates/iterative_template.py",
         "strategies/templates/native_feature_graph_template.py",
         "strategies/authoring/scaffold.py",
@@ -221,6 +231,7 @@ def test_panel_execution_and_batch_owners_keep_hotpath_validation_after_module_s
         "strategies/static_check.py",
         "tools/codex_strategy.py",
         "tools/_support/strategy_batch_runner.py",
+        "web/codex_backtest_worker.py",
     ),
 )
 def test_public_authoring_implementations_require_authoring_and_performance_validation(path: str) -> None:

@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_dual_capitulation__demand_shock_ef954a_c2f62a.py",
-    "sha256": "0c6c3c8ccb09ee39b52ddad07ab6522ebbc602ddf3132b7e0049687c19b25194"
+    "file": "strategy.py",
+    "sha256": "0c6c3c8ccb09ee39b52ddad07ab6522ebbc602ddf3132b7e0049687c19b25194",
+    "original_file": "strategy_library/generated/distinct89_dual_capitulation__demand_shock_ef954a_c2f62a.py"
   },
   "profile": {
     "title": "041 · 放量长阴后价幅与筹码收敛、异常买量推升后价幅与筹码收敛",

@@ -65,6 +65,7 @@ def test_web_production_python_has_no_strategy_semantic_execution() -> None:
 
 def test_web_description_readers_have_no_source_semantic_compiler() -> None:
     paths = (
+        ROOT / "web" / "domains" / "library" / "catalog_entry.py",
         ROOT / "web" / "library_metadata.py",
         ROOT / "web" / "library_catalog.py",
         ROOT / "web" / "frontend" / "src" / "features" / "detail" / "StrategyDetailPage.vue",

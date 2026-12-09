@@ -28,11 +28,12 @@ from web.cache_generation import (
     activate_web_cache_generation,
     list_web_cache_generations,
     publish_web_cache_generation,
+    read_web_cache_state,
     resolve_current_web_cache,
-    resolve_latest_web_cache_attempt,
     web_cache_current_pointer_path,
 )
 from web.cache_management import inspect_current_web_cache, plan_web_cache_prune, prune_web_cache_generations
+from web.cache_payload_contracts import meta_error, meta_status
 from web.insights import metrics as library_metrics
 from web.tools import rebuild_cache_generations as rebuild_tool
 from web.tools.manage_cache_generations import activate_cache_generation, list_cache_generations
@@ -87,6 +88,7 @@ def test_cold_catalog_reads_each_config_and_meta_once_and_shares_global_hash(tmp
     monkeypatch.setattr(library_cache_identity, "_project_root", tmp_path)
     source = _write_payloads(tmp_path / "source")
     file_reads = {}
+    curve_reads = {}
     for name in ("alpha", "beta"):
         strategy = library_root / name
         strategy.mkdir(parents=True)
@@ -96,6 +98,7 @@ def test_cold_catalog_reads_each_config_and_meta_once_and_shares_global_hash(tmp
         snapshot = publish_web_cache_generation(strategy, name, source)
         file_reads[config] = 0
         file_reads[snapshot.artifact_path("meta.json")] = 0
+        curve_reads[snapshot.artifact_path("net_value.json")] = 0
 
     read_text = Path.read_text
     signature = library_cache_identity._source_file_signature
@@ -105,6 +108,8 @@ def test_cold_catalog_reads_each_config_and_meta_once_and_shares_global_hash(tmp
     def observed_read(path, *args, **kwargs):
         if path in file_reads:
             file_reads[path] += 1
+        if path in curve_reads:
+            curve_reads[path] += 1
         return read_text(path, *args, **kwargs)
 
     def observed_signature(directory, path):
@@ -124,6 +129,7 @@ def test_cold_catalog_reads_each_config_and_meta_once_and_shares_global_hash(tmp
         items = library_catalog.get_library_catalog_summary()["items"]
         assert {item["name"] for item in items if item["cache_status"] == "valid"} == {"alpha", "beta"}
         assert set(file_reads.values()) == {1}
+        assert set(curve_reads.values()) == {0}
         assert global_hashes == [global_config]
         assert global_engine_reads == [True]
     finally:
@@ -373,10 +379,9 @@ def test_source_payloads_are_released_before_generation_staging(
     assert len(snapshot.manifest["artifacts"]) == 7
     assert all(reference() is None for reference in references.values())
     assert web_cache_current_pointer_path(strategy_dir).is_file() is activate
-    latest = resolve_latest_web_cache_attempt(strategy_dir)
-    assert latest is not None
-    assert latest[1]["status"] == "completed"
-    assert latest[1]["activated"] is activate
+    latest = read_web_cache_state(strategy_dir, force_validate=True).latest_attempt
+    assert latest["status"] == "completed"
+    assert latest["activated"] is activate
 
 
 def test_source_validation_failure_releases_prior_payloads_and_preserves_pointers(
@@ -384,6 +389,7 @@ def test_source_validation_failure_releases_prior_payloads_and_preserves_pointer
 ) -> None:
     strategy_dir = tmp_path / "strategy"
     publish_web_cache_generation(strategy_dir, "run-current", _write_payloads(tmp_path / "source-current"))
+    publish_web_cache_generation(strategy_dir, "run-history", _write_payloads(tmp_path / "history"), activate=False)
     current_path = web_cache_current_pointer_path(strategy_dir)
     latest_path = strategy_dir / "web_cache" / "latest_attempt.json"
     current_before, latest_before = current_path.read_bytes(), latest_path.read_bytes()
@@ -404,7 +410,7 @@ def test_source_validation_failure_releases_prior_payloads_and_preserves_pointer
     assert "position_changes.json" not in references
     assert current_path.read_bytes() == current_before
     assert latest_path.read_bytes() == latest_before
-    assert list_web_cache_generations(strategy_dir) == ("run-current",)
+    assert list_web_cache_generations(strategy_dir) == ("run-current", "run-history")
 
 
 def test_staging_failure_does_not_retain_source_bodies_or_replace_pointers(
@@ -412,6 +418,7 @@ def test_staging_failure_does_not_retain_source_bodies_or_replace_pointers(
 ) -> None:
     strategy_dir = tmp_path / "strategy"
     publish_web_cache_generation(strategy_dir, "run-current", _write_payloads(tmp_path / "source-current"))
+    publish_web_cache_generation(strategy_dir, "run-history", _write_payloads(tmp_path / "history"), activate=False)
     current_path = web_cache_current_pointer_path(strategy_dir)
     latest_path = strategy_dir / "web_cache" / "latest_attempt.json"
     current_before, latest_before = current_path.read_bytes(), latest_path.read_bytes()
@@ -431,7 +438,7 @@ def test_staging_failure_does_not_retain_source_bodies_or_replace_pointers(
     assert references["net_value.json"]() is None
     assert current_path.read_bytes() == current_before
     assert latest_path.read_bytes() == latest_before
-    assert list_web_cache_generations(strategy_dir) == ("run-current",)
+    assert list_web_cache_generations(strategy_dir) == ("run-current", "run-history")
 
 
 def test_web_cache_generation_rejects_wrong_schema_without_replacing_current(tmp_path: Path) -> None:
@@ -562,9 +569,59 @@ def test_web_cache_reader_rejects_tamper_and_can_activate_rollback(tmp_path: Pat
     assert resolve_current_web_cache(strategy_dir).generation_id == "run-a"
 
 
-def test_unactivated_generation_preserves_current_and_records_latest_attempt(tmp_path: Path) -> None:
+def test_cache_inspection_pins_current_and_attempt_during_publication(tmp_path, monkeypatch):
     strategy_dir = tmp_path / "strategy"
     publish_web_cache_generation(strategy_dir, "run-a", _write_payloads(tmp_path / "source-a"))
+    next_source = _write_payloads(tmp_path / "source-b")
+    read_attempt = cache_generation._read_latest_attempt_for_pointer
+
+    def publish_after_attempt_read(directory, pointer):
+        attempt = read_attempt(directory, pointer)
+        publish_web_cache_generation(strategy_dir, "run-b", next_source)
+        return attempt
+
+    with monkeypatch.context() as during_inspection:
+        during_inspection.setattr(cache_generation, "_read_latest_attempt_for_pointer", publish_after_attempt_read)
+        inspection = inspect_current_web_cache(strategy_dir)
+
+    assert inspection["ok"]
+    assert inspection["generation_id"] == inspection["latest_attempt_generation_id"] == "run-a"
+    assert inspect_current_web_cache(strategy_dir)["generation_id"] == "run-b"
+
+
+def test_cache_inspection_retries_when_first_activation_races_an_attempt_read(tmp_path, monkeypatch):
+    strategy_dir = tmp_path / "strategy"
+    source = _write_payloads(tmp_path / "source")
+    attempt_source = _write_payloads(tmp_path / "attempt")
+    read_attempt = cache_generation._read_latest_attempt_for_pointer
+
+    def publish_during_first_attempt_read(directory, pointer):
+        if not pointer:
+            publish_web_cache_generation(strategy_dir, "run-a", source)
+            publish_web_cache_generation(strategy_dir, "run-b", attempt_source, activate=False)
+        return read_attempt(directory, pointer)
+
+    monkeypatch.setattr(cache_generation, "_read_latest_attempt_for_pointer", publish_during_first_attempt_read)
+
+    inspection = inspect_current_web_cache(strategy_dir)
+    assert inspection["ok"]
+    assert inspection["generation_id"] == "run-a"
+    assert inspection["latest_attempt_generation_id"] == "run-b"
+    assert inspection["latest_attempt_activated"] is False
+
+
+@pytest.mark.parametrize("has_activation_id", [True, False])
+def test_unactivated_generation_preserves_current_and_records_latest_attempt(
+    tmp_path: Path, has_activation_id: bool
+) -> None:
+    strategy_dir = tmp_path / "strategy"
+    publish_web_cache_generation(strategy_dir, "run-a", _write_payloads(tmp_path / "source-a"))
+    if not has_activation_id:
+        pointer_path = web_cache_current_pointer_path(strategy_dir)
+        pointer = json.loads(pointer_path.read_text(encoding="utf-8"))
+        pointer.pop("activation_id")
+        pointer["latest_attempt"]["current_activation_id"] = ""
+        pointer_path.write_text(json.dumps(pointer), encoding="utf-8")
     failed_source = _write_payloads(tmp_path / "source-b", status="failed", include_net_value=False)
     failed_meta = json.loads((failed_source / "meta.json").read_text(encoding="utf-8"))
     failed_meta["error"] = "temporary source failure"
@@ -575,10 +632,9 @@ def test_unactivated_generation_preserves_current_and_records_latest_attempt(tmp
 
     assert published.generation_id == "run-b"
     assert resolve_current_web_cache(strategy_dir).generation_id == "run-a"
-    latest = resolve_latest_web_cache_attempt(strategy_dir)
-    assert latest is not None
-    latest_snapshot, latest_pointer = latest
-    assert latest_snapshot.generation_id == "run-b"
+    latest_pointer = read_web_cache_state(strategy_dir, force_validate=True).latest_attempt
+    assert latest_pointer["generation_id"] == "run-b"
+    assert latest_pointer["current_generation_id"] == "run-a"
     assert latest_pointer["status"] == "failed"
     assert latest_pointer["activated"] is False
     assert latest_pointer["evaluation_id"] == "eval-failed"
@@ -596,7 +652,7 @@ def test_reader_does_not_serve_optional_file_outside_manifest(tmp_path: Path, mo
 
 
 def test_derived_metrics_pin_one_generation_snapshot(monkeypatch) -> None:
-    marker = object()
+    marker = SimpleNamespace(annualized_return=1.1**125 - 1.0)
     observed: list[object] = []
 
     monkeypatch.setattr(library_metrics, "_resolve_library_cache_snapshot", lambda name: marker)
@@ -718,26 +774,6 @@ def test_full_web_cache_rebuild_switches_all_library_roots_temporarily(tmp_path:
     } == original_roots
 
 
-@pytest.fixture
-def attempt_publication(tmp_path, monkeypatch):
-    pointer = tmp_path / "latest_attempt.json"
-    writes = []
-    current = {
-        "artifact_type": "artifact_generation_current",
-        "protocol_version": cache_generation.GENERATION_PROTOCOL_VERSION,
-        "release_id": WEB_CACHE_RELEASE_ID,
-        "generation_id": "current",
-        "manifest_sha256": "a" * 64,
-        "activation_id": "current-activation",
-    }
-    monkeypatch.setattr(cache_generation, "_read_current_pointer", lambda _path: current)
-    monkeypatch.setattr(cache_generation, "web_cache_latest_attempt_pointer_path", lambda _path: pointer)
-    monkeypatch.setattr(
-        cache_generation, "_write_json_atomic", lambda path, payload: writes.append((Path(path), dict(payload)))
-    )
-    return SimpleNamespace(strategy_dir=tmp_path, pointer=pointer, current=current, writes=writes)
-
-
 @pytest.mark.parametrize(
     ("meta", "expected"),
     [
@@ -752,92 +788,48 @@ def attempt_publication(tmp_path, monkeypatch):
     ],
 )
 def test_latest_attempt_error_prefers_first_nonempty_reason(meta: dict[str, object], expected: str) -> None:
-    assert cache_generation._attempt_error(meta) == expected
+    assert meta_error(meta) == expected
 
 
 def test_latest_attempt_error_ignores_non_mapping_extra() -> None:
-    assert cache_generation._attempt_error({"extra": ["wrong"], "message": ""}) == ""
+    assert meta_error({"extra": ["wrong"], "message": ""}) == ""
 
 
-def test_record_latest_attempt_writes_stable_pointer_payload(attempt_publication) -> None:
-    state = attempt_publication
-    state.current["generation_id"] = "generation-0"
-    meta = {
-        "status": "completed",
-        "evaluation_identity": {"id": "evaluation-1", "context_id": "context-1", "run_kind": "backtest"},
-        "extra": {"status": "completed"},
-    }
-    cache_generation._record_latest_attempt(state.strategy_dir, generation_id="generation-1", meta=meta, activated=True)
-    assert len(state.writes) == 1
-    path, payload = state.writes[0]
-    assert path == state.pointer
-    assert payload["artifact_type"] == "web_cache_latest_attempt"
-    assert payload["generation_id"] == "generation-1"
-    assert payload["current_generation_id"] == "generation-0"
-    assert payload["current_activation_id"] == "current-activation"
-    assert payload["evaluation_id"] == "evaluation-1"
-    assert payload["evaluation_context_id"] == "context-1"
-    assert payload["run_kind"] == "backtest"
-    assert payload["activated"] is True
+def test_cache_status_uses_top_level_status_when_extra_status_is_blank():
+    assert meta_status({"status": "failed", "extra": {"status": "  "}}) == "failed"
 
 
-def test_record_latest_attempt_clears_current_id_when_pointer_is_invalid(attempt_publication, monkeypatch) -> None:
-    state = attempt_publication
-
-    def missing(_path):
-        raise ArtifactGenerationError("missing")
-
-    monkeypatch.setattr(cache_generation, "_read_current_pointer", missing)
-    monkeypatch.setattr(cache_generation, "WEB_CACHE_ATTEMPT_SCHEMA_VERSION", 7)
-    monkeypatch.setattr(cache_generation, "WEB_CACHE_RELEASE_ID", "release-7")
-    cache_generation._record_latest_attempt(
-        state.strategy_dir, generation_id="generation-2", meta={"status": "failed", "reason": "worker"}, activated=False
-    )
-    payload = state.writes[0][1]
-    assert payload["current_generation_id"] == ""
-    assert payload["status"] == "failed"
-    assert payload["error"] == "worker"
-    assert payload["schema_version"] == 7
-    assert payload["release_id"] == "release-7"
-    assert payload["activated"] is False
-
-
-def test_record_latest_attempt_preserves_empty_evaluation_identity(attempt_publication) -> None:
-    state = attempt_publication
-    cache_generation._record_latest_attempt(
-        state.strategy_dir,
-        generation_id="generation-empty",
-        meta={"status": "worker_timeout", "evaluation_identity": None},
+@pytest.mark.parametrize(
+    ("identity", "expected"),
+    [
+        (None, ("", "", "")),
+        (
+            {"id": "evaluation-1", "context_id": "context-1", "run_kind": "backtest"},
+            ("evaluation-1", "context-1", "backtest"),
+        ),
+        ({"id": 123, "context_id": 456, "run_kind": "analysis"}, ("123", "456", "analysis")),
+    ],
+)
+def test_attempt_payload_preserves_evaluation_identity(identity, expected):
+    payload = cache_generation._latest_attempt_payload(
+        generation_id="attempt",
+        meta={"status": "failed", "reason": "worker", "evaluation_identity": identity},
         activated=False,
+        current_generation_id="current",
+        activation_id="current-activation",
     )
-    payload = state.writes[0][1]
-    assert payload["evaluation_id"] == ""
-    assert payload["evaluation_context_id"] == ""
-    assert payload["run_kind"] == ""
-
-
-def test_record_latest_attempt_accepts_nested_evaluation_values(attempt_publication) -> None:
-    state = attempt_publication
-    cache_generation._record_latest_attempt(
-        state.strategy_dir,
-        generation_id="generation-nested",
-        meta={"status": "failed", "evaluation_identity": {"id": 123, "context_id": 456, "run_kind": "analysis"}},
-        activated=True,
-    )
-    payload = state.writes[0][1]
-    assert payload["evaluation_id"] == "123"
-    assert payload["evaluation_context_id"] == "456"
-    assert payload["run_kind"] == "analysis"
+    assert tuple(payload[key] for key in ("evaluation_id", "evaluation_context_id", "run_kind")) == expected
+    assert payload["current_generation_id"] == "current"
+    assert payload["current_activation_id"] == "current-activation"
+    assert payload["error"] == "worker"
 
 
 def test_published_generation_records_latest_attempt_pointer(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
     source = _write_payloads(tmp_path / "source")
     snapshot = publish_web_cache_generation(strategy_dir, "run-latest", source)
-    latest = resolve_latest_web_cache_attempt(strategy_dir)
-    assert latest is not None
-    latest_snapshot, pointer = latest
-    assert latest_snapshot.generation_id == snapshot.generation_id
+    pointer = read_web_cache_state(strategy_dir, force_validate=True).latest_attempt
+    assert pointer["generation_id"] == snapshot.generation_id
     assert pointer["generation_id"] == "run-latest"
     assert pointer["activated"] is True
     assert pointer["status"] == "completed"
@@ -845,7 +837,7 @@ def test_published_generation_records_latest_attempt_pointer(tmp_path: Path) -> 
 
 
 @pytest.mark.parametrize("prepared", [False, True])
-def test_activated_publish_commits_attempt_even_if_compatibility_sidecar_fails(tmp_path, monkeypatch, prepared):
+def test_activated_publish_only_writes_current_pointer(tmp_path, monkeypatch, prepared):
     strategy_dir = tmp_path / "strategy"
     publish_web_cache_generation(strategy_dir, "old", _write_payloads(tmp_path / "source-old"))
     source = _write_payloads(tmp_path / "source-new")
@@ -853,7 +845,7 @@ def test_activated_publish_commits_attempt_even_if_compatibility_sidecar_fails(t
 
     def fail_sidecar(path, payload):
         if path.name == cache_generation.WEB_CACHE_LATEST_ATTEMPT_FILE:
-            raise OSError("attempt mirror unavailable")
+            pytest.fail("activated publish must not write an attempt mirror")
         return write_json(path, payload)
 
     with monkeypatch.context() as failed_mirror:
@@ -864,37 +856,45 @@ def test_activated_publish_commits_attempt_even_if_compatibility_sidecar_fails(t
         else:
             snapshot = publish_web_cache_generation(strategy_dir, "new", source)
     assert snapshot.generation_id == "new"
+    assert not cache_generation.web_cache_latest_attempt_pointer_path(strategy_dir).exists()
     assert resolve_current_web_cache(strategy_dir, force_validate=True).generation_id == "new"
-    assert resolve_latest_web_cache_attempt(strategy_dir)[1]["generation_id"] == "new"
+    assert read_web_cache_state(strategy_dir, force_validate=True).latest_attempt["generation_id"] == "new"
 
     activate_web_cache_generation(strategy_dir, "old")
     assert resolve_current_web_cache(strategy_dir).generation_id == "old"
-    assert resolve_latest_web_cache_attempt(strategy_dir)[1]["generation_id"] == "new"
+    assert read_web_cache_state(strategy_dir, force_validate=True).latest_attempt["generation_id"] == "new"
 
     publish_web_cache_generation(strategy_dir, "history", _write_payloads(tmp_path / "history"), activate=False)
-    assert resolve_latest_web_cache_attempt(strategy_dir)[1]["generation_id"] == "history"
+    assert read_web_cache_state(strategy_dir, force_validate=True).latest_attempt["generation_id"] == "history"
     assert resolve_current_web_cache(strategy_dir).generation_id == "old"
 
 
-def test_failed_current_commit_leaves_previous_result_and_allows_retry(tmp_path, monkeypatch):
+@pytest.mark.parametrize("activate", [False, True])
+def test_failed_pointer_commit_leaves_previous_result_and_allows_retry(tmp_path, monkeypatch, activate):
     strategy_dir = tmp_path / "strategy"
     publish_web_cache_generation(strategy_dir, "old", _write_payloads(tmp_path / "source-old"))
     source = _write_payloads(tmp_path / "source-new")
     write_json = cache_generation._write_json_atomic
+    pointer_path = (
+        web_cache_current_pointer_path(strategy_dir)
+        if activate
+        else cache_generation.web_cache_latest_attempt_pointer_path(strategy_dir)
+    )
 
-    def fail_current(path, payload):
-        if path == web_cache_current_pointer_path(strategy_dir):
-            raise OSError("current pointer unavailable")
+    def fail_pointer(path, payload):
+        if path == pointer_path:
+            raise OSError("cache pointer unavailable")
         return write_json(path, payload)
 
     with monkeypatch.context() as failed_commit:
-        failed_commit.setattr(cache_generation, "_write_json_atomic", fail_current)
-        with pytest.raises(OSError, match="current pointer unavailable"):
-            publish_web_cache_generation(strategy_dir, "new", source)
+        failed_commit.setattr(cache_generation, "_write_json_atomic", fail_pointer)
+        with pytest.raises(OSError, match="cache pointer unavailable"):
+            publish_web_cache_generation(strategy_dir, "new", source, activate=activate)
     assert resolve_current_web_cache(strategy_dir).generation_id == "old"
-    assert resolve_latest_web_cache_attempt(strategy_dir)[1]["generation_id"] == "old"
+    assert read_web_cache_state(strategy_dir, force_validate=True).latest_attempt["generation_id"] == "old"
     assert list_web_cache_generations(strategy_dir) == ("old",)
-    assert publish_web_cache_generation(strategy_dir, "new", source).generation_id == "new"
+    assert publish_web_cache_generation(strategy_dir, "new", source, activate=activate).generation_id == "new"
+    assert read_web_cache_state(strategy_dir, force_validate=True).latest_attempt["generation_id"] == "new"
 
 
 def test_failed_generation_does_not_replace_current_latest_pointer(tmp_path: Path) -> None:
@@ -903,20 +903,16 @@ def test_failed_generation_does_not_replace_current_latest_pointer(tmp_path: Pat
     invalid = _write_payloads(tmp_path / "source-invalid", include_net_value=False, status="completed")
     with pytest.raises(ArtifactGenerationError):
         publish_web_cache_generation(strategy_dir, "run-invalid", invalid)
-    latest = resolve_latest_web_cache_attempt(strategy_dir)
-    assert latest is not None
-    assert latest[0].generation_id == "run-current"
-    assert latest[1]["generation_id"] == "run-current"
+    latest = read_web_cache_state(strategy_dir, force_validate=True).latest_attempt
+    assert latest["generation_id"] == "run-current"
 
 
 def test_unactivated_generation_is_listed_but_not_current(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
     source = _write_payloads(tmp_path / "source-unactivated")
-    from web.cache_generation import publish_web_cache_generation as _publish
-
-    snapshot = _publish(strategy_dir, "run-unactivated", source, activate=False)
+    snapshot = publish_web_cache_generation(strategy_dir, "run-unactivated", source, activate=False)
     assert snapshot.generation_id == "run-unactivated"
-    assert resolve_current_web_cache(strategy_dir) if False else True
+    assert not web_cache_current_pointer_path(strategy_dir).exists()
     assert list_web_cache_generations(strategy_dir) == ("run-unactivated",)
 
 
@@ -925,16 +921,15 @@ def test_activate_generation_updates_current_and_latest_attempt(tmp_path: Path) 
     source = _write_payloads(tmp_path / "source-activate")
     publish_web_cache_generation(strategy_dir, "run-inactive", source, activate=False)
     activated = activate_web_cache_generation(strategy_dir, "run-inactive")
-    latest = resolve_latest_web_cache_attempt(strategy_dir)
+    latest = read_web_cache_state(strategy_dir, force_validate=True).latest_attempt
     assert activated.generation_id == "run-inactive"
-    assert latest is not None
-    assert latest[1]["generation_id"] == "run-inactive"
+    assert latest["generation_id"] == "run-inactive"
 
 
 def test_latest_attempt_payload_is_json_serializable(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
     publish_web_cache_generation(strategy_dir, "run-json", _write_payloads(tmp_path / "source-json"))
-    payload = json.loads((strategy_dir / "web_cache" / "latest_attempt.json").read_text(encoding="utf-8"))
+    payload = json.loads(web_cache_current_pointer_path(strategy_dir).read_text(encoding="utf-8"))["latest_attempt"]
     assert isinstance(payload, dict)
     assert set(
         ("artifact_type", "schema_version", "release_id", "generation_id", "status", "activated", "recorded_at")
@@ -944,45 +939,44 @@ def test_latest_attempt_payload_is_json_serializable(tmp_path: Path) -> None:
 def test_latest_attempt_keeps_context_hash_independent_of_generation_hash(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
     publish_web_cache_generation(strategy_dir, "run-a", _write_payloads(tmp_path / "source-a"))
-    first = resolve_latest_web_cache_attempt(strategy_dir)
-    assert first is not None
-    pointer = first[1]
+    pointer = read_web_cache_state(strategy_dir, force_validate=True).latest_attempt
     assert pointer["evaluation_context_id"] == ""
     assert pointer["evaluation_id"] == ""
 
 
-def test_latest_attempt_is_removed_only_with_cache_root(tmp_path: Path) -> None:
+def test_activated_attempt_file_is_not_a_fallback_for_current(tmp_path: Path) -> None:
     strategy_dir = tmp_path / "strategy"
-    publish_web_cache_generation(strategy_dir, "run-clear", _write_payloads(tmp_path / "source-clear"))
-    path = strategy_dir / "web_cache" / "latest_attempt.json"
-    assert path.is_file()
-    assert path.read_text(encoding="utf-8")
-    assert web_cache_current_pointer_path(strategy_dir).is_file()
-
-
-@pytest.mark.parametrize("activated", [True, False])
-def test_record_latest_attempt_serializes_activation_flag(attempt_publication, activated: bool) -> None:
-    state = attempt_publication
-    cache_generation._record_latest_attempt(
-        state.strategy_dir, generation_id=f"generation-{activated}", meta={"status": "completed"}, activated=activated
+    publish_web_cache_generation(strategy_dir, "run-a", _write_payloads(tmp_path / "source-a"))
+    current_path = web_cache_current_pointer_path(strategy_dir)
+    current = json.loads(current_path.read_text(encoding="utf-8"))
+    legacy = {**current["latest_attempt"], "error": "old mirror"}
+    cache_generation.web_cache_latest_attempt_pointer_path(strategy_dir).write_text(
+        json.dumps(legacy), encoding="utf-8"
     )
-    assert state.writes[0][1]["activated"] is activated
+    assert read_web_cache_state(strategy_dir).latest_attempt == current["latest_attempt"]
+
+    current.pop("latest_attempt")
+    current_path.write_text(json.dumps(current), encoding="utf-8")
+    assert read_web_cache_state(strategy_dir).latest_attempt == {}
 
 
-def test_unactivated_generation_has_latest_attempt_but_no_current_pointer(tmp_path: Path) -> None:
+@pytest.mark.parametrize("invalid_current", [False, True])
+def test_unactivated_generation_records_attempt_without_valid_current(tmp_path: Path, invalid_current: bool) -> None:
     strategy_dir = tmp_path / "strategy"
     source = _write_payloads(tmp_path / "source-unactivated-current")
+    pointer = web_cache_current_pointer_path(strategy_dir)
+    if invalid_current:
+        pointer.parent.mkdir(parents=True)
+        pointer.write_text("{}", encoding="utf-8")
     publish_web_cache_generation(strategy_dir, "run-unactivated-current", source, activate=False)
-    assert not web_cache_current_pointer_path(strategy_dir).exists()
-    latest = resolve_latest_web_cache_attempt(strategy_dir)
-    assert latest is not None
-    assert latest[0].generation_id == "run-unactivated-current"
-    assert latest[1]["activated"] is False
-    assert latest[1]["status"] == "completed"
-    assert latest[1]["release_id"] == WEB_CACHE_RELEASE_ID
-    assert latest[1]["generation_id"] == "run-unactivated-current"
-    assert latest[1]["current_generation_id"] == ""
-    assert latest[1]["artifact_type"] == "web_cache_latest_attempt"
-    assert latest[1]["schema_version"] == 1
+    assert pointer.exists() is invalid_current
+    latest = read_web_cache_state(strategy_dir, force_validate=True).latest_attempt
+    assert latest["activated"] is False
+    assert latest["status"] == "completed"
+    assert latest["release_id"] == WEB_CACHE_RELEASE_ID
+    assert latest["generation_id"] == "run-unactivated-current"
+    assert latest["current_generation_id"] == ""
+    assert latest["artifact_type"] == "web_cache_latest_attempt"
+    assert latest["schema_version"] == 1
     with pytest.raises(ArtifactGenerationError):
         resolve_current_web_cache(strategy_dir)

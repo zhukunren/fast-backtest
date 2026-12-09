@@ -270,7 +270,6 @@ def test_enhanced_compare_requires_two_usable_curves_and_preserves_errors(monkey
 def test_backtest_run_rejects_invalid_date_override_contracts(
     payload: dict[str, object], expected_error: str, monkeypatch
 ) -> None:
-    monkeypatch.setattr(server, "is_backtest_running", lambda: False)
     monkeypatch.setattr(server, "get_library_catalog", lambda: {"items": [{"name": "demo"}, {"name": "other"}]})
     monkeypatch.setattr(server, "_parse_strategy_config", lambda path: {})
 
@@ -282,7 +281,6 @@ def test_backtest_run_rejects_invalid_date_override_contracts(
 
 
 def test_backtest_run_rejects_invalid_configured_date_with_bad_request(monkeypatch) -> None:
-    monkeypatch.setattr(server, "is_backtest_running", lambda: False)
     monkeypatch.setattr(server, "get_library_catalog", lambda: {"items": [{"name": "demo"}]})
     monkeypatch.setattr(
         server,
@@ -301,7 +299,6 @@ def test_backtest_run_rejects_invalid_configured_date_with_bad_request(monkeypat
 
 def test_backtest_run_deduplicates_names_and_reports_start_rejection(monkeypatch) -> None:
     calls: list[tuple[list[str], object]] = []
-    monkeypatch.setattr(server, "is_backtest_running", lambda: False)
     monkeypatch.setattr(server, "get_library_catalog", lambda: {"items": [{"name": "demo"}]})
     monkeypatch.setattr(
         server,

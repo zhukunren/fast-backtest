@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_4c0f1d0f66_d76b1c.py",
-    "sha256": "c72270c11bd0e1013c8615fcc90f6082e35b31b4259e8e0792d7d410fd835597"
+    "file": "strategy.py",
+    "sha256": "c72270c11bd0e1013c8615fcc90f6082e35b31b4259e8e0792d7d410fd835597",
+    "original_file": "strategy_library/generated/distinct89_stages_4c0f1d0f66_d76b1c.py"
   },
   "profile": {
     "title": "100 · 放量长阴后价幅与筹码收敛等5类事件",

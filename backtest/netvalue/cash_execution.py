@@ -61,6 +61,8 @@ class _CashExecutionState:
     cycle_buy_cash: float = 0.0
     cycle_sell_cash: float = 0.0
     last_sell_attempt_date: str | None = None
+    locked_shares: int = 0
+    receivable: float = 0.0
 
 
 @dataclass(slots=True)
@@ -267,13 +269,15 @@ class _CashExecutionContext:
         self.order_events.append(record)
 
 
-def _buy_budget(ctx: _CashExecutionContext, *, cash: float, shares: int, close_price: float) -> float:
+def _buy_budget(
+    ctx: _CashExecutionContext, *, cash: float, shares: int, close_price: float, receivable: float = 0.0
+) -> float:
     if not np.isfinite(cash) or cash <= 0:
         return 0.0
     if shares > 0 and not is_valid_quote_price(close_price):
         return 0.0
     close_price = close_price if shares > 0 else 0.0
-    equity = cash + shares * close_price
+    equity = cash + shares * close_price + receivable
     invested = shares * close_price
     budget = min(cash * (1.0 - ctx.cash_buffer_pct), max(equity * ctx.max_gross_exposure - invested, 0.0))
     if ctx.single_position_cap_ratio is None:
@@ -335,7 +339,7 @@ def _execute_buy(ctx: _CashExecutionContext, *, idx: int, row: SlotQuote, state:
         )
         return False
 
-    budget = _buy_budget(ctx, cash=state.cash, shares=state.shares, close_price=raw_price)
+    budget = _buy_budget(ctx, cash=state.cash, shares=state.shares, close_price=raw_price, receivable=state.receivable)
     requested_qty = buy_qty_for_budget(row.stock_code, budget=budget, sizing_price=exec_price, lot_size=ctx.lot_size)
     rejection = _is_untradable(ctx, row=row, price=raw_price, side="buy")
     if rejection:
@@ -444,8 +448,21 @@ def _execute_sell(
         return
 
     requested_qty = int(state.shares)
+    available_qty = requested_qty - state.locked_shares
+    if available_qty <= 0:
+        _record_unfilled_order(
+            ctx,
+            row=row,
+            side="sell",
+            qty=requested_qty,
+            price=raw_price,
+            reason="corporate_action_lock",
+            state=state,
+            price_type=price_type,
+        )
+        return
     qty = volume_limited_qty(
-        requested_qty,
+        available_qty,
         volume=row.quote.volume,
         constraints=ctx.cons,
         lot_size=ctx.lot_size,

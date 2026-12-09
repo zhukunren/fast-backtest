@@ -3,11 +3,15 @@ from __future__ import annotations
 import io
 import json
 import zipfile
+from pathlib import Path
 
 import pytest
 
+from core import strategy_catalog
 from core.research_identity import resolve_strategy_source
 from core.strategy_catalog import library_sources, publication_directories, published_source, resolve_profile_source
+from tools import multi_strategy_backtest
+from tools import stage_strategy_migration as strategy_migration
 from tools._support.strategy_publish_package import build_strategy_upload
 from tools.multi_strategy_backtest import _module_slug
 from web import strategy_admin_service
@@ -60,6 +64,95 @@ def test_shared_source_is_edited_once_and_only_configured_profiles_are_published
     for forbidden in ("../generated/private.py", "strategy_library.generated.__init__", "web.server", str(source)):
         assert resolve_profile_source(directory, forbidden, library=library) is None
     assert resolve_profile_source(tmp_path / "upload", module, library=library) is None
+
+
+def _published_migration_fixture(library: Path, name: str, content: bytes) -> Path:
+    source = library / "generated" / f"{name}.py"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_bytes(content)
+    profile = library / "published" / name
+    profile.mkdir(parents=True)
+    (profile / "config.ini").write_text(
+        f"# original\n[strategy]\nmodule = strategy_library.generated.{name}\n", encoding="utf-8"
+    )
+    description = _description_manifest(content)
+    description["source"]["file"] = f"strategy_library/generated/{name}.py"
+    (profile / "strategy_description.json").write_text(json.dumps(description), encoding="utf-8")
+    return profile
+
+
+def test_library_batch_skips_only_verified_copies_of_a_generated_source(tmp_path, monkeypatch):
+    library = tmp_path / "strategy_library"
+    migrated = _published_migration_fixture(library, "migrated", SAFE_STRATEGY)
+    original = library / "generated/migrated.py"
+    independent = library / "published/independent"
+    independent.mkdir(parents=True)
+    for profile in (migrated, independent):
+        (profile / "strategy.py").write_bytes(SAFE_STRATEGY)
+        (profile / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
+        description = _description_manifest(SAFE_STRATEGY)
+        if profile == migrated:
+            description["source"]["original_file"] = "strategy_library/generated/migrated.py"
+        (profile / "strategy_description.json").write_text(json.dumps(description), encoding="utf-8")
+
+    assert published_source(migrated) == migrated / "strategy.py"
+    discovered = library_sources(library)
+    assert set(discovered) == {original, independent / "strategy.py"}
+    monkeypatch.setattr(strategy_catalog, "STRATEGY_LIBRARY", library)
+    monkeypatch.setattr(strategy_catalog, "PUBLISHED_STRATEGIES", library / "published")
+    monkeypatch.setattr(multi_strategy_backtest, "ROOT", tmp_path)
+    alias = "strategy_library.published.migrated.strategy"
+    assert multi_strategy_backtest._select_targets_in_dir(["migrated", alias], library, discovered) == [alias]
+
+    original.write_bytes(SAFE_STRATEGY + b"\n# separate historical revision\n")
+    assert set(library_sources(library)) == {original, independent / "strategy.py", migrated / "strategy.py"}
+
+
+def test_migration_batch_stages_only_approved_profiles_and_preserves_rollback(tmp_path):
+    library = tmp_path / "strategy_library"
+    approved = _published_migration_fixture(library, "approved", SAFE_STRATEGY)
+    _published_migration_fixture(library, "blocked", b"import os\n" + SAFE_STRATEGY)
+    original_config = (approved / "config.ini").read_bytes()
+    output = tmp_path / "output"
+
+    batch, manifest = strategy_migration.stage_published_strategies(library, output)
+    (record,) = manifest["ready"]
+    assert record["profile"] == "approved"
+    assert [item["profile"] for item in manifest["rejected"]] == ["blocked"]
+    assert "strategy_unsafe_import" in manifest["rejected"][0]["reason"]
+    portable = batch / record["portable_profile"]
+    assert published_source(portable) == portable / "strategy.py"
+    assert build_strategy_upload(portable).summary()["sha256"] == record["portable_archive_sha256"]
+    assert (batch / record["rollback_source"]).read_bytes() == SAFE_STRATEGY
+    assert (batch / record["rollback_bindings"] / "config.ini").read_bytes() == original_config
+    assert (approved / "config.ini").read_bytes() == original_config
+    assert not (portable.parent / "blocked").exists()
+
+    again, repeated = strategy_migration.stage_published_strategies(library, output)
+    assert (again, repeated) == (batch, manifest)
+    (portable / "strategy.py").write_bytes(b"different local contents")
+    with pytest.raises(FileExistsError, match="内容不同"):
+        strategy_migration.stage_published_strategies(library, output)
+    assert (portable / "strategy.py").read_bytes() == b"different local contents"
+
+
+def test_migration_rejects_a_profile_changed_during_packaging(tmp_path, monkeypatch):
+    library = tmp_path / "strategy_library"
+    profile = _published_migration_fixture(library, "racing_profile", SAFE_STRATEGY)
+    config = profile / "config.ini"
+    original = config.read_bytes()
+
+    def update_while_building(directory):
+        config.write_bytes(original + b"\n# changed during packaging\n")
+        return build_strategy_upload(directory)
+
+    monkeypatch.setattr(strategy_migration, "build_strategy_upload", update_while_building)
+    batch, manifest = strategy_migration.stage_published_strategies(library, tmp_path / "output")
+    assert not manifest["ready"]
+    assert manifest["rejected"][0]["profile"] == profile.name
+    assert "发生变化" in manifest["rejected"][0]["reason"]
+    assert not (batch / "strategy_library").exists()
+    assert not (batch / "rollback").exists()
 
 
 def test_upload_reuses_identical_source_and_never_replaces_a_different_module(tmp_path, monkeypatch):

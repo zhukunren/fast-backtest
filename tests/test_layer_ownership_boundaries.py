@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ast
 import inspect
+from importlib import import_module
 from pathlib import Path
 
 from tests.test_import_boundaries import _assert_no_forbidden_import_prefixes, _imported_modules
@@ -17,6 +18,31 @@ def test_domain_layers_do_not_depend_on_application_entrypoints() -> None:
 
 def test_application_layer_does_not_depend_on_tool_entrypoints() -> None:
     _assert_no_forbidden_import_prefixes(base_dirs=("app",), forbidden_prefixes=("tools",))
+
+
+def test_strategy_layer_does_not_depend_on_backtest() -> None:
+    _assert_no_forbidden_import_prefixes(base_dirs=("strategies",), forbidden_prefixes=("backtest",))
+
+
+def test_web_authoring_worker_does_not_depend_on_tool_entrypoints() -> None:
+    imports = _imported_modules(ROOT / "web" / "codex_backtest_worker.py")
+
+    assert sorted((name for name in imports if name.split(".")[0] == "tools"), key=str.casefold) == []
+
+
+def test_library_projection_imports_share_the_domain_implementation() -> None:
+    for legacy_module, domain_module in (
+        ("catalog_entry", "catalog_entry"),
+        ("catalog_views", "catalog_views"),
+        ("curves", "results"),
+        ("summary_views", "summary_views"),
+    ):
+        compatibility = import_module(f"web.library_{legacy_module}")
+        owner = import_module(f"web.domains.library.{domain_module}")
+
+        assert compatibility.__all__
+        for name in compatibility.__all__:
+            assert getattr(compatibility, name) is getattr(owner, name)
 
 
 def test_backtest_csv_writes_are_owned_by_reporting_layer() -> None:
@@ -150,8 +176,8 @@ def test_web_insight_owners_expose_explicit_entrypoints() -> None:
     expected = {
         compute_derived_metrics: ("name", "snapshot"),
         compute_library_strategy_analysis: ("name", "snapshot"),
-        compute_library_market_state_analysis: ("name",),
-        compute_library_holding_trade_review: ("name",),
+        compute_library_market_state_analysis: ("name", "snapshot"),
+        compute_library_holding_trade_review: ("name", "snapshot"),
         compute_enhanced_compare: ("names",),
         get_library_health: (),
     }
@@ -159,7 +185,12 @@ def test_web_insight_owners_expose_explicit_entrypoints() -> None:
         signature = inspect.signature(function)
         assert tuple(signature.parameters) == parameter_names
 
-    for function in (compute_derived_metrics, compute_library_strategy_analysis):
+    for function in (
+        compute_derived_metrics,
+        compute_library_strategy_analysis,
+        compute_library_market_state_analysis,
+        compute_library_holding_trade_review,
+    ):
         snapshot = inspect.signature(function).parameters["snapshot"]
         assert snapshot.kind is inspect.Parameter.KEYWORD_ONLY
         assert snapshot.default is None

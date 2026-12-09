@@ -5,62 +5,14 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from backtest.artifacts import ArtifactGenerationError
 from backtest.artifacts.generation_pruning import plan_generation_prune, prune_artifact_generations
 from core.output_lock import output_run_lock
-from web.cache_generation import (
-    invalidate_web_cache_snapshot_cache,
-    resolve_current_web_cache,
-    resolve_latest_web_cache_attempt,
-    web_cache_current_pointer_path,
-    web_cache_output_root,
-)
+from web.cache_generation import invalidate_web_cache_snapshot_cache, read_web_cache_state, web_cache_output_root
 
 
 def inspect_current_web_cache(strategy_dir: Path) -> dict[str, Any]:
-    pointer = web_cache_current_pointer_path(strategy_dir)
-    latest: dict[str, Any] = {}
-    latest_error = ""
-    try:
-        latest_attempt = resolve_latest_web_cache_attempt(strategy_dir)
-        if latest_attempt is not None:
-            _, latest = latest_attempt
-    except ArtifactGenerationError as exc:
-        latest_error = str(exc)
-    latest_fields = {
-        "latest_attempt_generation_id": str(latest.get("generation_id") or ""),
-        "latest_attempt_status": str(latest.get("status") or ""),
-        "latest_attempt_error": str(latest.get("error") or latest_error),
-        "latest_attempt_activated": bool(latest.get("activated")),
-        "latest_attempt_evaluation_id": str(latest.get("evaluation_id") or ""),
-        "latest_attempt_evaluation_context_id": str(latest.get("evaluation_context_id") or ""),
-        "latest_attempt_run_kind": str(latest.get("run_kind") or ""),
-    }
-    try:
-        snapshot = resolve_current_web_cache(strategy_dir, force_validate=True)
-    except ArtifactGenerationError as exc:
-        return {
-            "ok": False,
-            "has_pointer": pointer.is_file(),
-            "generation_id": "",
-            "cache_dir": "",
-            "artifact_count": 0,
-            "size_bytes": 0,
-            "error": str(exc),
-            **latest_fields,
-        }
-    summary = snapshot.manifest.get("summary")
-    summary = summary if isinstance(summary, dict) else {}
-    return {
-        "ok": True,
-        "has_pointer": True,
-        "generation_id": snapshot.generation_id,
-        "cache_dir": str(snapshot.cache_dir),
-        "artifact_count": int(summary.get("artifact_count") or 0),
-        "size_bytes": int(summary.get("size_bytes") or 0),
-        "error": "",
-        **latest_fields,
-    }
+    state = read_web_cache_state(strategy_dir, force_validate=True)
+    return {**state.generation_fields(), **state.attempt_fields()}
 
 
 def plan_web_cache_prune(

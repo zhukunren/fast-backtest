@@ -15,7 +15,7 @@ def save_completed_run(task_id, principal):
     try:
         save_run_artifact(task_id, principal=principal)
     except Exception as exc:
-        runs.run_state(task_id).update_metadata(save_status="failed", error=public_error(exc))
+        runs.run_state(task_id).update_terminal_metadata(task_id=task_id, save_status="failed", error=public_error(exc))
 
 
 def save_run_artifact(task_id, *, principal):
@@ -46,8 +46,12 @@ def save_run_artifact(task_id, *, principal):
         strategy_id=task.get("strategy_id"),
         expected_revision=task.get("strategy_revision"),
     )
-    runs.run_state(task_id).update_metadata(
-        saved_strategy=saved["strategy_id"], saved_revision=saved["revision"], save_status="saved", error=""
+    runs.run_state(task_id).update_terminal_metadata(
+        task_id=task_id,
+        saved_strategy=saved["strategy_id"],
+        saved_revision=saved["revision"],
+        save_status="saved",
+        error="",
     )
     return saved
 

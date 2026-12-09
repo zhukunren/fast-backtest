@@ -77,6 +77,25 @@ python tools/multi_strategy_backtest.py --dir strategy_library/generated --outpu
 该 CLI 延续受信本地 Python 执行边界；Web 未受信策略仍使用其既有隔离执行。金融等价测试使用固定离线输入；
 quick 性能检查不构成百万任务吞吐或长窗口性能非回退证明。
 
+## 单策略行情快照
+
+CLI、Agent 和 Web 的标准组合会话可以通过进程环境变量 PRICE_PANEL_MARKET_CACHE_DIR 借用已发布的只读行情快照。缓存目录与行情源和运行输出分开，由平台写入租约和锁文件。视图按行情版本、股票池、实际读取窗口、列、复权和 PIT 输入区分。完整列视图保留股票代码与历史名称的对象类型和空值，数值列及行位置索引直接映射。
+
+先对固定的策略输入运行一次构建，再将 PRICE_PANEL_MARKET_CACHE_BUILD 设为 0 进行常规回测。
+
+```powershell
+$env:PRICE_PANEL_MARKET_CACHE_DIR = "D:/jshs-market-cache"
+$env:PRICE_PANEL_MARKET_CACHE_BUILD = "1"
+python main.py
+$env:PRICE_PANEL_MARKET_CACHE_BUILD = "0"
+```
+
+部署时将变量传给启动 Agent 或 Web 的平台进程。常规运行优先借用完整列视图，也兼容已有批跑视图。缓存缺失、不可验证或超过映射预算时回到 Parquet。常驻主机可以复用同一版本的完整散列校验，文件身份、大小或变更时间不一致时重新验证。构建权限由平台持有，隔离策略继续从既有数据端口取得获准输入。
+
+### 受信只读发布
+
+只有平台管理员控制的本地缓存目录才适合启用 PRICE_PANEL_TRUST_READONLY_CACHE=1。用同一设置构建视图时，发布者校验内容并把数组标记为只读，记录文件身份、大小和时间标记。新进程核对已发布的标记和数组头部后可以使用该读法。快照文件改变、权限变更、标记缺失或系统无法提供可靠时间标记时执行完整 SHA-256 校验。普通缓存默认在新进程首开时执行完整校验。
+
 ## 单策略 Panel 并行
 
 当满足以下条件时，curve/assess 的 Panel 纯计算阶段可启用受控并行：
@@ -154,7 +173,27 @@ profile 只求值声明输出及其依赖，同次调用内复用公共中间列
 要求 Numba `>=0.68,<0.69`、NumPy `<2.6`，CI 的 NumPy 2.4.6 同时支持 Python 3.11。
 `strategies.native_feature_runtime.native_backend_status()` 可报告后端与导入错误。
 
+### Windows 原生滞后算子
+
+Windows x64 使用 Visual Studio C++ x64 工具，在仓库根目录构建 DLL。
+
+```powershell
+python tools/build_native_stock_shift.py
+```
+
+构建工具用 MSVC 分别编译 `stock_shift`、滚动均值和逐股持仓收益的内核。独立进程验证 DLL 的 ABI、边界和逐位输出后，按源码版本放入 `JSHS_CACHE_ROOT` 管理的本地缓存。构建后启动的回测进程会自动使用兼容的 DLL。滞后算子适用输入为对齐的连续 float64 数值列和同长的 int32 或 int64 股票 ID 列。其它输入及 DLL 缺失时走现有后端。设置 `JSHS_STOCK_SHIFT_AOT=0` 可单独切换滞后算子的后端。
+
+### Windows 原生滚动均值
+
+同一构建命令生成独立的滚动均值 DLL。标准回测的 `stock_rolling(..., mode="mean")` 在 Numba 后端初始化之前尝试此路径，沿用现有的按股窗口、`min_periods`、有限值计数和补偿累加顺序。其余滚动模式使用各自的现有实现。设置 `JSHS_STOCK_ROLLING_AOT=0` 可单独切换滚动均值后端，供两种实现做配对对照。
+
+### Windows 原生逐股收益
+
+逐股报告的持仓、买卖标记和日收益计算可以直接调用同一命令构建的 DLL。现有 `performance.net_value_jit` 控制是否使用编译后端。兼容输入为等长的连续 float64 价格与布尔交易标记列。设置 `JSHS_POSITIONS_RETURNS_AOT=0` 可单独切换逐股收益后端。
+
 ## Feature DAG
+
+受信的一次性 Codex 回测默认旁路节点缓存指纹，设置 `JSHS_FEATURE_NODE_CACHE=1` 可恢复缓存对照。常驻和批量入口沿用其缓存配置。图执行可按原运算顺序融合符合条件的双目逐行运算，并保留显式输出、别名和时序窗口的边界。
 
 复合策略不再使用一个全局 `feature_scope` 决定整个策略的执行方式。策略可以在 `StrategyPlan` 中声明
 多个节点：

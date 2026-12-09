@@ -1,7 +1,7 @@
 # 前端架构
 
 Status: active
-Last verified: 2026-10-16
+Last verified: 2026-12-01
 
 本文描述当前 Vue 前端的入口、职责和数据流。运行与构建命令见
 [`README.md`](./README.md)，产品行为和权限边界以
@@ -29,7 +29,8 @@ src/
   main.ts                  挂载研究工作区并加载全局样式
   app/                     工作区 shell、路由解析和工作区样式
   features/
-    catalog/               策略目录、筛选、选择和回测提交
+    overview/              研究首页、目录统计与回测快照
+    catalog/               策略卡片和指标表、筛选、选择和回测提交
     detail/                策略详情、持仓交易与图表
     compare/               策略对比
     factors/               因子目录、详情与对比
@@ -51,7 +52,7 @@ feature 内；多个业务确实共享的语义再放入公共目录。
 ## 导航与状态
 
 `ResearchWorkspaceShell.vue` 持有当前 `ResearchRoute`，调用 `researchRoutes.ts`
-解析策略/因子的目录、详情、对比，以及 `/admin`、`/codex`。shell 处理同源研究链接、
+解析研究总览 `/`、策略和因子的目录、档案与对比，以及 `/admin`、`/strategy-production` 和兼容入口 `/codex`。shell 处理同源研究链接、
 `pushState` 和 `popstate`；修饰键、新窗口、下载和外部链接保留浏览器行为。
 较重的详情、对比、管理和 Codex 页面通过 `defineAsyncComponent` 加载。
 

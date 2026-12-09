@@ -132,6 +132,21 @@ afterEach(() => {
 })
 
 describe('AdminPage', () => {
+  it('opens a management section from its URL and switches panels without submitting a task', async () => {
+    window.history.replaceState({}, '', '/admin#server-strategies')
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.get('#server-strategies').isVisible()).toBe(true)
+    expect(wrapper.get('#maintenance').isVisible()).toBe(false)
+    await wrapper.get('[aria-controls="maintenance-record"]').trigger('click')
+    expect(window.location.hash).toBe('#maintenance-record')
+    expect(wrapper.get('#maintenance-record').isVisible()).toBe(true)
+    expect(adminApi.startDataUpdate).not.toHaveBeenCalled()
+    expect(adminApi.startVersionUpdate).not.toHaveBeenCalled()
+    wrapper.unmount()
+    window.history.replaceState({}, '', '/admin')
+  })
+
   it('shows persistent anomaly prices even without an active Web update task', async () => {
     adminApi.fetchAdminStatus.mockResolvedValue({
       ...readyStatus,

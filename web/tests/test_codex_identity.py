@@ -92,8 +92,14 @@ def test_owner_filter_precedes_list_limit_and_ties_keep_state_key_order(identiti
 
     def seed(index, owner):
         task_id = "codex-" + f"{index:032x}"
-        service.runs.run_state(task_id).replace(
-            {"task_id": task_id, "owner_id": owner, "running": False, "status": "qualified"}
+        state = service.runs.run_state(task_id)
+        assert state.task_store.try_start(
+            state_key=state._state_key,
+            exclusive_group=state._exclusive_group,
+            current_key=state._current_key,
+            owner_token="fixture-owner",
+            task_id=task_id,
+            payload={"task_id": task_id, "owner_id": owner, "running": False, "status": "qualified"},
         )
         return task_id
 

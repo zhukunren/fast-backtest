@@ -43,6 +43,23 @@ def test_infer_limit_series_does_not_retain_prior_st_state() -> None:
     assert np.isclose(float(out.iloc[1]), 9.8)
 
 
+def test_limit_series_preserves_historical_name_changes_and_scalar_fallback() -> None:
+    index = pd.Index([9, 9, 4, 8, 7, 4])
+    codes = pd.Series(["000001.SZ", "000001.SZ", " 688001.sh ", None, "830001.BJ", "000001.SZ"], index=index)
+    names = pd.Series(["A", "*ST A", "ST B", pd.NA, "ST C", "A"], index=index)
+    for source in (codes, codes.where(codes.notna(), 300)):
+        expected = pd.Series(
+            [
+                infer_limit_pct(code, base_up_pct=0.098, base_down_pct=0.098, stock_name=name)[0] * 100.0
+                for code, name in zip(source, names, strict=True)
+            ],
+            index=index,
+        )
+        pd.testing.assert_series_equal(
+            infer_limit_percent_series(source, base_main_pct=9.8, name_series=names), expected
+        )
+
+
 def test_resolve_main_limit_percent_accepts_injected_config_loader() -> None:
     cfg = SimpleNamespace(trade_constraints=SimpleNamespace(limit_up_pct=0.123))
 

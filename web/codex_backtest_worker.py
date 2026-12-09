@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import queue
 import re
+import sys
 import threading
+from importlib import import_module
 
-from web.codex_worker_input import read_commands
+from web.codex_worker_input import BACKTEST_STANDBY_READY, read_commands
 
 
 def validate_selected_stocks(codes: list[str]) -> None:
@@ -30,7 +32,7 @@ def validate_selected_stocks(codes: list[str]) -> None:
         raise ValueError(f"指定股票不存在或属于 ST/北交所，不能参与此任务：{rejected}")
 
 
-def main() -> int:
+def main(*, standby: bool = False) -> int:
     commands: queue.Queue = queue.Queue(maxsize=2)
     owned_container = {"names": []}
 
@@ -52,6 +54,14 @@ def main() -> int:
     threading.Thread(
         target=read_commands, args=(commands,), kwargs={"before_exit": cleanup, "on_message": register}, daemon=True
     ).start()
+    if standby:
+        for module in ("numpy", "pandas", "pyarrow", "pydantic", "app.agent_backtest_service"):
+            import_module(module)
+        try:
+            import_module("numba")
+        except ImportError:
+            pass
+        print(BACKTEST_STANDBY_READY.decode("ascii"), flush=True)
     command = commands.get()
     if command.get("experiment") is not None:
         return run_experiment(command)
@@ -75,18 +85,21 @@ def main() -> int:
 def run_trusted(command: dict) -> int:
     import json
 
-    from backtest.engines.contracts import ResolvedExecution, resolve_execution
-    from tools.codex_strategy import main as run_canonical
+    from app.authoring_worker import run_trusted_backtest
+    from app.strategy_execution import resolve_strategy_execution
+    from backtest.engines.contracts import ResolvedExecution
     from web.strategy_execution_plan import StrategyExecutionPlan
 
     transfer = command["execution_plan"]
     received = ResolvedExecution.from_dict(transfer["execution"])
-    execution = resolve_execution(received.engine_id, received.run_mode)
+    execution = resolve_strategy_execution(received.engine_id, received.run_mode)
     plan = StrategyExecutionPlan.verify_transfer(transfer, execution=execution, isolated=False)
     args = list(command["args"])
     if not args or args[0] != "backtest" or any(item.split("=", 1)[0] == "--execution-profile-json" for item in args):
         raise ValueError("trusted backtest command has an invalid execution-profile transfer")
-    return run_canonical([*args, "--execution-profile-json", json.dumps(plan.execution.to_dict(), sort_keys=True)])
+    return run_trusted_backtest(
+        [*args[1:], "--execution-profile-json", json.dumps(plan.execution.to_dict(), sort_keys=True)]
+    )
 
 
 def run_experiment(command):
@@ -114,14 +127,12 @@ def run_experiment(command):
 
 
 def run_isolated(command: dict, *, engine_catalog=None) -> int:
-    from contextlib import ExitStack
-
     """Compose the existing authoring runner with a sandbox-owned candidate."""
     from pathlib import Path
 
-    from strategies.isolation.adapter import isolated_descriptor
-    from strategies.isolation.client import DockerStrategySession, SandboxLimits
-    from tools.agent_strategy_backtest import run_agent_strategy_backtest
+    from app.agent_backtest_service import run_agent_strategy_backtest
+    from app.strategy_execution import prepare_isolated_strategy
+    from strategies.isolation.client import SandboxLimits
     from web.codex_contract import execution_overrides, request_execution
     from web.strategy_execution_plan import StrategyExecutionPlan
 
@@ -133,25 +144,18 @@ def run_isolated(command: dict, *, engine_catalog=None) -> int:
     if not plan.session_roles or ("decision_container_name" in isolated) != ("decision" in plan.session_roles):
         raise ValueError("sandbox sessions differ from the admitted execution roles")
     owner = "strategy_library.generated." + source_path.stem
+    names = (isolated["container_name"],)
+    if "decision" in plan.session_roles:
+        names += (isolated["decision_container_name"],)
     limits = SandboxLimits(memory_bytes=isolated["memory_bytes"], timeout_sec=isolated["timeout_sec"])
-    with ExitStack() as stack:
-        session = stack.enter_context(
-            DockerStrategySession(image=isolated["image"], limits=limits, container_name=isolated["container_name"])
-        )
-        decision = None
-        if "decision_container_name" in isolated:
-            decision = stack.enter_context(
-                DockerStrategySession(
-                    image=isolated["image"], limits=limits, container_name=isolated["decision_container_name"]
-                )
-            )
-        descriptor = isolated_descriptor(
-            source=source_path.read_bytes().decode("utf-8"),
-            session=session,
-            owner=owner,
-            source_path=source_path,
-            decision_session=decision,
-        )
+    with prepare_isolated_strategy(
+        source=source_path.read_bytes(),
+        source_path=source_path,
+        owner=owner,
+        image=isolated["image"],
+        container_names=names,
+        limits=limits,
+    ) as descriptor:
         summary = run_agent_strategy_backtest(
             module_or_path=owner,
             start_time=request["start_date"],
@@ -173,8 +177,8 @@ def run_fixed_configuration(configuration: dict, *, execution_plan, engine_catal
     import ast
     from pathlib import Path
 
+    from app.agent_backtest_service import run_agent_strategy_backtest
     from strategies.isolation.adapter import fixed_configuration_descriptor
-    from tools.agent_strategy_backtest import run_agent_strategy_backtest
     from web.codex_contract import execution_overrides, fixed_candidate, request_execution
     from web.strategy_execution_plan import StrategyExecutionPlan
 
@@ -210,4 +214,4 @@ def run_fixed_configuration(configuration: dict, *, execution_plan, engine_catal
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(standby=sys.argv[1:] == ["--standby"]))

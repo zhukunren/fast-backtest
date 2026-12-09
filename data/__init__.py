@@ -34,6 +34,7 @@ _EXPORTS: dict[str, str] = {
     "read_price_panel": ".market_panel",
     "read_price_panel_from_parquet": ".market_panel",
     "read_price_panel_from_hot": ".market_panel",
+    "resolve_panel_path": ".market_panel",
     "PanelHotLease": ".panel_hot_store",
     "PanelHotSnapshot": ".panel_hot_store",
     "PanelHotStore": ".panel_hot_store",

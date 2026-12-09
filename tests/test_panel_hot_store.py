@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -166,6 +167,86 @@ def test_cold_build_and_mapped_reload_are_exact_and_keep_extra_columns(tmp_path:
     finally:
         hot_module._read_cold_frame = original
         store.close()
+
+
+def test_projected_view_preserves_text_dtype_nulls_and_external_views(tmp_path: Path) -> None:
+    panel_path, cfg = _source(tmp_path / "source")
+    frame = _frame().assign(stock_name=["A", None, "*ST B", ""])
+    store = PanelHotStore(tmp_path / "mapped")
+    options = {"cfg": cfg, "columns": ["stock_name"], "preserve_text": True}
+    with store.open(panel_path, **options, panel_frame=frame) as lease:
+        assert lease.panel.columns["stock_code"].dtype == np.dtype(object)
+        assert lease.panel.columns["stock_name"].dtype == np.dtype(object)
+        assert lease.panel.columns["stock_name"].tolist() == ["A", None, "*ST B", ""]
+        close_values = lease.panel.columns["close"][:]
+    store.close()
+    np.testing.assert_array_equal(close_values, frame["close"].to_numpy())
+    reloaded = PanelHotStore(tmp_path / "mapped")
+    with reloaded.open(panel_path, **options, build=False) as lease:
+        assert lease.panel.columns["stock_name"].tolist() == ["A", None, "*ST B", ""]
+    reloaded.close()
+
+
+def test_fresh_store_uses_trusted_readonly_receipt_and_checks_modified_content(tmp_path: Path, monkeypatch) -> None:
+    from data import panel_hot_store_mapping as mapping
+
+    panel_path, cfg = _source(tmp_path / "source")
+    root = tmp_path / "hot"
+    publisher = PanelHotStore(root, trust_readonly_publication=True)
+    published = publisher.build(panel_path, cfg=cfg)
+    publisher.close()
+    assert "readonly_file_revisions" in published.ready
+    array_path = published.version_dir / published.manifest["arrays"]["close"]["file"]
+    old_stat = array_path.stat()
+    assert not old_stat.st_mode & 0o222
+
+    calls = []
+    hash_file = mapping.snapshot_file_sha256
+
+    def hash_with_record(path):
+        if path.suffix == ".npy":
+            calls.append(path.name)
+        return hash_file(path)
+
+    monkeypatch.setattr(mapping, "snapshot_file_sha256", hash_with_record)
+    reader = PanelHotStore(root, trust_readonly_publication=True)
+    with reader.open(panel_path, cfg=cfg, build=False) as lease:
+        assert not lease.snapshot.content_verified
+        np.testing.assert_array_equal(lease.panel.columns["close"], _frame()["close"])
+    reader.close()
+    assert not calls
+
+    array_path.chmod(old_stat.st_mode | 0o200)
+    with array_path.open("r+b") as stream:
+        stream.seek(-1, os.SEEK_END)
+        byte = stream.read(1)[0]
+        stream.seek(-1, os.SEEK_END)
+        stream.write(bytes([byte ^ 1]))
+    os.utime(array_path, ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
+    array_path.chmod(old_stat.st_mode)
+    with pytest.raises(PanelHotStoreError, match="content hash mismatch"):
+        PanelHotStore(root, trust_readonly_publication=True).open(panel_path, cfg=cfg, build=False)
+    assert calls
+
+
+def test_readonly_receipt_rejects_a_file_changed_before_sealing(tmp_path: Path, monkeypatch) -> None:
+    panel_path, cfg = _source(tmp_path / "source")
+    store = PanelHotStore(tmp_path / "hot", trust_readonly_publication=True)
+    record = store._record_readonly_publication
+
+    def change_before_record(snapshot):
+        array_path = snapshot.version_dir / snapshot.manifest["arrays"]["close"]["file"]
+        with array_path.open("r+b") as stream:
+            stream.seek(-1, os.SEEK_END)
+            byte = stream.read(1)[0]
+            stream.seek(-1, os.SEEK_END)
+            stream.write(bytes([byte ^ 1]))
+        return record(snapshot)
+
+    monkeypatch.setattr(store, "_record_readonly_publication", change_before_record)
+    with pytest.raises(PanelHotStoreError, match="changed while being sealed"):
+        store.build(panel_path, cfg=cfg)
+    assert not any(store.views_root.glob("*/current.json"))
 
 
 def test_window_and_universe_keys_are_part_of_the_hot_identity(tmp_path: Path) -> None:

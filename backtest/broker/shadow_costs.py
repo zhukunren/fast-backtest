@@ -247,7 +247,9 @@ def _apply_sell_shadow_fill(
             rejected_rows, fill, side="sell", reason="invalid_cash_delta", cash=float(ledger.cash), shares=current_qty
         )
         return
-    sell_qty = min(current_qty, qty)
+    account = getattr(ledger, "action_account", None)
+    unlocked = current_qty - (account.locked.get(code, 0) if account else 0)
+    sell_qty = min(unlocked, qty)
     if sell_qty <= 0:
         _reject_shadow_fill(
             rejected_rows,

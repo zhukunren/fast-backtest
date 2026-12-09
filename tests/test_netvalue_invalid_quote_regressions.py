@@ -169,6 +169,17 @@ def test_first_valid_open_seeds_marks_when_no_close_is_available() -> None:
     assert last_valid_mark_price(opens, closes) == pytest.approx(10.0)
 
 
+def test_marks_reset_on_each_stock_change_and_retain_first_open_until_close() -> None:
+    opens = np.array([np.nan, 10, 20, 22, 27, np.nan, 11, np.inf, 44])
+    closes = np.array([np.inf, np.nan, 0, 30, np.nan, np.nan, np.nan, 40, np.nan])
+    codes = np.array(["A", "A", "A", "A", "A", "B", "B", "A", "A"])
+    expected = [np.nan, 10, 10, 30, 30, np.nan, 11, 40, 40]
+    np.testing.assert_array_equal(build_last_valid_mark_prices(opens, closes, stock_codes=codes), expected)
+    np.testing.assert_array_equal(
+        build_last_valid_mark_prices(opens.astype(object), closes.astype(object), stock_codes=codes), expected
+    )
+
+
 def test_slot_and_legacy_keep_a_finite_mark_after_next_open_buy_without_close() -> None:
     frame = _cash_frame(opens=[10.0, 11.0], closes=[np.nan, np.nan], directions=["buy", ""])
     policy = ExecutionPolicy(buy_timing="next_open", sell_timing="next_open", shift_t1_sell=False, allow_intraday=False)
@@ -286,6 +297,49 @@ def test_legacy_signal_close_invalid_exit_retries_at_next_open_and_jit_matches(i
     assert jit_out["position"].tolist() == out["position"].tolist()
     assert jit_out["sell_price"].tolist() == pytest.approx(out["sell_price"].tolist(), nan_ok=True)
     assert jit_out["net_value"].tolist() == pytest.approx(out["net_value"].tolist(), nan_ok=True)
+
+
+@pytest.mark.parametrize("require_pre_close", [False, True])
+def test_scheduled_quote_batch_matches_scalar_for_missing_and_stale_sessions(require_pre_close) -> None:
+    from backtest.netvalue.cash_quotes import _IndexedCashQuoteResolver
+    from core.constants import FLOAT_TOLERANCE
+    from core.panel_native import PricePanel
+
+    panel = PricePanel.from_frame(
+        pd.DataFrame(
+            {
+                "stock_code": ["AAA", "AAA", "BBB"],
+                "trade_date": pd.to_datetime(["2025-01-02", "2025-01-06", "2025-01-03"]),
+                "open": [10.0, 12.0, 20.0],
+                "close": [10.0, np.nan, 20.0],
+                "high": [11.0, 13.0, 21.0],
+                "low": [9.0, 11.0, 19.0],
+                "pre_close": [9.0, np.nan, np.nan],
+                "up_limit": [11.0, np.nan, 22.0],
+                "down_limit": [8.0, np.nan, 18.0],
+            }
+        )
+    )
+    resolver = _IndexedCashQuoteResolver(panel.quote_store(), require_pre_close=require_pre_close)
+    codes = np.array(["AAA", "BBB", "AAA", "AAA", "AAA", "CCC", "", "BBB"], dtype=object)
+    dates = pd.to_datetime(
+        ["2025-01-01", "2025-01-03", "2025-01-02", "2025-01-03", "2025-01-06", "2025-01-03", "2025-01-03", None]
+    )
+    base = np.arange(1, len(codes) + 1, dtype=float)
+    expected = (base.copy(), base.copy(), base.copy())
+    for index, (code, day) in enumerate(zip(codes, dates, strict=True)):
+        quote = resolver(code, day.strftime("%Y-%m-%d")) if code and not pd.isna(day) else None
+        if quote is not None:
+            previous = quote.previous_close
+            if np.isfinite(previous) and previous > FLOAT_TOLERANCE:
+                expected[0][index] = previous
+            elif require_pre_close:
+                expected[0][index] = np.nan
+            expected[1][index], expected[2][index] = quote.up_limit, quote.down_limit
+    batch = resolver.scheduled_columns(codes, dates.to_numpy(), base, base, base, require_pre_close=require_pre_close)
+    for actual, reference in zip(batch, expected, strict=True):
+        np.testing.assert_array_equal(actual, reference)
+        assert not np.shares_memory(actual, base)
 
 
 def test_quote_store_stale_quote_uses_the_last_valid_close() -> None:

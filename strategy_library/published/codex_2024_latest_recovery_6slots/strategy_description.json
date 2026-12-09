@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2024_latest_recovery_6slots.py",
-    "sha256": "ef1c325c02f4bc12d425b3036870afb1a3a16ed5bcf4b1ee1c3d4b654107c14d"
+    "file": "strategy.py",
+    "sha256": "ef1c325c02f4bc12d425b3036870afb1a3a16ed5bcf4b1ee1c3d4b654107c14d",
+    "original_file": "strategy_library/generated/codex_2024_latest_recovery_6slots.py"
   },
   "profile": {
     "title": "成长板复合修复六槽位",

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspaceHeading from '../../components/WorkspaceHeading.vue'
 import { AlertTriangle, ArrowLeft, ChevronDown, GitCompareArrows, Search } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { fetchFactorCatalog, fetchFactorCompare } from '../../api/factors'
@@ -150,19 +151,18 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="factor-page factor-compare-page" aria-labelledby="factor-compare-title">
-    <header class="factor-page-header">
-      <div class="factor-heading-with-back">
-        <a class="factor-icon-button" :href="returnHref" title="返回因子库" aria-label="返回因子库"
-          ><ArrowLeft :size="18"
-        /></a>
-        <div>
-          <p class="factor-kicker">FACTOR COMPARISON</p>
-          <h1 id="factor-compare-title">因子对比</h1>
-          <p class="factor-page-summary">
-            {{ validNames.length ? validNames.join(' · ') : '选择因子，在统一研究窗口与周期下比较证据' }}
-          </p>
-        </div>
-      </div>
+    <WorkspaceHeading
+      class="factor-page-header"
+      title="因子对比"
+      title-id="factor-compare-title"
+      :icon="GitCompareArrows"
+    >
+      <template #meta>{{
+        validNames.length ? validNames.join(' · ') : '选择 2–4 个因子，在共同研究周期下比较。'
+      }}</template>
+      <a class="factor-command" :href="returnHref" title="返回因子库" aria-label="返回因子库"
+        ><ArrowLeft :size="15" />返回因子库</a
+      >
       <button
         ref="selectorButton"
         type="button"
@@ -173,7 +173,7 @@ onBeforeUnmount(() => {
       >
         <GitCompareArrows :size="16" />{{ validNames.length >= 2 ? '调整因子' : '选择因子' }}<ChevronDown :size="14" />
       </button>
-    </header>
+    </WorkspaceHeading>
 
     <section v-if="selectorOpen" id="factor-compare-selector" class="factor-compare-selector" aria-label="选择对比因子">
       <div class="factor-section-heading">

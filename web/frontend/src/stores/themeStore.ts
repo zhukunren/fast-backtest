@@ -25,8 +25,12 @@ export function applyTheme(mode: ThemeMode): void {
   if (typeof window !== 'undefined') {
     window.localStorage.setItem(STORAGE_KEY, mode)
     const effectiveDark = isDarkMode.value
-    document.documentElement.setAttribute('data-theme', effectiveDark ? 'dark' : 'light')
-    document.documentElement.classList.toggle('theme-dark', effectiveDark)
+    const root = document.documentElement
+    root.setAttribute('data-theme', effectiveDark ? 'dark' : 'light')
+    root.classList.toggle('theme-dark', effectiveDark)
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')
+    if (themeColor)
+      themeColor.content = getComputedStyle(root).getPropertyValue('--ui-sidebar').trim() || themeColor.content
   }
 }
 

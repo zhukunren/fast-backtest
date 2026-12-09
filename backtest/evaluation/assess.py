@@ -4,6 +4,7 @@ Assess mode calculations.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Literal
 
 import pandas as pd
@@ -77,7 +78,12 @@ def _entry_risk_weights(trades: pd.DataFrame, daily_df: pd.DataFrame | None) -> 
 
 
 def _build_assess_daily_df(
-    ctx: BacktestContext, trading_df: pd.DataFrame, *, accounting_mode: Literal["close", "cash"], quote_store=None
+    ctx: BacktestContext,
+    trading_df: pd.DataFrame,
+    *,
+    accounting_mode: Literal["close", "cash"],
+    quote_store=None,
+    account_config=None,
 ) -> pd.DataFrame:
     if accounting_mode == "cash":
         return add_position_and_returns_cash(
@@ -85,7 +91,7 @@ def _build_assess_daily_df(
             initial_capital=_slot_initial_capital(ctx),
             portfolio_initial_capital=float(getattr(ctx.cfg.portfolio, "initial_capital", 1.0) or 1.0),
             execution_policy=ctx.execution_policy,
-            cfg=ctx.cfg,
+            cfg=account_config if account_config is not None else ctx.cfg,
             quote_store=quote_store,
         )
     if accounting_mode == "close":
@@ -271,13 +277,31 @@ def build_assess_summary_from_segments(
     assess_stock_count: int,
     accounting_mode: Literal["close", "cash"],
     quote_store=None,
+    corporate_actions=None,
+    trade_days=None,
 ) -> pd.DataFrame:
     all_trades: list[pd.DataFrame] = []
+    account_config = None
+    if corporate_actions is not None:
+        from backtest.engines.contracts import EngineRuntimeConfig
+        from backtest.netvalue.slot_rebalance import align_action_slot_frames
+
+        account_config = replace(
+            EngineRuntimeConfig.from_app_config(ctx.cfg, require_buy_eligibility=ctx.prepared.require_buy_eligibility),
+            corporate_actions=corporate_actions,
+        )
+        trading_dfs = align_action_slot_frames(trading_dfs, trade_days=trade_days, schedule=corporate_actions)
 
     for name, trading_df in sorted(trading_dfs.items(), key=lambda kv: str(kv[0]).casefold()):
         if trading_df is None or trading_df.empty:
             continue
-        processed_df = _build_assess_daily_df(ctx, trading_df, accounting_mode=accounting_mode, quote_store=quote_store)
+        processed_df = _build_assess_daily_df(
+            ctx,
+            trading_df,
+            accounting_mode=accounting_mode,
+            quote_store=quote_store,
+            **({"account_config": account_config} if account_config is not None else {}),
+        )
         trades_df = build_assess_trades_from_processed_df(processed_df)
         if trades_df is None or trades_df.empty:
             continue

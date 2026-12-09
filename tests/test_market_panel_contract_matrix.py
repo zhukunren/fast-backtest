@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 from core.exceptions import ConfigurationError, DataValidationError
-from data import market_panel
+from data import market_panel, resolve_panel_path
 from data.catalog_paths import validate_sidecar_bundle
 from data.panel_contract import PANEL_CONTRACT, PANEL_SORTED_ATTR
 
@@ -209,13 +209,11 @@ def test_panel_manifest_loader_and_path_resolution_classify_corruption(
 ) -> None:
     cfg = _cfg(tmp_path)
     absolute = tmp_path / "absolute.parquet"
-    assert market_panel._resolve_panel_path(absolute, cfg=cfg) == absolute
-    assert market_panel._resolve_panel_path("relative.parquet", cfg=cfg) == (tmp_path / "relative.parquet").resolve()
+    assert resolve_panel_path(None, cfg=cfg) == (tmp_path / "panel.parquet").resolve()
+    assert resolve_panel_path(absolute, cfg=cfg) == absolute
+    assert resolve_panel_path("relative.parquet", cfg=cfg) == (tmp_path / "relative.parquet").resolve()
     cfg_without_root = SimpleNamespace(panel=cfg.panel, paths=SimpleNamespace(repo_root=tmp_path))
-    assert (
-        market_panel._resolve_panel_path("nested.parquet", cfg=cfg_without_root)
-        == (tmp_path / "nested.parquet").resolve()
-    )
+    assert resolve_panel_path("nested.parquet", cfg=cfg_without_root) == (tmp_path / "nested.parquet").resolve()
 
     panel_path = tmp_path / "panel.parquet"
     manifest_path = PANEL_CONTRACT.manifest_path(panel_path)

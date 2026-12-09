@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/ab_old_02_dual_repair_3x2_20261116.py",
-    "sha256": "9e99eab9c36d72c9c9cac76516478458493647598cb1bf011c710cb92f2cca1a"
+    "file": "strategy.py",
+    "sha256": "9e99eab9c36d72c9c9cac76516478458493647598cb1bf011c710cb92f2cca1a",
+    "original_file": "strategy_library/generated/ab_old_02_dual_repair_3x2_20261116.py"
   },
   "profile": {
     "title": "对照旧版2·双路径趋势修复",

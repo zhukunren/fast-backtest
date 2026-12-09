@@ -8,6 +8,7 @@ from typing import Any
 
 from flask import jsonify, make_response
 
+from web import task_states
 from web.log_service import log_event
 from web.maintenance_common import (
     finish_task,
@@ -16,22 +17,19 @@ from web.maintenance_common import (
     set_last_task_kind,
     start_maintenance_task,
 )
-from web.task_states import get_backtest_progress, is_backtest_running
 
 
-def reject_backtest_submission_if_busy(*, backtest_running: bool | None = None):
+def reject_backtest_submission_if_busy():
     if is_maintenance_running():
         log_event("WARNING", "backtest_api", "Backtest run rejected because maintenance is running")
         return jsonify({"error": "maintenance_running", "progress": get_maintenance_progress()}), 409
-    if is_backtest_running() if backtest_running is None else backtest_running:
-        log_event("WARNING", "backtest_api", "Backtest run rejected because another task is running")
-        return jsonify({"error": "backtest_running", "progress": get_backtest_progress()}), 409
     return None
 
 
 def reject_maintenance_submission_if_busy():
-    if is_backtest_running():
-        return jsonify({"error": "backtest_running", "progress": get_backtest_progress()}), 409
+    progress = task_states.BACKTEST_QUEUE.latest_active()
+    if progress is not None:
+        return jsonify({"error": "backtest_running", "progress": progress}), 409
     if is_maintenance_running():
         return jsonify({"error": "maintenance_running", "progress": get_maintenance_progress()}), 409
     return None

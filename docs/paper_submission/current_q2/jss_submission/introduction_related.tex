@@ -1,0 +1,62 @@
+\section{Introduction}
+
+Large language models (LLMs) can turn a proposed trading mechanism into executable code. Once a researcher has a pool of these programs, the same time budget can pay for two different kinds of work. The researcher can backtest another program, or ask a model to read several programs and choose which one to test next. Scoring saves evaluation time only if the programs it helps the researcher find justify the time spent scoring them.
+
+The same resource decision arises when a team has a queue of generated programs and an executable acceptance test. We evaluate a selection policy by locking its scores before testing every candidate, retaining failures, and comparing the number of passing programs delivered at matched budgets. Testing the full pool reveals which passing programs each policy would have skipped. Paired replays isolate the effect of the selection rule on recorded work. A subsequent timed comparison measures the effect of waiting and overlapping work on the available machine.
+
+Daily equity programs provide a case with a measurable acceptance test and a shared-cash account. The developers had encountered evaluation delays while manually implementing several dozen strategies, motivating a dedicated runtime. We distinguish a model's assessment of financial plausibility from its estimated probability that the executable program meets the historical target. The latter can guide testing if its ranking becomes available in time.
+
+R\&D-Agent-Quant combines hypothesis development, code generation, and backtesting feedback \citep{rdagentquant}. AlphaAgent incorporates originality, complexity, and hypothesis--factor alignment into exploration \citep{alphaagent}. AlphaBench evaluates factor generation, scoring, ranking, and search costs \citep{alphabench}. Our comparison connects each judgment to a complete program's qualification and evaluation time, then charges the work required to turn a ranking into completed tests. Matched account benchmarks establish which operations contribute to the evaluator measurements.
+
+We formulate three research questions:
+\begin{enumerate}
+  \item \textbf{RQ1:} What costs arise when the current runtime evaluates a daily rule program, and how do native implementations compare on an explicitly matched accounting task?
+  \item \textbf{RQ2:} When realized outcomes are withheld, how much does LLM scoring improve the selection of historically qualifying programs over random selection?
+  \item \textbf{RQ3:} After charging scoring cost, how does prescreening affect qualification count and first-success probability within a fixed evaluation budget?
+\end{enumerate}
+
+Figure~\ref{fig:workflow} shows the sequence used for the original cohort of 64 programs and the prospective replication, which requested 192. The latter produced 176 assembled programs whose 352 historical evaluations all passed execution checks. In both cohorts we locked the scores before running any candidate, then evaluated every assembled program. This allowed us to count the qualifying programs each policy would miss. The original cohort informed the replication design. Each cohort's primary endpoint was fixed before its own outcomes.
+
+These contributions have a deliberately limited interpretation. Qualifying means satisfying an explicitly defined target in a specified historical scenario. It does not mean a strategy has a demonstrated future investment advantage. The universe is a fixed contemporary sample, the two historical scenarios are not unseen holdouts, and the study does not estimate human replacement, production deployment reliability, or universal platform superiority. The purpose is to make a software-workflow decision observable and reproducible under these boundaries.
+
+An earlier manuscript by the same authors described how developers used the JSHS system to produce rule strategies \citep{prior_submission}. The present study uses a separately frozen runtime revision, two new cohorts and new measurements to evaluate prescreening under a time budget.
+
+\section{Related work}
+
+\subsection{Automated quantitative development}
+
+Qlib provides infrastructure for AI-oriented quantitative research, including data processing, model development, and evaluation \citep{qlib}. R\&D-Agent-Quant connects research and development stages through experimental feedback and jointly explores factors and predictive models \citep{rdagentquant}. AlphaAgent regularizes exploration using structural originality, complexity, and consistency between hypotheses and factors \citep{alphaagent}. These systems show why code generation must be situated within a larger evaluation process. Our study evaluates a narrower workflow decision: whether an extra model judgment is worth its cost for complete deterministic rule programs. We do not compare investment returns against those systems because their prediction tasks, portfolios, data, and search spaces differ.
+
+AlphaBench is the closest precedent for the scoring question. It separates generation, factor evaluation, and search, including judgments made without running the candidate backtest \citep{alphabench}. AlphaEval evaluates alphas across predictive, stability, perturbation, financial-logic, and diversity dimensions \citep{alphaeval}. Its backtest-free evaluation includes data-derived diagnostics and therefore is not equivalent to a text-and-source-only judgment. Our judges receive the program, its mechanism description, and the common execution context, but no price paths or measured returns. The distinction matters when interpreting either success or failure of prescreening.
+
+AlphaBench also reports generation/evaluation tokens and search cost; considering model-call cost is therefore not itself a novelty claim. Table~\ref{tab:related} states the narrower comparison. AlphaEval's cost comparison and distinction between formulas and full portfolio accounting also inform our scope. Neither paper is treated as an investment-performance baseline for the different task evaluated here.
+
+\begin{table}[tb]
+\centering\small
+\caption{Related evaluation settings. The final column identifies the reported emphasis, not an exhaustive absence claim about each system.}\label{tab:related}
+\renewcommand{\arraystretch}{1.08}
+\begin{tabularx}{\linewidth}{@{}>{\raggedright\arraybackslash}p{2.3cm}>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X@{}}
+\toprule
+Work and unit & Assessment input & Executed reference & Cost and decision emphasis \\
+\midrule
+AlphaBench \citep{alphabench}; formula factors & Expression and description for blind scoring/ranking & Factor and portfolio metrics; generation and search tasks & Tokens, attempts per valid search step, validity and search quality \\
+AlphaEval \citep{alphaeval}; formula factors & Data-derived diagnostics plus financial-logic assessment & Agreement between backtest results and a five-dimensional assessment & Evaluation time and aggregate alpha quality \\
+AlphaQT-Bench \citep{alphaqt}; financial factor code & Task specification and test inputs & Execution, causality, function and structure checks & Code correctness dimensions \\
+This study, complete daily rules & Source, mechanism and account brief & Every assembled candidate's shared-cash historical task & Paid scoring, paired budget replay and discoveries by a measured deadline \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+More generally, LLM-judge studies identify order, verbosity, and self-preference effects \citep{llmjudge}. Research on elicited confidence also distinguishes verbalized probabilities from the conditional probability of generating a token \citep{calibration}. Our probability outputs are elicited beliefs about simulation outcomes, not token likelihoods. Blinding the generator label and reversing the presentation order for the second judge address specific design concerns, but do not establish that source style, prompt wording, or self-affinity has no effect.
+
+\subsection{Program validity and historical performance}
+
+AlphaQT-Bench separates executability, temporal causality, functional accuracy, and structural compliance in financial code generation \citep{alphaqt}. This separation is central to the present experiment. A program that violates a temporal or input invariant is invalid regardless of its simulated return. Our behavioral probes test a set of relevant invariants, including prefix consistency and row-order behavior, but they are finite tests rather than proofs of arbitrary program correctness.
+
+Repeated strategy selection also creates statistical risks. The probability-of-backtest-overfitting literature explains why choosing configurations using historical outcomes can lead to unrepresentative results \citep{pbo}. We consequently retain the complete generated cohort, prohibit return-based replacements, and avoid describing the selected programs as validated investments. The endpoint concerns how a judge allocates a finite evaluation budget within the observed task distribution. It does not remove selection bias from subsequent investment use.
+
+\subsection{Execution models and performance evaluation}
+
+Backtrader uses an event-driven broker and supports next-open execution with explicit position sizing \citep{backtrader}. VectorBT provides array-oriented portfolio simulation, shared cash, lot-size granularity, and compiled execution options \citep{vectorbt}. Comparing elapsed time without matching financial semantics would conflate implementation cost with different work. We therefore use an independent account oracle for the external comparison and separately report the richer production entry point used in the financial experiment. The common synthetic task establishes equality only for its specified operations; it does not establish interchangeability of the frameworks.
+
+Performance measurements depend on initialization, cache state, output construction, and repetition. Following the general methodological concern that systems experiments should expose uncertainty rather than rely on a single convenient timing \citep{kalibera}, we distinguish a fresh process, repeated evaluations, and a program change. Probability scoring is assessed with the Brier score, a proper scoring rule \citep{gneiting}. Selection utility is assessed separately because a well-calibrated predictor and an efficient screening policy answer different questions.

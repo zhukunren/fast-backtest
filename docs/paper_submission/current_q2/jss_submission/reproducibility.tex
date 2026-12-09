@@ -1,0 +1,21 @@
+\section{Recomputation and verification}\label{app:recomputation}
+
+\paragraph{Frozen protocols}
+Both cohorts used the same JSHS core revision, \texttt{869fc6aa42e0}. The recorded SHA-256 digests below identify the protocol used for each cohort. They allow a copy to be checked against the study version.
+\begin{quote}\small\ttfamily
+Original cohort\\
+8158fe2a4bc44027a9a36d7efa1eb31b2c675d087536c6373659c600abab69d1\\[0.3em]
+Replication cohort\\
+776a015fe2b987007b8ecbb1033f59dda007170b9590cbe10c0f8135f8c89a52
+\end{quote}
+
+\paragraph{Screening and scheduling}
+The statistical input is one record per program and historical period, with its generator, theme, scoring block, locked scores, qualification labels and evaluation time. The replay also needs each block's scoring costs, including failed attempts. Within each period, ranking the valid programs and fractionally allocating ties at the cutoff recovers the expected top-quarter precision. Subtracting the valid-pool qualification rate and averaging the two period differences gives the primary effect. The replication interval resamples complete blocks with replacement and keeps both periods together. Schedule comparisons instead permute the same block order and reuse the same within-block random keys across policies. A qualification counts when the cumulative charged time for its evaluation fits within the budget.
+
+\paragraph{Verification from recorded observations}
+Extract the review archive, install the versions in \texttt{requirements.txt} under CPython 3.12, and run \texttt{python reproduce.py} in the extracted directory. The script verifies file identities and writes \texttt{recomputed.json} and the follow-up tables. Its inputs include categorical indicators for each qualification condition. From those indicators, locked scores and elapsed times, it calculates both cohorts' screening gains and intervals, the selection comparisons, the serial budget curves and the new component and crossover diagnostics. With Matplotlib 3.11.2 installed, running the script with \verb|--figures-only| redraws Figures~\ref{fig:replication_screening} and~\ref{fig:relative_frontier} from those results. The script reconstructs the deadline counts and first-success times from the timestamped events. A separate author-side check compared each completed financial result in the timed experiment with its frozen account digest.
+
+In an earlier author-side verification on the same host, 267 file hashes were checked and the original, replication and post hoc statistics were reproduced exactly. For all 128 original program--period outcomes, dimensionless cycle returns recovered the saved labels under three definitions, giving 384 matching outcome--definition comparisons. A separate check used fills, cost bases and terminal holding marks to reconstruct the original cycles.
+
+\paragraph{Synthetic account comparison}
+The synthetic inputs use a fixed seed, stable security order, a weekday calendar and prices in increments of $1/8$. The reference account rotates a single shared-cash position, buys in lots of 100 at the next open, sells after a fixed holding interval and values holdings at each close. The comparison checks dates, cash, equity, holdings and ordered fills for exact equality. This benchmark validates the common account operations under those conditions. Reproducing the empirical distributions of model outputs and process times requires new measurements.

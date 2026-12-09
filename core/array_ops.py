@@ -16,6 +16,25 @@ _RANK_KERNEL = None
 _RANK_KERNEL_LOCK = Lock()
 
 
+def sealed_storage(array: np.ndarray) -> bool:
+    """Check that a read-only array is backed only by read-only storage."""
+    current = array
+    while isinstance(current, np.ndarray):
+        if current.flags.writeable:
+            return False
+        if isinstance(current, np.memmap):
+            return current.mode == "r"
+        parent = current.base
+        if parent is None:
+            return True
+        if not isinstance(parent, np.ndarray):
+            return isinstance(parent, bytes) or (
+                isinstance(parent, memoryview) and parent.readonly and isinstance(parent.obj, bytes)
+            )
+        current = parent
+    return False
+
+
 def _average_sorted_ranks(ordered: np.ndarray) -> np.ndarray:
     ranks = np.empty(len(ordered), dtype=np.float64)
     start = 0

@@ -149,6 +149,27 @@ afterEach(() => {
 })
 
 describe('StrategyLibraryPage catalog workflow', () => {
+  it('restores the directory view and page together on history navigation', async () => {
+    libraryApi.fetchLibraryCatalog.mockResolvedValueOnce({
+      ...catalog,
+      items: Array.from({ length: 18 }, (_, index) => ({ ...catalog.items[0], name: 'alpha-' + index })),
+    })
+    const wrapper = mountPage()
+    await flushPromises()
+    window.history.pushState({}, '', '/strategies?q=alpha&view=table&page=2')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    expect(wrapper.get('.strategy-index').classes()).toContain('is-table-view')
+    expect(wrapper.get('.repository-pagination [aria-current="page"]').text()).toBe('2')
+    window.history.pushState({}, '', '/strategies')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    expect(wrapper.find('.strategy-table-shell').exists()).toBe(false)
+    expect(wrapper.get('.repository-pagination [aria-current="page"]').text()).toBe('1')
+    expect((wrapper.get('input[type="search"]').element as HTMLInputElement).value).toBe('')
+    wrapper.unmount()
+  })
+
   it('keeps saved filters beside search and restores them without leaving the catalog', async () => {
     const wrapper = mountPage()
     await flushPromises()
@@ -194,6 +215,7 @@ describe('StrategyLibraryPage catalog workflow', () => {
   it('bounds pointer resizing and releases drag listeners when the sidebar is hidden', async () => {
     const wrapper = mountPage()
     await flushPromises()
+    await wrapper.get('.catalog-preview-toggle').trigger('click')
     const separator = wrapper.get('[role="separator"]')
     await separator.trigger('pointerdown', { button: 0, pointerId: 4, clientX: 900 })
     window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 4, clientX: 500 }))
@@ -234,9 +256,11 @@ describe('StrategyLibraryPage catalog workflow', () => {
     wrapper.unmount()
   })
 
-  it('shows the research focus beside the index and keeps comparison focused on selected strategies', async () => {
+  it('opens the inspector on demand and keeps comparison focused on selected strategies', async () => {
     const wrapper = mountPage()
     await flushPromises()
+    expect(wrapper.find('.repository-research-aside').exists()).toBe(false)
+    await wrapper.get('.catalog-preview-toggle').trigger('click')
     expect(wrapper.find('.repository-research-aside').exists()).toBe(true)
     expect(wrapper.get('.repository-catalog-layout').classes()).not.toContain('is-focused')
     expect(libraryApi.fetchLibraryNetValue).not.toHaveBeenCalled()
@@ -280,6 +304,7 @@ describe('StrategyLibraryPage catalog workflow', () => {
     const wrapper = mountPage()
 
     expect(wrapper.find('[aria-label="正在加载策略"]').exists()).toBe(true)
+    expect(wrapper.find('.strategy-tile').exists()).toBe(false)
     expect(wrapper.get('.catalog-run-all').attributes('disabled')).toBeDefined()
 
     request.resolve(catalog)

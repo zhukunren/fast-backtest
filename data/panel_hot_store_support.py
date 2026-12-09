@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
+from sys import getsizeof
 from typing import Any, Mapping
 
 import numpy as np
@@ -87,6 +88,18 @@ class PanelHotSnapshot:
         """Stable source dataset identity retained for cache diagnostics."""
 
         return str(self.manifest["source"]["dataset_id"])
+
+    @property
+    def mapped_size_bytes(self) -> int:
+        arrays = self.manifest["arrays"]
+        size = sum(int(item["file_size_bytes"]) for item in arrays.values())
+        text = self.manifest.get("text_dictionaries", {})
+        rows = int(self.manifest["row_space"]["row_count"])
+        # Decoded authors' object columns own pointer arrays beside the
+        # underlying read-only mapping.
+        size += rows * np.dtype(object).itemsize * (len(text) + int(self.manifest.get("object_stock_codes", False)))
+        size += sum(getsizeof(label) for labels in text.values() for label in labels)
+        return size
 
 
 @dataclass

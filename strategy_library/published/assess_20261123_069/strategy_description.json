@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_0086f0af84_fad164.py",
-    "sha256": "217318140e7f02c2063ac779aa90970f2dcf87b5e077d2f43c7cdcba009a9830"
+    "file": "strategy.py",
+    "sha256": "217318140e7f02c2063ac779aa90970f2dcf87b5e077d2f43c7cdcba009a9830",
+    "original_file": "strategy_library/generated/distinct89_stages_0086f0af84_fad164.py"
   },
   "profile": {
     "title": "069 · 高流动性股领先时低流动性股失衡后相对板块弱化结束等5类事件",

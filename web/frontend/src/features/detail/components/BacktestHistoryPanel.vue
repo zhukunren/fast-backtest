@@ -74,9 +74,10 @@ async function load() {
     if (controller.signal.aborted) return
     history.value = result
     const items = result.items.filter((item) => item.status === 'available')
-    rightId.value =
-      items.find((item) => item.generation_id === result.current)?.generation_id || items[0]?.generation_id || ''
-    leftId.value = items.find((item) => item.generation_id !== rightId.value)?.generation_id || ''
+    let displayedIndex = items.findIndex((item) => item.generation_id === (props.revision || result.current))
+    if (displayedIndex < 0 && !props.revision) displayedIndex = 0
+    rightId.value = items[displayedIndex]?.generation_id || ''
+    leftId.value = rightId.value ? items[displayedIndex + 1]?.generation_id || '' : ''
     await compare()
   } catch (reason) {
     if (!controller.signal.aborted) error.value = reason instanceof Error ? reason.message : '历史回测加载失败'
@@ -155,6 +156,7 @@ onBeforeUnmount(() => {
             <label
               ><span><i class="history-dot reference"></i>A · 参考版本</span
               ><select v-model="leftId" aria-label="参考回测版本" @change="compare">
+                <option v-if="!leftId" value="" disabled>选择参考版本</option>
                 <option v-for="item in available" :key="item.generation_id" :value="item.generation_id">
                   {{ label(item) }}
                 </option>
@@ -162,6 +164,7 @@ onBeforeUnmount(() => {
             ><label
               ><span><i class="history-dot"></i>B · 对照版本</span
               ><select v-model="rightId" aria-label="对照回测版本" @change="compare">
+                <option v-if="!rightId" value="" disabled>选择对照版本</option>
                 <option v-for="item in available" :key="item.generation_id" :value="item.generation_id">
                   {{ label(item) }}
                 </option>

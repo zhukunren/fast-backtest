@@ -7,6 +7,12 @@ from typing import Any
 from backtest.reporting.market_state import compute_market_state_from_net_value_payload
 from web.api_request_support import normalize_compare_curve
 from web.cache_generation import WebCacheSnapshot
+from web.domains.library.results import (
+    get_library_daily_holdings,
+    get_library_market_state,
+    get_library_net_value,
+    get_library_trades,
+)
 from web.insights.metrics import _compute_derived_metrics_from_payloads
 from web.library_analysis import (
     _analysis_diagnostic,
@@ -23,12 +29,6 @@ from web.library_analysis import (
 )
 from web.library_cache import _resolve_library_cache_snapshot
 from web.library_catalog import get_library_catalog
-from web.library_curves import (
-    get_library_daily_holdings,
-    get_library_market_state,
-    get_library_net_value,
-    get_library_trades,
-)
 
 
 def compute_library_strategy_analysis(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
@@ -48,7 +48,9 @@ def compute_library_strategy_analysis(name: str, *, snapshot: WebCacheSnapshot |
     cum_return = values[-1] - 1.0
     max_drawdown = _curve_max_drawdown([1.0, *values])
     trades_data = get_library_trades(name, snapshot=snapshot)
-    metrics = _compute_derived_metrics_from_payloads(nv_data, trades_data) or {}
+    metrics = (
+        _compute_derived_metrics_from_payloads(nv_data, trades_data, annualized_return=snapshot.annualized_return) or {}
+    )
     holdings_data = get_library_daily_holdings(name, snapshot=snapshot)
     trade_profile = _build_trade_profile(trades_data)
 
@@ -193,8 +195,10 @@ def compute_library_strategy_analysis(name: str, *, snapshot: WebCacheSnapshot |
     }
 
 
-def compute_library_market_state_analysis(name: str) -> dict[str, Any] | None:
-    snapshot = _resolve_library_cache_snapshot(name)
+def compute_library_market_state_analysis(
+    name: str, *, snapshot: WebCacheSnapshot | None = None
+) -> dict[str, Any] | None:
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None:
         return None
     cached = get_library_market_state(name, snapshot=snapshot)

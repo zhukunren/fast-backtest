@@ -168,7 +168,13 @@ class _RecordingEngine:
 
 
 def test_assessment_sources_expose_algorithm_inputs_without_engine_names() -> None:
-    assert set(SegmentAssessmentSource.__dataclass_fields__) == {"trading_frames", "accounting_mode", "quote_store"}
+    assert set(SegmentAssessmentSource.__dataclass_fields__) == {
+        "trading_frames",
+        "accounting_mode",
+        "quote_store",
+        "corporate_actions",
+        "trade_days",
+    }
     assert set(LedgerAssessmentSource.__dataclass_fields__) == {
         "equity_curve",
         "fills_df",

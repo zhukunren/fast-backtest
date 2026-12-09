@@ -2,7 +2,7 @@
 
 Status: canonical authoring contract
 
-本页继续拥有通用金融和输入输出不变量。用户明确要求批量结构或参数研究时，
+本页继续拥有通用金融和输入输出不变量。用户明确指定使用批量策略生产回测子系统（Strategy Lab）时，
 仓库内 [Strategy Lab 批量作者合同](../../projects/strategy_lab/AUTHORING.md)
 补充其 BatchSignalStrategy 接口与同源码 owner 的显式特征参数复用，以及
 CompositionSignalStrategy 在同一冻结公式库内的类型化结构生成和纯节点复用；

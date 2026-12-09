@@ -32,6 +32,8 @@ def test_report_sums_task_deltas_and_keeps_counts_out_of_seconds(tmp_path):
                                 "batch_shared_parallel_stock_tasks": 3,
                                 "batch_shared_parallel_stock_sec": 0.1,
                             },
+                            "stage_counts": {"panel_parallel_workers": 2},
+                            "stage_bytes": {"panel_parallel_scratch_bytes": n * 1000},
                             "node_cache": {
                                 "lifecycle_totals": {"node_hits": n * 3},
                                 "task_delta": {"node_hits": 3, "node_entries": 1},
@@ -47,6 +49,8 @@ def test_report_sums_task_deltas_and_keeps_counts_out_of_seconds(tmp_path):
     report = report_run(tmp_path)
     assert report["timing_totals_sec"] == {"feature": 0.5, "batch_shared_parallel_stock_sec": 0.2}
     assert report["diagnostic_totals"]["batch_shared_feature_node_count"] == 24
+    assert report["diagnostic_totals"]["panel_parallel_workers"] == 4
+    assert report["stage_bytes_max"] == {"panel_parallel_scratch_bytes": 2000}
     totals = report["cache_task_delta_totals"]
     assert totals["pure_nodes"] == {"node_hits": 6}
     assert totals["market_inputs"] == {"annotation_hits": 2}

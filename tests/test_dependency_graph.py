@@ -62,7 +62,7 @@ def _business_owner(module: str) -> str:
         return "daily_cli"
     # quant_runtime is the v1.quant_runtime shared owner in module_inventory;
     # the same shared-to-business prohibition must also cover its own imports.
-    if module.startswith(("factor_runtime", "factor_library", "web.factor_library")):
+    if module.startswith(("factor_runtime", "factor_library", "web.factor_library", "projects.factor_research")):
         return "factor"
     if module.startswith("web"):
         return "web"
@@ -94,13 +94,21 @@ def test_web_uses_shared_session_services_without_importing_cli_entry() -> None:
         if dep == "app" or dep.startswith("app.")
     }
     assert imported_app == {
+        "app.agent_backtest_service",
         "app.authoring_inputs",
+        "app.authoring_worker",
         "app.backtest_session_service",
         "app.session_metadata",
         "app.runtime_host",
         "app.runtime_request",
+        "app.strategy_execution",
     }
     assert "app.runtime_request" in graph["web.execution"]
+    assert {"app.agent_backtest_service", "app.authoring_worker"}.issubset(graph["web.codex_backtest_worker"])
+    assert "app.strategy_execution" in graph["web.codex_request_contract"]
+    assert "app.strategy_execution" in graph["web.strategy_execution_trust"]
+    assert "backtest.engines.registry" not in graph["web.codex_request_contract"]
+    assert "strategies.isolation.adapter" not in graph["web.strategy_execution_trust"]
     runtime_host_consumers = {
         module
         for module, deps in graph.items()
@@ -115,8 +123,37 @@ def test_web_uses_shared_session_services_without_importing_cli_entry() -> None:
     assert authoring_input_consumers == {"web.codex_contract", "web.codex_result_projection"}
 
 
+def test_web_library_read_domain_keeps_publication_and_task_ownership_separate() -> None:
+    graph = build_dependency_graph(collect_source_files(ROOT), root=ROOT)
+    assert "web.domains.library.catalog_entry" in graph["web.library_catalog"]
+    assert "web.domains.library.catalog_views" in graph["web.library_catalog"]
+    assert "web.domains.library.results" in graph["web.server"]
+    assert "web.domains.library.summary_views" in graph["web.server"]
+    assert "web.domains.library.report_views" in graph["web.library_reports"]
+    forbidden = {
+        "web.backtest_queue",
+        "web.library_cache_publication",
+        "web.library_catalog",
+        "web.library_curves",
+        "web.library_queue_runtime",
+        "web.library_runtime",
+        "web.shared.task_coordinator",
+    }
+    violations = [
+        (module, dependency)
+        for module, dependencies in graph.items()
+        if module == "web.domains.library" or module.startswith("web.domains.library.")
+        for dependency in dependencies
+        if dependency in forbidden
+    ]
+    assert violations == []
+
+
 def test_factor_runtime_does_not_import_cli_or_web_implementations() -> None:
     graph = build_dependency_graph(collect_source_files(ROOT), root=ROOT)
+    assert "factor_runtime.contracts" in graph["factor_runtime.evaluator"]
+    assert "factor_runtime.cli" in graph["projects.factor_research.__main__"]
+    assert not any(dep == "factor_library" or dep.startswith("factor_library.") for dep in graph["factor_runtime.cli"])
     violations = [
         (module, dep)
         for module, deps in graph.items()

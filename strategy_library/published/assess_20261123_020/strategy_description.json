@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_1acf100f97_b775ff.py",
-    "sha256": "0267091fb3bab2e4a55ed34442eb47a6656125dd2b7bea24a03753071ea9d331"
+    "file": "strategy.py",
+    "sha256": "0267091fb3bab2e4a55ed34442eb47a6656125dd2b7bea24a03753071ea9d331",
+    "original_file": "strategy_library/generated/distinct89_stages_1acf100f97_b775ff.py"
   },
   "profile": {
     "title": "020 · 个股开盘相对于所属板块持续折价后换手占比由卖转买等5类事件",

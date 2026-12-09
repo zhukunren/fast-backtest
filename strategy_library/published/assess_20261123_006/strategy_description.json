@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct100_liquid_leader_rotation.py",
-    "sha256": "eb712592247754bb4f1aecc29a27eb53637b843c7fc612201fd282dc43d48ef9"
+    "file": "strategy.py",
+    "sha256": "eb712592247754bb4f1aecc29a27eb53637b843c7fc612201fd282dc43d48ef9",
+    "original_file": "strategy_library/generated/distinct100_liquid_leader_rotation.py"
   },
   "profile": {
     "title": "006 · 大成交票和低成交票的相对收益",

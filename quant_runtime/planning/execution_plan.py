@@ -129,16 +129,20 @@ class CompiledFeaturePlan:
                     for node in block.nodes
                 )
                 external_inputs: dict[object, np.ndarray] = {}
-                first_node = resolved_nodes[0]
-                for ref in first_node.inputs:
-                    if isinstance(ref, BaseRef):
-                        external_inputs[ref] = base_store.get(ref)
-                    else:
-                        resolved = self.aliases.get(ref, ref)
-                        try:
-                            external_inputs[ref] = values[resolved]
-                        except KeyError as exc:
-                            raise ExecutionError(f"feature dependency was not executed: {ref}") from exc
+                internal_outputs = set()
+                for fused_node in resolved_nodes:
+                    for ref in fused_node.inputs:
+                        if ref in internal_outputs or ref in external_inputs:
+                            continue
+                        if isinstance(ref, BaseRef):
+                            external_inputs[ref] = base_store.get(ref)
+                        else:
+                            resolved = self.aliases.get(ref, ref)
+                            try:
+                                external_inputs[ref] = values[resolved]
+                            except KeyError as exc:
+                                raise ExecutionError(f"feature dependency was not executed: {ref}") from exc
+                    internal_outputs.add(fused_node.output)
                 try:
                     result = execute_fused_block(
                         FusionBlock(resolved_nodes), external_inputs=external_inputs, row_space=base_store.row_space

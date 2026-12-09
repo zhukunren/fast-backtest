@@ -61,6 +61,7 @@ EXECUTION_CONTRACT_TEST_PATHS = (
     "tests/test_batch_panel_inputs.py",
     "tests/test_broker_execution_accounting_edges.py",
     "tests/test_broker_order_execution.py",
+    "tests/test_corporate_action_accounts.py",
     "tests/test_execution_quote_contract.py",
     "tests/test_prepared_backtest.py",
     "tests/test_quote_exhaustion.py",

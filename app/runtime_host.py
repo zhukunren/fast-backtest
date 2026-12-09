@@ -8,9 +8,13 @@ request.  No module reload or mutable strategy singleton is performed here.
 from __future__ import annotations
 
 import logging
+import os
 import threading
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Callable, TypeVar
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Callable, TypeVar
 
 from core.caching.plan_cache import ExecutionCache
 from core.research_identity import stable_hash
@@ -28,6 +32,11 @@ from .runtime_resources import (
     RuntimeHostClosedError,
     RuntimeHostError,
 )
+
+if TYPE_CHECKING:
+    from config.models import AppConfig
+    from data.batch_panel_inputs import BatchPanelInputs
+    from data.panel_hot_store import PanelHotStore
 
 _RunResult = TypeVar("_RunResult")
 
@@ -68,6 +77,8 @@ class RuntimeHost:
         budget: ResourceBudget | None = None,
         memory_budget_bytes: int | None = None,
         cpu_tokens: int | None = None,
+        market_cache_dir: str | Path | None = None,
+        build_market_cache: bool = False,
     ) -> None:
         if budget is not None and memory_budget_bytes is not None:
             raise ValueError("pass budget or memory_budget_bytes, not both")
@@ -91,6 +102,12 @@ class RuntimeHost:
         self._completed = 0
         self._failed = 0
         self._cancelled = 0
+        cache_root = market_cache_dir or os.environ.get("PRICE_PANEL_MARKET_CACHE_DIR")
+        self._market_cache_dir = Path(cache_root).expanduser().resolve() if cache_root else None
+        self._build_market_cache = build_market_cache or os.environ.get("PRICE_PANEL_MARKET_CACHE_BUILD") == "1"
+        self._trust_readonly_cache = os.environ.get("PRICE_PANEL_TRUST_READONLY_CACHE") == "1"
+        self._market_cache_store: PanelHotStore | None = None
+        self._market_input_stats: dict[str, int | float] = {}
         self.execution_cache.bind_memory_accountant(self._account_cache_memory)
 
     @property
@@ -101,6 +118,44 @@ class RuntimeHost:
     def closed(self) -> bool:
         with self._state_lock:
             return self._closed
+
+    @contextmanager
+    def borrow_market_inputs(self, cfg: AppConfig, output_root: Path) -> Iterator[BatchPanelInputs | None]:
+        """Borrow a published market view for one serial session."""
+        root = self._market_cache_dir
+        headroom = self.budget.snapshot().available_memory_bytes
+        if (
+            root is None
+            or (not self._build_market_cache and not root.is_dir())
+            or cfg.panel.source != "parquet"
+            or headroom == 0
+        ):
+            yield None
+            return
+
+        from data.batch_panel_inputs import BatchPanelInputs, market_input_files, resolve_batch_market_root
+        from data.panel_hot_store import PanelHotStore
+
+        resolve_batch_market_root(root, root, output_root.resolve(), *market_input_files(cfg))
+        max_bytes = min(512 * 1024**2, headroom) if headroom is not None else 512 * 1024**2
+        if self._market_cache_store is None:
+            self._market_cache_store = PanelHotStore(root, trust_readonly_publication=self._trust_readonly_cache)
+        market_inputs = BatchPanelInputs(
+            root,
+            cfg=cfg,
+            max_bytes=max_bytes,
+            build_missing=self._build_market_cache,
+            cache_projected_views=True,
+            store=self._market_cache_store,
+        )
+        try:
+            with market_inputs.run_scope():
+                yield market_inputs
+        finally:
+            stats = market_inputs.stats()
+            market_inputs.close()
+            with self._state_lock:
+                self._market_input_stats = stats
 
     def run(self, request: RuntimeRequest, runner: Callable[[RuntimeResources], _RunResult]) -> _RunResult:
         if not isinstance(request, RuntimeRequest):
@@ -179,6 +234,7 @@ class RuntimeHost:
                 "cancelled": self._cancelled,
                 "input_holds": len(self._input_holds),
                 "cache_holds": int(self._cache_hold is not None),
+                "market_inputs": dict(self._market_input_stats),
             }
         stats["budget"] = self.budget.stats()
         stats["execution_cache"] = self.execution_cache.stats()
@@ -248,6 +304,9 @@ class RuntimeHost:
             self._input_holds[input_key] = hold
 
     def _release_all_owned_resources(self) -> None:
+        market_store, self._market_cache_store = self._market_cache_store, None
+        if market_store is not None:
+            market_store.close()
         try:
             self.execution_cache.clear()
         except Exception:

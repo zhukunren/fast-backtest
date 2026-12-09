@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_6acc4c09c1_347eec.py",
-    "sha256": "f43171e9a52e4304b9a4f406abc894e0dfa701d727aa6bd4f979d662b5deda28"
+    "file": "strategy.py",
+    "sha256": "f43171e9a52e4304b9a4f406abc894e0dfa701d727aa6bd4f979d662b5deda28",
+    "original_file": "strategy_library/generated/distinct89_stages_6acc4c09c1_347eec.py"
   },
   "profile": {
     "title": "047 · 低贝塔个股出现异常卖压后相对板块弱化结束等7类事件",

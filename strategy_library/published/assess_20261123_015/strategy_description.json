@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_pd_small_name_diffusion__turnover_55b78a.py",
-    "sha256": "3ce396914faf76f1d3ccb4dd2d92d5da17882eb508ad14f233157e49312a18f2"
+    "file": "strategy.py",
+    "sha256": "3ce396914faf76f1d3ccb4dd2d92d5da17882eb508ad14f233157e49312a18f2",
+    "original_file": "strategy_library/generated/distinct89_pd_small_name_diffusion__turnover_55b78a.py"
   },
   "profile": {
     "title": "015 · 较弱成交层的上涨扩散至个股后主动换手重新扩张",

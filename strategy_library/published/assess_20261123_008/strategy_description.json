@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct100_inside_cluster.py",
-    "sha256": "717dcd9d21d2d9941dae71adb9de54064f6eabf1638b227b48095c22aee5f096"
+    "file": "strategy.py",
+    "sha256": "717dcd9d21d2d9941dae71adb9de54064f6eabf1638b227b48095c22aee5f096",
+    "original_file": "strategy_library/generated/distinct100_inside_cluster.py"
   },
   "profile": {
     "title": "008 · 内包日后的窄幅释放",

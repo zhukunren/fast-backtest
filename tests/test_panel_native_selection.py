@@ -346,6 +346,51 @@ def test_topn_numeric_dtypes_match_independent_full_sort(dtype, ascending, candi
     np.testing.assert_array_equal(quality, original_quality)
 
 
+def test_batched_topn_preserves_cutoff_ties_and_nonfinite_diagnostics(monkeypatch) -> None:
+    from backtest.panel_native import selection
+
+    days = 100
+    dates = pd.date_range("2024-01-01", periods=days)
+    panel, store = _price_panel(
+        pd.DataFrame(
+            {
+                "stock_code": np.repeat([f"{stock:06d}.SZ" for stock in range(40)], days),
+                "trade_date": np.tile(dates, 40),
+            }
+        )
+    )
+    scores = np.ones(panel.row_count, dtype=np.float32)
+    scores[8::days] = -np.inf
+    quality = np.arange(panel.row_count, dtype=np.uint64) + 2**63
+    store.register_features(FeatureBatch(columns={"score": scores, "quality": quality}))
+    rows = np.flatnonzero((np.arange(panel.row_count) // days < 8) & (np.arange(panel.row_count) % days != 12))[::-1]
+    spec = _spec(top_n=3)
+    args = {"spec": spec, "cfg": _cfg()}
+    with monkeypatch.context() as patch:
+        patch.setattr(selection, "select_batched_numeric_rows", lambda *_: None)
+        reference = selection.select_topn_rows(panel, store, rows, **args)
+
+    def unexpected_daily_select(*_args):
+        pytest.fail("the sparse batch should run the batched numeric ranker")
+
+    monkeypatch.setattr(selection, "_select_date_rows", unexpected_daily_select)
+    result = selection.select_topn_rows(panel, store, rows, **args)
+    np.testing.assert_array_equal(result[0], reference[0])
+    np.testing.assert_array_equal(result[1], reference[1])
+    assert result[2] == reference[2]
+    batched_with_executor = selection.select_topn_rows(
+        panel,
+        store,
+        rows,
+        **args,
+        parallel_executor=SimpleNamespace(submit=unexpected_daily_select),
+        parallel_workers=4,
+    )
+    np.testing.assert_array_equal(batched_with_executor[0], reference[0])
+    np.testing.assert_array_equal(batched_with_executor[1], reference[1])
+    assert batched_with_executor[2] == reference[2]
+
+
 @pytest.mark.parametrize("dtype", ["float32", "int32", "float64"])
 @pytest.mark.parametrize("partition", [False, True])
 def test_sparse_topn_does_not_allocate_a_full_panel_float_column(dtype, partition) -> None:

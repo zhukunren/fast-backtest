@@ -58,6 +58,29 @@ python tools/benchmark_parallel.py --strategy-module <策略模块> --threads 1 
 通用基准保持每配置三次采样、实际 worker 观测和资源保护；不是 canonical 性能验收。
 
 
+## 发布策略迁移预备
+
+`tools/stage_strategy_migration.py` 复用发布包的源码和描述校验，输出可覆盖到候选工作树的发布目录。
+批次清单列出通过和受阻的配置、源码 SHA-256、便携包摘要及回退所需的原始配置和描述。
+回退源码使用经哈希核对的同一份 `strategy.py`，按清单中的原始模块路径还原。
+
+在迁移前的工作树中可直接运行，或用 `--library` 指向待迁移的策略库。
+
+```powershell
+python tools/stage_strategy_migration.py --library "<待迁移工作树>/strategy_library" --profile "<发布配置名>"
+python tools/stage_strategy_migration.py --library "<待迁移工作树>/strategy_library"
+```
+
+默认检查绑定 `strategy_library.generated` 的发布配置。输出目录按批次内容命名，含
+`strategy_library/published/<名称>`、`rollback/<名称>` 和 `manifest.json`。
+候选部署只覆盖清单中的 `ready` 目录，其他发布项沿用候选工作树中的原配置。存在受阻项时，
+命令仍生成清单和通过校验的候选目录，并返回非零状态。
+
+正式库的本地切换在 Web、日更和批量回测停止期间进行。切换前复核发布配置、源码哈希和当前 generation。
+批次记录附带 `apply_publication_cutover.py`，使用 `check` 核对切换和回退文件，使用 `apply` 写入，使用 `rollback` 回退。
+已在部署清单登记并且源码 SHA-256 匹配的策略可以迁移本地路径，沿用原登记的哈希。
+便携 ZIP 继续使用管理员上传的安装校验。 [本地发布配置切换](../docs/validation/pydantic.md#本地发布配置切换)
+
 ## 本地策略发布到服务器
 
 `tools/publish_strategy.py` 复用现有管理员上传和回测任务 API，将本地策略包发布到服务器。
@@ -223,9 +246,9 @@ python tools/generate_dependency_diagram.py --dot-out output/tools/dependency_gr
 ```
 
 默认生成 package 级 Mermaid 图 `docs/architecture/generated_dependency_graph.mmd` 和结构化
-JSON `output/tools/dependency_graph.json`。`--check` 校验受版本控制的 Mermaid 图是否与当前本地
-import graph 一致；`--granularity module` 用于需要展开到单个模块的分析。生成器只反映静态 import
-依赖，业务函数调用关系仍以 `docs/architecture/DIAGRAMS.md` 为准。
+JSON `output/tools/dependency_graph.json`。仅供类型检查的导入在图中使用虚线，在 JSON 中记录到
+`type_checking_only_edges`。`--check` 校验受版本控制的 Mermaid 图与当前静态导入图一致，
+`--granularity module` 展开到单个模块。业务函数调用关系见 [架构图与调用图](../docs/architecture/DIAGRAMS.md)。
 
 大多数脚本支持：
 
@@ -423,6 +446,7 @@ python tools/smoke_full_public_repo.py
 
 ## 性能
 
+- `python tools/build_native_stock_shift.py` 构建并逐位校验 Windows x64 的滞后、滚动均值和逐股收益 DLL。 [构建说明](../docs/parallelization.md#windows-原生滞后算子)
 - `tools/perf_smoke.py`：token-free local-price curve smoke 的性能与内存基线；每次调用使用唯一 fixture 子目录，并同时物化本地股票列表和交易日历。默认采样 3 次，比较 `profile.backtest_elapsed_sec` 的中位数和完整子进程树的中位峰值 RSS。时间预算为 20%，RSS 预算为 5%；任一基线缺失或非法都会 fail closed。报告同时保留端到端 `elapsed_sec`、setup 耗时和单样本最大 RSS 用于排查。
 - `tools/hotpath_smoke.py`：价格切片、缓存、Parquet L2 等局部热路径；schema-v2 固定 3 轮、每轮 5 个至少 100ms 的墙钟批量样本、3 次预热和循环 GC 隔离，按单位调用最小值比较并记录进程 CPU 诊断。schema/rows/rounds/repeat/协议/case 集必须与 canonical baseline 完全一致，缺失、损坏、非法样本或 tolerance 都会 fail closed，且不会隐式创建 baseline。
 - 两个性能工具的 `--quick` 只运行轻量诊断协议，不读取或更新正式 baseline；它不能替代 canonical 回退比较。
@@ -489,7 +513,8 @@ python tools/data_quality_audit.py --target panel-manifest --input data/panel_ca
   `--target-weight-assess` 基于实际 broker 账本做评估。两个 flag 共享 after-close/next-open/T+1 合同且互斥；
   promotion 时显式启用严格 profile。worker 使用独立 `python -I` 进程和超时。
 - `tools/codex_campaign.py`：计算 sealed protocol 语义 hash、预注册候选预算、查询状态和冻结 shortlist。
-- `tools/agent_strategy_backtest.py`：Codex worker 调用的底层单候选 runner；不是另一个主动 agent 入口。
+- `tools/agent_strategy_backtest.py`：单候选 runner 的兼容脚本，委托给 `app.agent_backtest_service`。
+  CLI 与 Web 的可信回测通过 `app.authoring_worker` 启动同一可安装 worker。
   `--target-weight-curve` 和 `--target-weight-assess` 是互斥的动态 mode helpers，会锁定同一
   after-close/next-open/T+1 执行合同，分别选择账户曲线或实际账本评估投影。
 - `tools/strategy_static_check.py`：底层 AST authoring 诊断；`--enforce-independence` 还会拒绝完成策略导入、重复 signal family、
@@ -530,7 +555,7 @@ python tools/data_quality_audit.py --target panel-manifest --input data/panel_ca
 仅用派生观测复算。恢复中断必须有审计记录，未知耗时不补零，失败候选不替换。
 新队列完整本地审计包由 `python tools/paper_q2_study/build_replication_bundle.py` 生成；
 其中 `python reproduce.py` 还会从派生成交账本重建旧标签，该包含真实成交价格，对外共享范围待授权文件确认。
-当前投稿准备材料由 `python tools/paper_q2_study/build_statistical_bundle.py` 生成精简统计层；
+11 月研究归档由 `python tools/paper_q2_study/build_statistical_bundle.py` 生成精简统计层；
 解压后运行 `python reproduce_statistical.py`，核对身份并复算原始分析、新复验、补充诊断及派生周期收益的标签投影。
 它不读取原始行情或真实成交价账本，不重复成交到周期的重建，也不因此获得新的共享许可。
 `presubmission_analysis.py` 仅复用冻结观测做选择约束和计时诊断；`build_presubmission_assets.py`
@@ -540,3 +565,5 @@ python tools/data_quality_audit.py --target panel-manifest --input data/panel_ca
 `revision_account_checks.py` 保留冻结核心的六个合成账户样例。已完成的 pilot 准备、预热补正和特定
 次序/垃圾回收诊断从工具树移除，原始结果与冻结数值分析源码继续保留；历史脚本从 Git 取回。
 当前正式重放、审计、统计复算、稿件和审稿包入口仍按研究目录维护。
+
+12 月 1 日 JSS 稿的实际截止时间试验使用 `python -m tools.paper_q2_study.deadline_trial freeze` 登记实现与协议，再用同一模块的 `run` 执行 18 个配对计时组次。已完成的组次保留记录。审稿统计附件由 `python -m tools.paper_q2_study.build_jss_materials` 生成，解压并运行 `python reproduce.py` 后可取得数值结果。主要范围和重建论文补充表格的命令见[论文工作线](../docs/paper_submission/current_q2/README.md)。

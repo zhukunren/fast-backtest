@@ -33,9 +33,12 @@ from backtest.artifacts.protocols import GENERATION_PROTOCOL_VERSION, RELEASE_ID
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION
 from core.output_lock import output_run_lock
 from web.cache_payload_contracts import manifest_entries as _manifest_entries
+from web.cache_payload_contracts import meta_error
 from web.cache_payload_contracts import meta_status as _meta_status
 from web.cache_payload_contracts import read_payload as _read_payload
 from web.cache_payload_contracts import validate_payload as _validate_payload
+from web.library_analysis import full_curve_annualized_return
+from web.library_cache_identity import _cached_meta_window
 
 WEB_CACHE_LAYOUT_VERSION = 1
 WEB_CACHE_RELEASE_ID = f"v{WEB_CACHE_LAYOUT_VERSION}-schema-v{ARTIFACT_SCHEMA_VERSION}"
@@ -43,8 +46,14 @@ WEB_CACHE_OUTPUT_DIR = "web_cache"
 WEB_CACHE_ARTIFACT_DIR = "cache"
 WEB_CACHE_LATEST_ATTEMPT_FILE = "latest_attempt.json"
 WEB_CACHE_ATTEMPT_SCHEMA_VERSION = 1
-WebCachePointerIdentity = tuple[str, int, str, str, str]
 _LOGGER = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True, slots=True)
+class WebCachePointerIdentity:
+    generation_id: str
+    manifest_sha256: str
+    activation_id: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +83,7 @@ WEB_CACHE_ARTIFACT_SPECS: Mapping[str, WebCacheArtifactSpec] = MappingProxyType(
 class WebCacheSnapshot:
     strategy_dir: Path
     generation: GenerationSnapshot
+    annualized_return: float | None = None
 
     @property
     def generation_id(self) -> str:
@@ -93,16 +103,54 @@ class WebCacheSnapshot:
 
 
 @dataclass(frozen=True, slots=True)
+class WebCacheState:
+    """Current generation and latest attempt observed at the same activation."""
+
+    snapshot: WebCacheSnapshot | None
+    has_pointer: bool
+    current_error: str
+    latest_attempt: dict[str, Any]
+    attempt_error: str = ""
+
+    def generation_fields(self) -> dict[str, Any]:
+        snapshot = self.snapshot
+        summary = snapshot.manifest.get("summary") if snapshot is not None else None
+        summary = summary if isinstance(summary, dict) else {}
+        return {
+            "ok": snapshot is not None,
+            "has_pointer": self.has_pointer,
+            "generation_id": snapshot.generation_id if snapshot is not None else "",
+            "cache_dir": str(snapshot.cache_dir) if snapshot is not None else "",
+            "artifact_count": int(summary.get("artifact_count") or 0),
+            "size_bytes": int(summary.get("size_bytes") or 0),
+            "error": self.current_error,
+        }
+
+    def attempt_fields(self) -> dict[str, Any]:
+        attempt = self.latest_attempt
+        return {
+            "latest_attempt_generation_id": str(attempt.get("generation_id") or ""),
+            "latest_attempt_status": str(attempt.get("status") or ""),
+            "latest_attempt_error": str(attempt.get("error") or self.attempt_error),
+            "latest_attempt_activated": bool(attempt.get("activated")),
+            "latest_attempt_evaluation_id": str(attempt.get("evaluation_id") or ""),
+            "latest_attempt_evaluation_context_id": str(attempt.get("evaluation_context_id") or ""),
+            "latest_attempt_run_kind": str(attempt.get("run_kind") or ""),
+        }
+
+
+@dataclass(frozen=True, slots=True)
 class PreparedWebCacheGeneration:
     strategy_dir: Path
     generation: GenerationSnapshot
     pointer: dict[str, Any]
     meta: dict[str, Any]
+    annualized_return: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
 class _ValidatedCurrentSnapshot:
-    pointer_identity: WebCachePointerIdentity
+    manifest_sha256: str
     snapshot: WebCacheSnapshot
 
 
@@ -154,7 +202,7 @@ def _pointer_identity(pointer: Mapping[str, Any]) -> WebCachePointerIdentity:
         raise ArtifactGenerationError("current generation pointer release id is unsupported")
     if not generation_id or len(manifest_sha256) != 64:
         raise ArtifactGenerationError("current generation pointer has an invalid identity")
-    return (artifact_type, int(protocol_version), release_id, generation_id, manifest_sha256)
+    return WebCachePointerIdentity(generation_id, manifest_sha256, str(pointer.get("activation_id") or ""))
 
 
 def _read_current_pointer(strategy_dir: Path) -> dict[str, Any]:
@@ -175,8 +223,18 @@ def read_web_cache_pointer_identity(strategy_dir: Path) -> WebCachePointerIdenti
 
 def invalidate_current_web_cache_if_expected(strategy_dir: Path, expected: WebCachePointerIdentity) -> bool:
     """Hide the expected current generation under the caller's strategy output lock."""
-    if read_web_cache_pointer_identity(strategy_dir) != expected:
+    try:
+        pointer = _read_current_pointer(strategy_dir)
+        if _pointer_identity(pointer) != expected:
+            return False
+    except ArtifactGenerationError:
         return False
+    try:
+        attempt = _read_latest_attempt_for_pointer(strategy_dir, pointer)
+        if attempt is not None and attempt is pointer.get("latest_attempt"):
+            _write_json_atomic(web_cache_latest_attempt_pointer_path(strategy_dir), attempt)
+    except (ArtifactGenerationError, OSError) as exc:
+        _LOGGER.warning("Could not preserve the latest attempt while hiding %s: %s", expected.generation_id, exc)
     web_cache_current_pointer_path(strategy_dir).unlink()
     invalidate_web_cache_snapshot_cache(strategy_dir)
     return True
@@ -184,10 +242,12 @@ def invalidate_current_web_cache_if_expected(strategy_dir: Path, expected: WebCa
 
 def _cache_validated_current_snapshot(strategy_dir: Path, snapshot: WebCacheSnapshot) -> None:
     identity = _current_pointer_identity(strategy_dir)
-    if identity[3] != snapshot.generation_id:
+    if identity.generation_id != snapshot.generation_id:
         raise ArtifactGenerationError("current generation changed during validation")
     with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
-        _VALIDATED_CURRENT_SNAPSHOTS[_strategy_cache_key(strategy_dir)] = _ValidatedCurrentSnapshot(identity, snapshot)
+        _VALIDATED_CURRENT_SNAPSHOTS[_strategy_cache_key(strategy_dir)] = _ValidatedCurrentSnapshot(
+            identity.manifest_sha256, snapshot
+        )
 
 
 def invalidate_web_cache_snapshot_cache(strategy_dir: Path | None = None) -> None:
@@ -228,6 +288,8 @@ def _validate_snapshot(strategy_dir: Path, generation: GenerationSnapshot) -> We
         raise ArtifactGenerationError(f"Web cache manifest contains unsupported paths: {unknown}")
 
     status = ""
+    end_time = ""
+    annualized_return = None
     curve_dates: dict[str, list[Any]] = {}
     for spec in _SPECS:
         relative_path = _relative_path(spec.filename)
@@ -243,51 +305,17 @@ def _validate_snapshot(strategy_dir: Path, generation: GenerationSnapshot) -> We
         payload = _validate_payload(generation.artifact_path(relative_path), spec)
         if spec.filename == "meta.json":
             status = _meta_status(payload)
+            end_time = _cached_meta_window(payload)["end_time"]
         elif spec.filename in {"net_value.json", "benchmark.json"}:
             curve_dates[spec.filename] = payload["dates"]
+            if spec.filename == "net_value.json" and status in {"completed", "no_signal"}:
+                annualized_return = full_curve_annualized_return(
+                    payload["dates"], payload["net_value"], end_time=end_time
+                )
         del payload
 
     _validate_curve_artifacts(status, curve_dates)
-    return WebCacheSnapshot(strategy_dir=Path(strategy_dir), generation=generation)
-
-
-def _publish_unactivated_generation(
-    strategy_dir: Path, generation_id: str, sources: list[ArtifactSource]
-) -> GenerationSnapshot:
-    """Finalize a READY generation without ever changing the default pointer."""
-    strategy_root = Path(strategy_dir)
-    strategy_root.mkdir(parents=True, exist_ok=True)
-    output_root = web_cache_output_root(strategy_root)
-    with tempfile.TemporaryDirectory(prefix=".web-cache-history-", dir=str(strategy_root)) as temp_dir:
-        temporary_output_root = Path(temp_dir) / WEB_CACHE_OUTPUT_DIR
-        stage_artifact_generation(temporary_output_root, generation_id, sources)
-        staged = publish_artifact_generation(temporary_output_root, generation_id)
-        relative_generation_dir = staged.generation_dir.relative_to(temporary_output_root)
-        destination = output_root / relative_generation_dir
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        if destination.exists():
-            raise ArtifactGenerationError(f"artifact generation is immutable and already exists: {destination}")
-        os.replace(staged.generation_dir, destination)
-
-    try:
-        return resolve_generation(output_root, generation_id)
-    except Exception:
-        shutil.rmtree(destination, ignore_errors=True)
-        raise
-
-
-def _attempt_error(meta: Mapping[str, Any]) -> str:
-    for key in ("error", "reason", "message"):
-        value = str(meta.get(key) or "").strip()
-        if value:
-            return value
-    extra = meta.get("extra")
-    if isinstance(extra, Mapping):
-        for key in ("error", "reason", "message"):
-            value = str(extra.get(key) or "").strip()
-            if value:
-                return value
-    return ""
+    return WebCacheSnapshot(Path(strategy_dir), generation, annualized_return)
 
 
 def _latest_attempt_payload(
@@ -301,7 +329,7 @@ def _latest_attempt_payload(
         "release_id": WEB_CACHE_RELEASE_ID,
         "generation_id": generation_id,
         "status": _meta_status(meta),
-        "error": _attempt_error(meta),
+        "error": meta_error(meta),
         "activated": activated,
         "current_generation_id": current_generation_id,
         "current_activation_id": activation_id,
@@ -312,47 +340,16 @@ def _latest_attempt_payload(
     }
 
 
-def _record_latest_attempt(strategy_dir: Path, *, generation_id: str, meta: Mapping[str, Any], activated: bool) -> None:
-    activation_id = ""
-    try:
-        current = _read_current_pointer(strategy_dir)
-        current_generation_id = _pointer_identity(current)[3]
-        activation_id = str(current.get("activation_id") or "")
-    except ArtifactGenerationError:
-        current_generation_id = ""
-    _write_json_atomic(
-        web_cache_latest_attempt_pointer_path(strategy_dir),
-        _latest_attempt_payload(
-            generation_id=generation_id,
-            meta=meta,
-            activated=activated,
-            current_generation_id=current_generation_id,
-            activation_id=activation_id,
-        ),
-    )
-
-
 def publish_web_cache_generation(
     strategy_dir: Path, generation_id: str, source_dir: Path, *, activate: bool = True
 ) -> WebCacheSnapshot:
     """Publish one generation while excluding concurrent clear/replace calls."""
-    with output_run_lock(Path(strategy_dir), run_id=str(generation_id), purpose="web_cache_publish"):
-        return _publish_web_cache_generation(strategy_dir, generation_id, source_dir, activate=activate)
-
-
-def _publish_web_cache_generation(
-    strategy_dir: Path, generation_id: str, source_dir: Path, *, activate: bool = True
-) -> WebCacheSnapshot:
-    """Validate and publish a cache generation, optionally without activation."""
-    if activate:
-        with prepare_web_cache_generation(Path(strategy_dir), generation_id, source_dir) as prepared:
-            return install_prepared_web_cache(prepared)
-    sources, meta = _validated_cache_sources(source_dir)
-    strategy_path = Path(strategy_dir)
-    generation = _publish_unactivated_generation(strategy_path, generation_id, sources)
-    snapshot = _validate_snapshot(strategy_path, generation)
-    _record_latest_attempt(strategy_path, generation_id=generation_id, meta=meta, activated=False)
-    return snapshot
+    strategy_dir = Path(strategy_dir)
+    with (
+        output_run_lock(strategy_dir, run_id=str(generation_id), purpose="web_cache_publish"),
+        prepare_web_cache_generation(strategy_dir, generation_id, source_dir) as prepared,
+    ):
+        return install_prepared_web_cache(prepared, activate=activate)
 
 
 def _validated_cache_sources(source_dir: Path) -> tuple[list[ArtifactSource], dict[str, Any]]:
@@ -398,91 +395,94 @@ def prepare_web_cache_generation(
         output_root = Path(temporary)
         stage_artifact_generation(output_root, generation_id, sources)
         generation = publish_artifact_generation(output_root, generation_id)
-        _validate_snapshot(strategy_dir, generation)
+        snapshot = _validate_snapshot(strategy_dir, generation)
         pointer = _read_payload(current_pointer_path(output_root))
-        yield PreparedWebCacheGeneration(strategy_dir, generation, pointer, meta)
+        yield PreparedWebCacheGeneration(strategy_dir, generation, pointer, meta, snapshot.annualized_return)
 
 
-def install_prepared_web_cache(prepared: PreparedWebCacheGeneration) -> WebCacheSnapshot:
-    """Install the private generation and its pointer under the caller's strategy output lock."""
+def install_prepared_web_cache(prepared: PreparedWebCacheGeneration, *, activate: bool = True) -> WebCacheSnapshot:
+    """Install a validated generation under the caller's strategy output lock."""
     strategy_dir = prepared.strategy_dir
     generation = prepared.generation
     output_root = web_cache_output_root(strategy_dir)
     destination = output_root / generation.generation_dir.relative_to(generation.output_root)
     if destination.exists():
         raise ArtifactGenerationError(f"artifact generation is immutable and already exists: {destination}")
-    activation_id = uuid4().hex
+    identity = _pointer_identity(prepared.pointer)
+    if identity.generation_id != generation.generation_id:
+        raise ArtifactGenerationError("prepared Web cache generation identity mismatch")
+    current = (
+        replace(identity, activation_id=uuid4().hex) if activate else read_web_cache_pointer_identity(strategy_dir)
+    )
     attempt = _latest_attempt_payload(
         generation_id=generation.generation_id,
         meta=prepared.meta,
-        activated=True,
-        current_generation_id=generation.generation_id,
-        activation_id=activation_id,
+        activated=activate,
+        current_generation_id=current.generation_id if current is not None else "",
+        activation_id=current.activation_id if current is not None else "",
     )
-    pointer = {
-        **prepared.pointer,
-        "activated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "activation_id": activation_id,
-        "latest_attempt": attempt,
-    }
-    identity = _pointer_identity(pointer)
-    if identity[3] != generation.generation_id:
-        raise ArtifactGenerationError("prepared Web cache generation identity mismatch")
-    cache_key = _strategy_cache_key(strategy_dir)
+    commit_path, payload = web_cache_latest_attempt_pointer_path(strategy_dir), attempt
+    if activate:
+        commit_path = web_cache_current_pointer_path(strategy_dir)
+        payload = {
+            **prepared.pointer,
+            "activated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "activation_id": attempt["current_activation_id"],
+            "latest_attempt": attempt,
+        }
     snapshot = WebCacheSnapshot(
-        strategy_dir=strategy_dir, generation=replace(generation, output_root=output_root, generation_dir=destination)
+        strategy_dir=strategy_dir,
+        generation=replace(generation, output_root=output_root, generation_dir=destination),
+        annualized_return=prepared.annualized_return,
     )
     destination.parent.mkdir(parents=True, exist_ok=True)
     generation.generation_dir.replace(destination)
     try:
-        _write_json_atomic(web_cache_current_pointer_path(strategy_dir), pointer)
+        _write_json_atomic(commit_path, payload)
     except Exception as exc:
         try:
             destination.replace(generation.generation_dir)
         except OSError as rollback_error:
             exc.add_note(f"could not move uncommitted Web cache generation back to staging: {rollback_error}")
         raise
-    with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
-        _VALIDATED_CURRENT_SNAPSHOTS[cache_key] = _ValidatedCurrentSnapshot(identity, snapshot)
-    try:
-        _write_json_atomic(web_cache_latest_attempt_pointer_path(strategy_dir), attempt)
-    except OSError as exc:
-        _LOGGER.warning("Could not mirror committed Web cache attempt %s: %s", generation.generation_id, exc)
+    if activate:
+        with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
+            _VALIDATED_CURRENT_SNAPSHOTS[_strategy_cache_key(strategy_dir)] = _ValidatedCurrentSnapshot(
+                identity.manifest_sha256, snapshot
+            )
     return snapshot
 
 
-def _resolve_current_web_cache_with_pointer(
-    strategy_dir: Path, *, force_validate: bool = False
-) -> tuple[WebCacheSnapshot, dict[str, Any]]:
-    strategy_path = Path(strategy_dir)
-    cache_key = _strategy_cache_key(strategy_path)
-    for _attempt in range(3):
-        pointer = _read_current_pointer(strategy_path)
-        identity = _pointer_identity(pointer)
-        if not force_validate:
-            with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
-                cached = _VALIDATED_CURRENT_SNAPSHOTS.get(cache_key)
-            if cached is not None and cached.pointer_identity == identity:
-                return cached.snapshot, pointer
-        try:
-            generation = resolve_current_generation(web_cache_output_root(strategy_path))
-            snapshot = _validate_snapshot(strategy_path, generation)
-            pointer = _read_current_pointer(strategy_path)
-            after = _pointer_identity(pointer)
-        except Exception:
-            invalidate_web_cache_snapshot_cache(strategy_path)
-            raise
-        if after != identity or snapshot.generation_id != identity[3]:
-            invalidate_web_cache_snapshot_cache(strategy_path)
-            continue
+def _resolve_web_cache_snapshot(
+    strategy_dir: Path, pointer: dict[str, Any], identity: WebCachePointerIdentity, *, force_validate: bool
+) -> WebCacheSnapshot:
+    cache_key = _strategy_cache_key(strategy_dir)
+    if not force_validate:
         with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
-            _VALIDATED_CURRENT_SNAPSHOTS[cache_key] = _ValidatedCurrentSnapshot(after, snapshot)
-        return snapshot, pointer
-    raise ArtifactGenerationError("current generation changed repeatedly during validation")
+            cached = _VALIDATED_CURRENT_SNAPSHOTS.get(cache_key)
+        if (
+            cached is not None
+            and cached.snapshot.generation_id == identity.generation_id
+            and cached.manifest_sha256 == identity.manifest_sha256
+        ):
+            return cached.snapshot
+    try:
+        generation = resolve_current_generation(web_cache_output_root(strategy_dir), pointer=pointer)
+        snapshot = _validate_snapshot(strategy_dir, generation)
+    except Exception:
+        invalidate_web_cache_snapshot_cache(strategy_dir)
+        raise
+    with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
+        _VALIDATED_CURRENT_SNAPSHOTS[cache_key] = _ValidatedCurrentSnapshot(identity.manifest_sha256, snapshot)
+    return snapshot
 
 
 def resolve_current_web_cache(strategy_dir: Path, *, force_validate: bool = False) -> WebCacheSnapshot:
-    return _resolve_current_web_cache_with_pointer(strategy_dir, force_validate=force_validate)[0]
+    strategy_path = Path(strategy_dir)
+    pointer = _read_current_pointer(strategy_path)
+    return _resolve_web_cache_snapshot(
+        strategy_path, pointer, _pointer_identity(pointer), force_validate=force_validate
+    )
 
 
 def _validate_attempt_pointer(pointer: dict[str, Any]) -> dict[str, Any]:
@@ -507,9 +507,16 @@ def _read_latest_attempt_for_pointer(strategy_dir: Path, current: Mapping[str, A
         if committed is not None:
             return committed
         raise
-    if not current or (sidecar.get("current_activation_id") or "") == (current.get("activation_id") or ""):
+    if not current:
         return sidecar
-    return committed
+    if sidecar.get("activated"):
+        return committed
+    activation_id = current.get("activation_id") or ""
+    if (sidecar.get("current_activation_id") or "") != activation_id:
+        return committed
+    if not activation_id and sidecar.get("current_generation_id") != current.get("generation_id"):
+        return committed
+    return sidecar
 
 
 def read_latest_web_cache_attempt_pointer(strategy_dir: Path) -> dict[str, Any] | None:
@@ -522,26 +529,55 @@ def read_latest_web_cache_attempt_pointer(strategy_dir: Path) -> dict[str, Any] 
     return _read_latest_attempt_for_pointer(strategy_dir, current)
 
 
-def resolve_current_web_cache_with_attempt(strategy_dir: Path) -> tuple[WebCacheSnapshot, dict[str, Any]]:
-    """Read a generation and the attempt belonging to its observed activation."""
-    snapshot, pointer = _resolve_current_web_cache_with_pointer(strategy_dir)
-    try:
-        attempt = _read_latest_attempt_for_pointer(strategy_dir, pointer)
-    except ArtifactGenerationError:
+def read_web_cache_state(strategy_dir: Path, *, force_validate: bool = False) -> WebCacheState:
+    """Read one activation. Management callers can verify both generations on disk."""
+    strategy_dir = Path(strategy_dir)
+    pointer_path = web_cache_current_pointer_path(strategy_dir)
+    for _ in range(3):
+        snapshot = None
+        identity = None
+        pointer: dict[str, Any] = {}
+        current_error = ""
+        try:
+            pointer = _read_current_pointer(strategy_dir)
+            identity = _pointer_identity(pointer)
+            snapshot = _resolve_web_cache_snapshot(strategy_dir, pointer, identity, force_validate=force_validate)
+        except (ArtifactGenerationError, OSError) as exc:
+            current_error = str(exc)
+        has_pointer = bool(pointer) or pointer_path.is_file()
+
         attempt = None
-    return snapshot, attempt or {}
+        attempt_error = ""
+        try:
+            attempt = _read_latest_attempt_for_pointer(strategy_dir, pointer if identity is not None else {})
+            if force_validate and attempt is not None:
+                generation_id = str(attempt.get("generation_id") or "")
+                if snapshot is None or generation_id != snapshot.generation_id:
+                    resolve_web_cache_generation(strategy_dir, generation_id)
+        except (ArtifactGenerationError, OSError) as exc:
+            attempt = None
+            attempt_error = str(exc)
+
+        # A first activation or a prune can race an unreadable/missing current generation.
+        if snapshot is None and (has_pointer or attempt or attempt_error):
+            if read_web_cache_pointer_identity(strategy_dir) != identity:
+                continue
+        return WebCacheState(snapshot, has_pointer, current_error, attempt or {}, attempt_error)
+    return WebCacheState(None, pointer_path.is_file(), "current generation changed repeatedly", {})
 
 
-def resolve_latest_web_cache_attempt(strategy_dir: Path) -> tuple[WebCacheSnapshot, dict[str, Any]] | None:
-    pointer = read_latest_web_cache_attempt_pointer(strategy_dir)
-    if pointer is None:
-        return None
-    generation_id = str(pointer.get("generation_id") or "")
-    snapshot = resolve_web_cache_generation(strategy_dir, generation_id)
-    return snapshot, pointer
-
-
-def resolve_web_cache_generation(strategy_dir: Path, generation_id: str) -> WebCacheSnapshot:
+def resolve_web_cache_generation(
+    strategy_dir: Path, generation_id: str, *, reuse_validated_current: bool = False
+) -> WebCacheSnapshot:
+    if reuse_validated_current:
+        try:
+            pointer = _read_current_pointer(strategy_dir)
+            identity = _pointer_identity(pointer)
+        except ArtifactGenerationError:
+            pass  # A retained generation can outlive the current pointer.
+        else:
+            if identity.generation_id == generation_id:
+                return _resolve_web_cache_snapshot(strategy_dir, pointer, identity, force_validate=False)
     generation = resolve_generation(web_cache_output_root(strategy_dir), generation_id)
     return _validate_snapshot(Path(strategy_dir), generation)
 
@@ -584,14 +620,14 @@ __all__ = [
     "WEB_CACHE_RELEASE_ID",
     "WebCacheArtifactSpec",
     "WebCacheSnapshot",
+    "WebCacheState",
     "activate_web_cache_generation",
     "clear_web_cache_generations",
     "invalidate_web_cache_snapshot_cache",
     "list_web_cache_generations",
     "publish_web_cache_generation",
+    "read_web_cache_state",
     "resolve_current_web_cache",
-    "resolve_current_web_cache_with_attempt",
-    "resolve_latest_web_cache_attempt",
     "resolve_web_cache_generation",
     "web_cache_current_pointer_path",
     "web_cache_latest_attempt_pointer_path",

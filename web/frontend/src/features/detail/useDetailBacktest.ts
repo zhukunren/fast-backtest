@@ -1,4 +1,4 @@
-import { computed, onBeforeUnmount, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
+import { computed, ref, toValue, watch, type MaybeRefOrGetter } from 'vue'
 import { loadTrackedStrategyRunId, startBacktestRun, storeTrackedStrategyRunId } from '../../api/backtest'
 import {
   BACKTEST_IDENTITY_ERROR,
@@ -8,23 +8,12 @@ import {
 } from '../../stores/workspaceTasks'
 import type { BacktestProgress, BacktestRunResult } from '../../types/library'
 
-interface UseDetailBacktestOptions {
-  name: MaybeRefOrGetter<string>
-  loadPage: () => Promise<void>
-  hasError: () => boolean
-}
-
-export function useDetailBacktest(options: UseDetailBacktestOptions) {
+export function useDetailBacktest(strategyName: MaybeRefOrGetter<string>) {
   const backtestActionPending = ref(false)
   const backtestActionMessage = ref('')
 
   const trackedTaskId = ref('')
   const task = computed(() => findBacktestTask(trackedTaskId.value))
-  let trackingEpoch = 0
-  let disposed = false
-  let seenResultKey: string | undefined
-  let loadedResultKey: string | undefined
-  let pendingResult: { key: string; load: Promise<void> } | undefined
 
   function isFailedResult(result: BacktestRunResult): boolean {
     if (!result || typeof result !== 'object') return true
@@ -50,32 +39,8 @@ export function useDetailBacktest(options: UseDetailBacktestOptions) {
     )
   }
 
-  function resultKey(result: BacktestRunResult, index: number): string {
-    return [
-      index,
-      String(result.name || result.module || '').trim(),
-      String(result.status || '')
-        .trim()
-        .toLowerCase(),
-      String(result.duration_sec ?? ''),
-      String(result.error || '').trim(),
-    ].join('|')
-  }
-
-  function selectTask(taskId: string) {
-    trackingEpoch += 1
-    trackedTaskId.value = taskId
-    seenResultKey = undefined
-    loadedResultKey = undefined
-    pendingResult = undefined
-  }
-
   function currentResult(results: BacktestRunResult[]) {
-    const name = toValue(options.name)
-    const index = results.findIndex((result) => String(result.name || '').trim() === name)
-    if (index < 0) return
-    const result = results[index]
-    return { result, key: resultKey(result, index) }
+    return results.find((result) => String(result.name || '').trim() === toValue(strategyName))
   }
 
   function errorMessage(result: BacktestRunResult): string {
@@ -105,32 +70,11 @@ export function useDetailBacktest(options: UseDetailBacktestOptions) {
         .trim()
         .toLowerCase() === 'no_signal'
     backtestActionMessage.value = noSignal
-      ? options.hasError()
-        ? '回测完成，但未产生交易信号，因此没有可展示的新结果。'
-        : '回测完成，当前区间未产生交易信号。'
-      : options.hasError()
-        ? '回测已完成，但最新结果加载失败，请使用“重新加载”重试。'
-        : '已加载最新回测结果。'
+      ? '回测完成，新结果未产生交易信号。刷新详情可查看本次结果。'
+      : '回测完成，刷新详情可查看最新结果。'
   }
 
-  async function refreshResult(result: BacktestRunResult, key: string, epoch: number) {
-    if (disposed || epoch !== trackingEpoch) return
-    if (pendingResult?.key !== key) {
-      backtestActionMessage.value = '回测已完成，正在刷新结果。'
-      pendingResult = { key, load: options.loadPage() }
-    }
-    const pending = pendingResult
-    try {
-      await pending.load
-      if (disposed || epoch !== trackingEpoch || pendingResult !== pending) return
-      if (!options.hasError()) loadedResultKey = key
-      setResultMessage(result)
-    } finally {
-      if (pendingResult === pending) pendingResult = undefined
-    }
-  }
-
-  async function finish(progress: BacktestProgress, epoch: number) {
+  function finish(progress: BacktestProgress) {
     if (progress.error === BACKTEST_IDENTITY_ERROR) {
       backtestActionMessage.value = '回测失败：' + BACKTEST_IDENTITY_ERROR
       return
@@ -170,40 +114,26 @@ export function useDetailBacktest(options: UseDetailBacktestOptions) {
         : '回测任务已结束，但未返回当前策略的执行结果。'
       return
     }
-    if (loadedResultKey === current.key) setResultMessage(current.result)
-    else await refreshResult(current.result, current.key, epoch)
+    setResultMessage(current)
   }
 
   watch(
     () => task.value?.backtestProgress,
-    async (progress) => {
+    (progress) => {
       if (!progress) return
-      const epoch = trackingEpoch
-      backtestActionPending.value = true
-      try {
-        if (!progress.running) {
-          await finish(progress, epoch)
-          return
-        }
-        const completed = Number(progress.completed || 0)
-        const total = Number(progress.total || 0)
-        const current = String(progress.current || '').trim()
-        const count = '回测中 ' + completed + '/' + total
-        backtestActionMessage.value = current ? count + '，当前 ' + current : count
-        const result = currentResult(progress.results || [])
-        if (
-          result &&
-          result.key !== seenResultKey &&
-          (isFailedResult(result.result) || isSuccessfulResult(result.result))
-        ) {
-          seenResultKey = result.key
-          await refreshResult(result.result, result.key, epoch)
-        }
-      } catch {
-        if (!disposed && epoch === trackingEpoch) backtestActionMessage.value = '回测结果刷新失败，请重新加载。'
-      } finally {
-        if (!disposed && epoch === trackingEpoch && !progress.running) backtestActionPending.value = false
+      backtestActionPending.value = Boolean(progress.running)
+      if (!progress.running) {
+        finish(progress)
+        return
       }
+      const result = currentResult(progress.results || [])
+      if (result && (isFailedResult(result) || isSuccessfulResult(result))) {
+        setResultMessage(result)
+        return
+      }
+      const count = '回测中 ' + Number(progress.completed || 0) + '/' + Number(progress.total || 0)
+      const current = String(progress.current || '').trim()
+      backtestActionMessage.value = current ? count + '，当前 ' + current : count
     },
   )
 
@@ -215,7 +145,7 @@ export function useDetailBacktest(options: UseDetailBacktestOptions) {
   )
 
   function reset() {
-    selectTask(loadTrackedStrategyRunId())
+    trackedTaskId.value = loadTrackedStrategyRunId()
     backtestActionPending.value = false
     backtestActionMessage.value = ''
     void refreshBacktestTask(trackedTaskId.value)
@@ -227,7 +157,7 @@ export function useDetailBacktest(options: UseDetailBacktestOptions) {
     backtestActionMessage.value = ''
     let accepted = false
     try {
-      const name = toValue(options.name)
+      const name = toValue(strategyName)
       const response = await startBacktestRun({
         names: [name],
         ...(dates && Object.keys(dates).length ? { date_overrides: { [name]: dates } } : {}),
@@ -240,7 +170,7 @@ export function useDetailBacktest(options: UseDetailBacktestOptions) {
         }
         accepted = true
         storeTrackedStrategyRunId(progress.task_id)
-        selectTask(progress.task_id)
+        trackedTaskId.value = progress.task_id
         trackBacktest(progress, '策略回测', '/strategies/' + encodeURIComponent(name))
         const current = String(progress.current || '').trim()
         backtestActionMessage.value = response.ok
@@ -265,11 +195,6 @@ export function useDetailBacktest(options: UseDetailBacktestOptions) {
     }
     return false
   }
-
-  onBeforeUnmount(() => {
-    disposed = true
-    trackingEpoch += 1
-  })
 
   return {
     backtestActionPending,

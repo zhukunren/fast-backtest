@@ -11,7 +11,13 @@ from tests_support.library_owners import library, patch_library
 from tests_support.run_result_factory import curve_result, signal_artifacts
 from web import library_cache_publication, library_queue_runtime, library_runtime
 from web.backtest_queue import WebBacktestQueue, WebWorkerSettings
-from web.cache_generation import list_web_cache_generations, read_web_cache_pointer_identity, resolve_current_web_cache
+from web.cache_generation import (
+    activate_web_cache_generation,
+    list_web_cache_generations,
+    read_web_cache_pointer_identity,
+    read_web_cache_state,
+    resolve_current_web_cache,
+)
 from web.task_coordinator import SharedProgressState, SQLiteTaskStore, TaskOwnershipError
 from web.task_lease import task_lease_scope
 
@@ -98,7 +104,7 @@ def test_replaced_batch_worker_cannot_publish_success_or_failure(tmp_path, monke
             worker_factory=Worker,
         )
         assert resolve_current_web_cache(strategy_dir).generation_id == "replacement-result"
-        assert owner.latest(active_only=True)["task_id"] == replacements[0].task_id
+        assert owner.latest_active()["task_id"] == replacements[0].task_id
         assert owner.get(lease.task_id)["status"] == "failed"
         assert persisted == []
         assert owner.slot_count() == 0
@@ -137,7 +143,7 @@ def test_sqlite_lease_renewal_failure_after_activation_keeps_successful_result(t
     def fail_renewal_after_publish(connection, row, payload, *, updated_at):
         nonlocal injected
         pointer = read_web_cache_pointer_identity(strategy_dir)
-        if not injected and pointer is not None and pointer[3] == "completed-run":
+        if not injected and pointer is not None and pointer.generation_id == "completed-run":
             injected = True
             raise sqlite3.OperationalError("cannot renew task lease")
         return write_payload(connection, row, payload, updated_at=updated_at)
@@ -195,8 +201,8 @@ def test_stale_failure_fallback_keeps_replacement_cache(tmp_path, monkeypatch):
             replacement.cancel()
 
 
-@pytest.mark.parametrize("newer_current", [False, True])
-def test_failure_fallback_only_hides_the_expected_current_pointer(tmp_path, monkeypatch, newer_current):
+@pytest.mark.parametrize("activation", ["unchanged", "new_generation", "same_generation"])
+def test_failure_fallback_only_hides_the_expected_current_pointer(tmp_path, monkeypatch, activation):
     library_root = tmp_path / "library"
     strategy_dir = library_root / "demo"
     patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
@@ -204,19 +210,24 @@ def test_failure_fallback_only_hides_the_expected_current_pointer(tmp_path, monk
     original_publish("demo", module="", status="failed", error="previous attempt", meta={"run_id": "previous"})
 
     def fail_write(*args, **kwargs):
-        if newer_current:
+        if activation == "new_generation":
             original_publish("demo", module="", status="failed", error="new attempt", meta={"run_id": "new"})
+        elif activation == "same_generation":
+            activate_web_cache_generation(strategy_dir, "previous")
         raise OSError("failure state unavailable")
 
     monkeypatch.setattr(library_cache_publication, "_write_failure_cache", fail_write)
     message = library_runtime.publish_library_failure("demo", error="batch failure")
     assert "failure state unavailable" in message
-    if newer_current:
+    if activation == "new_generation":
         assert resolve_current_web_cache(strategy_dir).generation_id == "new"
         assert list_web_cache_generations(strategy_dir) == ("new", "previous")
+    elif activation == "same_generation":
+        assert resolve_current_web_cache(strategy_dir).generation_id == "previous"
     else:
         assert read_web_cache_pointer_identity(strategy_dir) is None
         assert list_web_cache_generations(strategy_dir) == ("previous",)
+        assert read_web_cache_state(strategy_dir, force_validate=True).latest_attempt["generation_id"] == "previous"
 
 
 @pytest.mark.parametrize("cancel_before_activation", [False, True])

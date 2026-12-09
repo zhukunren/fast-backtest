@@ -18,20 +18,18 @@ from web import (
     library_metadata,
     library_reports,
     library_runtime,
-    task_states,
 )
+from web.domains.library import results
 from web.insights import health, holding_review, metrics, strategy_analysis
 
 _OWNER_BY_NAME: dict[str, tuple[Any, str]] = {
     "_build_benchmark_curves": (library_curves, "_build_benchmark_curves"),
     "_build_cache_config_signature": (library_cache_identity, "_build_cache_config_signature"),
     "_cache_static_signature": (library_cache_identity, "_cache_static_signature"),
-    "_empty_progress": (task_states.BACKTEST_PROGRESS, "empty"),
     "_export_cache": (library_cache_publication, "_export_cache"),
     "_latest_trade_calendar_day": (library_metadata, "_latest_trade_calendar_day"),
     "_parse_strategy_config": (library_metadata, "_parse_strategy_config"),
     "_persist_library_outputs": (library_cache_publication, "_persist_library_outputs"),
-    "_progress_state": (task_states, "BACKTEST_PROGRESS"),
     "_probe_latest_panel_data_date": (library_metadata, "_probe_latest_panel_data_date"),
     "_project_root": (library_metadata, "_project_root"),
     "_publish_cache": (library_cache_publication, "_publish_cache"),
@@ -60,16 +58,13 @@ _OWNER_BY_NAME: dict[str, tuple[Any, str]] = {
     "execute_web_backtest": (library_runtime, "execute_web_backtest"),
     "get_config": (library_runtime, "get_config"),
     "get_library_catalog": (library_catalog, "get_library_catalog"),
-    "get_library_daily_holdings": (library_curves, "get_library_daily_holdings"),
+    "get_library_daily_holdings": (results, "get_library_daily_holdings"),
     "get_library_detail": (library_catalog, "get_library_detail"),
     "get_library_health": (health, "get_library_health"),
-    "get_library_net_value": (library_curves, "get_library_net_value"),
-    "get_library_position_changes": (library_curves, "get_library_position_changes"),
-    "get_library_trades": (library_curves, "get_library_trades"),
-    "get_progress": (task_states, "get_backtest_progress"),
-    "is_running": (task_states, "is_backtest_running"),
+    "get_library_net_value": (results, "get_library_net_value"),
+    "get_library_position_changes": (results, "get_library_position_changes"),
+    "get_library_trades": (results, "get_library_trades"),
     "list_library": (library_catalog, "list_library"),
-    "reset_progress_state": (task_states, "reset_backtest_progress"),
 }
 
 

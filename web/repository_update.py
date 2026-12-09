@@ -309,9 +309,11 @@ def start_version_update() -> bool:
         threading.Thread(target=_worker, name="web-version-update", daemon=True).start()
     except Exception:
         try:
-            task_lease.reset(deep=True)
+            task_lease.cancel(reason="worker_start_failed")
         except TaskOwnershipError:
             pass
+        finally:
+            task_lease.stop_heartbeat()
         raise
     return True
 

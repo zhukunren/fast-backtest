@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
+from web.cache_generation import WebCacheSnapshot
+from web.domains.library.results import get_library_daily_holdings, get_library_position_changes, get_library_trades
 from web.library_analysis import _coerce_finite_float, _display_yyyymmdd, _record_number, _record_text, _round_optional
 from web.library_cache import _resolve_library_cache_snapshot
-from web.library_curves import get_library_daily_holdings, get_library_position_changes, get_library_trades
 from web.library_metadata import _normalize_yyyymmdd_text
 
 
@@ -160,8 +161,10 @@ def _build_holding_review_stocks(stock_map: dict[str, dict[str, Any]]) -> list[d
     return stocks
 
 
-def compute_library_holding_trade_review(name: str) -> dict[str, Any] | None:
-    snapshot = _resolve_library_cache_snapshot(name)
+def compute_library_holding_trade_review(
+    name: str, *, snapshot: WebCacheSnapshot | None = None
+) -> dict[str, Any] | None:
+    snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None:
         return None
     holdings_data = get_library_daily_holdings(name, snapshot=snapshot)

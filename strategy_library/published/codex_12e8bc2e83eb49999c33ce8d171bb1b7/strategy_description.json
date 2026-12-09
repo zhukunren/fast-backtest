@@ -167,7 +167,8 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/web_12e8bc2e83eb49999c33ce8d171bb1b7.py",
-    "sha256": "952fc1fbc89a956000d92d8dda22c25a1e8ec82491baa551017e2cc28c93be2a"
+    "file": "strategy.py",
+    "sha256": "952fc1fbc89a956000d92d8dda22c25a1e8ec82491baa551017e2cc28c93be2a",
+    "original_file": "strategy_library/generated/web_12e8bc2e83eb49999c33ce8d171bb1b7.py"
   }
 }

@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from core.native_positions_and_returns import try_windows_positions_and_returns
+
 _NUMBA_JIT_RESOLVED = False
 _par_jit = None
 
@@ -223,6 +225,18 @@ def compute_positions_and_returns(
     buy_timing = str(buy_timing).strip().lower() or "next_open"
     sell_timing = str(sell_timing).strip().lower()
 
+    if prefer_jit:
+        precompiled = try_windows_positions_and_returns(
+            open_arr,
+            close_arr,
+            entry,
+            exit_,
+            allow_intraday=bool(allow_intraday),
+            buy_at_close=buy_timing == "signal_close",
+            sell_at_open=sell_timing == "next_open",
+        )
+        if precompiled is not None:
+            return precompiled
     par_jit = _get_par_jit() if prefer_jit else None
     if par_jit is not None:
         try:

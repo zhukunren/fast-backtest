@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from web import library_catalog, library_queue_runtime, library_runtime
+from web import library_catalog, library_queue_runtime, library_runtime, task_states
 from web.backtest_queue import RUN_PREFIX, BacktestQueueError, WebBacktestQueue, WebWorkerSettings
 from web.task_coordinator import DEFAULT_EXCLUSIVE_GROUP, SharedProgressState, SQLiteTaskStore, TaskOwnershipError
 
@@ -35,7 +35,7 @@ def test_submission_filters_names_and_preserves_each_preflight_window(owner, mon
 
     monkeypatch.setattr(library_catalog, "list_library", lambda: [{"name": "alpha"}, {"name": "beta"}])
     monkeypatch.setattr(library_runtime, "_preflight_library_backtest_windows", preflight)
-    monkeypatch.setattr(library_queue_runtime, "_queue_owner", lambda: owner)
+    monkeypatch.setattr(task_states, "BACKTEST_QUEUE", owner)
     monkeypatch.setattr(library_queue_runtime, "threading", SimpleNamespace(Thread=thread))
     progress = library_queue_runtime.submit_library_backtest(["beta", "missing", "alpha", "beta"], date_overrides=dates)
     lease = submitted[0]["kwargs"]["lease"]
@@ -48,6 +48,27 @@ def test_submission_filters_names_and_preserves_each_preflight_window(owner, mon
         assert submitted[0]["kwargs"]["windows"] == windows
     finally:
         lease.cancel()
+
+
+def test_thread_creation_failure_finalizes_the_admitted_task(owner, monkeypatch):
+    tasks = []
+
+    def fail_thread_creation(**kwargs):
+        tasks.append(kwargs["kwargs"]["lease"].task_id)
+        raise OSError("cannot allocate worker thread")
+
+    monkeypatch.setattr(library_catalog, "list_library", lambda: [{"name": "alpha"}])
+    monkeypatch.setattr(library_runtime, "_preflight_library_backtest_windows", lambda *args, **kwargs: {})
+    monkeypatch.setattr(task_states, "BACKTEST_QUEUE", owner)
+    monkeypatch.setattr(library_queue_runtime, "threading", SimpleNamespace(Thread=fail_thread_creation))
+
+    with pytest.raises(OSError, match="cannot allocate worker thread"):
+        library_queue_runtime.submit_library_backtest(["alpha"])
+
+    assert owner.latest_active() is None
+    stored = owner.store.read(RUN_PREFIX + tasks[0])
+    assert stored["status"] == "cancelled"
+    assert stored["error"] == "worker_start_failed"
 
 
 def test_admission_is_shared_bounded_and_preserves_older_task_ids(owner):
@@ -80,7 +101,7 @@ def test_queue_admission_observes_repository_restart_barrier(owner, monkeypatch)
 
     with pytest.raises(BacktestQueueError, match="repository_restart_pending"):
         owner.enqueue(["alpha"], WebWorkerSettings())
-    assert owner.latest() is None
+    assert owner.latest_active() is None
 
     restarting.clear()
     lease = owner.enqueue(["alpha"], WebWorkerSettings())
@@ -127,7 +148,7 @@ def test_active_lookup_and_slot_claim_decode_only_active_candidates(owner, monke
 
     monkeypatch.setattr(SQLiteTaskStore, "_row_payload", staticmethod(trace_payload))
     monkeypatch.setattr(SQLiteTaskStore, "_connect", trace_connection)
-    assert owner.latest(active_only=True) is None
+    assert owner.latest_active() is None
     assert decoded == []
     assert len(connections) == 1
 
@@ -140,7 +161,7 @@ def test_active_lookup_and_slot_claim_decode_only_active_candidates(owner, monke
         slot = owner.claim_slot(lease, settings, 32 * 1024**3)
         assert slot is not None
         assert decoded == [lease.task_id]
-        assert owner.latest(active_only=True)["task_id"] == lease.task_id
+        assert owner.latest_active()["task_id"] == lease.task_id
 
         with store.connection(write=True) as connection:
             connection.execute(
@@ -148,7 +169,7 @@ def test_active_lookup_and_slot_claim_decode_only_active_candidates(owner, monke
                 "WHERE task_id = ?",
                 (lease.task_id,),
             )
-        assert owner.latest(active_only=True) is None
+        assert owner.latest_active() is None
         with store.connection() as connection:
             record = store.read_record(connection, state_key=RUN_PREFIX + lease.task_id, task_id=lease.task_id)
         assert record is not None
@@ -282,7 +303,7 @@ def test_queue_keeps_maintenance_excluded_until_cancellation_cleanup(owner):
 def test_stale_worker_cannot_publish_after_lease_expiry(owner):
     lease = owner.enqueue(["alpha"], WebWorkerSettings())
     attached = owner._state(lease.task_id).attach_task_lease(task_id=lease.task_id, owner_token=lease._owner_token)
-    lease._state._stop_heartbeat(lease)
+    lease.stop_heartbeat()
     connection = owner.store._connect()
     try:
         connection.execute(
@@ -305,7 +326,7 @@ def test_expired_slot_is_pruned_and_cancellation_cannot_revive_the_lease(owner):
     lease = owner.enqueue(["alpha"], settings)
     slot = owner.claim_slot(lease, settings, 32 * 1024**3)
     assert slot is not None
-    lease._state._stop_heartbeat(lease)
+    lease.stop_heartbeat()
     connection = owner.store._connect()
     try:
         connection.execute(
@@ -337,7 +358,7 @@ def test_expiry_persists_the_same_terminal_status_from_every_entry(owner, monkey
         current_key="current",
         owner_token="worker",
         task_id=task_id,
-        payload={"running": True, "status": "queued", "start_time": now, "finished_at": 0},
+        payload={"running": True, "status": "queued", "start_time": now, "finished_at": 0, "active_workers": 1},
     )
     now += 31
     if first_observer == "get":
@@ -361,10 +382,11 @@ def test_expiry_persists_the_same_terminal_status_from_every_entry(owner, monkey
         row = connection.execute(
             "SELECT json_extract(payload_json, '$.status'), json_extract(payload_json, '$.running'), "
             "json_extract(payload_json, '$.failed'), json_extract(payload_json, '$.cancelled'), "
-            "json_extract(payload_json, '$.finished_at'), updated_at FROM web_task_state WHERE state_key = ?",
+            "json_extract(payload_json, '$.finished_at'), json_extract(payload_json, '$.active_workers'), "
+            "updated_at FROM web_task_state WHERE state_key = ?",
             (key,),
         ).fetchone()
-    assert tuple(row) == ("failed", 0, 1, 0, now, now)
+    assert tuple(row) == ("failed", 0, 1, 0, now, 0, now)
     assert owner.get(task_id)["status"] == "failed"
 
 
@@ -393,16 +415,21 @@ def test_queue_cancel_does_not_renew_a_legacy_row_heartbeat(owner, monkeypatch):
 
 
 def test_heartbeat_start_failure_releases_admission(owner, monkeypatch):
-    monkeypatch.setattr(
-        SharedProgressState, "_start_heartbeat", lambda *args: (_ for _ in ()).throw(OSError("thread start failed"))
-    )
+    tasks = []
+
+    def fail_heartbeat(state, lease):
+        tasks.append(lease.task_id)
+        raise OSError("thread start failed")
+
+    monkeypatch.setattr(SharedProgressState, "_start_heartbeat", fail_heartbeat)
     with pytest.raises(OSError, match="thread start failed"):
         owner.enqueue(["alpha"], WebWorkerSettings())
-    assert owner.latest()["status"] == "cancelled"
-    assert owner.latest(active_only=True) is None
+    assert owner.get(tasks[0])["status"] == "cancelled"
+    assert owner.latest_active() is None
 
 
-def test_resident_workers_reuse_slots_and_emit_input_order(owner, monkeypatch):
+@pytest.mark.parametrize("cancel_at_finish", [False, True])
+def test_resident_workers_reuse_slots_and_emit_input_order(owner, monkeypatch, cancel_at_finish):
     created = []
 
     class Worker:
@@ -429,6 +456,18 @@ def test_resident_workers_reuse_slots_and_emit_input_order(owner, monkeypatch):
 
     monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: 32 * 1024**3)
     lease = owner.enqueue(["alpha", "beta", "gamma"], WebWorkerSettings())
+    lease.stop_heartbeat()
+    mutate = owner.store.mutate
+    cancelled = False
+
+    def request_cancel_before_finish(**kwargs):
+        nonlocal cancelled
+        if cancel_at_finish and not cancelled and created and all(worker.closed for worker in created):
+            cancelled = True
+            assert owner.request_cancel(lease.task_id)["status"] == "cancelling"
+        return mutate(**kwargs)
+
+    monkeypatch.setattr(owner.store, "mutate", request_cancel_before_finish)
     library_queue_runtime.run_queued_library_task(
         owner=owner,
         lease=lease,
@@ -439,7 +478,12 @@ def test_resident_workers_reuse_slots_and_emit_input_order(owner, monkeypatch):
         worker_factory=Worker,
     )
     progress = owner.get(lease.task_id)
-    assert progress["status"] == "completed"
+    expected_status = "cancelled" if cancel_at_finish else "completed"
+    assert cancelled == cancel_at_finish
+    assert progress["status"] == expected_status
+    stored = owner.store.read(RUN_PREFIX + lease.task_id)
+    assert stored["status"] == expected_status
+    assert stored["active_workers"] == 0
     assert [item["name"] for item in progress["results"]] == ["alpha", "beta", "gamma"]
     assert len(created) == 2
     assert created[1].jobs == ["beta", "gamma"]
@@ -487,6 +531,7 @@ def test_worker_recycling_releases_process_before_readmission_and_keeps_all_resu
 
 def test_cancellation_stops_owned_workers_before_releasing_exclusion(owner, monkeypatch):
     entered = threading.Event()
+    resume_submit = threading.Event()
     cleaned = threading.Event()
     maintenance = SharedProgressState(store=owner.store, state_key="maintenance", current_key="current")
 
@@ -498,12 +543,14 @@ def test_cancellation_stops_owned_workers_before_releasing_exclusion(owner, monk
         def submit(self, name, *args):
             self.name = name
             entered.set()
+            assert resume_submit.wait(5)
 
         def poll(self, *args):
             return None
 
         def close(self, *, force=False):
             assert force
+            assert owner.get(lease.task_id)["status"] == "cancelling"
             assert maintenance.start_task(total=1) is None
             cleaned.set()
 
@@ -525,12 +572,14 @@ def test_cancellation_stops_owned_workers_before_releasing_exclusion(owner, monk
     try:
         assert entered.wait(5)
         owner.request_cancel(lease.task_id)
+        resume_submit.set()
         thread.join(5)
         assert not thread.is_alive()
         assert cleaned.is_set()
         assert owner.get(lease.task_id)["status"] == "cancelled"
         assert owner.slot_count() == 0
     finally:
+        resume_submit.set()
         owner.request_cancel(lease.task_id)
         thread.join(5)
 
@@ -696,11 +745,9 @@ def test_routes_return_the_submitted_task_and_authenticate_cancellation(owner, m
     monkeypatch.setattr(server, "start_library_backtest", submit)
     monkeypatch.setattr(server, "get_library_run_progress", owner.get)
     monkeypatch.setattr(server, "cancel_library_run", owner.request_cancel)
-    monkeypatch.setattr(server, "is_backtest_running", lambda: True)
     monkeypatch.setattr(
         server, "get_library_catalog", lambda: {"items": [{"name": name} for name in ("alpha", "beta", "gamma")]}
     )
-    monkeypatch.setattr(server, "get_backtest_progress", lambda: {"task_id": "someone-elses-task", "running": True})
     headers = {"X-Web-Admin-Token": "queue-test-token"}
     try:
         with server.app.test_client() as client:
@@ -710,6 +757,7 @@ def test_routes_return_the_submitted_task_and_authenticate_cancellation(owner, m
             task_id = first.get_json()["progress"]["task_id"]
             assert task_id == leases[0].task_id
             assert client.get(f"/api/strategy-runs/{task_id}", headers=headers).get_json()["names"] == ["alpha"]
+            assert client.get("/api/strategy-runs/missing", headers=headers).status_code == 404
             full = client.post("/api/strategy-runs", json={"names": ["gamma"]}, headers=headers)
             assert full.status_code == 429
             assert client.post(f"/api/strategy-runs/{task_id}/cancel").status_code == 401

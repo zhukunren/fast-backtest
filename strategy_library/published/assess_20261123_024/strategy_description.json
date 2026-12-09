@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_3807a65b83_06c65c.py",
-    "sha256": "af3849d8656fdd7cfe9ce769191c4b0150f96fe3eadda68d6b6984060a24bfcd"
+    "file": "strategy.py",
+    "sha256": "af3849d8656fdd7cfe9ce769191c4b0150f96fe3eadda68d6b6984060a24bfcd",
+    "original_file": "strategy_library/generated/distinct89_stages_3807a65b83_06c65c.py"
   },
   "profile": {
     "title": "024 · 放量长阴后成交均价回归上方等6类事件",

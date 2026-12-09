@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct100_serial.py",
-    "sha256": "d480ad6301663893dea2c7cd115501a4a3db012fea96dce8dff5d5ead28ab02e"
+    "file": "strategy.py",
+    "sha256": "d480ad6301663893dea2c7cd115501a4a3db012fea96dce8dff5d5ead28ab02e",
+    "original_file": "strategy_library/generated/distinct100_serial.py"
   },
   "profile": {
     "title": "005 · 收益自相关与连跌修复",

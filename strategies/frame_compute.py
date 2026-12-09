@@ -15,6 +15,7 @@ from threading import Lock
 import numpy as np
 import pandas as pd
 
+from core.array_ops import sealed_storage
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COLS_ALL
 from core.exceptions import StrategyError
 from core.invariants import PANEL_SORTED_ATTR
@@ -94,6 +95,21 @@ def _with_default_index(frame: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def _unchanged_column(source: pd.Series, result: pd.Series) -> bool:
+    if isinstance(source.dtype, np.dtype) and source.dtype == result.dtype:
+        left = source.to_numpy(copy=False)
+        right = result.to_numpy(copy=False)
+        if (
+            left.shape == right.shape
+            and left.strides == right.strides
+            and left.__array_interface__["data"][0] == right.__array_interface__["data"][0]
+            and sealed_storage(left)
+            and sealed_storage(right)
+        ):
+            return True
+    return source.equals(result)
+
+
 def _validate_result_alignment(source: pd.DataFrame, result: object, *, stage: str) -> pd.DataFrame:
     if not isinstance(result, pd.DataFrame):
         raise StrategyError(f"{stage} formula must return pandas.DataFrame")
@@ -108,7 +124,7 @@ def _validate_result_alignment(source: pd.DataFrame, result: object, *, stage: s
         raise StrategyError(f"{stage} formula removed panel keys: {missing_keys}")
     shared_columns = sorted(set(source.columns).intersection(normalized.columns), key=str.casefold)
     for name in shared_columns:
-        if not source[name].equals(normalized[name]):
+        if not _unchanged_column(source[name], normalized[name]):
             ownership = "panel key" if name in {COL_TRADE_DATE, COL_STOCK_CODE} else "input"
             raise StrategyError(f"{stage} formula changed {ownership} column {name!r}")
     return normalized

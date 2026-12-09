@@ -7,6 +7,9 @@
       "projects/strategy_lab/AUTHORING.md",
       "projects/strategy_lab/docs/validation.md"
     ],
+    "factor_research_workload": ["projects/factor_research/README.md", "docs/validation/pydantic.md"],
+    "factor_evaluation": ["factor_runtime/README.md", "docs/validation/pydantic.md"],
+    "paper_q2_workspace": ["projects/paper_q2_study/README.md", "docs/validation/pydantic.md"],
     "generated_strategy": [
       "docs/handbook.md",
       "docs/agent/CODEX_ONLY_WORKFLOW.md",
@@ -92,6 +95,22 @@
       "notes": "Batch authoring, parameter identity, cache ownership and resident execution require dedicated regression plus the unchanged main authoring/financial/performance gates."
     },
     {
+      "id": "factor_research_workload",
+      "label": "factor research workloads",
+      "patterns": ["projects/factor_research/workloads/**"],
+      "local_gates": ["ruff", "python_format", "changed_tests"],
+      "test_files": ["tests/test_codex_factor_runtime.py"],
+      "notes": "Evaluate the workload on its fixed inputs and check CLI and Web artifact compatibility."
+    },
+    {
+      "id": "paper_q2_workspace",
+      "label": "JSS reproduction and review material entrypoints",
+      "patterns": ["projects/paper_q2_study/**"],
+      "local_gates": ["ruff", "python_format", "changed_tests", "docs_contract"],
+      "test_files": ["tests/test_paper_q2_workspace.py"],
+      "notes": "Compare both entrypoints on the frozen observations and run the archived reproduction package."
+    },
+    {
       "id": "generated_strategy",
       "label": "generated strategy implementation",
       "patterns": [
@@ -114,7 +133,18 @@
       "label": "strategy and factor authoring surface",
       "patterns": [
         ".agents/skills/strategy-research/SKILL.md",
+        "app/agent_backtest_feedback.py",
+        "app/agent_backtest_service.py",
+        "app/authoring_worker.py",
+        "app/strategy_execution.py",
+        "backtest/metrics/authoring_curve.py",
+        "docs/FACTOR_RESEARCH_QUICKSTART.md",
         "plugins/jshs-strategy-research/skills/strategy-research/**",
+        "projects/factor_research/__main__.py",
+        "projects/factor_research/README.md",
+        "projects/factor_research/src/factor_library/templates/**",
+        "projects/factor_research/src/factor_runtime/authoring*.py",
+        "projects/factor_research/src/factor_runtime/cli.py",
         "strategies/API.md",
         "strategies/api.py",
         "strategies/authoring/**",
@@ -126,8 +156,10 @@
         "core/signal_intent.py",
         "core/iteration_diagnostics.py",
         "factor_runtime/authoring_tools.py",
+        "tools/_support/agent_backtest_feedback.py",
         "web/domains/factors/templates.py",
         "web/domains/factors/routes.py",
+        "web/codex_backtest_worker.py",
         "web/codex_contract.py",
         "web/codex_process_transport.py",
         "web/codex_project_process.py",
@@ -164,6 +196,7 @@
         "backtest/engines/**",
         "backtest/constraints.py",
         "backtest/ledger_contracts.py",
+        "backtest/corporate_actions.py",
         "backtest/portfolio_quotes.py",
         "backtest/evaluation/assess_broker_projection.py",
         "backtest/evaluation/trade_segment_summary.py",
@@ -216,6 +249,22 @@
         "topn"
       ],
       "notes": "TopN is required only when the change can alter selection, portfolio, or net-value output. Changes under backtest/broker or backtest/allocation also require focused ledger/state-transition tests, financial digest coverage, and progressive Mypy."
+    },
+    {
+      "id": "factor_evaluation",
+      "label": "factor input, evaluation and causal checks",
+      "patterns": [
+        "projects/factor_research/src/factor_runtime/causality.py",
+        "projects/factor_research/src/factor_runtime/cli.py",
+        "projects/factor_research/src/factor_runtime/evaluator.py",
+        "projects/factor_research/src/factor_runtime/input.py"
+      ],
+      "local_gates": ["changed_tests", "hotpath"],
+      "test_files": [
+        "tests/test_codex_factor_runtime.py",
+        "tests/test_factor_prefix_causality.py",
+        "tests/test_factor_runtime_evaluator.py"
+      ]
     },
     {
       "id": "slot_quote_contracts",
@@ -289,6 +338,7 @@
         "data/**",
         "factor_library/**",
         "factor_runtime/**",
+        "projects/factor_research/src/**",
         "quant_runtime/**",
         "tools/panel_build_*.py",
         "tools/_support/panel_build_*.py",
@@ -377,6 +427,7 @@
       "patterns": [
         "README.md",
         "docs/**",
+        "projects/factor_research/**/*.md",
         "web/README.md",
         "web/docs/**",
         "strategies/**/*.md",

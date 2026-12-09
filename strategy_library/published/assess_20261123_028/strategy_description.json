@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_a6d5024e52_a9eced.py",
-    "sha256": "7faec64968de499aac0b16e93da05c3375bb3744e6f59b6dbe1e2e2a61e8c9b9"
+    "file": "strategy.py",
+    "sha256": "7faec64968de499aac0b16e93da05c3375bb3744e6f59b6dbe1e2e2a61e8c9b9",
+    "original_file": "strategy_library/generated/distinct89_stages_a6d5024e52_a9eced.py"
   },
   "profile": {
     "title": "028 · 放量长阴后相对板块弱化结束等6类事件",

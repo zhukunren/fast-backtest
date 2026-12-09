@@ -260,16 +260,15 @@ class DailyRefresh:
         raise RuntimeError("Market update failed; backtests were not started")
 
     def backtest_once(self, names: list[str], dates: dict) -> tuple[dict, dict]:
-        from web.backtest_queue import WebBacktestQueue, WebWorkerSettings
+        from web.backtest_queue import WebWorkerSettings
         from web.library_metadata import LIBRARY_ROOT
-        from web.task_states import BACKTEST_PROGRESS
+        from web.task_states import BACKTEST_QUEUE
 
         if _market_date() < self.day:
             raise RuntimeError("Market data changed and no longer reaches target day")
         settings = replace(WebWorkerSettings.from_environment(), workers=1, max_jobs_per_worker=1)
-        owner = WebBacktestQueue(BACKTEST_PROGRESS.task_store)
+        owner = BACKTEST_QUEUE
         lease = wait_for_owner(lambda: owner.enqueue(names, settings), self.settings.busy_wait)
-        self.save(task_id=lease.task_id)
         previous = None
 
         def activity():
@@ -285,6 +284,7 @@ class DailyRefresh:
             return signature
 
         try:
+            self.save(task_id=lease.task_id)
             binding = asdict(lease.worker_binding())
             result = self.worker(
                 "backtest",
@@ -303,10 +303,7 @@ class DailyRefresh:
             )
         finally:
             # run_command has reaped the process tree before we release ownership.
-            current = owner.get(lease.task_id) or {}
-            if current.get("running") and current.get("cancellation_requested"):
-                lease.cancel(reason="user_cancelled")
-            _finish_owned(lease)
+            owner.finish(lease)
             owner.slot_count()
         progress = owner.get(lease.task_id) or {}
         if progress.get("cancelled") or progress.get("cancellation_requested"):

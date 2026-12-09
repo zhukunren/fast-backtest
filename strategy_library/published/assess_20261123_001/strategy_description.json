@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct100_board_spread.py",
-    "sha256": "2e2f44bb4a6819be15f227407bed1038b7936991fac776e0739e5de9b6ba8438"
+    "file": "strategy.py",
+    "sha256": "2e2f44bb4a6819be15f227407bed1038b7936991fac776e0739e5de9b6ba8438",
+    "original_file": "strategy_library/generated/distinct100_board_spread.py"
   },
   "profile": {
     "title": "001 · 科创板与创业板相对强弱轮动",

@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_fd7593302b_10c67e.py",
-    "sha256": "9d298e4f264d6f210abd5024657a5fcf842fec88c3925fdbb26600b428d330da"
+    "file": "strategy.py",
+    "sha256": "9d298e4f264d6f210abd5024657a5fcf842fec88c3925fdbb26600b428d330da",
+    "original_file": "strategy_library/generated/distinct89_stages_fd7593302b_10c67e.py"
   },
   "profile": {
     "title": "070 · 高开需求消退后价幅与筹码收敛等4类事件",

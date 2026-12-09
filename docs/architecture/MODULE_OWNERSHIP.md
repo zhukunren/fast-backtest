@@ -12,7 +12,10 @@ Last verified: 2026-11-10
 | A 股日线业务 | `main.py → app.run_application`；`strategy_library/` | 具体策略源码、参数、信号属于各自 owner；通过共享会话运行 |
 | Web 业务 | `python -m web → web.server`；`web/frontend` | 目录、详情、比较、任务、导出、管理 API；消费会话结果、配置和 generation 合同 |
 | Web 策略发布 | `strategy_library/published/*/config.ini` | Web 发布名称绑定共享源码、独立运行参数和已校验描述；CLI 策略数量与 Web 发布数量分别统计 |
-| 因子业务 | `tools/codex_factor.py`；`factor_runtime/`、`factor_library/` | 因子公式、标签与评估约束由因子所有；`web/factor_library/` 中的因子源码也归因子业务 |
+| 策略迁移预备 | `tools.stage_strategy_migration` | 复用发布校验生成便携候选目录、源指纹清单和回退绑定，供独立候选工作树验收 |
+| Web 策略目录与结果读取 | `web.domains.library`、`web.library_catalog`、`web.library_reports` | 目录域负责条目、已发布结果读取、摘要与报告渲染。查询入口管理短时目录缓存并选择快照，报告入口从同一快照收集结果 |
+| 因子业务 | `projects/factor_research/src/`；候选位于 `factor_library/generated/` 和 `web/factor_library/` | 子项目提供模板、因果性检查、评估和报告，公开模块名为 `factor_runtime` 和 `factor_library.templates` |
+| 因子独立发行原型 | `tools.build_factor_research` | 以同一源码快照构建因子、模板及必要的共享运行时，按主仓版本登记包内文件指纹 |
 | 主体数据 | `data.market_panel`、`data.market_data`；`core.panel_native` | 显式 cfg、PricePanel / PanelView / QuoteStore、键与 OHLCV 合同；供回测和因子使用 |
 | 主体数值 | `core.array_ops` | 稳定分组/偏移、shift、有限样本 rolling、平均并列排名、拓扑排序；策略与因子消费 |
 | 主体计算计划 | `quant_runtime/` | 共享 RowSpace、typed stores、图计划与节点执行；策略与因子消费，独立于因子业务实现 |
@@ -21,6 +24,8 @@ Last verified: 2026-11-10
 | 主体费用与风险执行 | `backtest.costs`、`backtest.risk_execution` | 规范费用、可负担数量、风险成交行及费用汇总；broker 与 slot ledger 消费 |
 | 主体结果 | `backtest.result`、`backtest.evaluation`、`backtest.artifacts` | RunResult、金融账本投影、generation 与只读产物目录；CLI / Web 使用 |
 | 主体运行服务 | `app.backtest_session_service`、`app.session_metadata`、`runtime_lifecycle` | 会话初始化/清理、结果/失败状态、缓存和 CoW 生命周期；CLI / Web 使用 |
+| Codex 单候选回测 | `app.agent_backtest_service`、`app.authoring_worker` | CLI / Web 复用草稿检查、回测与摘要。可信路径由共享 worker 校验参数、启动隔离子进程并补齐失败产物 |
+| Web 策略执行装配 | `app.strategy_execution` | 解析执行预设与可用模式，供 Codex 和策略库复用的隔离会话装配与清理。来源准入、资源预留和租约仍归 Web |
 | 主体因子读合同 | `core.factor_config` | 配置解析、规范哈希、结果可比较字段；因子与 Web 因子目录共同使用，公式和评估对象仍在因子业务 |
 | 主体因子作者服务合同 | `core.factor_authoring.FactorAuthoring` | 模板列表、脚手架与定义比较的三个既有签名；因子 CLI 与可选 Web host 消费，实现仍归因子业务 |
 
@@ -68,9 +73,14 @@ broker/分段评估共用加权统计。broker 与现金槽位使用 `ExecutionC
 分别拥有分页、接口断点、主表/日历和有界排序合并；历史名称归属 `panel_name_history`，manifest 写出复用 `panel_online_io`。
 产物沿用可变 Parquet、manifest 和两个 CSV sidecar；最新主表不承担历史 PIT 资格证明。
 行情维护统一归 `tools.update_panel_online`；单股与批量行情均从本地 CSV/Parquet 读取。
+行情读取、作者诊断和 Web 查询通过 `data.resolve_panel_path` 解析显式路径或配置路径，以及快照的当前版本。
 详细命令见 [工具说明](../../tools/README.md#panel-重建与更新)。
 
 ## 迁移与验证
+
+`web.domains.library` 消费策略配置和已发布结果。基准曲线由 `web.library_cache_publication` 调用
+`web.library_curves` 在发布时生成，读取时使用快照中的 `benchmark.json`。`web.library_queue_runtime` 管理任务准入
+和执行租约。原目录条目、目录投影、结果读取和结果摘要模块提供兼容导入。
 
 Web 市场状态分析直接消费 `backtest.reporting.market_state`，收益状态统计和最大回撤使用同一实现；
 `web.library_analysis` 拥有目录指标、周期、交易分布与评分组合，并复用 `library_metadata` 的日期规范化。
@@ -115,7 +125,9 @@ CLI/Web 共享会话入口和三个业务之间的实现隔离；策略 lazy exp
 
 ## 维护范围与功能保留
 
-`tools/` 根层拥有 CLI 及其专用命令与编排，复用的私有实现保留在 `tools/_support/`，不保留旧路径转发模块。
+`tools/` 根层拥有 CLI 及其专用命令与编排，CLI 私有实现位于 `tools/_support/`。
+`tools/agent_strategy_backtest.py` 保留脚本及其调用接口，`web.codex_backtest_worker` 直接调用应用层。
+曲线摘要与实际成交换手率归 `backtest.metrics.authoring_curve`，候选回测与研究工具使用同一计算。
 研究工作线仍在各自目录；日常操作入口和合并命令见 `tools/README.md`。
 
 工具索引按公共命令、自动化、内部实现和独立研究分组，保留原路径、验证要求及冻结研究来源。
@@ -137,6 +149,9 @@ CLI/Web 共享会话入口和三个业务之间的实现隔离；策略 lazy exp
 原有公开调用入口及金融语义保留；无引用且未公开导出的 `quant_runtime.time_semantics` 已移除。
 依赖测试按 inventory 将 quant_runtime 归为共享层，禁止反向业务依赖；仅 codex_contract 和
 codex_result_projection 消费 app.authoring_inputs。生成策略中三个未引用的旧私有共享助手已移除。
+策略要求通过只读协议消费引擎标识、运行模式和策略目标权重能力。依赖测试约束 `strategies` 到回测实现的导入。
+配置模型与引擎注册使用 `core.enums`，
+`fixed_rebalance` 是引擎标识。旧 `config.enums.RunMode` 保留调用方可见的取值。
 验证 case 的执行、配置覆盖与结果序列化归入 `app.strategy_validation_service`，不再经过私有 runner 转发。
 行情列清洗、日期窗口与 L2 读取复用既有实现；保留 local CSV 新鲜度与来源对应的 L2 缓存校验。
 `backtest.reporting.fills_ledger` 拥有成交原始帧准备与遍历，ledger/Web 各自保留日期处理、字段精度、股数和费用政策。
@@ -153,7 +168,8 @@ Web catalog 在同一 generation snapshot 内复用已读取的 metadata，字�
 `SQLiteTaskStore` 管理任务记录、过期判定和租约准入。任务删除、对话绑定和分析助手回复通过其事务保留跨表原子性。
 沙箱名称、同一 worker 的部分回收和已停任务的完整回收由 `web.codex_isolation_lifecycle` 维护。回收前和确认时均核对任务及 owner，外部移除发生在写事务之外。worker 的确认保留原心跳，待清理标记继续占用维护互斥。助手的单轮诊断预算、模型会话和反馈顺序归 `web.strategy_assistant_service`。
 回测队列在租约准入事务中检查自己的容量和去重规则，并使用存储层核对槽位对应的在途任务。
-进度状态统一由 `SharedProgressState`、SQLite 和租约拥有；`progress_state` 只保留共用的进度字段构造与更新函数。
+SQLite 持有任务记录，`SharedProgressState` 创建任务、附着已有租约并读取进度。后台执行通过显式
+`TaskLease` 更新进度和提交终态，`progress_state` 提供共用的进度字段构造与更新函数。
 正式回测和实验共用 `web.codex_worker_process` 的进程与管道管理，具名沙箱在启动前由
 `web.codex_isolation_lifecycle` 登记，并在退出时核实回收。策略生产、追问和分析助手共用内存等待逻辑。
 验收比较器在 `rewrite_acceptance_compare` 内拥有报告解析、差异定位和性能结论；汇总表的结构发现、

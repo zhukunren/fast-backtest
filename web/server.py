@@ -23,8 +23,11 @@ if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
 from web.admin_routes import admin_api
+from web.cache_generation import resolve_web_cache_generation
 from web.codex_routes import codex_api
 from web.domains.factors.routes import create_factor_library_blueprint
+from web.domains.library.results import get_library_daily_holdings, get_library_net_value, get_library_trades
+from web.domains.library.summary_views import get_library_daily_holdings_summary, get_library_trades_summary
 from web.frontend_entry import resolve_vue_entry
 from web.insights.health import get_library_health
 from web.insights.holding_review import compute_library_holding_trade_review
@@ -35,13 +38,11 @@ from web.insights.strategy_analysis import (
     compute_library_strategy_analysis,
 )
 from web.library_catalog import get_library_catalog, get_library_catalog_summary, get_library_detail
-from web.library_curves import get_library_daily_holdings, get_library_net_value, get_library_trades
 from web.library_metadata import LIBRARY_ROOT, _parse_strategy_config
 from web.library_queue_runtime import cancel_library_run, get_library_run_progress
 from web.library_queue_runtime import submit_library_backtest as start_library_backtest
 from web.library_reports import build_library_catalog_csv, build_library_export_payload, build_strategy_markdown_report
 from web.library_runtime import clear_library_cache
-from web.library_summary_views import get_library_daily_holdings_summary, get_library_trades_summary
 from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
 from web.operations_routes import OperationsRouteServices, create_operations_blueprint
 from web.page_routes import PageRouteServices, create_page_blueprint
@@ -63,7 +64,6 @@ from web.shared.task_coordinator import ResearchTaskCoordinator
 from web.strategy_assistant_routes import create_strategy_assistant_blueprint
 from web.strategy_routes import StrategyRouteServices, create_strategy_blueprint
 from web.task_gate import reject_backtest_submission_if_busy
-from web.task_states import get_backtest_progress, is_backtest_running
 
 _SAFE_NAME = re.compile(r"^[a-zA-Z0-9_\-]+$")
 
@@ -109,27 +109,27 @@ def _strategy_route_services() -> StrategyRouteServices:
         strategy_root=lambda: LIBRARY_ROOT,
         strategy_config=lambda path: _parse_strategy_config(path),
         redact_config=lambda text: redact_ini_secrets(text),
-        detail=lambda name: get_library_detail(name),
-        net_value=lambda name: get_library_net_value(name),
-        trade_records=lambda name: get_library_trades(name),
-        trade_summary=lambda name: get_library_trades_summary(name),
-        holdings_history=lambda name: get_library_daily_holdings(name),
-        holdings_summary=lambda name: get_library_daily_holdings_summary(name),
-        metrics=lambda name: compute_derived_metrics(name),
-        analysis=lambda name: compute_library_strategy_analysis(name),
-        market_states=lambda name: compute_library_market_state_analysis(name),
-        review=lambda name: compute_library_holding_trade_review(name),
-        report=lambda name: build_strategy_markdown_report(name),
+        load_snapshot=lambda name, generation: resolve_web_cache_generation(
+            _strategy_dir(name), generation, reuse_validated_current=True
+        ),
+        detail=lambda name, **kwargs: get_library_detail(name, **kwargs),
+        net_value=lambda name, **kwargs: get_library_net_value(name, **kwargs),
+        trade_records=lambda name, **kwargs: get_library_trades(name, **kwargs),
+        trade_summary=lambda name, **kwargs: get_library_trades_summary(name, **kwargs),
+        holdings_history=lambda name, **kwargs: get_library_daily_holdings(name, **kwargs),
+        holdings_summary=lambda name, **kwargs: get_library_daily_holdings_summary(name, **kwargs),
+        metrics=lambda name, **kwargs: compute_derived_metrics(name, **kwargs),
+        analysis=lambda name, **kwargs: compute_library_strategy_analysis(name, **kwargs),
+        market_states=lambda name, **kwargs: compute_library_market_state_analysis(name, **kwargs),
+        review=lambda name, **kwargs: compute_library_holding_trade_review(name, **kwargs),
+        report=lambda name, **kwargs: build_strategy_markdown_report(name, **kwargs),
         clear_cache=lambda name: clear_library_cache(name),
         catalog_csv=lambda: build_library_catalog_csv(),
         catalog_export=lambda: build_library_export_payload(),
         compare=lambda names: compute_enhanced_compare(names),
-        reject_submission_if_busy=lambda **kwargs: reject_backtest_submission_if_busy(**kwargs),
-        is_backtest_running=lambda: is_backtest_running(),
+        reject_submission_if_busy=lambda: reject_backtest_submission_if_busy(),
         start_backtest=lambda names, **kwargs: start_library_backtest(names, **kwargs),
-        backtest_progress=lambda: get_backtest_progress(),
         log_event=lambda *args, **kwargs: log_event(*args, **kwargs),
-        allow_queue=True,
         run_progress=lambda task_id: get_library_run_progress(task_id),
         cancel_run=lambda task_id: cancel_library_run(task_id),
     )
@@ -216,6 +216,9 @@ app = create_app()
 
 def main() -> None:
     _cleanup_stale_server_processes()
+    from web.codex_worker_process import prime_backtest_standby
+
+    prime_backtest_standby()
     serve_web_app(app, event_logger=log_event)
 
 

@@ -867,12 +867,41 @@
 }
 .factor-catalog-overview {
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  border: 0;
+  background: transparent;
 }
 .factor-catalog-overview > div {
-  padding: 12px 16px;
+  padding: 16px 18px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+}
+.factor-catalog-overview > div:first-child {
+  background: var(--ui-feature-surface);
+  border-color: var(--ui-feature-surface);
+}
+.factor-catalog-overview > div:first-child :is(span, small, strong) {
+  color: var(--ui-feature-text);
+}
+.factor-catalog-overview > div > span {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.factor-catalog-overview > div:first-child svg {
+  color: var(--ui-feature-accent);
+}
+@media (max-width: 640px) {
+  .factor-catalog-overview {
+    gap: 6px;
+  }
+  .factor-catalog-overview svg {
+    display: none;
+  }
 }
 .factor-catalog-overview strong {
-  font-size: 22px;
+  font: 550 29px/1.35 var(--ui-font-number);
 }
 .factor-filter-band {
   grid-template-columns: minmax(210px, 1fr) minmax(140px, auto) minmax(140px, auto) auto auto;

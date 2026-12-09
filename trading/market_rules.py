@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import math
 import re
+from itertools import repeat
 from typing import Tuple
 
+import numpy as np
 import pandas as pd
 
 from core.constants import (
@@ -157,10 +159,41 @@ def infer_limit_percent_series(
 
     if name_series is not None and not name_series.index.equals(code_series.index):
         raise ValueError("stock codes and names must have identical indexes")
-    names = name_series if name_series is not None else [None] * len(code_series)
     base = float(base_main_pct) / 100.0
+    codes = code_series.to_numpy(copy=False)
+    names = name_series.to_numpy(copy=False) if name_series is not None else None
+    if pd.api.types.infer_dtype(codes, skipna=True) in {"string", "empty"} and (
+        names is None or pd.api.types.infer_dtype(names, skipna=True) in {"string", "empty"}
+    ):
+        code_ids, unique_codes = pd.factorize(codes)
+        if names is None:
+            unique_names = np.empty(0, dtype=object)
+            stride = 1
+            pair_keys = code_ids + 1
+        else:
+            name_ids, unique_names = pd.factorize(names)
+            stride = len(unique_names) + 1
+            pair_keys = (code_ids + 1) * stride + (name_ids + 1)
+        pair_ids, unique_pairs = pd.factorize(pair_keys)
+        by_pair = np.empty(len(unique_pairs), dtype=np.float64)
+        for index, pair in enumerate(unique_pairs):
+            code_id, name_id = divmod(int(pair), stride)
+            by_pair[index] = (
+                infer_limit_pct(
+                    unique_codes[code_id - 1] if code_id else None,
+                    base_up_pct=base,
+                    base_down_pct=base,
+                    stock_name=unique_names[name_id - 1] if name_id else None,
+                )[0]
+                * 100.0
+            )
+        return pd.Series(by_pair[pair_ids], index=code_series.index, dtype="float64")
+
+    # Preserve scalar string conversion for non-text inputs, including mixed
+    # objects whose equality can differ from the rules' text comparisons.
+    original_names = name_series if name_series is not None else repeat(None, len(code_series))
     values = [
         infer_limit_pct(code, base_up_pct=base, base_down_pct=base, stock_name=name)[0] * 100.0
-        for code, name in zip(code_series, names, strict=True)
+        for code, name in zip(code_series, original_names, strict=True)
     ]
     return pd.Series(values, index=code_series.index, dtype="float64")

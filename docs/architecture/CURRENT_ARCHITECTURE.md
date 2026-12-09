@@ -182,8 +182,7 @@ main.py
 - `quant_runtime/`：共享 RowSpace、typed stores、Feature/Label graph、plan lowering 和节点执行合同；
   panel 策略生产计划通过 descriptor-owned `SharedStrategyPlan` 消费其中的 feature nodes。因子研究仍可
   复用 typed stores，但不拥有策略交易执行链。
-- `factor_runtime/`、`factor_library/`：因子定义、评价、配置合同和结构化结果；当前 Web 只读入口不开放
-  evaluate 或交易组合实验。
+- `projects/factor_research/src/` 提供因子模板、定义、评价和结构化结果。Web 因子入口消费只读配置和版本化产物。
 - `tools/`：验证、性能、数据维护和 CLI；应用层不依赖工具入口。
   在线行情入口 `tools/update_panel_online.py` 直接编排全量、增量、字段修复和进度；
   `panel_daily_sources`、`panel_daily_checkpoint`、`panel_daily_catalog`、`panel_daily_sink` 和
@@ -665,7 +664,8 @@ slot/legacy processed-frame、ledger snapshot/fill，以及动态目标/实际�
 策略库元数据与运行时边界分别由以下 owner 管理：`web/library_metadata_contract.py` 负责本地源码
 identity、目录边界和描述 manifest 的 schema/hash 校验；`web/library_metadata.py` 保留目录级 facade，
 `web/library_runtime.py` 保留单策略执行、缓存 identity、日期预检和失败状态发布。
-批量提交统一进入 `web.library_queue_runtime.submit_library_backtest`，旧顺序线程调度链已退役。
+批量提交统一进入 `web.library_queue_runtime.submit_library_backtest`。Web 查询和取消按 SQLite 队列的 task id 定位，
+维护互斥响应直接从同一个队列读取活跃任务。
 
 Web API 使用 `web/backtest_queue.py` 在同一 SQLite task store 中持久化独立 task id、有限队列和
 跨本机 WSGI 进程的 worker 槽位；排队及运行请求均与维护任务互斥。同一策略不能重复入队。
@@ -682,6 +682,9 @@ Web API 使用 `web/backtest_queue.py` 在同一 SQLite task store 中持久化�
 Codex 和回测队列共用 task store 的取消事务。事务核对 task id 和调用方权限，保留原心跳时间，包括
 时间戳只保存在 SQLite 列中的旧记录。回测队列在事务内先将已过期的任务记为执行失败，再处理活跃任务的取消。
 业务通过 state 读取任务，预算、幂等与终态更新通过 `TaskLease.mutate()` 进入已有 owner 事务。
+Web 请求和交易日自动回测在所属进程结束后共用 `WebBacktestQueue.finish()`。该入口通过
+`TaskLease.finalize()` 在同一写事务内检查租约、读取取消标记、保存终态及清零活动 worker 数。
+后台进度由显式任务租约写入。Codex 保存或安装后的元数据更新在同一事务内核对已结束的任务 ID。
 Codex 正式回测与实验通过 `web/codex_worker_process.py` 启动同一种 worker。父端统一结束进程树和关闭管道。
 具名沙箱先登记再启动，进程启动或写诊断报告失败也会确认回收。策略生产、追问和诊断共用内存等待与取消检查。
 追问的 FIFO/序列与队列上限仍由业务回调判定，存储 owner 执行原子的行更新；隔离恢复先按原顺序
@@ -703,6 +706,10 @@ Codex 正式回测与实验通过 `web/codex_worker_process.py` 启动同一种 
 `_run_single()` 在有效 task lease 内保存策略 CSV 并发布正式 immutable generation。
 取消请求与 publication 的 owner 检查在 SQLite 事务内排序；过期或已取消 owner 不能更新正式缓存。
 成功的历史 generation 不因当前源码或配置变化失效；版本差异单独展示，artifact schema/hash 校验继续 fail closed。
+激活发布和只记录尝试共用暂存、校验与安装。目录、详情、健康检查和缓存管理通过
+`web.cache_generation.read_web_cache_state()` 绑定同一次激活的当前代与最近尝试。管理检查复核磁盘上的
+manifest 与产物。激活时尝试记录随 `current.json` 原子提交，独立尝试文件用于未激活记录和摘除指针时保留历史。
+失败发布的兜底清理在策略目录锁内比对代次、manifest 哈希与激活 ID，同一代重新激活也能保护新指针。
 这些 owner 不复制 catalog/detail/health 或 schema-v2 缓存语义，也不提供不可信策略沙箱。
 
 策略库洞察实现位于 `web/insights/`：`metrics.py` 负责派生指标，

@@ -1,0 +1,79 @@
+\documentclass[preprint,11pt,a4paper,authoryear,nopreprintline]{elsarticle}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{geometry}
+\geometry{a4paper,margin=24mm}
+\usepackage{amsmath,amssymb,booktabs,graphicx,microtype}
+\usepackage{array,tabularx,longtable}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage[hidelinks,breaklinks]{hyperref}
+\hypersetup{pdftitle={Backtesting Cost and Prescreening Value for LLM-Generated Daily Rule Strategies},pdfauthor={Fan Jiang, Mengyao Yu, Kunren Zhu}}
+\setlength{\parskip}{0.25em}
+\setlength{\parindent}{1em}
+\setlength{\emergencystretch}{2em}
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+\graphicspath{{figures/}}
+\journal{Journal of Systems and Software}
+\newcommand{\StudyLift}{19.4}
+\newcommand{\StudyCILow}{7.0}
+\newcommand{\StudyCIHigh}{33.1}
+\newcommand{\StudyGenerationSeconds}{1,608.9}
+\newcommand{\ReplicationLift}{22.7}
+\newcommand{\ReplicationCILow}{12.7}
+\newcommand{\ReplicationCIHigh}{31.4}
+\input{followup_values}
+
+\begin{document}
+\begin{frontmatter}
+\title{Backtesting Cost and Prescreening Value for LLM-Generated Daily Rule Strategies}
+\author{Fan Jiang\fnref{equal}}
+\author{Mengyao Yu\fnref{equal}}
+\author{Kunren Zhu\corref{cor}}
+\ead{zhukunren01@gmail.com}
+\affiliation{organization={Soochow Securities Co., Ltd.},city={Suzhou},postcode={215000},country={China}}
+\fntext[equal]{Fan Jiang and Mengyao Yu contributed equally to this work.}
+\cortext[cor]{Corresponding author. Shilu Securities Business Department, Soochow Securities Co., Ltd., 24 and 26 Aiheqiao Road, Gusu District, Suzhou, Jiangsu 215000, China.}
+\begin{abstract}
+Can scoring generated programs help developers find more that pass a test within a fixed time budget? We studied 64 daily trading programs and requested 192 more in a prospectively specified replication. Two models scored all 176 assembled programs before backtesting in two historical periods. Qualification required nonnegative net return, maximum drawdown of at most 30\%, and positive returns in at least half the reported position cycles.
+
+The primary judge's top quarter raised qualification precision by \ReplicationLift{} percentage points over random selection, averaged across periods (95\% paired-block interval [\ReplicationCILow{}, \ReplicationCIHigh{}]). Requiring at least 12 cycles reduced the gain to 9.9 points. The judge used 1,404 cumulative process-seconds. Backtesting the pool used 653 and 642 cumulative process-seconds in 2022--2023 and 2024--2025, respectively. In paired serial replays at half those budgets, direct testing found a mean of 9.49 and 15.00 qualifying programs. Scoring each arriving block and testing its highest-ranked program found 1.76 and 2.32. \DeadlineAbstract{}
+\end{abstract}
+\begin{keyword}
+LLM-generated programs \sep backtesting \sep prescreening \sep runtime cost \sep empirical software evaluation
+\end{keyword}
+\end{frontmatter}
+
+\input{introduction_related}
+\begin{figure}[tb]
+\centering\includegraphics[width=\linewidth]{workflow.pdf}
+\caption{Measured sequence shared by both historical cohorts. Every assembled candidate is evaluated after score locking, including candidates a screening policy would discard. Generation failures remain in the requested-cohort funnel. The final stage replays schedules over the observed pool. Section~\ref{sec:deadline_method} describes the subsequent real-time comparison.}
+\label{fig:workflow}
+\end{figure}
+\input{methods}
+\input{results}
+\input{discussion}
+\input{threats_artifacts}
+
+\section{Conclusion}
+Across both cohorts, the programs that Astra ranked in the top quarter were more likely to meet the historical target than a random selection. In the replication, direct backtesting nevertheless found more qualifying programs on average than either screening policy at all eight prespecified fractions below the full-pool budget, using the observed costs. Scoring all 176 programs consumed more time than backtesting the pool in either period. Scoring one block at a time allowed evaluation to start sooner, but limited which programs could be tested. Even with the scoring charge set to zero, selecting one program per block yielded fewer discoveries than direct evaluation at the half-pool budget.
+
+The elapsed-time follow-up charged waiting and allowed a remote judge to work alongside the evaluator. \DeadlineConclusion{} A team applying this protocol to a new workflow can specify a qualification test, record the outcomes of the complete candidate pool, and measure discoveries under its own selection rule and resource limits. The present evidence covers the recorded programs, securities and historical periods. Feedback-driven generation and transfer to unseen markets require new observations.
+
+\input{availability}
+
+\appendix
+\input{reproducibility}
+\input{revision_appendix}
+
+\section*{Declaration of generative AI and AI-assisted technologies in the writing process}
+During manuscript preparation, OpenAI Codex assisted with literature discovery, drafting and language revision. Section~\ref{sec:software} describes its use in analysis and figure preparation. The authors are responsible for the manuscript and its interpretation of the findings.
+
+\bibliographystyle{elsarticle-harv}
+\begingroup\small\interlinepenalty=10000
+\setlength{\bibsep}{0.35em plus 0.1em minus 0.1em}
+\bibliography{references}
+\endgroup
+\end{document}

@@ -23,6 +23,8 @@ from strategies.api import SharedFeatureNodeSpec as FeatureNodeSpec
 from strategies.api import SharedFeatureRef as FeatureRef
 
 from .native_rolling import build_numba_rolling
+from .native_stock_rolling_mean import try_windows_stock_rolling_mean
+from .native_stock_shift import try_windows_stock_shift
 
 _NUMBA_LOCK = Lock()
 _NUMBA_OPS: tuple[object, ...] | None = None
@@ -159,10 +161,14 @@ def _array(values: object) -> np.ndarray:
 
 def stock_shift(values: object, stock_ids: np.ndarray, periods: int = 1) -> np.ndarray:
     numeric = _array(values)
+    lag = int(periods)
+    precompiled = try_windows_stock_shift(numeric, stock_ids, lag)
+    if precompiled is not None:
+        return precompiled
     functions = _numba_ops()
     if functions is not None:
-        return np.asarray(functions[0](numeric, stock_ids, int(periods)), dtype=np.float64)
-    return _fallback_shift(numeric, stock_ids, int(periods))
+        return np.asarray(functions[0](numeric, stock_ids, lag), dtype=np.float64)
+    return _fallback_shift(numeric, stock_ids, lag)
 
 
 def stock_rolling(
@@ -176,6 +182,10 @@ def stock_rolling(
 ) -> np.ndarray:
     numeric = _array(values)
     window_int, minimum, mode_code = rolling_parameters(window, min_periods, mode, ddof)
+    if mode_code == 0:
+        precompiled = try_windows_stock_rolling_mean(numeric, stock_ids, window_int, minimum)
+        if precompiled is not None:
+            return precompiled
     if mode_code == 1 and ddof != 1:
         # Keep the exact Pandas accumulation for population/custom std. The
         # existing optional numerical kernel retains its sample-std ABI.

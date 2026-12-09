@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import difflib
+import hashlib
+import json
 import random
 from pathlib import Path
 
@@ -105,9 +107,40 @@ def test_cli_reference_discovery_excludes_the_published_target_itself() -> None:
     from core.strategy_catalog import PUBLISHED_STRATEGIES, published_source
 
     target = Path("strategy_library/generated/codex_2021_now_intraday_repair_reclaim_3x2.py")
+    published = published_source(PUBLISHED_STRATEGIES / target.stem)
+    assert published is not None and published.read_bytes() == target.read_bytes()
     references = static_check._repository_independence_references((target,))
-    assert published_source(PUBLISHED_STRATEGIES / target.stem) == target.resolve()
     assert target.resolve() not in {path.resolve() for path in references}
+    assert published not in {path.resolve() for path in references}
+
+
+def test_reference_discovery_retains_independent_or_changed_publication_sources(tmp_path, monkeypatch) -> None:
+    library = tmp_path / "strategy_library"
+    original = library / "generated/authoring_name.py"
+    original.parent.mkdir(parents=True)
+    content = INDEPENDENT_SOURCE.encode()
+    original.write_bytes(content)
+    published = library / "published/publication_name/strategy.py"
+    independent = library / "published/independent/strategy.py"
+    for source in (published, independent):
+        source.parent.mkdir(parents=True)
+        source.write_bytes(content)
+        source.with_name("config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
+    description = {
+        "source": {
+            "original_file": "strategy_library/generated/authoring_name.py",
+            "sha256": hashlib.sha256(content).hexdigest(),
+        }
+    }
+    published.with_name("strategy_description.json").write_text(json.dumps(description), encoding="utf-8")
+    monkeypatch.setattr(static_check, "REPOSITORY_ROOT", tmp_path)
+    monkeypatch.setattr(static_check, "INDEPENDENCE_REFERENCE_ROOTS", (original.parent, library / "published"))
+
+    for target in (original, published):
+        assert static_check._repository_independence_references((target,)) == (independent,)
+
+    published.write_bytes(content + b"\n# changed after migration\n")
+    assert set(static_check._repository_independence_references((original,))) == {independent, published}
 
 
 @pytest.mark.parametrize("include_web_variants", [False, True])

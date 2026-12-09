@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2021_now_growth_acceptance_3x2.py",
-    "sha256": "3316d8b5e89a422e495cee1d35bca281388fa01809c6c9fb89ff9f4bf5195bd7"
+    "file": "strategy.py",
+    "sha256": "3316d8b5e89a422e495cee1d35bca281388fa01809c6c9fb89ff9f4bf5195bd7",
+    "original_file": "strategy_library/generated/codex_2021_now_growth_acceptance_3x2.py"
   },
   "profile": {
     "title": "2021至今成长板缺口承接",

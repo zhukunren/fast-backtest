@@ -11,7 +11,7 @@ const context = useDetailPageContext()
 
 <template>
   <section id="review" class="detail-section" tabindex="-1" aria-label="交易复盘">
-    <DetailSectionHeader index="05" title="交易复盘" description="回看最近信号、持仓周期和主要个股贡献。">
+    <DetailSectionHeader title="交易复盘">
       <template #icon><ListChecks :size="19" /></template>
     </DetailSectionHeader>
 

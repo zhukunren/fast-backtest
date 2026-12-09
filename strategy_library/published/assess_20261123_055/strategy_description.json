@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_1783b9a18d_8137c5.py",
-    "sha256": "74ad556b641268a5c67e3145b18a2b28f888e3a581221e69f338279f749cce96"
+    "file": "strategy.py",
+    "sha256": "74ad556b641268a5c67e3145b18a2b28f888e3a581221e69f338279f749cce96",
+    "original_file": "strategy_library/generated/distinct89_stages_1783b9a18d_8137c5.py"
   },
   "profile": {
     "title": "055 · 个股开盘相对于所属板块持续折价后事件低位失而复得等5类事件",

@@ -21,7 +21,7 @@ from core.panel_snapshot import (
     resolve_panel_snapshot,
     version_path,
 )
-from data.market_panel import _resolve_panel_path
+from data.market_panel import resolve_panel_path
 
 pytestmark = pytest.mark.unit
 
@@ -157,4 +157,4 @@ def test_market_panel_path_resolves_snapshot_current(tmp_path: Path) -> None:
     snapshot = publish_panel_snapshot(panel, manifest, root)
     cfg = SimpleNamespace(paths=SimpleNamespace(repo_root=tmp_path))
 
-    assert _resolve_panel_path(root, cfg=cfg) == snapshot.panel_path
+    assert resolve_panel_path(root, cfg=cfg) == snapshot.panel_path

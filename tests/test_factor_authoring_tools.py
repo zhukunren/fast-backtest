@@ -1,15 +1,17 @@
 """Tests for factor authoring tools."""
 
+import hashlib
 import json
 import os
 import py_compile
+import tomllib
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 
-from factor_runtime.authoring import invoke_factor_factory, load_factor_factory
+from factor_runtime.authoring import factor_template_directory, invoke_factor_factory, load_factor_factory
 from factor_runtime.authoring_tools import (
     compare_factor_definitions,
     list_templates,
@@ -22,6 +24,31 @@ from factor_runtime.config import bind_factor_definition, load_factor_config
 @pytest.fixture
 def repo_root():
     return Path(__file__).resolve().parents[1]
+
+
+def test_standalone_factor_staging_keeps_public_sources_and_version(repo_root, tmp_path):
+    from tools.build_factor_research import _stage_distribution
+
+    stage = tmp_path / "source"
+    version = _stage_distribution(repo_root, stage)
+    metadata = tomllib.loads((stage / "pyproject.toml").read_text(encoding="utf-8"))
+    provenance = json.loads((stage / "factor_runtime/build_source.json").read_text(encoding="utf-8"))
+    assert metadata["project"]["name"] == "jshs-factor-research"
+    assert metadata["project"]["version"] == provenance["workspace_version"] == version
+    assert metadata["project"]["scripts"] == {"jshs-factor": "factor_runtime.cli:main"}
+    assert (
+        provenance["files"]["factor_runtime/cli.py"]["source"] == "projects/factor_research/src/factor_runtime/cli.py"
+    )
+    for relative in (
+        "factor_runtime/cli.py",
+        "factor_library/templates/momentum_template.config.ini",
+        "quant_runtime/stores.py",
+    ):
+        assert hashlib.sha256((stage / relative).read_bytes()).hexdigest() == provenance["files"][relative]["sha256"]
+    assert (stage / "core/panel_storage.py").is_file()
+    generated = sorted((stage / "factor_library/generated").iterdir(), key=lambda path: path.name.casefold())
+    assert generated == [stage / "factor_library/generated/__init__.py"]
+    assert not any((stage / name).exists() for name in ("app", "backtest", "web", "tools", "strategy_library"))
 
 
 def test_list_templates(repo_root):
@@ -49,6 +76,24 @@ def test_list_templates(repo_root):
         assert "horizons" in template
 
 
+def test_migrated_template_supports_legacy_source_and_config_paths(repo_root, capsys):
+    from importlib.resources import files
+
+    from tools import codex_factor
+
+    template_directory = repo_root / "projects/factor_research/src/factor_library/templates"
+    legacy = repo_root / "factor_library/templates/momentum_template.py"
+
+    assert factor_template_directory(repo_root) == template_directory
+    assert files("factor_library.templates").joinpath("momentum_template.config.ini").is_file()
+    assert codex_factor.command_check(str(legacy), config_path=str(legacy.with_suffix(".config.ini"))) == 0
+    checked = json.loads(capsys.readouterr().out)
+    assert checked["module"] == (template_directory / legacy.name).relative_to(repo_root).as_posix()
+    assert checked["config"] == (
+        (template_directory / legacy.with_suffix(".config.ini").name).relative_to(repo_root).as_posix()
+    )
+
+
 def test_scaffold_from_template_basic(repo_root, tmp_path):
     """Test basic template scaffolding."""
     # Override repo_root to use tmp_path
@@ -58,9 +103,7 @@ def test_scaffold_from_template_basic(repo_root, tmp_path):
     generated_dir.mkdir(parents=True)
 
     # Copy a template
-    original_template = repo_root / "factor_library" / "templates" / "momentum_template.py"
-    if not original_template.exists():
-        pytest.skip("momentum_template.py not found")
+    original_template = factor_template_directory(repo_root) / "momentum_template.py"
 
     (templates_dir / "momentum_template.py").write_text(original_template.read_text(encoding="utf-8"), encoding="utf-8")
 
@@ -86,9 +129,7 @@ def test_scaffold_with_overrides(repo_root, tmp_path):
     templates_dir.mkdir(parents=True)
     generated_dir.mkdir(parents=True)
 
-    original_template = repo_root / "factor_library" / "templates" / "momentum_template.py"
-    if not original_template.exists():
-        pytest.skip("momentum_template.py not found")
+    original_template = factor_template_directory(repo_root) / "momentum_template.py"
 
     (templates_dir / "momentum_template.py").write_text(original_template.read_text(encoding="utf-8"), encoding="utf-8")
 
@@ -116,11 +157,9 @@ def test_validate_factor_suite(repo_root):
     """Test batch factor validation."""
     modules = ["factor_library.generated.m5"]
 
-    # Add templates if they exist
-    templates_dir = repo_root / "factor_library" / "templates"
-    if templates_dir.exists():
-        for template_file in sorted(templates_dir.glob("*_template.py"), key=lambda path: path.name.casefold()):
-            modules.append(f"factor_library.templates.{template_file.stem}")
+    templates_dir = factor_template_directory(repo_root)
+    for template_file in sorted(templates_dir.glob("*_template.py"), key=lambda path: path.name.casefold()):
+        modules.append(f"factor_library.templates.{template_file.stem}")
 
     result = validate_factor_suite(modules, repo_root=repo_root)
 
@@ -145,10 +184,7 @@ def test_validate_factor_suite(repo_root):
 
 def test_compare_factor_definitions(repo_root):
     """Test factor comparison functionality."""
-    # Use only templates which we know exist
-    templates_dir = repo_root / "factor_library" / "templates"
-    if not templates_dir.exists():
-        pytest.skip("Templates directory does not exist")
+    templates_dir = factor_template_directory(repo_root)
 
     template_modules = [
         f"factor_library.templates.{f.stem}"
@@ -156,8 +192,7 @@ def test_compare_factor_definitions(repo_root):
         if not f.name.startswith("_")
     ]
 
-    if len(template_modules) < 2:
-        pytest.skip("Need at least 2 templates to compare")
+    assert len(template_modules) >= 2
 
     result = compare_factor_definitions(template_modules[:3], repo_root=repo_root)
 
@@ -187,9 +222,7 @@ def test_scaffold_duplicate_error(repo_root, tmp_path):
     templates_dir.mkdir(parents=True)
     generated_dir.mkdir(parents=True)
 
-    original_template = repo_root / "factor_library" / "templates" / "momentum_template.py"
-    if not original_template.exists():
-        pytest.skip("momentum_template.py not found")
+    original_template = factor_template_directory(repo_root) / "momentum_template.py"
 
     (templates_dir / "momentum_template.py").write_text(original_template.read_text(encoding="utf-8"), encoding="utf-8")
 
@@ -231,7 +264,7 @@ def test_all_templates_scaffold_check_and_evaluate(
 
     templates_dir = tmp_path / "factor_library" / "templates"
     templates_dir.mkdir(parents=True)
-    original = repo_root / "factor_library" / "templates" / f"{template_name}.py"
+    original = factor_template_directory(repo_root) / f"{template_name}.py"
     (templates_dir / original.name).write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
     monkeypatch.setattr(codex_factor, "ROOT", tmp_path)
     assert codex_factor.command_scaffold_template(template_name, "custom_factor", 7, 1, "3") == 0
@@ -295,7 +328,7 @@ def test_all_templates_scaffold_check_and_evaluate(
 def test_invalid_overrides_create_no_output(repo_root, tmp_path, overrides):
     templates_dir = tmp_path / "factor_library" / "templates"
     templates_dir.mkdir(parents=True)
-    original = repo_root / "factor_library" / "templates" / "momentum_template.py"
+    original = factor_template_directory(repo_root) / "momentum_template.py"
     (templates_dir / original.name).write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
     result = scaffold_from_template("momentum_template", "invalid", repo_root=tmp_path, overrides=overrides)
     assert result["status"] == "error"
@@ -306,7 +339,7 @@ def test_invalid_overrides_create_no_output(repo_root, tmp_path, overrides):
 def test_scaffold_does_not_replace_orphan_config(repo_root, tmp_path):
     templates_dir = tmp_path / "factor_library" / "templates"
     templates_dir.mkdir(parents=True)
-    original = repo_root / "factor_library" / "templates" / "momentum_template.py"
+    original = factor_template_directory(repo_root) / "momentum_template.py"
     (templates_dir / original.name).write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
     config = tmp_path / "factor_library" / "generated" / "existing.config.ini"
     config.parent.mkdir()
@@ -320,7 +353,7 @@ def test_scaffold_does_not_replace_orphan_config(repo_root, tmp_path):
 def test_scaffold_rejects_factory_failure_without_placeholder_config(repo_root, tmp_path):
     templates_dir = tmp_path / "factor_library" / "templates"
     templates_dir.mkdir(parents=True)
-    original = repo_root / "factor_library" / "templates" / "momentum_template.py"
+    original = factor_template_directory(repo_root) / "momentum_template.py"
     source = original.read_text(encoding="utf-8").replace(
         "return graph, definition", 'raise ValueError("broken factory")'
     )
@@ -390,7 +423,7 @@ def test_cli_scaffold_invalid_horizons_and_compare_errors_are_structured(capsys)
 def test_compare_exposes_period_changes_and_suite_rejects_config_drift(repo_root, tmp_path):
     templates_dir = tmp_path / "factor_library" / "templates"
     templates_dir.mkdir(parents=True)
-    original = repo_root / "factor_library" / "templates" / "momentum_template.py"
+    original = factor_template_directory(repo_root) / "momentum_template.py"
     (templates_dir / original.name).write_text(original.read_text(encoding="utf-8"), encoding="utf-8")
     modules = []
     for name, periods in (("fast", 5), ("slow", 10)):

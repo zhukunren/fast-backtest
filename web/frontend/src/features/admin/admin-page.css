@@ -148,6 +148,19 @@
   background: var(--ui-surface);
   box-shadow: var(--ui-shadow-panel);
 }
+.maintenance-summary > div:first-child {
+  --ui-success: #85dfc1;
+  --ui-danger: #ffc1b7;
+  --ui-warning: #ffd196;
+  --ui-text-muted: var(--ui-feature-muted);
+  --ui-primary: var(--ui-feature-accent);
+  background: var(--ui-feature-surface);
+  border-color: var(--ui-feature-surface);
+  color: var(--ui-feature-text);
+}
+.maintenance-summary > div:first-child :is(.summary-label, .summary-label svg, small) {
+  color: var(--ui-feature-text);
+}
 .summary-label {
   display: flex;
   align-items: center;

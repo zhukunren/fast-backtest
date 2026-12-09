@@ -8,13 +8,15 @@ Status: active
 日常从公共命令开始；自动化、内部实现和独立研究按需展开。分组不改变任何入口或验证要求。
 研究归属取自同一清单的 module_families；冻结源码、协议和产物仍由各研究目录维护。
 
-## 公共命令（28 个模块）
+## 公共命令（31 个模块）
 
 | 模块 | 类别 | 用途 |
 | --- | --- | --- |
 | [authoring_capability_eval.py](authoring_capability_eval.py) | public | Opt-in real-model authoring evaluation, separate from strategy production. |
 | [benchmark_parallel.py](benchmark_parallel.py) | public | Measure stock partition requests using the real CLI in fresh processes. |
 | [benchmark_quant_runtime.py](benchmark_quant_runtime.py) | public | Small token-free benchmark for the candidate quantitative runtime. |
+| [build_factor_research.py](build_factor_research.py) | public | Build an isolated factor-research distribution from the current source snapshot. |
+| [build_native_stock_shift.py](build_native_stock_shift.py) | public | Build and verify Windows x64 shift, rolling mean, and returns kernels. |
 | [build_panel_parquet.py](build_panel_parquet.py) | public | Canonical CLI entry point for building the distributable Panel. |
 | [build_validation_protocol.py](build_validation_protocol.py) | public | Generate strategy validation protocols with rolling walk-forward cases. |
 | [build_web27_protocol.py](build_web27_protocol.py) | public | Build the frozen identity protocol for all 29 current Web strategy owners. |
@@ -36,6 +38,7 @@ Status: active
 | [rewrite_acceptance.py](rewrite_acceptance.py) | public | Capture and compare paired reports for the destructive runtime rewrite. |
 | [run_long_window_validation.py](run_long_window_validation.py) | public | 按固定历史窗口执行策略验证并汇总结果。 |
 | [run_static_allocation_backtest.py](run_static_allocation_backtest.py) | public | Run a target-weight monthly ETF allocation backtest. |
+| [stage_strategy_migration.py](stage_strategy_migration.py) | public | Stage portable published strategies and their original bindings for offline verification. |
 | [update_panel_online.py](update_panel_online.py) | public | Update the local stock Panel by trading date with bounded-memory merging. |
 | [validate_strategy.py](validate_strategy.py) | public | 对指定策略模块执行结构化验证协议，生成 JSON 和 Markdown 报告。 |
 | [validate_strategy_spec.py](validate_strategy_spec.py) | public | CLI for the canonical strategy contract validator. |
@@ -79,12 +82,11 @@ Status: active
 </details>
 
 <details>
-<summary>内部实现与 worker（44 个模块）</summary>
+<summary>内部实现与 worker（43 个模块）</summary>
 
 | 模块 | 类别 | 用途 |
 | --- | --- | --- |
 | [_support/__init__.py](_support/__init__.py) | internal | Private implementations used by the tool command entrypoints. |
-| [_support/agent_backtest_feedback.py](_support/agent_backtest_feedback.py) | internal | Pure objective checks and advisory feedback for the strategy backtest CLI. |
 | [_support/authoring_autonomous_eval.py](_support/authoring_autonomous_eval.py) | internal | Opt-in CLI agent evaluation with an isolated source copy and trusted replay. |
 | [_support/authoring_model_probe.py](_support/authoring_model_probe.py) | internal | Bounded structured Codex calls for engineering evaluation; never execute answers. |
 | [_support/build_web27_protocol_support.py](_support/build_web27_protocol_support.py) | internal | Freeze the replay identity for all 29 active Web strategy owners. |
@@ -126,12 +128,12 @@ Status: active
 | [_support/strategy_batch_worker.py](_support/strategy_batch_worker.py) | worker | Serial, trusted local-strategy worker with independent strategy modules. |
 | [_support/strategy_publish_client.py](_support/strategy_publish_client.py) | internal | Authenticated upload and task polling for an existing JSHS Web service. |
 | [_support/strategy_publish_package.py](_support/strategy_publish_package.py) | internal | Build a frozen strategy upload using the server's installation contracts. |
-| [agent_strategy_backtest.py](agent_strategy_backtest.py) | worker | Agent-safe single strategy backtest runner. |
+| [agent_strategy_backtest.py](agent_strategy_backtest.py) | worker | Compatibility entrypoint for the single-candidate backtest worker. |
 
 </details>
 
 <details>
-<summary>独立研究与归档（62 个模块）</summary>
+<summary>独立研究与归档（66 个模块）</summary>
 
 | 模块 | 类别 | 用途 |
 | --- | --- | --- |
@@ -160,6 +162,7 @@ Status: active
 | [paper_q2_study/analyze_replication.py](paper_q2_study/analyze_replication.py) | automation | Lock, audit, and recompute the prospectively specified independent replication. |
 | [paper_q2_study/benchmark_fixture.py](paper_q2_study/benchmark_fixture.py) | automation | Public synthetic inputs and an independent exact account oracle for E1. |
 | [paper_q2_study/benchmark_worker.py](paper_q2_study/benchmark_worker.py) | worker | One process for a native-engine comparison on a common synthetic account task. |
+| [paper_q2_study/build_jss_materials.py](paper_q2_study/build_jss_materials.py) | automation | Package the paper's protocols, study outcomes and offline numerical verification. |
 | [paper_q2_study/build_manuscript_assets.py](paper_q2_study/build_manuscript_assets.py) | automation | Generate publication figures and numeric TeX directly from the new evidence. |
 | [paper_q2_study/build_presubmission_assets.py](paper_q2_study/build_presubmission_assets.py) | automation | Render bounded reviewer diagnostics and numerical-coordinate decision grids. |
 | [paper_q2_study/build_replication_assets.py](paper_q2_study/build_replication_assets.py) | automation | Generate integrated manuscript tables and figures from locked replication results. |
@@ -168,6 +171,7 @@ Status: active
 | [paper_q2_study/build_revision_assets.py](paper_q2_study/build_revision_assets.py) | automation | Build the revised paper's figures and tables from retained numerical evidence. |
 | [paper_q2_study/build_statistical_bundle.py](paper_q2_study/build_statistical_bundle.py) | automation | Build a data-minimized statistical artifact; sharing permission is not inferred. |
 | [paper_q2_study/common.py](paper_q2_study/common.py) | internal | Small deterministic identity helpers for the current-version paper study. |
+| [paper_q2_study/deadline_trial.py](paper_q2_study/deadline_trial.py) | automation | Measure three ready-pool policies against the same real elapsed-time limit. |
 | [paper_q2_study/evaluate_formal.py](paper_q2_study/evaluate_formal.py) | worker | One formal outcome from frozen source, locked judgments and explicit study inputs. |
 | [paper_q2_study/formal_models.py](paper_q2_study/formal_models.py) | automation | Run frozen generation and blind scoring jobs without accessing outcomes. |
 | [paper_q2_study/formal_protocol.py](paper_q2_study/formal_protocol.py) | automation | Freeze the new study before formal candidate generation and outcomes. |
@@ -188,6 +192,8 @@ Status: active
 | [paper_q2_study/replication_semantics.py](paper_q2_study/replication_semantics.py) | internal | Explicit simulator task supplied identically to new generators and judges. |
 | [paper_q2_study/replication_statistics.py](paper_q2_study/replication_statistics.py) | internal | Prespecified paired screening estimates for the fresh replication cohort. |
 | [paper_q2_study/resume_formal.py](paper_q2_study/resume_formal.py) | automation | Resume immutable outcome jobs when memory is available, logging deferred time. |
+| [paper_q2_study/review_statistics.py](paper_q2_study/review_statistics.py) | automation | Recompute the JSS study's principal estimates from reviewer-facing observations. |
+| [paper_q2_study/review_tables.py](paper_q2_study/review_tables.py) | internal | Render the executable tables and figures accompanying the JSS manuscript. |
 | [paper_q2_study/revise.py](paper_q2_study/revise.py) | automation | Create auditable post hoc revision results from unmodified frozen evidence. |
 | [paper_q2_study/revision_account_checks.py](paper_q2_study/revision_account_checks.py) | automation | Human-checkable account examples executed against the frozen production core. |
 | [paper_q2_study/revision_analysis.py](paper_q2_study/revision_analysis.py) | internal | Exploratory influence, cost and activity analyses of the frozen paper cohort. |

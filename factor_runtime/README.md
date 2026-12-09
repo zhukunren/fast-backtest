@@ -1,11 +1,12 @@
 # Factor Runtime
 
 因子定义、评价、配置合同和结构化结果的运行时层。
+实现位于 `projects/factor_research/src/factor_runtime/`，Python 导入使用 `factor_runtime`。
 
 ## 架构
 
 ```
-factor_runtime/
+projects/factor_research/src/factor_runtime/
 ├── contracts.py        # FactorDefinition, FactorEvaluationSpec, FactorRunResult
 ├── evaluator.py        # FactorEvaluator - 核心评价引擎
 ├── analysis.py          # 分层和跨 horizon 分析投影

@@ -7,15 +7,21 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, Protocol
 
 from flask import Blueprint, Response, jsonify, request
 
+from backtest.artifacts import ArtifactGenerationError
 from core.strategy_catalog import has_publication
 from web.api_request_support import parse_compare_names
 from web.backtest_queue import BacktestQueueError
 from web.backtest_request import BacktestRequestError, parse_backtest_submission
+from web.cache_generation import WebCacheSnapshot
 from web.library_metadata import BacktestWindowError
+
+
+class _ResultReader(Protocol):
+    def __call__(self, name: str, *, snapshot: WebCacheSnapshot | None = None) -> Any: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -29,29 +35,27 @@ class StrategyRouteServices:
     strategy_root: Callable[[], Path]
     strategy_config: Callable[[Path], Mapping[str, Any]]
     redact_config: Callable[[str], str]
-    detail: Callable[[str], object]
-    net_value: Callable[[str], object]
-    trade_records: Callable[[str], object]
-    trade_summary: Callable[[str], object]
-    holdings_history: Callable[[str], object]
-    holdings_summary: Callable[[str], object]
-    metrics: Callable[[str], object]
-    analysis: Callable[[str], object]
-    market_states: Callable[[str], object]
-    review: Callable[[str], object]
-    report: Callable[[str], object]
+    load_snapshot: Callable[[str, str], WebCacheSnapshot]
+    detail: _ResultReader
+    net_value: _ResultReader
+    trade_records: _ResultReader
+    trade_summary: _ResultReader
+    holdings_history: _ResultReader
+    holdings_summary: _ResultReader
+    metrics: _ResultReader
+    analysis: _ResultReader
+    market_states: _ResultReader
+    review: _ResultReader
+    report: _ResultReader
     clear_cache: Callable[[str], bool]
     catalog_csv: Callable[[], str]
     catalog_export: Callable[[], dict[str, object]]
     compare: Callable[[list[str]], dict[str, object] | None]
-    reject_submission_if_busy: Callable[..., object]
-    is_backtest_running: Callable[[], bool]
-    start_backtest: Callable[..., bool | dict[str, Any]]
-    backtest_progress: Callable[[], dict[str, object]]
+    reject_submission_if_busy: Callable[[], object]
+    start_backtest: Callable[..., dict[str, Any] | Literal[False]]
     log_event: Callable[..., None]
-    allow_queue: bool = False
-    run_progress: Callable[[str], dict[str, Any] | None] | None = None
-    cancel_run: Callable[[str], dict[str, Any] | None] | None = None
+    run_progress: Callable[[str], dict[str, Any] | None]
+    cancel_run: Callable[[str], dict[str, Any] | None]
 
 
 def _comparison_response(payload: dict[str, object] | None):
@@ -84,12 +88,34 @@ def _export(services: StrategyRouteServices):
     return jsonify({"error": "unsupported format"}), 400
 
 
-def _strategy_json(name: str, *, services: StrategyRouteServices, loader: Callable[[str], object], missing_error: str):
+def _strategy_response(
+    name: str, *, services: StrategyRouteServices, loader: _ResultReader, missing_error: str, report: bool = False
+):
     if not services.valid_name(name):
         return jsonify({"error": "invalid name"}), 400
-    data = loader(str(name)) if _published(services, name) else None
+    if not _published(services, name):
+        return jsonify({"error": missing_error}), 404
+    generation_id = request.args.get("generation")
+    if generation_id is None:
+        data = loader(name)
+    else:
+        try:
+            snapshot = services.load_snapshot(name, generation_id)
+            data = loader(name, snapshot=snapshot)
+            if not snapshot.generation.generation_dir.is_dir():
+                raise ArtifactGenerationError("generation was removed during the read")
+        except (ArtifactGenerationError, OSError, ValueError):
+            return jsonify({"error": "此回测版本不可用，请刷新策略详情。"}), 409
     if data is None:
         return jsonify({"error": missing_error}), 404
+    if report:
+        if str(request.args.get("format") or "").strip().lower() == "json":
+            return jsonify({"content": data})
+        return Response(
+            data,
+            mimetype="text/markdown; charset=utf-8",
+            headers={"Content-Disposition": f"inline; filename={name}_strategy_report.md"},
+        )
     return jsonify(data)
 
 
@@ -118,12 +144,15 @@ def _register_data_routes(blueprint: Blueprint, services: StrategyRouteServices)
         blueprint.add_url_rule(
             f"/api/strategies/<name>/{route}",
             f"strategy_{route.replace('/', '_')}",
-            partial(_strategy_json, services=services, loader=loader, missing_error=missing_error),
+            partial(_strategy_response, services=services, loader=loader, missing_error=missing_error),
             methods=["GET"],
         )
 
     blueprint.add_url_rule(
-        "/api/strategies/<name>/report", "report", partial(_report, services=services), methods=["GET"]
+        "/api/strategies/<name>/report",
+        "report",
+        partial(_strategy_response, services=services, loader=services.report, missing_error="not found", report=True),
+        methods=["GET"],
     )
     blueprint.add_url_rule(
         "/api/strategies/<name>/cache", "clear_cache", partial(_clear_cache, services=services), methods=["DELETE"]
@@ -132,22 +161,6 @@ def _register_data_routes(blueprint: Blueprint, services: StrategyRouteServices)
         "/api/strategies/<name>/config", "config", partial(_config, services=services), methods=["GET"]
     )
     blueprint.add_url_rule("/api/strategies/compare/enhanced", "compare", partial(_compare, services), methods=["GET"])
-
-
-def _report(name: str, *, services: StrategyRouteServices):
-    response_format = request.args.get("format")
-    if not services.valid_name(name):
-        return jsonify({"error": "invalid name"}), 400
-    content = services.report(str(name)) if _published(services, name) else None
-    if content is None:
-        return jsonify({"error": "not found"}), 404
-    if str(response_format or "").strip().lower() == "json":
-        return jsonify({"content": content})
-    return Response(
-        content,
-        mimetype="text/markdown; charset=utf-8",
-        headers={"Content-Disposition": f"inline; filename={name}_strategy_report.md"},
-    )
 
 
 def _clear_cache(name: str, *, services: StrategyRouteServices):
@@ -178,9 +191,7 @@ def _compare(services: StrategyRouteServices):
 
 
 def _submit_run(services: StrategyRouteServices):
-    busy_response = services.reject_submission_if_busy(
-        backtest_running=False if services.allow_queue else services.is_backtest_running()
-    )
+    busy_response = services.reject_submission_if_busy()
     if busy_response is not None:
         return busy_response
 
@@ -198,7 +209,7 @@ def _submit_run(services: StrategyRouteServices):
         return jsonify({"error": str(exc)}), exc.status_code
 
     try:
-        accepted = services.start_backtest(names, date_overrides=date_overrides)
+        progress = services.start_backtest(names, date_overrides=date_overrides)
     except BacktestQueueError as exc:
         return jsonify({"error": str(exc)}), exc.status_code
     except BacktestWindowError as exc:
@@ -210,7 +221,7 @@ def _submit_run(services: StrategyRouteServices):
             error=str(exc),
         )
         return jsonify({"error": str(exc)}), exc.status_code
-    if not accepted:
+    if not progress:
         services.log_event(
             "WARNING",
             "backtest_api",
@@ -219,7 +230,6 @@ def _submit_run(services: StrategyRouteServices):
             date_override_count=len(date_overrides or {}),
         )
         return jsonify({"error": "no strategies or already running"}), 400
-    progress = accepted if isinstance(accepted, dict) else services.backtest_progress()
     services.log_event(
         "INFO",
         "backtest_api",
@@ -233,19 +243,14 @@ def _submit_run(services: StrategyRouteServices):
 
 
 def _run_status(task_id: str, *, services: StrategyRouteServices):
-    if services.run_progress is not None:
-        progress = services.run_progress(task_id)
-        if progress is not None:
-            return jsonify(progress)
-    progress = services.backtest_progress()
-    current_task_id = str(progress.get("task_id") or "")
-    if not current_task_id or task_id != current_task_id:
+    progress = services.run_progress(task_id)
+    if progress is None:
         return jsonify({"error": "strategy run not found"}), 404
     return jsonify(progress)
 
 
 def _cancel_run(task_id: str, *, services: StrategyRouteServices):
-    progress = services.cancel_run(task_id) if services.cancel_run is not None else None
+    progress = services.cancel_run(task_id)
     if progress is None:
         return jsonify({"error": "strategy run not found"}), 404
     return jsonify(progress), 202 if progress.get("running") else 200

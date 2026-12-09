@@ -413,22 +413,22 @@ def _strategy_identity(path: Path) -> str:
 
 
 def _repository_independence_references(targets: Iterable[Path]) -> tuple[Path, ...]:
+    from core.strategy_catalog import original_generated_source, publication_directories, published_source
+
     target_paths = {path.resolve() for path in targets}
-    target_names = {_strategy_identity(path).casefold() for path in targets}
+    published_root = REPOSITORY_ROOT / "strategy_library" / "published"
+    publications = {
+        source: original_generated_source(directory, source, library=published_root.parent) or source
+        for directory in publication_directories(published_root)
+        if (source := published_source(directory, library=published_root.parent)) is not None
+    }
+    target_paths.update(publications[path] for path in target_paths & publications.keys())
+    target_names = {_strategy_identity(path).casefold() for path in target_paths}
     references: list[Path] = []
     for root in INDEPENDENCE_REFERENCE_ROOTS:
         if not root.is_dir():
             continue
-        if root == REPOSITORY_ROOT / "strategy_library" / "published":
-            from core.strategy_catalog import publication_directories, published_source
-
-            candidates = (
-                source
-                for directory in publication_directories(root)
-                if (source := published_source(directory, library=root.parent)) is not None
-            )
-        else:
-            candidates = root.glob("*.py")
+        candidates = publications.values() if root == published_root else root.glob("*.py")
         for path in sorted(candidates, key=lambda item: str(item).casefold()):
             if path.name == "__init__.py" or path.resolve() in target_paths:
                 continue

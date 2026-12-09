@@ -24,6 +24,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.local_artifact_paths import public_repo_workspace_root
+from tools._support.module_inventory import factor_project_source_path
 
 DEFAULT_TARGET = public_repo_workspace_root("full_public_repo")
 
@@ -254,7 +255,7 @@ def check_export(target: Path) -> list[str]:
         if not (target / relative).is_file():
             failures.append(f"missing required full public file: {relative}")
 
-    forbidden_top_level = {"projects", "output", "research", "plugins", "libreoffice1.cab", "New-upload-Zenodo.png"}
+    forbidden_top_level = {"output", "research", "plugins", "libreoffice1.cab", "New-upload-Zenodo.png"}
     actual_top_level = {path.name for path in target.iterdir()}
     for name in sorted(actual_top_level & forbidden_top_level, key=str.casefold):
         failures.append(f"forbidden top-level entry in full public export: {name}")
@@ -263,6 +264,9 @@ def check_export(target: Path) -> list[str]:
         if not path.is_file():
             continue
         relative = path.relative_to(target).as_posix()
+        if relative.startswith("projects/") and factor_project_source_path(relative) is None:
+            failures.append(f"private project file leaked into full public export: {relative}")
+            continue
         if relative in PUBLIC_WEB_STRATEGY_FILES:
             continue
         if any(relative == prefix.rstrip("/") or relative.startswith(prefix) for prefix in WEB_EXCLUDES):
@@ -272,6 +276,8 @@ def check_export(target: Path) -> list[str]:
 
 def _include(relative: str) -> bool:
     normalized = relative.replace("\\", "/")
+    if normalized.startswith("projects/"):
+        return factor_project_source_path(normalized) is not None
     if normalized in ROOT_FILES or normalized in PUBLIC_WORKFLOW_FILES:
         return normalized != "README.md"
     if normalized in {"config/config.ini", "config/config.local.ini", "config/users.json"}:
@@ -512,7 +518,7 @@ def _write_manifest(
         "source_worktree_dirty": source_worktree_dirty,
         "untracked_release_inputs": sorted(untracked_release_inputs, key=str.casefold),
         "excluded": [
-            "projects/",
+            "private project workloads and artifacts",
             "output/",
             "real/vendor market data",
             "generated and validated private strategy candidates",

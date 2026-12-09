@@ -9,11 +9,14 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from app.backtest_session_service import run_backtest_session
 from app.offline_smoke_service import (
     build_offline_smoke_panel,
     materialize_offline_smoke_data,
     offline_smoke_environment,
 )
+from app.runtime_host import RuntimeHost
+from app.runtime_request import SessionRequest
 from backtest.context import prepare_backtest
 from backtest.orchestration import run_prepared_backtest
 from config import apply_config_overrides, get_config
@@ -93,6 +96,61 @@ def test_shared_market_cache_is_separate_from_data_and_run(tmp_path):
     for invalid in (run, default, source / "cache", tmp_path):
         with pytest.raises(ValueError, match="separate"):
             resolve_batch_market_root(default, invalid, run, source)
+
+
+def test_standard_session_borrows_published_panel_and_leaves_misses_to_parquet(
+    batch_inputs_config, tmp_path, monkeypatch
+):
+    cfg = apply_config_overrides(batch_inputs_config, {"portfolio.engine": "slot_broker"})
+    request = SessionRequest.from_config(cfg)
+    root = tmp_path / "shared_market"
+    root.mkdir()
+    host = RuntimeHost(market_cache_dir=root)
+
+    def run():
+        outcome = run_backtest_session(request, runtime_host=host, print_summary=False)
+        assert outcome.result is not None
+        return financial_digest_from_result(outcome.result)
+
+    try:
+        expected = run()
+        assert host.stats()["market_inputs"]["uncached_views"] == 1
+        assert host.stats()["market_inputs"]["view_builds"] == 0
+        assert not any(root.glob("views/*/current.json"))
+
+        publisher = BatchPanelInputs(root, cfg=cfg, cache_projected_views=True)
+        try:
+            with monkeypatch.context() as patch:
+                patch.setattr(host, "borrow_market_inputs", lambda *_: publisher.run_scope())
+                assert run() == expected
+            assert publisher.stats()["view_builds"] == 1
+        finally:
+            publisher.close()
+
+        def unexpected_cold_read(*_args, **_kwargs):
+            pytest.fail("the published view should bypass the Parquet reader")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(BatchPanelInputs, "_read_uncached", unexpected_cold_read)
+            assert run() == expected
+        assert host.stats()["market_inputs"]["view_opens"] == 1
+        assert host.stats()["market_inputs"]["verified_view_opens"] == 1
+        assert host.stats()["market_inputs"]["column_reads"] == 0
+        assert run() == expected
+        assert host.stats()["market_inputs"]["verified_view_opens"] == 0
+
+        arrays = sorted(root.glob("views/*/versions/*/arrays/*.npy"), key=lambda path: str(path).casefold())
+        old_stat = arrays[0].stat()
+        with arrays[0].open("r+b") as stream:
+            stream.seek(-1, os.SEEK_END)
+            value = stream.read(1)[0]
+            stream.seek(-1, os.SEEK_END)
+            stream.write(bytes([value ^ 1]))
+        os.utime(arrays[0], ns=(old_stat.st_atime_ns, old_stat.st_mtime_ns))
+        assert run() == expected
+        assert host.stats()["market_inputs"]["uncached_views"] == 1
+    finally:
+        host.close()
 
 
 def test_borrowed_inputs_are_readonly_and_mutation_invalidates_batch(batch_inputs_config, tmp_path):

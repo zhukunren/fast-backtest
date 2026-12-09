@@ -520,7 +520,7 @@ def _select_targets_in_dir(argv: Iterable[str], strategy_dir: Path, discovered: 
         return [_normalize_strategy_target(p) for p in discovered]
     publications = {}
     if strategy_dir.resolve() in {STRATEGY_LIBRARY, PUBLISHED_STRATEGIES}:
-        publications = {p.name.casefold(): published_source(p) for p in publication_directories()}
+        publications = {p.name.casefold(): published_source(p) for p in publication_directories(PUBLISHED_STRATEGIES)}
     wanted: List[str] = []
     for raw in argv:
         token = raw.strip()
@@ -548,6 +548,7 @@ def _select_targets_in_dir(argv: Iterable[str], strategy_dir: Path, discovered: 
         wanted.append(token)
     wanted = sorted(dict.fromkeys(wanted), key=str.casefold)
     available = {_normalize_strategy_target(p) for p in discovered}
+    available.update(_normalize_strategy_target(p) for p in publications.values() if p is not None)
     missing = [m for m in wanted if m not in available]
     if missing:
         print(f"[WARN] 未找到策略: {', '.join(missing)}")

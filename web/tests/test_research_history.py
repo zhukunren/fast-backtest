@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
+import pandas as pd
 import pytest
 from flask import Flask
 
@@ -123,3 +125,39 @@ def test_stock_missing_panel_is_explicit_and_missing_generation_does_not_fallbac
     response = client.get(url)
     assert response.status_code == 503 and b"private filesystem" not in response.data
     assert client.get(url.replace("z-old", "nonexistent")).status_code == 404
+
+
+def test_stock_prices_read_the_panel_resolved_for_metadata(tmp_path, monkeypatch):
+    from data import market_panel, panel_contract
+
+    initial_panel = tmp_path / "initial.parquet"
+    next_panel = tmp_path / "next.parquet"
+    manifest_hash = "a" * 64
+    cfg = SimpleNamespace(panel=SimpleNamespace(path=initial_panel), repo_root=tmp_path)
+    monkeypatch.setattr("config.get_config", lambda: cfg)
+
+    def load_manifest(path):
+        assert path == initial_panel
+        cfg.panel.path = next_panel
+        return {
+            "price_adjustment": "source_native",
+            "max_trade_date": "2024-01-04",
+            "canonical_manifest_sha256": manifest_hash,
+        }
+
+    def read_prices(stock_codes, *, cfg, path=None, **_options):
+        assert stock_codes == ["300001.SZ"]
+        assert market_panel.resolve_panel_path(path, cfg=cfg) == initial_panel
+        return pd.DataFrame(
+            [{"trade_date": pd.Timestamp("2024-01-04"), "open": 10, "close": 11, "low": 9, "high": 12, "volume": 100}]
+        )
+
+    monkeypatch.setattr(panel_contract, "PANEL_CONTRACT", SimpleNamespace(load_manifest=load_manifest))
+    monkeypatch.setattr(market_panel, "read_price_panel_from_parquet", read_prices)
+
+    assert research_history.load_stock_prices("300001.SZ", "2024-01-02", "2024-01-04") == {
+        "bars": [{"date": "2024-01-04", "ohlc": [10.0, 11.0, 9.0, 12.0], "volume": 100.0}],
+        "price_adjustment": "source_native",
+        "data_as_of": "2024-01-04",
+        "data_hash": manifest_hash,
+    }

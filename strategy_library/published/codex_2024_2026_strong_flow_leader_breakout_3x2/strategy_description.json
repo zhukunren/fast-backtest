@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_2024_2026_strong_flow_leader_breakout_3x2.py",
-    "sha256": "f7ec837d80aaaca9b12ffb9ed283690829ded5228794af3dc9a7dbb1796a9eb9"
+    "file": "strategy.py",
+    "sha256": "f7ec837d80aaaca9b12ffb9ed283690829ded5228794af3dc9a7dbb1796a9eb9",
+    "original_file": "strategy_library/generated/codex_2024_2026_strong_flow_leader_breakout_3x2.py"
   },
   "profile": {
     "title": "强资金流龙头突破（3×2）",

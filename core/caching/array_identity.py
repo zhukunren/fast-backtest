@@ -13,6 +13,8 @@ from collections.abc import Mapping
 
 import numpy as np
 
+from core.array_ops import sealed_storage
+
 _IMMUTABLE_SCALAR_TYPES = frozenset((type(None), str, bytes, bool, int, float))
 
 
@@ -67,24 +69,6 @@ def _object_content(array, result):
         amount += len(entry)
     result.update(buffered)
     return amount
-
-
-def sealed_storage(array: np.ndarray) -> bool:
-    current = array
-    while isinstance(current, np.ndarray):
-        if current.flags.writeable:
-            return False
-        if isinstance(current, np.memmap):
-            return current.mode == "r"
-        parent = current.base
-        if parent is None:
-            return True
-        if not isinstance(parent, np.ndarray):
-            return isinstance(parent, bytes) or (
-                isinstance(parent, memoryview) and parent.readonly and isinstance(parent.obj, bytes)
-            )
-        current = parent
-    return False
 
 
 class ArrayFingerprintMemo:

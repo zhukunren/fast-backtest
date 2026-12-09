@@ -117,8 +117,27 @@ CLI、Web 策略配置、单股读取与批量 panel 使用同一个选项，切
 本选项支持 `portfolio.engine=legacy` 的收益率回测及 `run.run_mode=single`。
 `slot/slot_broker/broker/fixed_rebalance/target_weight` 的股数和现金账本不能将后复权价当作真实成交价；
 配置校验会拒绝这些组合，成交量参与率约束也要求 `trade_constraints.enable_volume_limit=0`。
-后续接通账本复权需要同时处理原始成交价与显式公司行为，不能仅替换 OHLC。
+现金及股数账本的税前分红送转见下节。
 运行配置、Web 结果缓存、批量映射视图及共享计算缓存均区分复权模式。
+
+## 现金分红与送转入账
+
+`broker`、`slot_broker` 使用原始成交价。在 `[portfolio]` 开启
+`account_corporate_actions = 1`（环境变量 `PORTFOLIO_ACCOUNT_CORPORATE_ACTIONS`）并绑定
+含 `corporate_actions` 的 PIT 快照。默认值为 0。快照仍需提供该策略实际使用的历史股票池和其他数据。
+
+事件表保存 `stock_code`、唯一的 `event_id`、PIT 有效期和 `available_at`，以及
+`record_date`、`ex_date`、`pay_date`、`share_credit_date`、`share_trade_date`、
+`cash_per_share`（每股税前现金，元）和 `bonus_per_share`（每股新增股数）。
+现金和送转比例均须显式给出，单一类型事件的另一比例填 0。现金发放日仅对派息必填，股份到账和交易日仅对送转必填。
+空事件表保留列名和内容哈希，并在数据集声明中设置 `required: false`。使用实施公告形成的最终条款，
+在登记日收盘前可见。只有到账日期时，现金在该交易日收盘成交后入账；休市日到账的红利于下一交易日开盘可用。
+数据源明确确认开盘前可用时，事件可指定 `cash_available_phase=open`。
+
+登记日收盘按实际持仓登记。除权日计入应收现金及送转权益，支付阶段结束后现金可供后续下单，
+新增股在可交易日才可卖出。原始股数和现金独立于成交费用；本合同按税前金额计，未模拟个人持有期补扣税。
+零碎股需登记机构的实际分配才能逐股复核，计算产生非整数应得股数时返回数据错误。
+完整报告中的 `portfolio_corporate_actions.csv` 单列登记、确认、到账和解锁流水。
 
 ## 常用环境变量
 

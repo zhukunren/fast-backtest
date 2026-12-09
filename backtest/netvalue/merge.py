@@ -41,6 +41,7 @@ def _build_merge_result(
     risk_orders_df: pd.DataFrame | None,
     risk_fills_df: pd.DataFrame | None,
     strategy_rejections_df: pd.DataFrame | None,
+    corporate_actions: tuple[dict, ...] = (),
 ) -> NetValueMergeResult:
     return NetValueMergeResult(
         merged_df=merged_df,
@@ -55,6 +56,7 @@ def _build_merge_result(
         risk_orders_df=risk_orders_df,
         risk_fills_df=risk_fills_df,
         strategy_rejections_df=strategy_rejections_df,
+        corporate_actions=corporate_actions,
     )
 
 
@@ -114,6 +116,7 @@ def merge_net_value_result_from_trading_dfs(
         ledger_risk_events_df,
         risk_daily_by_slot,
         no_cost_risk_daily_by_slot,
+        risk_action_journal,
     ) = _artifacts.build_slot_broker_artifacts(
         collect_ledger_artifacts=collect_ledger_artifacts,
         build_risk_accounting=build_risk_accounting,
@@ -156,6 +159,13 @@ def merge_net_value_result_from_trading_dfs(
     else:
         merged_df = _merge_multiple_sources(merge_sources)
     return _build_merge_result(
+        corporate_actions=risk_action_journal
+        if build_risk_accounting
+        else tuple(
+            {**event, "slot_id": slot}
+            for slot, account in sorted(accounting_results.items(), key=lambda item: item[0].casefold())
+            for event in account.corporate_actions
+        ),
         merged_df=merged_df,
         processed=processed,
         trade_segments_df=trade_segments_df,

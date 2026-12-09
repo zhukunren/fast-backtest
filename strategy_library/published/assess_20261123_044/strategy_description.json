@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_dual_valuation_rebase__weak_gap_4d5a80_bd3547.py",
-    "sha256": "3661a04639306fb68f818eed6aa4cdf2664fdcdec3621dd4dca5255af2e517bc"
+    "file": "strategy.py",
+    "sha256": "3661a04639306fb68f818eed6aa4cdf2664fdcdec3621dd4dca5255af2e517bc",
+    "original_file": "strategy_library/generated/distinct89_dual_valuation_rebase__weak_gap_4d5a80_bd3547.py"
   },
   "profile": {
     "title": "044 · 低开折价冲击后收回冲击开盘价、除权价格重置后价幅与筹码收敛",

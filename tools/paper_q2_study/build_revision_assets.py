@@ -209,7 +209,11 @@ def main_tables(original, revision):
         DOC / "table_revision_components.tex",
         ["Condition", "2022--23 base / top", "Lift", "2024--25 base / top", "Lift"],
         rows,
-        "Post hoc decomposition under the original Astra joint-target ranking. Rates are percentages and lifts percentage points. All denominators are 64; missing financial metrics do not satisfy their component. A row describes enrichment, not a causal attribution of the joint effect.",
+        "Post hoc component analysis of the original cohort, ranked by Astra's joint-target score. "
+        "Base rates use all 64 programs. "
+        "Top-quarter rates use 16 selections, with fractional weights for scores tied at the cutoff. "
+        "Missing metrics count as failures for the corresponding condition. "
+        "Rates are percentages and lift is their difference in percentage points.",
         "tab:components",
         "lrrrr",
     )

@@ -20,7 +20,7 @@ from .cash_execution import (
     _record_unfilled_order,
     _resolve_text,
 )
-from .cash_quotes import CashQuote, CashQuoteResolver, SlotQuote, SlotQuoteHistory
+from .cash_quotes import CashQuote, CashQuoteResolver, SlotQuote, SlotQuoteHistory, _IndexedCashQuoteResolver
 from .slot_rebalance import CashReentryPoint, finish_cash_steps
 
 
@@ -171,6 +171,7 @@ def iter_cash_execution(
     pre_close_arr: np.ndarray | None = None,
     up_limit_arr: np.ndarray | None = None,
     down_limit_arr: np.ndarray | None = None,
+    quote_dates: np.ndarray | None = None,
     synchronize: bool = False,
     stage: int = 0,
 ) -> Generator[CashReentryPoint, None, dict[str, Any]]:
@@ -227,6 +228,17 @@ def iter_cash_execution(
         up_limit_arr=up_limit_arr,
         down_limit_arr=down_limit_arr,
     )
+    scheduled_resolver = quote_resolver
+    if isinstance(quote_resolver, _IndexedCashQuoteResolver) and quote_dates is not None and stock_code_arr is not None:
+        ctx.prev_close_arr, ctx.up_limit_arr, ctx.down_limit_arr = quote_resolver.scheduled_columns(
+            stock_code_arr,
+            quote_dates,
+            ctx.prev_close_arr,
+            ctx.up_limit_arr,
+            ctx.down_limit_arr,
+            require_pre_close=bool(getattr(cons, "require_pre_close", False)),
+        )
+        scheduled_resolver = None
 
     history = SlotQuoteHistory(
         {
@@ -244,7 +256,34 @@ def iter_cash_execution(
         collect_arrays=collect_arrays,
         report_quotes=collect_arrays and quote_resolver is not None,
     )
+    schedule = getattr(cfg, "corporate_actions", None)
+    action_account = None
+    receivables = None
+    if (
+        schedule is not None
+        and stock_code_arr is not None
+        and not set(schedule.dates_by_code).isdisjoint(stock_code_arr)
+    ):
+        from ..corporate_actions import CorporateActionAccount
+
+        action_account = CorporateActionAccount(schedule)
+        if collect_arrays:
+            receivables = np.zeros(n, dtype="float64")
+
+    def apply_entitlement(event, bonus):
+        if state.active_stock_code != event.code:
+            raise DataValidationError("registered share entitlement belongs to a different slot holding")
+        state.shares += bonus
+        state.cycle_sell_cash += float(event.dividend(action_account.registered[event.event_id]))
+        if np.isfinite(history.last_mark):
+            history.last_mark = (history.last_mark - float(event.cash)) / (1.0 + float(event.bonus))
+
     for idx in range(n):
+        if action_account is not None:
+            action_day = _resolve_text(trade_date_arr, idx)
+            state.cash += action_account.open_day(action_day, apply_entitlement)
+            state.receivable = float(action_account.receivable)
+            state.locked_shares = action_account.locked.get(state.active_stock_code, 0)
         if synchronize:
             trade_date = _resolve_text(trade_date_arr, idx)
             if trade_date != previous_date:
@@ -264,7 +303,7 @@ def iter_cash_execution(
                 previous_date = trade_date
                 had_position = False
         _normalize_flat_state(state)
-        planned = _scheduled_quote(ctx, idx, quote_resolver)
+        planned = _scheduled_quote(ctx, idx, scheduled_resolver)
         row = _execution_quote(planned, state, quote_resolver)
         displaced = row.stock_code != planned.stock_code
         _ensure_active_stock_code(ctx, state, row)
@@ -298,12 +337,23 @@ def iter_cash_execution(
         # The closing report returns to the plan on the day the old holding is fully sold.
         history.record(idx, row if retained else planned, retained=retained)
         suppress_next_entry = retained and ctx.buy_timing == "next_open"
+        if action_account is not None:
+            if idx + 1 == n or _resolve_text(trade_date_arr, idx + 1) != action_day:
+                state.cash += action_account.close_day(
+                    action_day, lambda code: state.shares if code == state.active_stock_code else 0
+                )
+            if receivables is not None:
+                receivables[idx] = float(action_account.receivable)
         _record_execution_state(idx=idx, state=state, shares_arr=shares_arr, cash_arr=cash_arr)
 
     last_mark = history.last_mark
     if not collect_arrays:
         marked_position_value = state.shares * last_mark if np.isfinite(last_mark) else 0.0
-        return {"final_equity": state.cash + marked_position_value}
+        return {
+            "final_equity": state.cash
+            + marked_position_value
+            + (float(action_account.receivable) if action_account else 0.0)
+        }
     if state.shares > 0 and state.cycle_buy_cash > FLOAT_TOLERANCE and np.isfinite(last_mark):
         assert trade_return_arr is not None
         marked_value = state.cycle_sell_cash + state.shares * last_mark
@@ -327,6 +377,11 @@ def iter_cash_execution(
         "suppressed_signal_indices": list(history.held_rows),
         "quote_columns": history.quote_columns(),
         "mark_price": history.marks,
+        **(
+            {"cash_receivable": receivables, "corporate_actions": tuple(action_account.journal)}
+            if action_account
+            else {}
+        ),
         **(
             {"cash_transfer": cash_transfer, "cash_rebalanced": cash_rebalanced, "reentry_requested": reentry_requested}
             if synchronize

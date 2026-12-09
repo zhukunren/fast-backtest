@@ -5,10 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from backtest.engines.contracts import ResolvedExecution
+from typing import Any, Protocol
 
 from strategies.advanced import AdvancedStrategySpec
 
@@ -34,6 +31,19 @@ PANEL_EXECUTION_STAGES = (
     "portfolio_risk",
 )
 _STAGE_ORDER = {name: index for index, name in enumerate(PANEL_EXECUTION_STAGES)}
+
+
+class _AuthoringExecution(Protocol):
+    """Execution policy fields read by strategy requirements."""
+
+    @property
+    def engine_id(self) -> str | None: ...
+
+    @property
+    def run_mode(self) -> str: ...
+
+    @property
+    def uses_strategy_weights(self) -> bool: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,7 +77,7 @@ class RuntimeEnvironment:
         available_reference_symbols: frozenset[str] | None = None,
         portfolio_engine: str | None = None,
         run_mode: str | None = None,
-        execution: ResolvedExecution | None = None,
+        execution: _AuthoringExecution | None = None,
     ) -> RuntimeEnvironment:
         capabilities = STANDARD_RUNTIME_CAPABILITIES
         if execution is not None:
@@ -139,7 +149,7 @@ def standard_runtime_payload(
     *,
     portfolio_engine: str | None = None,
     run_mode: str | None = None,
-    execution: ResolvedExecution | None = None,
+    execution: _AuthoringExecution | None = None,
 ) -> dict[str, Any]:
     normalized = str(runtime_id or "").strip().casefold()
     if normalized != STANDARD_RUNTIME_ID:

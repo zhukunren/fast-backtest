@@ -24,6 +24,7 @@ from backtest.engines import (
 from backtest.pipeline_result import SignalPipelineResult, TradeSegmentsBuildResult
 from backtest.result import (
     RUN_RESULT_SCHEMA_VERSION,
+    CurvePayload,
     RunDiagnostics,
     RunIdentity,
     RunProvenance,
@@ -95,10 +96,30 @@ class BacktestOrchestrator:
         else:
             result = run_curve(self)
         self.ctx.check_cancelled()
+        diagnostics = dict(result.diagnostics.values)
+        if self.ctx.profile_stock_coverage:
+            diagnostics["stock_coverage"] = dict(self.ctx.profile_stock_coverage)
+        if self.timer.counts:
+            diagnostics["stage_counts"] = dict(self.timer.counts)
+        if self.timer.bytes_by_name:
+            diagnostics["stage_bytes"] = dict(self.timer.bytes_by_name)
         result = replace(
-            result, timings_sec=MappingProxyType(self.timer.snapshot()), duration_sec=time.time() - started_at
+            result,
+            diagnostics=RunDiagnostics(values=MappingProxyType(diagnostics)),
+            timings_sec=MappingProxyType(self.timer.snapshot()),
+            duration_sec=time.time() - started_at,
         )
         self._print_timing_summary()
+        if getattr(getattr(self.cfg, "portfolio", None), "account_corporate_actions", False) and isinstance(
+            result.payload, CurvePayload
+        ):
+            metrics = result.payload.metrics
+            if metrics and metrics.actual_segment_avg_trade_return is not None:
+                log_metric(
+                    "ledger_avg_trade_return",
+                    logger=self.logger,
+                    value=f"{metrics.actual_segment_avg_trade_return:.2%}",
+                )
         return result
 
     @staticmethod
@@ -206,14 +227,29 @@ class BacktestOrchestrator:
     def _engine_request(self, decision) -> EngineRequest:
         if self.ctx.risk_cfg is None:
             raise DataValidationError("engine request requires risk policy")
+        runtime_config = EngineRuntimeConfig.from_app_config(
+            self.cfg, require_buy_eligibility=self.ctx.prepared.require_buy_eligibility
+        )
+        if getattr(self.cfg.portfolio, "account_corporate_actions", False):
+            from backtest.corporate_actions import CorporateActionSchedule
+
+            snapshot = self.ctx.pit_snapshot
+            if snapshot is None:
+                raise DataValidationError("corporate action accounting requires PIT data")
+            # Both account engines start flat. Only selected and reserve entries can
+            # establish a holding. Filtering the event index does not change selection.
+            rows = np.union1d(decision.selection.selected_rows, decision.selection.candidate_rows)
+            candidate_codes = np.unique(decision.quote_store.stock_code_by_row[rows])
+            schedule = CorporateActionSchedule.compile(
+                snapshot.load_dataset("corporate_actions"), decision.trade_days, candidate_codes
+            )
+            runtime_config = replace(runtime_config, corporate_actions=schedule)
         return EngineRequest(
             run_spec=RunSpec(start_time=self.start_time, end_time=self.end_time),
             engine_spec=EngineSpec(
                 engine_id=self.engine_id,
                 calculation=self.ctx.execution.calculation,
-                runtime_config=EngineRuntimeConfig.from_app_config(
-                    self.cfg, require_buy_eligibility=self.ctx.prepared.require_buy_eligibility
-                ),
+                runtime_config=runtime_config,
                 strategy_spec=self.ctx.spec,
                 supports_reentry_rebalance=self.ctx.execution.profile.supports_reentry_rebalance,
             ),
@@ -282,8 +318,13 @@ class BacktestOrchestrator:
         log_metric("trade_count", logger=self.logger, count=int(trade_count))
         if trade_count:
             average = _sum("单笔平均收益率*交易笔数") / trade_count
-            log_metric("avg_trade_return", logger=self.logger, value=f"{average:.2%}")
-            log_metric("win_rate", logger=self.logger, value=f"{positive_count / trade_count:.2%}")
+            basis = (
+                {"basis": "raw_price_signal"}
+                if getattr(getattr(self.cfg, "portfolio", None), "account_corporate_actions", False)
+                else {}
+            )
+            log_metric("avg_trade_return", logger=self.logger, value=f"{average:.2%}", **basis)
+            log_metric("win_rate", logger=self.logger, value=f"{positive_count / trade_count:.2%}", **basis)
 
     def _print_timing_summary(self) -> None:
         if not (self.timer.enabled and self.timer.times):

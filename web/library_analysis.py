@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from bisect import bisect_right
 from datetime import datetime
 from typing import Any
 
@@ -395,20 +396,28 @@ def derive_curve_metrics(nv_data: Any) -> dict[str, float]:
     return derived
 
 
-def derive_comparable_metrics(result: dict[str, Any], window: dict[str, str]) -> dict[str, float | None]:
-    cum_return = _coerce_finite_float(result.get("cum_return"))
+def full_curve_annualized_return(dates: list[str], values: list[Any], *, end_time: str) -> float | None:
+    """Annualize a validated daily NAV curve from initial capital 1 through its recorded end."""
+    count = len(values)
+    if len(end_time) == 8 and end_time.isdigit():
+        cutoff = f"{end_time[:4]}-{end_time[4:6]}-{end_time[6:]}"
+        count = bisect_right(dates, cutoff)
+    if count < 2:
+        return None
+    try:
+        rate = float(values[count - 1]) ** (250.0 / count) - 1.0
+    except OverflowError:
+        return None
+    return rate if math.isfinite(rate) else None
+
+
+def derive_comparable_metrics(result: dict[str, Any], ann_return: float | None) -> dict[str, float | None]:
     drawdown = _coerce_finite_float(result.get("max_drawdown"))
-    ann_return = _coerce_finite_float(
-        result.get("ann_return") if result.get("ann_return") is not None else result.get("annualized_return")
-    )
-    if ann_return is None and cum_return is not None and 1.0 + cum_return > 0:
-        try:
-            start = datetime.strptime(window.get("start_time", ""), "%Y%m%d")
-            end = datetime.strptime(window.get("end_time", ""), "%Y%m%d")
-            ann_return = (1.0 + cum_return) ** (365.25 / max(1, (end - start).days)) - 1.0
-        except (TypeError, ValueError, OverflowError):
-            ann_return = None
     calmar = _coerce_finite_float(result.get("calmar"))
     if calmar is None and ann_return is not None and drawdown is not None and abs(drawdown) > 1e-12:
         calmar = ann_return / abs(drawdown)
-    return {"ann_return": ann_return, "sharpe": _coerce_finite_float(result.get("sharpe")), "calmar": calmar}
+    return {
+        "ann_return": _round_optional(ann_return),
+        "sharpe": _coerce_finite_float(result.get("sharpe")),
+        "calmar": calmar,
+    }

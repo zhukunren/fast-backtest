@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/lab_volume_breakout_gap_20261121.py",
-    "sha256": "3767841855ebce2cbe9da959a097ca668cee76c48f59a077e169e6774ea898cb"
+    "file": "strategy.py",
+    "sha256": "3767841855ebce2cbe9da959a097ca668cee76c48f59a077e169e6774ea898cb",
+    "original_file": "strategy_library/generated/lab_volume_breakout_gap_20261121.py"
   },
   "profile": {
     "title": "放量突破跳空延续",

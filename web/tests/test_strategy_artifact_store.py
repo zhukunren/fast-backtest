@@ -152,17 +152,17 @@ def test_completed_continuation_updates_the_same_owned_strategy_id(artifacts, mo
     (artifacts / "candidate.py").write_bytes(source)
     (artifacts / "strategy_description.json").write_text(json.dumps({"source": {"sha256": digest}}), encoding="utf-8")
     task_id = "codex-" + "e" * 32
-    service.runs.run_state(task_id).update_metadata(
-        task_id=task_id,
+    lease = service.runs.run_state(task_id).start_task(total=0, task_id=task_id)
+    assert lease is not None
+    lease.update_metadata(
         owner_id=ALICE.user_id,
-        status="qualified",
-        running=False,
         execution_backend="isolated_preview",
         request={"run_mode": "curve"},
         source_hash=digest,
         strategy_id=first["strategy_id"],
         strategy_revision=first["revision"],
     )
+    service.runs.finish(lease, "qualified")
     second = save_run_artifact(task_id, principal=ALICE)
     assert second["strategy_id"] == first["strategy_id"] and second["revision"] != first["revision"]
     assert save_run_artifact(task_id, principal=ALICE) == second

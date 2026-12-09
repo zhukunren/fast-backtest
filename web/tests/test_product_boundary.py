@@ -401,7 +401,7 @@ def test_tls_proxy_same_origin_uses_only_explicit_public_origin(monkeypatch):
     monkeypatch.setenv("WEB_SERVE_MODE", "production")
     monkeypatch.setenv("WEB_PUBLIC_ORIGIN", "https://console.example")
     monkeypatch.delenv("WEB_CORS_ORIGINS", raising=False)
-    monkeypatch.setattr(server, "get_backtest_progress", lambda: {"task_id": "task-probe", "running": False})
+    monkeypatch.setattr(server, "get_library_run_progress", lambda task_id: {"task_id": task_id, "running": False})
 
     with app.test_client() as client:
         response = client.get(

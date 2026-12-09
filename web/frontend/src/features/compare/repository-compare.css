@@ -273,8 +273,14 @@
   margin: 0;
 }
 .research-shell-main.is-compare .repository-compare-page .compare-page-head {
-  padding: 16px 20px;
+  padding: 0;
+  margin: 0;
+  flex-wrap: wrap;
   gap: 18px;
+  overflow: visible;
+}
+.compare-page-head::before {
+  display: none;
 }
 .research-shell-main.is-compare .repository-compare-page .compare-page-head h1 {
   font-size: var(--research-title-size, 28px);
@@ -471,4 +477,36 @@
   .research-shell-main.is-compare .repository-compare-page #compare-curves .panel-head > div:first-child {
     flex-basis: 100%;
   }
+}
+.compare-page-actions,
+.compare-selected {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+}
+.compare-selected .page-count {
+  flex: none;
+}
+.compare-start {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: clamp(32px, 5vw, 76px) 16px;
+  text-align: center;
+  background: var(--ui-surface);
+  border: 1px dashed var(--ui-border-strong);
+  border-radius: var(--ui-radius-md);
+}
+.compare-start > svg {
+  color: var(--ui-primary);
+  margin-bottom: 2px;
+}
+.compare-start h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.compare-start p {
+  margin: 0;
+  color: var(--ui-text-muted);
 }

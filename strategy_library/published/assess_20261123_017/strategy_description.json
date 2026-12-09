@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_e594f649be_9b4056.py",
-    "sha256": "a72f4a65a2a60b9d5219f841939e37f28de5870317885e989de952c8479e9c0e"
+    "file": "strategy.py",
+    "sha256": "a72f4a65a2a60b9d5219f841939e37f28de5870317885e989de952c8479e9c0e",
+    "original_file": "strategy_library/generated/distinct89_stages_e594f649be_9b4056.py"
   },
   "profile": {
     "title": "017 · 高开需求消退后成交额冲量并守高位等7类事件",

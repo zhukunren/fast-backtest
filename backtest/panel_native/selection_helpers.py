@@ -7,6 +7,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from core.array_ops import group_offsets
 from core.exceptions import DataValidationError
 from core.panel_native import PanelView
 from core.timing_flags import coerce_timing_flag_series
@@ -114,6 +115,52 @@ def select_date_rows(
     return (date_id, date_candidates, date_selected, (date_id, len(ordered), len(date_candidates), len(date_selected)))
 
 
+def select_batched_numeric_rows(
+    panel: Any, view: PanelView, row_mask: np.ndarray, sort_spec: list[tuple[str, bool]], candidate_n: int, top_n: int
+) -> tuple[np.ndarray, np.ndarray, tuple[tuple[int, int, int, int], ...]] | None:
+    """Rank sparse numeric candidates with a single stable sort across dates."""
+    columns = [view.column(name) for name, _ in sort_spec]
+    if any(column.dtype.kind not in "iuf" for column in columns):
+        return None
+    date_order = panel.index.rows_by_date
+    rows = date_order[row_mask[date_order]]
+    dates = panel.index.date_id_by_row[rows]
+    priorities = []
+    for column, (_, ascending) in zip(columns, sort_spec, strict=True):
+        values = column[rows].astype(np.float64, copy=False)
+        priorities.append(np.where(np.isfinite(values), values if ascending else -values, np.inf))
+
+    # Within a complete date cross-section lexsort preserves the positional
+    # order of equal scores, including the stock-code tie-break.
+    order = np.lexsort((*reversed(priorities), dates))
+    dates = dates[order]
+    rows = rows[order]
+    offsets = group_offsets(dates)
+    starts = offsets[:-1]
+    widths = np.diff(offsets)
+    ranks = np.arange(len(rows)) - np.repeat(starts, widths)
+    primary = priorities[0][order]
+    finite_counts = np.add.reduceat(np.isfinite(primary), starts, dtype=np.int64)
+    bounded = (widths > candidate_n) & (finite_counts >= candidate_n)
+    ordered_counts = widths.copy()
+    if bounded.any():
+        # Preserve the reference argpartition diagnostic, which counts the
+        # entire finite primary-score tie at the cutoff before final sorting.
+        boundaries = primary[starts + np.minimum(widths - 1, candidate_n - 1)]
+        within = primary <= np.repeat(boundaries, widths)
+        ordered_counts[bounded] = np.add.reduceat(within, starts, dtype=np.int64)[bounded]
+    daily_counts = tuple(
+        zip(
+            dates[starts].tolist(),
+            ordered_counts.tolist(),
+            np.minimum(widths, candidate_n).tolist(),
+            np.minimum(widths, top_n).tolist(),
+            strict=True,
+        )
+    )
+    return rows[ranks < candidate_n], rows[ranks < top_n], daily_counts
+
+
 __all__ = [
     "_argpartition_candidate_rows",
     "_stable_sort_rows",
@@ -121,5 +168,6 @@ __all__ = [
     "coerce_aligned_flag",
     "normalized_timestamp",
     "readonly",
+    "select_batched_numeric_rows",
     "select_date_rows",
 ]

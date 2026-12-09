@@ -95,6 +95,7 @@ class RiskLedger:
     daily_snapshots: list[dict[str, Any]] = field(default_factory=list)
     risk_events: list[dict[str, Any]] = field(default_factory=list)
     next_order_idx: int = 1
+    action_account: Any = None
 
 
 @dataclass(frozen=True, slots=True)

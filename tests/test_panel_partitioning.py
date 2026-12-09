@@ -198,6 +198,8 @@ def test_memory_guard_fails_closed_when_estimation_raises(monkeypatch):
 
 
 def test_sealed_panel_memory_estimate_matches_pandas_without_mutation():
+    from core.invariants import PANEL_SORTED_ATTR
+
     frame = _make_test_panel(n_stocks=4, n_dates=3)
     frame["label"] = pd.Series(["行业", "longer label", None] * 4, dtype=object)
     frame["object_number"] = pd.Series([1, 2.0, np.nan] * 4, dtype=object)
@@ -210,6 +212,9 @@ def test_sealed_panel_memory_estimate_matches_pandas_without_mutation():
     actual_bytes = frame_memory_bytes(frame)
 
     assert actual_bytes == expected_bytes
+    canonical = frame.copy(deep=False)
+    canonical.attrs[PANEL_SORTED_ATTR] = True
+    assert frame_memory_bytes(canonical, stock_index=panel.index) == expected_bytes
     pd.testing.assert_frame_equal(frame, expected_frame)
     for name, values in column_arrays.items():
         assert panel.columns[name] is values

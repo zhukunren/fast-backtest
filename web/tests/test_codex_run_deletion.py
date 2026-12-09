@@ -68,7 +68,7 @@ def test_delete_terminal_record_is_durable_and_keeps_artifacts(isolated, status)
     # recreate a visible record because deletion lives in a separate table.
     with pytest.raises(TaskOwnershipError):
         lease.checkpoint()
-    state.update_metadata(installed_strategy="late_install")
+    state.update_task(task_id=TASK, transform=lambda payload: payload.update(installed_strategy="late_install"))
     assert service.list_runs() == []
     with pytest.raises(service.CodexRequestError) as caught:
         service.get_run(TASK)
@@ -113,7 +113,7 @@ def test_delete_rejects_expired_lease_with_live_owner_in_another_process(isolate
     import psutil
 
     state, _ = terminal_run(status="failed")
-    state.update_metadata(error="task owner lease expired")
+    state.update_task(task_id=TASK, transform=lambda payload: payload.update(error="task owner lease expired"))
     other_pid = os.getpid() + 100000
     with state._store._connect() as connection:
         connection.execute(

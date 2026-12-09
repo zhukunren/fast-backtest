@@ -123,9 +123,9 @@
   gap: 0;
 }
 .research-shell .repository-index .strategy-hero {
-  min-height: 82px;
+  min-height: 0;
   align-items: center;
-  padding: 0 0 16px;
+  padding: 0;
   gap: 24px;
   border: 0;
 }
@@ -200,15 +200,6 @@
   font-size: var(--ui-font-size-meta);
   border-radius: 5px;
 }
-.research-shell .repository-index .catalog-toolbar {
-  display: block;
-  margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--ui-border);
-  border-radius: var(--ui-radius-md);
-  background: var(--ui-surface);
-  box-shadow: var(--ui-shadow-panel);
-}
 .research-shell .repository-index .catalog-filter-grid {
   display: flex;
   flex-wrap: wrap;
@@ -260,7 +251,7 @@
   align-items: center;
   gap: 9px;
   font-size: var(--ui-font-size-body);
-  font-weight: 600;
+  font-weight: 500;
 }
 .research-shell .repository-index-tools > div {
   gap: 8px;
@@ -308,7 +299,7 @@
   padding: 8px 18px;
   border: 0;
   border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-surface-subtle);
+  background: var(--ui-surface);
   color: var(--ui-text-faint);
   font-size: var(--ui-font-size-meta);
 }
@@ -317,7 +308,7 @@
   color: var(--ui-text-muted);
 }
 .research-shell .repository-index-entry {
-  grid-template-columns: 26px minmax(0, 1fr) 88px 196px;
+  grid-template-columns: 24px minmax(0, 1fr) minmax(65px, 0.28fr) 178px;
   gap: 14px;
   padding: 9px 18px 9px 14px;
   border-bottom: 1px solid var(--ui-border-subtle);
@@ -339,7 +330,10 @@
 .research-shell .index-entry-order {
   color: var(--ui-text-faint);
   font: 400 var(--ui-font-size-body)/1.5 var(--ui-font-mono);
-  gap: 16px;
+  gap: 10px;
+}
+.index-entry-order > span {
+  letter-spacing: 0.04em;
 }
 .research-shell .index-entry-order input {
   width: 16px;
@@ -359,7 +353,7 @@
   border-radius: 4px;
 }
 .research-shell .index-entry-copy h2 {
-  margin: 4px 0;
+  margin: 0 0 5px;
 }
 .research-shell .index-entry-toggle {
   color: var(--ui-text);
@@ -496,10 +490,10 @@
   min-height: 45px;
   border: 0;
   border-bottom: 1px solid var(--ui-border);
-  background: var(--ui-surface-subtle);
+  background: var(--ui-surface);
   padding: 12px 18px;
-  font-size: var(--ui-font-size-meta);
-  color: var(--ui-primary);
+  font-size: 14px;
+  color: var(--ui-text);
   letter-spacing: 0;
   font-weight: 600;
 }
@@ -510,7 +504,7 @@
   color: var(--ui-text-faint);
 }
 .research-shell .repository-featured-result {
-  padding: 22px 20px;
+  padding: 12px 18px 16px;
   border-bottom-color: var(--ui-border-subtle);
 }
 .research-shell .repository-eyebrow {
@@ -540,16 +534,32 @@
   font-variant-numeric: tabular-nums;
 }
 .research-shell .repository-taxonomy {
-  padding: 20px;
+  padding: 16px 18px;
   margin: 0;
 }
 .research-shell .repository-taxonomy h3 {
-  font-size: var(--ui-font-size-meta);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
   font-weight: 600;
   margin-bottom: 12px;
 }
+.repository-taxonomy h3 > span {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--ui-text-faint);
+}
+.repository-taxonomy :is(h3 svg, .all-styles) {
+  color: var(--ui-primary);
+}
 .research-shell .repository-taxonomy button {
-  padding: 10px;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-items: center;
+  gap: 5px 10px;
+  padding: 6px 4px;
   border-radius: 6px;
   margin: 2px 0;
   transition: background var(--ui-transition);
@@ -563,8 +573,32 @@
   min-width: 22px;
   padding: 1px 5px;
   border-radius: 4px;
-  background: var(--ui-surface-subtle);
-  text-align: center;
+  text-align: right;
+  font-family: var(--ui-font-number);
+}
+.style-bar {
+  grid-column: 1 / -1;
+  display: flex;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--ui-border-subtle);
+}
+.style-bar i {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--ui-chart-line);
+}
+.research-shell .repository-taxonomy .all-styles {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  margin-top: 10px;
+  border-top: 1px solid var(--ui-border-subtle);
+  border-radius: 0;
+  padding-top: 10px;
+}
+.all-styles[aria-expanded='true'] svg {
+  transform: rotate(180deg);
 }
 .research-shell .repository-editor-note {
   display: flex;
@@ -657,14 +691,11 @@
   .research-shell .repository-index .strategy-hero {
     flex-wrap: wrap;
     gap: 12px;
-    padding-bottom: 14px;
+    padding-bottom: 0;
   }
   .research-shell .repository-index .catalog-page-actions {
     width: 100%;
     justify-content: flex-start;
-  }
-  .research-shell .repository-index .catalog-toolbar {
-    padding: 12px;
   }
   .research-shell .repository-index .catalog-filter-grid {
     gap: 8px;

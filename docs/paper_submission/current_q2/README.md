@@ -1,24 +1,31 @@
 # 当前版本二区论文工作线
 
 状态：完整标签口径审计与语义一致的新候选复验均已完成，352 次新评价全部有效，预定主复验判据达成。
-原正式记录保持冻结；经作者授权，新增证据及投稿前诊断已整合进最新 28 页 PDF。材料收尾更新：2026-11-07。
+当前 JSS 主稿为 2026-12-01 修订版。它增加了原股票池上的 120 秒实际调度比较、复验目标组成项、成本交叉点区间和随稿统计附件。TuShare 已同意作者使用数据撰写论文并投稿。
 
 本工作线执行作者确认的新要求：基于当前软件重新制定大纲、冻结实验、重做实验和撰写英文稿。既有 SoftwareX 稿件及归档实验仅作历史参考，不向本文移植结果、性能倍数、成功率或发布身份。
 
 中心问题：在日频规则策略开发中，当回测评价成本下降时，如何在 LLM 候选生成、回测前预筛选和直接评价之间分配有限资源？金融合理性评分的价值是待检验问题，不预设无相关或有优势。
 
 - [冻结实验设计与修订记录](experiment_plan.md)：保存已执行研究的方法和协议位置，供复算与核验使用。
-- [英文主稿源码](manuscript.tex)，[方法](methods.tex)、[结果](results.tex)、[讨论](discussion.tex)、[有效性与工件](threats_artifacts.tex)、[复现说明](reproducibility.tex)。
+- [JSS 英文主稿源码](jss_submission/manuscript.tex)，[方法](jss_submission/methods.tex)、[结果](jss_submission/results.tex)、[讨论](jss_submission/discussion.tex)、[局限](jss_submission/threats_artifacts.tex)、[复算说明](jss_submission/reproducibility.tex)。
 - [参考文献](references.bib)。原稿、大修、复验与本轮补充表图分别由 `build_manuscript_assets.py`、`build_revision_assets.py`、`build_replication_assets.py`、`build_presubmission_assets.py` 生成，PDF 由 `render_manuscript.py` 编译和逐页渲染。
-- [排版 PDF](../../../output/pdf/current_q2_manuscript.pdf)；[最新投稿准备包](../../../output/pdf/current_q2_presubmission_package_20261107.zip) 包含当前 PDF、活动源码、精简统计材料及验证记录。10 月 31 日整合包和完整账本包保留为本地历史审计材料。
+- [11 月 30 日研究稿 PDF](../../../output/pdf/current_q2_manuscript.pdf)和[对应研究材料归档](../../../output/pdf/current_q2_presubmission_package_20261130.zip)提供该版正文、可编译源码、精简统计材料及验证记录。[11 月 7 日版本](../../../output/pdf/current_q2_presubmission_package_20261107.zip)保留供逐版核对。
 - [逐项修订回复](revision_response.md)：已完成的补充分析、独立复验和投稿前修改。事后或探索性分析不覆盖原主终点。
+- [JSS 常规论文投稿核查](jss_submission_review_zh.md)列出稿件检查结果和送审前的作者确认项，并附[英文投稿信](JSS_Cover_Letter.docx)、[英文研究亮点](JSS_Highlights.docx)和[投稿系统用数据声明](data_permissions_zh.md)。
+- [JSS 可投稿主稿](../../../output/pdf/JSS_Ready_20261201/JSS_Manuscript.pdf)和[12 月 1 日投稿包](../../../output/pdf/JSS_Submission_Ready_20261201.zip)使用具名 Elsevier 单栏版式。包内有主稿 PDF、可编译 LaTeX 源码、投稿信、Highlights 和[审稿复算附件](../../../output/pdf/JSS_Ready_20261201/JSS_Review_Materials.zip)五项。原[11 月 30 日投稿包](../../../output/pdf/JSS_Submission_Ready_20261130.zip)保留供核对。
+- [作者投稿信息与个人声明](jss_author_review/author_confirmations_zh.md)单独供通讯作者填写投稿系统。
 
 大修补充了 10,000 次完整批次配对随机化、成本倍率网格、两场景摊销、分组影响与生成模型内部筛选、
 逐候选交易活动、六个冻结核心账户样例，以及 40 个随机顺序基准进程的 160 次 exact 评价。
 同批次顺序直接评价也能在 120 秒达到 100% 首次成功率；重排后流式策略更低，因此稿件已撤回原先的
 早期优势归因。原规则路径的残留段默认按成本补出；第二轮提示误写为市值标记，现仅称替代提示敏感性。
 
-当前稿件与统计材料生成入口（只复用已有冻结观测）：
+12 月 1 日审稿附件可在解压目录用 CPython 3.12 安装 `requirements.txt` 后运行 `python reproduce.py`。输出 `recomputed.json` 含各达标条件、筛选区间、预算曲线和逐次实测结果。项目内使用 `python -m tools.paper_q2_study.build_jss_materials` 重建附件，使用同一命令加 `--tables-from <recomputed.json>` 更新 JSS 主稿的补充统计表。实测协议、逐事件日志和完整本地核验记录在 `output/paper_q2_20261028/jss_followup_20261201`。
+
+两期各三个顺序种子合计六次配对比较。按每次 120 秒计，直接回测平均发现 4.50 个达标程序，原队列主题排序为 2.83 个，并发评分为 2.33 个。直接回测在五次配对中多于并发评分，并发评分在一次中较多。18 个组次共完成 276 次回测，各次金融摘要均与冻结观测一致。各组开始时可用内存约为 0.3–6.1 GiB，表中给出每个组次的内存等待。安装 Matplotlib 3.11.2 后，运行 `python reproduce.py --figures-only` 可用统计结果重画图 2 和图 3。
+
+11 月 30 日研究材料的生成入口：
 
 ```powershell
 python tools/paper_q2_study/build_presubmission_assets.py
@@ -29,7 +36,7 @@ python tools/paper_q2_study/build_statistical_bundle.py
 派生数据、调用级成本、分组映射和新增计时放在 `output/paper_q2_20261028/revision01`。
 原稿及原交付包保存在其中的 `previous_draft`，不混入当前审稿包。
 完整本地审计包包含冻结 Python 源码、完整提示/响应、逐候选数据、环境列表和复算命令，不含原始行情/复权因子面板，
-但派生成交账本含真实价格。当前精简统计材料不含这些账本；授权文件由作者后补，对外共享范围尚未核验。
+其中的派生成交账本含真实价格。作者留存完整账本和旧精简包。12 月 1 日投稿用附件使用单独投影的研究观测，包括阈值是否达标、模型评分及计时。
 当前没有新公开托管 URL、DOI 或期刊提交记录。
 
 ## 投稿前有限修改与当前复算材料

@@ -16,13 +16,13 @@ python reproduce_statistical.py
 \end{verbatim}
 The second command needs no network, model credential, database, or raw price panel. It verifies supplied hashes and recomputes frozen statistics, budget comparisons and post hoc selection/cost diagnostics. It also re-evaluates all 128 original outcome labels under the three definitions using supplied dimensionless cycle returns. This checks the statistical and label-definition layer, not the omitted fills-to-cycles derivation. Full original-ledger reconstruction has been checked locally and remains in the restricted author audit archive. The verification report states these boundaries rather than treating numerical agreement as independent financial replication.
 
-Where the full original audit material can lawfully be accessed, it also supports recomputation of its primary and exploratory analyses:
+Readers with permitted access to the full original audit archive can run the following commands from its extracted root. Use a fresh output directory to keep the results alongside the archived evidence.
 \begin{verbatim}
-python tools/paper_q2_study/analyze_formal.py --output old.json
-python tools/paper_q2_study/revise.py --output revision
-python tools/paper_q2_study/revision_account_checks.py
+python tools/paper_q2_study/analyze_formal.py --output rerun/old.json
+python tools/paper_q2_study/revise.py --output rerun/revision
+python tools/paper_q2_study/revision_account_checks.py --output rerun/account
 \end{verbatim}
-Each displayed command is one complete line and the latter set requires the full original archive, not just the reduced statistical layer. Frozen runtime, synthetic examples and environment lists remain separate from stochastic collection. Neither command set regenerates model outputs.
+These commands recompute the original analysis, repeat the exploratory diagnostics, and exercise the six synthetic account cases against the frozen runtime, respectively. They reuse stored model outputs.
 
 The replication's human-readable outputs include candidate records, the validity/activity funnel, all observed budget cells, and the relative-cost map. A source/blinding audit verifies packet semantics, score coverage, unique successful threads, and exact function-AST comparisons without reading new financial outcomes. An assembly audit discloses the eight partial blocks and the 48-versus-44 retained counts. One interrupted generation attempt remains missing in total-cost accounting; known process time is only a lower bound.
 

@@ -21,6 +21,7 @@ include strategy_library/published/*/config.ini
 include strategy_library/published/*/strategy_description.json
 recursive-include trading *.py
 include web/*.py
+recursive-include web/domains/library *.py
 recursive-include web/holdings *.py
 recursive-include web/insights *.py
 recursive-include web/tools *.py
@@ -33,6 +34,13 @@ recursive-include tools *.py *.json
 prune output
 prune data/panel_cache
 prune projects
+include factor_runtime/__init__.py
+include projects/factor_research/__main__.py
+include projects/factor_research/src/factor_runtime/*.py
+include projects/factor_research/src/factor_library/templates/__init__.py
+include projects/factor_research/src/factor_library/templates/*_template.py
+include projects/factor_research/src/factor_library/templates/*_template.config.ini
+include projects/factor_research/src/factor_library/templates/README.md
 prune tests
 prune tests_support
 prune .agents

@@ -12,21 +12,55 @@ import web.maintenance_common as maintenance_common
 import web.maintenance_data as maintenance_data
 import web.repository_update as repository_update
 from web.maintenance_common import MaintenanceRequestError
+from web.task_coordinator import create_web_progress_state
 
 
 @pytest.fixture(autouse=True)
-def _reset_progress():
-    maintenance_common.MAINTENANCE_PROGRESS.reset(deep=True)
-    maintenance_common.set_last_task_kind("")
-    yield
-    maintenance_common.MAINTENANCE_PROGRESS.reset(deep=True)
-    maintenance_common.set_last_task_kind("")
+def _isolate_progress(tmp_path, monkeypatch):
+    state = create_web_progress_state(
+        state_key="maintenance",
+        current_key="current",
+        include_error=True,
+        environ={"WEB_TASK_STATE_DB": str(tmp_path / "maintenance.sqlite3")},
+    )
+    monkeypatch.setattr(maintenance_common, "MAINTENANCE_PROGRESS", state)
+    monkeypatch.setattr(repository_update, "MAINTENANCE_PROGRESS", state)
 
 
 def _materialize_update_scripts(root: Path) -> None:
     tools_dir = root / "tools"
     tools_dir.mkdir(parents=True)
     (tools_dir / "update_panel_online.py").write_text("", encoding="utf-8")
+
+
+@pytest.mark.parametrize("kind", ["data_update", "version_update"])
+def test_worker_start_failure_releases_the_maintenance_lease(tmp_path, monkeypatch, kind):
+    def fail_thread(**kwargs):
+        raise OSError("maintenance thread unavailable")
+
+    if kind == "data_update":
+        _materialize_update_scripts(tmp_path)
+        monkeypatch.setattr(maintenance_data, "PROJECT_ROOT", tmp_path)
+        monkeypatch.setattr(maintenance_data, "threading", SimpleNamespace(Thread=fail_thread))
+
+        def start():
+            return maintenance_data.start_data_update({})
+
+    else:
+        monkeypatch.setattr(repository_update, "threading", SimpleNamespace(Thread=fail_thread))
+        monkeypatch.setattr(
+            repository_update, "_validate_version_preflight", lambda: {"update_branch": "main", "revision": "test"}
+        )
+        start = repository_update.start_version_update
+
+    with pytest.raises(OSError, match="maintenance thread unavailable"):
+        start()
+    progress = maintenance_common.get_maintenance_progress()
+    assert progress["cancelled"] is True
+    assert progress["error"] == "worker_start_failed"
+    next_lease = maintenance_common.start_maintenance_task(total=0)
+    assert next_lease is not None
+    next_lease.finish()
 
 
 def test_build_data_update_tasks_uses_tushare_panel_builder(tmp_path, monkeypatch):
@@ -103,7 +137,9 @@ def test_anomalies_are_persistent_and_page_without_loading_the_price_panel(tmp_p
     assert len(first["items"]) == 20 and len(second["items"]) == 5
     assert second["items"][0]["stock_code"] == "000020.SZ"
     assert second["items"][0]["open"] == 15.5 and second["items"][0]["low"] == 17.5
-    maintenance_common.MAINTENANCE_PROGRESS.reset(deep=True)
+    lease = maintenance_common.start_maintenance_task(total=0)
+    assert lease is not None
+    lease.finish()
     assert maintenance_common.get_maintenance_progress()["data_anomalies"]["count"] == 25
 
 

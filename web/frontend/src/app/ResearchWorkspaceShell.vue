@@ -1,5 +1,13 @@
 <script setup lang="ts">
-import { Bot, FlaskConical, GitCompareArrows, LibraryBig, Settings } from '@lucide/vue'
+import {
+  ChevronRight,
+  FlaskConical,
+  GitCompareArrows,
+  LibraryBig,
+  LayoutDashboard,
+  Settings2,
+  Workflow,
+} from '@lucide/vue'
 import {
   computed,
   defineAsyncComponent,
@@ -32,6 +40,7 @@ function loadPage(loader: AsyncComponentLoader) {
     timeout: 30_000,
   })
 }
+const ResearchOverviewPage = loadPage(() => import('../features/overview/ResearchOverviewPage.vue'))
 const FactorDetailPage = loadPage(() => import('../features/factors/FactorDetailPage.vue'))
 const FactorComparePage = loadPage(() => import('../features/factors/FactorComparePage.vue'))
 const StrategyDetailPage = loadPage(() => import('../features/detail/StrategyDetailPage.vue'))
@@ -41,6 +50,23 @@ const CodexPage = loadPage(() => import('../features/codex/CodexPage.vue'))
 
 const route = ref(resolveResearchRoute(window.location.pathname, window.location.search))
 const detailTitle = ref('')
+const navigation = computed(() => [
+  { href: '/', label: '研究总览', icon: LayoutDashboard, active: route.value.view === 'overview' },
+  {
+    href: '/strategies',
+    label: '策略库',
+    icon: LibraryBig,
+    active: route.value.workspace === 'strategies' && ['catalog', 'detail'].includes(route.value.view),
+  },
+  {
+    href: '/strategies/compare',
+    label: '策略对比',
+    icon: GitCompareArrows,
+    active: route.value.workspace === 'strategies' && route.value.view === 'compare',
+  },
+  { href: '/factors', label: '因子研究', icon: FlaskConical, active: route.value.workspace === 'factors' },
+  { href: '/strategy-production', label: '策略生产', icon: Workflow, active: route.value.view === 'codex' },
+])
 
 watch(
   () => `${route.value.workspace}:${route.value.view}:${route.value.view === 'detail' ? route.value.name : ''}`,
@@ -57,11 +83,12 @@ function updatePageTitle(payload: { name: string; title: string }, workspace: Wo
 
 const breadcrumbs = computed(() => {
   const current = route.value
+  if (current.view === 'overview') return [{ label: '研究总览' }]
   if (current.view === 'admin' || current.view === 'codex')
-    return [{ label: '研究中心', href: '/strategies' }, { label: current.view === 'admin' ? '管理后台' : '策略生产' }]
+    return [{ label: '研究总览', href: '/' }, { label: current.view === 'admin' ? '管理后台' : '策略生产' }]
   const catalogLabel = current.workspace === 'factors' ? '因子库' : '策略库'
   const catalogHref = current.workspace === 'factors' ? '/factors' : '/strategies'
-  if (current.view === 'catalog') return [{ label: '研究中心', href: '/strategies' }, { label: catalogLabel }]
+  if (current.view === 'catalog') return [{ label: '研究总览', href: '/' }, { label: catalogLabel }]
   const returnTarget = safeWorkspaceReturnTarget(current.returnTo, current.workspace)
   const parentHref =
     returnTarget &&
@@ -71,7 +98,7 @@ const breadcrumbs = computed(() => {
       ? returnTarget
       : catalogHref
   return [
-    { label: catalogLabel, href: parentHref },
+    { label: parentHref === '/' ? '研究总览' : catalogLabel, href: parentHref },
     {
       label:
         current.view === 'compare'
@@ -84,7 +111,8 @@ const breadcrumbs = computed(() => {
 })
 
 watchEffect(() => {
-  if (route.value.view === 'admin') document.title = '管理后台'
+  if (route.value.view === 'overview') document.title = '研究总览'
+  else if (route.value.view === 'admin') document.title = '管理后台'
   else if (route.value.view === 'codex') document.title = '策略生产'
   else if (route.value.workspace === 'factors')
     document.title =
@@ -97,6 +125,9 @@ watchEffect(() => {
 })
 
 function syncRoute() {
+  if (window.location.pathname === '/' && resolveResearchRoute('/', window.location.search).view === 'catalog') {
+    window.history.replaceState(window.history.state, '', '/strategies' + window.location.search + window.location.hash)
+  }
   if (/^\/codex\/?$/.test(window.location.pathname)) {
     window.history.replaceState(
       window.history.state,
@@ -114,9 +145,15 @@ function handleNavigation(event: MouseEvent) {
   if (!source || source.target || source.hasAttribute('download')) return
   const destination = new URL(source.href, window.location.href)
   if (destination.origin !== window.location.origin || !isResearchPath(destination.pathname)) return
+  if (
+    destination.hash &&
+    destination.pathname === window.location.pathname &&
+    destination.search === window.location.search
+  )
+    return
   event.preventDefault()
   window.history.pushState(window.history.state, '', `${destination.pathname}${destination.search}${destination.hash}`)
-  syncRoute()
+  window.dispatchEvent(new PopStateEvent('popstate'))
   window.scrollTo({ top: 0 })
 }
 
@@ -140,72 +177,50 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="research-shell" :data-workspace="route.workspace" :data-view="route.view">
-    <header class="research-shell-header">
-      <a class="research-brand" href="/strategies" aria-label="东吴证券量化研究工作台，进入策略研究">
-        <img
-          class="research-brand-logo research-brand-logo-light"
-          :src="soochowLogo"
-          alt="东吴证券 SOOCHOW SECURITIES"
-          width="160"
-          height="35"
-        />
-        <img
-          class="research-brand-logo research-brand-logo-dark"
-          :src="soochowLogoWhite"
-          alt=""
-          aria-hidden="true"
-          width="160"
-          height="35"
-        />
-        <span class="research-brand-product">量化研究</span>
-      </a>
-      <nav class="repository-breadcrumb" aria-label="当前位置">
-        <template v-for="(crumb, index) in breadcrumbs" :key="index">
-          <i v-if="index" aria-hidden="true">›</i>
-          <a v-if="crumb.href" :href="crumb.href">{{ crumb.label }}</a>
-          <span v-else aria-current="page" :title="crumb.label">{{ crumb.label }}</span>
-        </template>
-      </nav>
-      <div class="research-header-right">
-        <TaskCenterDrawer />
-        <ThemeToggle />
-        <a
-          class="research-admin-link"
-          href="/admin"
-          title="管理后台"
-          :aria-current="route.view === 'admin' ? 'page' : undefined"
-          ><Settings :size="16" /><span>管理后台</span></a
-        >
+    <header class="workbench-masthead">
+      <div class="masthead-inner">
+        <a class="masthead-brand" href="/" aria-label="东吴证券量化研究工作台，进入研究总览">
+          <img class="brand-logo-light" :src="soochowLogo" alt="" width="132" height="29" />
+          <img class="brand-logo-dark" :src="soochowLogoWhite" alt="" width="132" height="29" />
+        </a>
+        <nav class="research-workspace-switch" aria-label="研究工作区">
+          <a
+            v-for="entry in navigation"
+            :key="entry.href"
+            :href="entry.href"
+            :aria-label="entry.label"
+            :aria-current="entry.active ? 'page' : undefined"
+          >
+            <component :is="entry.icon" :size="17" aria-hidden="true" /><span>{{ entry.label }}</span>
+          </a>
+        </nav>
+        <div class="masthead-utilities">
+          <TaskCenterDrawer /><ThemeToggle />
+          <a
+            class="workspace-settings"
+            href="/admin"
+            title="管理后台"
+            aria-label="管理后台"
+            :aria-current="route.view === 'admin' ? 'page' : undefined"
+            ><Settings2 :size="17"
+          /></a>
+        </div>
       </div>
     </header>
-    <div class="repository-navigation">
-      <nav class="research-workspace-switch" aria-label="研究工作区">
-        <a
-          href="/strategies"
-          :aria-current="
-            route.workspace === 'strategies' && ['catalog', 'detail'].includes(route.view) ? 'page' : undefined
-          "
-        >
-          <LibraryBig :size="16" />策略库
-        </a>
-        <a
-          href="/strategies/compare"
-          :aria-current="route.workspace === 'strategies' && route.view === 'compare' ? 'page' : undefined"
-        >
-          <GitCompareArrows :size="16" />策略对比
-        </a>
-        <a href="/factors" :aria-current="route.workspace === 'factors' ? 'page' : undefined">
-          <FlaskConical :size="16" />因子研究
-        </a>
-        <a href="/strategy-production" :aria-current="route.view === 'codex' ? 'page' : undefined"
-          ><Bot :size="16" />策略生产</a
-        >
-      </nav>
-      <span class="repository-navigation-note"><span></span>QUANTITATIVE RESEARCH</span>
-    </div>
-
     <main class="research-shell-main" :class="[`is-${route.workspace}`, `is-${route.view}`]">
-      <AdminPage v-if="route.view === 'admin'" />
+      <nav
+        v-if="route.view === 'detail' || route.view === 'compare'"
+        class="repository-breadcrumb"
+        aria-label="当前位置"
+      >
+        <template v-for="(crumb, index) in breadcrumbs" :key="index">
+          <ChevronRight v-if="index" :size="13" aria-hidden="true" />
+          <a v-if="crumb.href" :href="crumb.href">{{ crumb.label }}</a>
+          <span v-else aria-current="page">{{ crumb.label }}</span>
+        </template>
+      </nav>
+      <ResearchOverviewPage v-if="route.view === 'overview'" />
+      <AdminPage v-else-if="route.view === 'admin'" />
       <CodexPage v-else-if="route.view === 'codex'" />
       <FactorDetailPage
         v-else-if="route.workspace === 'factors' && route.view === 'detail'"

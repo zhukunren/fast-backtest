@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_379573602e_c3b15b.py",
-    "sha256": "99ebdf4012a668d99a29e14b2322d42bd86593d1db14af867fcd80e3c7880918"
+    "file": "strategy.py",
+    "sha256": "99ebdf4012a668d99a29e14b2322d42bd86593d1db14af867fcd80e3c7880918",
+    "original_file": "strategy_library/generated/distinct89_stages_379573602e_c3b15b.py"
   },
   "profile": {
     "title": "086 · 低开折价冲击后滞后资金转向承接等4类事件",

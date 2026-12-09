@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_7fe0c70802_ba1932.py",
-    "sha256": "996f4acbce2a98d25181718eb88beaa598502a6ccd9dbdec4fa1599cc83f199c"
+    "file": "strategy.py",
+    "sha256": "996f4acbce2a98d25181718eb88beaa598502a6ccd9dbdec4fa1599cc83f199c",
+    "original_file": "strategy_library/generated/distinct89_stages_7fe0c70802_ba1932.py"
   },
   "profile": {
     "title": "083 · 放量长阴后滞后资金转向承接等4类事件",

@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_fbe877dc90_e8565c.py",
-    "sha256": "7c965810659a9f9853b2dfcd1b56ed18a7001c89faefee4cb274a186991f6b63"
+    "file": "strategy.py",
+    "sha256": "7c965810659a9f9853b2dfcd1b56ed18a7001c89faefee4cb274a186991f6b63",
+    "original_file": "strategy_library/generated/distinct89_stages_fbe877dc90_e8565c.py"
   },
   "profile": {
     "title": "019 · 跌停附近的卖压扩张后成交均价回归上方等5类事件",

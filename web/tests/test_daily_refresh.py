@@ -294,16 +294,12 @@ def test_real_scheduled_subprocess_publishes_two_strategies_and_reaps_workers(tm
     from web import task_states
     from web.backtest_queue import WebBacktestQueue
     from web.cache_generation import resolve_current_web_cache
-    from web.task_coordinator import SharedProgressState, SQLiteTaskStore
+    from web.task_coordinator import SQLiteTaskStore
     from web.tests.test_library_worker_process import _offline_library
 
     sample, panel, root = _offline_library(tmp_path, monkeypatch)
-    state = SharedProgressState(
-        store=SQLiteTaskStore(tmp_path / "scheduled-tasks.sqlite3", lease_timeout_sec=60),
-        state_key="backtest",
-        current_key="current",
-    )
-    monkeypatch.setattr(task_states, "BACKTEST_PROGRESS", state)
+    queue = WebBacktestQueue(SQLiteTaskStore(tmp_path / "scheduled-tasks.sqlite3", lease_timeout_sec=60))
+    monkeypatch.setattr(task_states, "BACKTEST_QUEUE", queue)
     monkeypatch.setenv("WEB_BACKTEST_WORKER_RESERVE_MB", "512")
     monkeypatch.setenv("WEB_BACKTEST_PARENT_RESERVE_MB", "512")
     monkeypatch.setenv("WEB_BACKTEST_SWAP_BUDGET_MB", "0")
@@ -318,7 +314,7 @@ def test_real_scheduled_subprocess_publishes_two_strategies_and_reaps_workers(tm
     pids = [item["worker"]["pid"] for item in progress["results"]]
     assert len(set(pids)) == 2
     assert all(not psutil.pid_exists(pid) for pid in pids)
-    assert WebBacktestQueue(state.task_store).slot_count() == 0
+    assert queue.slot_count() == 0
     for name in dates:
         snapshot = resolve_current_web_cache(root / name)
         meta = json.loads(snapshot.artifact_path("meta.json").read_text())

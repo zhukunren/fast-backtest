@@ -18,6 +18,7 @@ from .selection_helpers import buy_timing as _buy_timing
 from .selection_helpers import coerce_aligned_flag as _coerce_aligned_flag
 from .selection_helpers import normalized_timestamp as _normalized_timestamp
 from .selection_helpers import readonly as _readonly
+from .selection_helpers import select_batched_numeric_rows
 from .selection_helpers import select_date_rows as _select_date_rows
 
 
@@ -97,6 +98,12 @@ def _candidate_factor(cfg) -> float:
     return value
 
 
+def _active_date_ids(panel: PricePanel, rows: np.ndarray) -> np.ndarray:
+    active_dates = np.zeros(len(panel.index.date_offsets) - 1, dtype=bool)
+    active_dates[panel.index.date_id_by_row[rows]] = True
+    return np.flatnonzero(active_dates)
+
+
 def select_topn_rows(
     panel: PricePanel,
     store: ColumnStore,
@@ -120,33 +127,47 @@ def select_topn_rows(
     candidate_n = max(int(math.ceil(top_n * _candidate_factor(cfg))), top_n)
     row_mask = np.zeros(panel.row_count, dtype=bool)
     row_mask[rows] = True
-    if parallel_executor is not None and int(parallel_workers) > 1:
-        from .selection_parallel import select_date_results
+    batched = None
+    date_ids = None
+    # Sparse candidates amortize the whole-panel date scan. Dense inputs
+    # stay on bounded daily sorts with smaller scratch allocations.
+    if rows.size <= min(100_000, panel.row_count // 4) and panel.row_count <= 4_000_000 and len(sort_spec) <= 4:
+        date_ids = _active_date_ids(panel, rows)
+        date_count = len(panel.index.date_offsets) - 1
+        if len(date_ids) >= max(32, (date_count + 7) // 8):
+            batched = select_batched_numeric_rows(panel, view, row_mask, sort_spec, candidate_n, top_n)
+    if batched is None:
+        if parallel_executor is not None and int(parallel_workers) > 1:
+            from .selection_parallel import select_date_results
 
-        date_results = select_date_results(
-            panel, view, row_mask, sort_spec, candidate_n, top_n, executor=parallel_executor, workers=parallel_workers
-        )
+            date_results = select_date_results(
+                panel,
+                view,
+                row_mask,
+                sort_spec,
+                candidate_n,
+                top_n,
+                executor=parallel_executor,
+                workers=parallel_workers,
+            )
+        else:
+            if date_ids is None:
+                date_ids = _active_date_ids(panel, rows)
+            date_results = [
+                _select_date_rows(panel, view, row_mask, sort_spec, candidate_n, top_n, int(date_id))
+                for date_id in date_ids
+            ]
+        candidates = [item[1] for item in date_results if len(item[1])]
+        selected = [item[2] for item in date_results if len(item[2])]
+        daily_counts = tuple(item[3] for item in date_results if item[3] is not None)
+        candidate_rows = np.concatenate(candidates) if candidates else np.empty(0, dtype=np.int64)
+        selected_rows = np.concatenate(selected) if selected else np.empty(0, dtype=np.int64)
     else:
-        date_results = [
-            _select_date_rows(panel, view, row_mask, sort_spec, candidate_n, top_n, date_id)
-            for date_id in range(len(panel.index.date_offsets) - 1)
-        ]
-    candidates = [item[1] for item in date_results if len(item[1])]
-    selected = [item[2] for item in date_results if len(item[2])]
-    daily_counts = [item[3] for item in date_results if item[3] is not None]
-    candidate_rows = (
-        np.concatenate(candidates).astype(np.int64, copy=False) if candidates else np.empty(0, dtype=np.int64)
-    )
-    selected_rows = np.concatenate(selected).astype(np.int64, copy=False) if selected else np.empty(0, dtype=np.int64)
+        candidate_rows, selected_rows, daily_counts = batched
     return (
         _readonly(candidate_rows, dtype=np.dtype(np.int64)),
         _readonly(selected_rows, dtype=np.dtype(np.int64)),
-        {
-            "candidate_n": candidate_n,
-            "top_n": top_n,
-            "daily_counts": tuple(daily_counts),
-            "sort_spec": tuple(sort_spec),
-        },
+        {"candidate_n": candidate_n, "top_n": top_n, "daily_counts": daily_counts, "sort_spec": tuple(sort_spec)},
     )
 
 

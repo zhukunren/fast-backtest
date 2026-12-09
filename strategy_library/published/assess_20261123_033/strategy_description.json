@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_dual_long_breakdown__narrow_high_4315e2_7d99af.py",
-    "sha256": "1de27c039bd216e66ac9a92b76dd20ff5a039ae853a92e8475cdf284a16f2521"
+    "file": "strategy.py",
+    "sha256": "1de27c039bd216e66ac9a92b76dd20ff5a039ae853a92e8475cdf284a16f2521",
+    "original_file": "strategy_library/generated/distinct89_dual_long_breakdown__narrow_high_4315e2_7d99af.py"
   },
   "profile": {
     "title": "033 · 破位失衡后滞后资金转向承接、高位区间收缩后短均线斜率走出回落",

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspaceDialogHeading from './WorkspaceDialogHeading.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   workspaceTasks,
@@ -139,7 +140,7 @@ onBeforeUnmount(() => {
           <span v-if="exportPercent != null">{{ exportPercent }}%</span>
         </template>
         <template v-else-if="workspaceRunningCount">{{ workspaceRunningCount }} 项进行中</template>
-        <template v-else>任务</template>
+        <template v-else>任务中心</template>
       </span>
       <span v-if="exportRunning || workspaceRunningCount" class="task-status-dot" aria-hidden="true"></span>
     </button>
@@ -170,11 +171,12 @@ onBeforeUnmount(() => {
           tabindex="-1"
           @keydown.stop="keydown"
         >
-          <header class="task-drawer-header">
-            <div class="task-drawer-title">
-              <Clock :size="16" aria-hidden="true" />
-              <strong id="task-drawer-title">研究任务中心</strong>
-            </div>
+          <WorkspaceDialogHeading
+            title="研究任务中心"
+            title-id="task-drawer-title"
+            :icon="Clock"
+            :description="workspaceTasks.length ? '本标签页跟踪了 ' + workspaceTasks.length + ' 项研究任务' : ''"
+          >
             <button
               ref="closeButton"
               class="task-close-btn"
@@ -184,7 +186,7 @@ onBeforeUnmount(() => {
             >
               <X :size="16" aria-hidden="true" />
             </button>
-          </header>
+          </WorkspaceDialogHeading>
 
           <div class="task-drawer-body">
             <section v-if="workspaceTasks.length" class="workspace-task-list" aria-label="全部研究任务">

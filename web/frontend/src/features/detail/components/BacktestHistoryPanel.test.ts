@@ -3,6 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import BacktestHistoryPanel from './BacktestHistoryPanel.vue'
 import { fetchGeneration, fetchGenerationHistory, type GenerationDetail } from '../../../api/research'
 vi.mock('../../../api/research', () => ({ fetchGeneration: vi.fn(), fetchGenerationHistory: vi.fn() }))
+vi.mock('../../../components/ResearchLineChart.vue', () => ({
+  __esModule: true,
+  default: { name: 'ResearchLineChart', render: () => null },
+}))
 const item = (id: string): GenerationDetail => ({
   generation_id: id,
   run_id: id,
@@ -26,8 +30,7 @@ beforeEach(() => {
   })
   vi.mocked(fetchGeneration).mockImplementation(async (_, id) => item(id))
 })
-const mountPanel = () =>
-  mount(BacktestHistoryPanel, { props: { name: 'alpha' }, global: { stubs: { ResearchLineChart: true } } })
+const mountPanel = () => mount(BacktestHistoryPanel, { props: { name: 'alpha' } })
 describe('backtest history', () => {
   it('loads on demand and compares fixed versions without mutating the current result', async () => {
     const wrapper = mountPanel()
@@ -50,5 +53,19 @@ describe('backtest history', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('目前只有一次可比较的回测')
     expect(fetchGeneration).not.toHaveBeenCalled()
+  })
+
+  it('defaults to the displayed generation and its predecessor after a newer result is published', async () => {
+    vi.mocked(fetchGenerationHistory).mockResolvedValue({
+      current: 'new',
+      items: [item('new'), item('shown'), item('old')],
+      invalid_count: 0,
+    })
+    const wrapper = mountPanel()
+    await wrapper.setProps({ revision: 'shown' })
+    await wrapper.get('.history-heading').trigger('click')
+    await flushPromises()
+    expect(vi.mocked(fetchGeneration).mock.calls.map(([, id]) => id)).toEqual(['old', 'shown'])
+    wrapper.unmount()
   })
 })

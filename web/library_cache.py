@@ -8,61 +8,31 @@ from pathlib import Path
 from typing import Any
 
 from backtest.artifacts import ArtifactGenerationError
-from web.cache_generation import (
-    WebCacheSnapshot,
-    read_latest_web_cache_attempt_pointer,
-    resolve_current_web_cache,
-    resolve_current_web_cache_with_attempt,
-    web_cache_current_pointer_path,
-)
+from web.cache_generation import WebCacheSnapshot, WebCacheState, read_web_cache_state, resolve_current_web_cache
+from web.cache_payload_contracts import meta_error, meta_status
 from web.library_cache_identity import _cached_meta_window
 from web.library_metadata import LIBRARY_ROOT, _strategy_config_parse_error
 
 
 @dataclass(frozen=True, slots=True)
 class LibraryCacheContext:
-    snapshot: WebCacheSnapshot | None
-    generation_diag: dict[str, Any]
+    state: WebCacheState
     meta: dict[str, Any] | None
-    latest_attempt: dict[str, Any]
+
+    @property
+    def snapshot(self) -> WebCacheSnapshot | None:
+        return self.state.snapshot
 
 
-def _resolve_library_cache_context(name: str) -> LibraryCacheContext:
+def _resolve_library_cache_context(name: str, *, snapshot: WebCacheSnapshot | None = None) -> LibraryCacheContext:
     """Read the cache inputs needed for one catalog or detail projection."""
-    strategy_dir = LIBRARY_ROOT / name
-    try:
-        snapshot, latest_attempt = resolve_current_web_cache_with_attempt(strategy_dir)
-    except ArtifactGenerationError as exc:
-        return LibraryCacheContext(
-            snapshot=None,
-            generation_diag={
-                "ok": False,
-                "has_pointer": web_cache_current_pointer_path(strategy_dir).is_file(),
-                "generation_id": "",
-                "cache_dir": "",
-                "artifact_count": 0,
-                "size_bytes": 0,
-                "error": str(exc),
-            },
-            meta=None,
-            latest_attempt=_read_latest_attempt(name),
-        )
-    summary = snapshot.manifest.get("summary")
-    summary = summary if isinstance(summary, dict) else {}
-    return LibraryCacheContext(
-        snapshot=snapshot,
-        generation_diag={
-            "ok": True,
-            "has_pointer": True,
-            "generation_id": snapshot.generation_id,
-            "cache_dir": str(snapshot.cache_dir),
-            "artifact_count": int(summary.get("artifact_count") or 0),
-            "size_bytes": int(summary.get("size_bytes") or 0),
-            "error": "",
-        },
-        meta=_read_cached_meta_raw(name, snapshot=snapshot),
-        latest_attempt=latest_attempt,
+    state = (
+        read_web_cache_state(LIBRARY_ROOT / name)
+        if snapshot is None
+        else WebCacheState(snapshot=snapshot, has_pointer=False, current_error="", latest_attempt={})
     )
+    meta = _read_cached_meta_raw(name, snapshot=state.snapshot) if state.snapshot is not None else None
+    return LibraryCacheContext(state, meta)
 
 
 def _resolve_library_cache_snapshot(name: str) -> WebCacheSnapshot | None:
@@ -70,14 +40,6 @@ def _resolve_library_cache_snapshot(name: str) -> WebCacheSnapshot | None:
         return resolve_current_web_cache(LIBRARY_ROOT / name)
     except ArtifactGenerationError:
         return None
-
-
-def _read_latest_attempt(name: str) -> dict[str, Any]:
-    """Read the committed attempt without revalidating cache artifacts."""
-    try:
-        return read_latest_web_cache_attempt_pointer(LIBRARY_ROOT / name) or {}
-    except ArtifactGenerationError:
-        return {}
 
 
 def _snapshot_artifact_path(snapshot: WebCacheSnapshot, filename: str) -> Path | None:
@@ -98,33 +60,6 @@ def _read_snapshot_artifact(snapshot: WebCacheSnapshot, filename: str) -> dict[s
     return payload if isinstance(payload, dict) else None
 
 
-def _cached_status(cached_meta: dict[str, Any] | None) -> str:
-    if not isinstance(cached_meta, dict):
-        return ""
-    extra = cached_meta.get("extra")
-    if isinstance(extra, dict):
-        status = str(extra.get("status") or "").strip()
-        if status:
-            return status
-    return str(cached_meta.get("status") or "").strip()
-
-
-def _cached_error(cached_meta: dict[str, Any] | None) -> str:
-    if not isinstance(cached_meta, dict):
-        return ""
-    for key in ("error", "reason", "message"):
-        text = str(cached_meta.get(key) or "").strip()
-        if text:
-            return text
-    extra = cached_meta.get("extra")
-    if isinstance(extra, dict):
-        for key in ("error", "reason", "message"):
-            text = str(extra.get(key) or "").strip()
-            if text:
-                return text
-    return ""
-
-
 def _read_cached_meta_raw(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None:
@@ -137,15 +72,16 @@ def _diagnose_library_cache(
 ) -> dict[str, Any]:
     directory = LIBRARY_ROOT / name
     cfg_path = directory / "config.ini"
-    generation_diag = cache.generation_diag
+    state = cache.state
+    generation = state.generation_fields()
     base: dict[str, Any] = {
         "name": name,
         "cache_status": "missing",
         "cache_reason": "",
-        "has_cache_dir": bool(generation_diag.get("ok")),
-        "cache_generation_id": str(generation_diag.get("generation_id") or ""),
-        "cache_artifact_count": int(generation_diag.get("artifact_count") or 0),
-        "cache_size_bytes": int(generation_diag.get("size_bytes") or 0),
+        "has_cache_dir": generation["ok"],
+        "cache_generation_id": generation["generation_id"],
+        "cache_artifact_count": generation["artifact_count"],
+        "cache_size_bytes": generation["size_bytes"],
         "cache_actual_start_time": "",
         "cache_actual_end_time": "",
         "cache_date_source": "",
@@ -157,26 +93,12 @@ def _diagnose_library_cache(
         "latest_attempt_error": "",
         "latest_attempt_activated": False,
     }
-    latest = cache.latest_attempt
-    if latest:
-        base.update(
-            {
-                "latest_attempt_generation_id": str(latest.get("generation_id") or ""),
-                "latest_attempt_status": str(latest.get("status") or ""),
-                "latest_attempt_error": str(latest.get("error") or ""),
-                "latest_attempt_activated": bool(latest.get("activated")),
-                "latest_attempt_evaluation_id": str(latest.get("evaluation_id") or ""),
-                "latest_attempt_evaluation_context_id": str(latest.get("evaluation_context_id") or ""),
-                "latest_attempt_run_kind": str(latest.get("run_kind") or ""),
-            }
-        )
-    if not bool(generation_diag.get("ok")):
-        if bool(generation_diag.get("has_pointer")):
+    if state.latest_attempt:
+        base.update(state.attempt_fields())
+    if state.snapshot is None:
+        if state.has_pointer:
             base.update(
-                {
-                    "cache_status": "invalid",
-                    "cache_reason": str(generation_diag.get("error") or "Web cache generation 校验失败"),
-                }
+                {"cache_status": "invalid", "cache_reason": state.current_error or "Web cache generation 校验失败"}
             )
         else:
             base["cache_reason"] = "缺少 schema-v2 Web cache current generation"
@@ -210,9 +132,9 @@ def _diagnose_library_cache(
         base.update({"cache_status": "invalid", "cache_reason": "缺少 meta.json"})
         return base
 
-    status = _cached_status(cached_meta)
+    status = meta_status(cached_meta)
     if status in {"failed", "config_failed", "error"}:
-        base.update({"cache_status": "failed", "cache_reason": _cached_error(cached_meta)})
+        base.update({"cache_status": "failed", "cache_reason": meta_error(cached_meta)})
         return base
 
     base["cache_status"] = "valid"
@@ -237,4 +159,4 @@ def _cache_current_for_config(name: str, *, snapshot: WebCacheSnapshot | None = 
     cached_meta = _read_cached_meta_raw(name, snapshot=snapshot)
     if cached_meta is None:
         return False
-    return _cached_status(cached_meta) not in {"failed", "config_failed", "error"}
+    return meta_status(cached_meta) not in {"failed", "config_failed", "error"}

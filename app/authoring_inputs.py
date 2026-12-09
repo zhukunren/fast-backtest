@@ -49,10 +49,10 @@ def inspect_task_inputs(*, cfg, request: dict, stock_codes=None, price_columns=(
         return payload
     try:
         from backtest.engine_batch_support import resolve_backtest_universe
-        from data.market_panel import _resolve_panel_path
+        from data.market_panel import resolve_panel_path
         from data.panel_contract import PANEL_CONTRACT
 
-        path = _resolve_panel_path(None, cfg=cfg)
+        path = resolve_panel_path(None, cfg=cfg)
         before = _identity(path)
         PANEL_CONTRACT.validate_manifest(path, start_date=None, end_date=None, required_columns=list(BASE_INPUT_FIELDS))
         codes = resolve_backtest_universe(cfg=cfg, stock_code_list=stock_codes).stock_code_list

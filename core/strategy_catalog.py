@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import configparser
+import hashlib
+import json
 import re
 from pathlib import Path
 
@@ -122,6 +124,30 @@ def matching_source(library: Path, name: str, content: bytes) -> Path | None:
     return matches[0] if matches else None
 
 
+def original_generated_source(profile: Path, source: Path, *, library: Path) -> Path | None:
+    """Find the original of a byte-identical published migration copy."""
+    if not source.is_relative_to(profile.absolute()):
+        return None
+    description = profile / "strategy_description.json"
+    try:
+        if description.resolve() != description.absolute():
+            return None
+        metadata = json.loads(description.read_bytes())["source"]
+        original_file = metadata["original_file"]
+        if not re.fullmatch(r"strategy_library/generated/[A-Za-z][A-Za-z0-9_]*\.py", original_file):
+            return None
+        original_module = original_file.removesuffix(".py").replace("/", ".")
+        original = resolve_profile_source(profile, original_module, library=library)
+        if original is None:
+            return None
+        content = source.read_bytes()
+        if hashlib.sha256(content).hexdigest() == metadata["sha256"] and original.read_bytes() == content:
+            return original
+    except (KeyError, OSError, RuntimeError, TypeError, ValueError):
+        pass
+    return None
+
+
 def library_sources(library: Path = STRATEGY_LIBRARY) -> list[Path]:
     """Enumerate the unified library once for an explicit whole-library CLI run."""
     sources = _family_sources(library)
@@ -129,7 +155,8 @@ def library_sources(library: Path = STRATEGY_LIBRARY) -> list[Path]:
         source = published_source(profile, library=library)
         if source is None:
             raise ValueError(f"发布配置缺少可解析的策略源码: {profile}")
-        sources.add(source)
+        if source not in sources and original_generated_source(profile, source, library=library) not in sources:
+            sources.add(source)
     return sorted(sources, key=lambda path: path.as_posix().casefold())
 
 

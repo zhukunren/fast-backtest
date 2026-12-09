@@ -5,9 +5,14 @@ import json
 import sys
 from pathlib import Path
 
+import pandas as pd
+import pytest
+
 import web.server as server_module
 from tests_support.library_owners import library, patch_library
 from tests_support.web_cache import publish_web_cache_fixture
+from web.cache_generation import invalidate_web_cache_snapshot_cache
+from web.library_catalog import invalidate_library_catalog_cache
 from web.server import app
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -347,7 +352,7 @@ def test_catalog_and_detail_normalize_legacy_negative_drawdown(tmp_path, monkeyp
                 "exclude_st": True,
             },
             "extra": {"status": "completed"},
-            "result": {"cum_return": 0.2, "max_drawdown": -0.12, "final_net_value": 1.2},
+            "result": {"cum_return": 0.2, "max_drawdown": -0.12, "final_net_value": 1.2, "ann_return": 0.33},
         },
     )
     patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
@@ -361,8 +366,11 @@ def test_catalog_and_detail_normalize_legacy_negative_drawdown(tmp_path, monkeyp
     detail = library.get_library_detail("legacy_drawdown")
 
     assert entry["max_drawdown"] == 0.12
+    assert entry["ann_return"] is None
     assert detail is not None
     assert detail["result"]["max_drawdown"] == 0.12
+    assert detail["ann_return"] is None
+    assert detail["result"]["ann_return"] is None
 
 
 def test_catalog_metrics_follow_net_value_curve_baseline(tmp_path, monkeypatch):
@@ -410,6 +418,39 @@ def test_catalog_metrics_follow_net_value_curve_baseline(tmp_path, monkeypatch):
     assert detail["result"]["cum_return"] == -0.02
     assert detail["result"]["final_net_value"] == 0.98
     assert detail["result"]["max_drawdown"] == 0.029703
+    assert entry["ann_return"] == detail["ann_return"] == round(0.98 ** (250 / 3) - 1, 6)
+
+
+@pytest.mark.parametrize("old_rates", [{}, {"ann_return": -0.75, "annualized_return": -0.6}])
+def test_catalog_and_detail_share_full_curve_annualized_return(tmp_path, monkeypatch, old_rates):
+    name = "annualized"
+    _write_library_strategy(
+        tmp_path, name=name, module="strategy.py", title=name, summary="", strategy_body="STRATEGY_META = {}"
+    )
+    flat = tmp_path / name / "cache"
+    flat.mkdir()
+    dates = pd.bdate_range("2024-01-02", periods=244).strftime("%Y-%m-%d").tolist()
+    window = {"start_time": dates[0], "end_time": dates[-2]}
+    meta = {"result": {"cum_return": 0.1, **old_rates}, "backtest": window, **old_rates}
+    (flat / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
+    # The first observation already includes a loss. The final point lies outside the recorded window.
+    curve = {"dates": dates, "net_value": [0.97] * 242 + [1.10, 1.40]}
+    (flat / "net_value.json").write_text(json.dumps(curve), encoding="utf-8")
+    publish_web_cache_fixture(tmp_path / name, generation_id="historical-run", with_cache_config=False)
+    patch_library(monkeypatch, "LIBRARY_ROOT", tmp_path)
+    expected = round(1.10 ** (250 / 243) - 1, 6)
+    with app.test_client() as client:
+        assert client.get("/api/strategies").get_json()["items"][0]["ann_return"] == expected
+        invalidate_web_cache_snapshot_cache(tmp_path / name)
+        invalidate_library_catalog_cache()
+        assert client.get("/api/strategies").get_json()["items"][0]["ann_return"] == expected
+        detail = client.get(f"/api/strategies/{name}/detail").get_json()
+        assert (
+            detail["ann_return"] == detail["catalog_entry"]["ann_return"] == detail["result"]["ann_return"] == expected
+        )
+        if old_rates:
+            assert detail["annualized_return"] == detail["result"]["annualized_return"] == expected
+        assert client.get(f"/api/strategies/{name}/metrics").get_json()["ann_return"] == expected
 
 
 def test_index_prefers_vue_template_when_manifest_exists(tmp_path, monkeypatch):
@@ -690,16 +731,10 @@ def test_api_backtest_run_accepts_per_strategy_date_overrides(monkeypatch):
     def fake_start_library_backtest(names=None, *, date_overrides=None):
         captured["names"] = names
         captured["date_overrides"] = date_overrides
-        return True
+        return {"task_id": "demo-run", "running": True}
 
-    monkeypatch.setattr(server_module, "is_backtest_running", lambda: False)
     monkeypatch.setattr(server_module, "get_library_catalog", lambda: {"items": [{"name": "demo_alpha"}]})
     monkeypatch.setattr(server_module, "start_library_backtest", fake_start_library_backtest)
-    monkeypatch.setattr(
-        server_module,
-        "get_backtest_progress",
-        lambda: {"running": True, "total": 1, "completed": 0, "current": "demo_alpha"},
-    )
 
     with app.test_client() as client:
         response = client.post(
@@ -729,13 +764,11 @@ def test_api_backtest_run_drops_overrides_equal_to_strategy_config(tmp_path, mon
     def fake_start_library_backtest(names=None, *, date_overrides=None):
         captured["names"] = names
         captured["date_overrides"] = date_overrides
-        return True
+        return {"task_id": "demo-run", "running": True}
 
     monkeypatch.setattr(server_module, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(server_module, "is_backtest_running", lambda: False)
     monkeypatch.setattr(server_module, "get_library_catalog", lambda: {"items": [{"name": "demo_alpha"}]})
     monkeypatch.setattr(server_module, "start_library_backtest", fake_start_library_backtest)
-    monkeypatch.setattr(server_module, "get_backtest_progress", lambda: {"running": True, "total": 1, "completed": 0})
 
     with app.test_client() as client:
         response = client.post(
@@ -751,7 +784,6 @@ def test_api_backtest_run_drops_overrides_equal_to_strategy_config(tmp_path, mon
 
 
 def test_api_backtest_run_rejects_unknown_strategy_name(monkeypatch):
-    monkeypatch.setattr(server_module, "is_backtest_running", lambda: False)
     monkeypatch.setattr(server_module, "get_library_catalog", lambda: {"items": [{"name": "demo_alpha"}]})
 
     with app.test_client() as client:
@@ -769,7 +801,6 @@ def test_api_backtest_run_validates_single_sided_override_against_strategy_confi
         "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240131\n", encoding="utf-8"
     )
     monkeypatch.setattr(server_module, "LIBRARY_ROOT", library_root)
-    monkeypatch.setattr(server_module, "is_backtest_running", lambda: False)
     monkeypatch.setattr(server_module, "get_library_catalog", lambda: {"items": [{"name": "demo_alpha"}]})
 
     with app.test_client() as client:

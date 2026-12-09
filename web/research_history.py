@@ -16,7 +16,7 @@ from web.cache_generation import (
     resolve_current_web_cache,
     resolve_web_cache_generation,
 )
-from web.library_cache import _cached_status
+from web.cache_payload_contracts import meta_status
 
 
 def read_artifact(snapshot: WebCacheSnapshot, filename: str) -> dict[str, Any]:
@@ -57,7 +57,7 @@ def generation_summary(snapshot: WebCacheSnapshot) -> dict[str, Any]:
     dates = curve.get("dates", [])
     values = curve.get("net_value", [])
     usable = (
-        _cached_status(meta) in ("", "ok", "success", "completed")
+        meta_status(meta) in ("", "ok", "success", "completed")
         and len(dates) >= 2
         and len(dates) == len(values)
         and all(isinstance(v, (int, float)) and math.isfinite(v) and v > 0 for v in values)
@@ -139,17 +139,18 @@ def stock_executions(snapshot: WebCacheSnapshot, symbol: str, start: str, end: s
 
 def load_stock_prices(symbol: str, start: str, end: str) -> dict[str, Any]:
     from config import get_config
-    from data.market_panel import _resolve_panel_path, read_price_panel_from_parquet
+    from data.market_panel import read_price_panel_from_parquet, resolve_panel_path
     from data.panel_contract import PANEL_CONTRACT
 
     cfg = get_config()
-    path = _resolve_panel_path(None, cfg=cfg)
+    path = resolve_panel_path(None, cfg=cfg)
     manifest = PANEL_CONTRACT.load_manifest(path) or {}
     panel = read_price_panel_from_parquet(
         [symbol],
         start_date=start.replace("-", ""),
         end_date=end.replace("-", ""),
         columns=["stock_code", "trade_date", "open", "high", "low", "close", "volume"],
+        path=path,
         cfg=cfg,
     )
     bars = []

@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_84f7ce225c_74de24.py",
-    "sha256": "524f2e08ead884adad9cd4ab286d30cb181602eaa733d50dfd9e1f4db58eb23a"
+    "file": "strategy.py",
+    "sha256": "524f2e08ead884adad9cd4ab286d30cb181602eaa733d50dfd9e1f4db58eb23a",
+    "original_file": "strategy_library/generated/distinct89_stages_84f7ce225c_74de24.py"
   },
   "profile": {
     "title": "061 · 低贝塔个股出现异常卖压后滞后资金转向承接等4类事件",

@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_pd_open_disruption__low_reclaim_46467c.py",
-    "sha256": "4f704970b79cdb9de4d4f0adb78a8ab07587bbe8c845fa0055177b6b809579aa"
+    "file": "strategy.py",
+    "sha256": "4f704970b79cdb9de4d4f0adb78a8ab07587bbe8c845fa0055177b6b809579aa",
+    "original_file": "strategy_library/generated/distinct89_pd_open_disruption__low_reclaim_46467c.py"
   },
   "profile": {
     "title": "060 · 隔夜跳空放大日波幅后事件低位失而复得",

@@ -22,11 +22,13 @@
 \author{Fan Jiang$^{\dagger}$, Mengyao Yu$^{\dagger}$, Kunren Zhu$^{*}$\\[0.4em]
 \small Soochow Securities Co., Ltd., Suzhou 215000, China\\
 \small $^{\dagger}$Equal first authorship\quad $^{*}$\texttt{zhukunren01@gmail.com}}
-\date{Submission-preparation draft \quad 1 November 2026}
+\date{Submission-preparation draft \quad 30 November 2026}
 \begin{document}
 \maketitle
 \begin{abstract}
-LLM scoring can improve which trading programs are selected without improving what a limited evaluation budget delivers. We study complete daily rule programs evaluated by a source-frozen shared-cash runtime. An original cohort contains 64 programs; a prospectively specified replication requests 192 and retains all 176 successfully assembled programs, with generation failures recorded. Scores precede outcomes in two fixed historical scenarios. With an aligned task brief and pre-outcome analysis lock, the replication's primary judge increases global top-quarter qualification precision by \ReplicationLift{} percentage points (95\% paired-block interval [\ReplicationCILow{}, \ReplicationCIHigh{}]); theme-cluster sensitivity also remains positive. An exploratory diagnostic finds within-block selection information, while one-per-block quotas achieve lower precision than global ranking. Under observed costs, global filtering is blocked by upfront scoring, while streaming starts evaluation but yields fewer qualified discoveries than matched direct evaluation. At half the direct-pool budget, streaming yields 1.76 and 2.32 qualifications versus 9.49 and 15.00. These are offline charged-time budgets for a ready pool, not online deadlines or independent repetitions at every grid cell. Numerical-coordinate cost/budget maps expose conditional reversals. Screening value must be assessed jointly through the task label, allocation constraints, relative cost, and available budget; selection enrichment alone does not establish workflow benefit or future trading profitability.
+Should a researcher spend a fixed time budget scoring trading programs with a large language model or backtesting them directly? We studied 64 daily rule programs and requested 192 more in a prospectively specified replication. The replication produced 176 programs. Two models scored them before backtesting, and all 176 passed execution checks in both historical periods. A program qualified in a period if its cumulative net return was nonnegative, its maximum drawdown was at most 30\%, and at least half its reported position cycles earned a positive return.
+
+Selecting the 44 programs ranked highest by the primary judge (Astra) raised the share that qualified by \ReplicationLift{} percentage points relative to selecting 44 at random, averaged across periods (95\% paired-block bootstrap interval [\ReplicationCILow{}, \ReplicationCIHigh{}]). Yet scoring the full pool took 1,404 process-seconds, compared with 653 seconds to backtest every program in 2022--2023 and 642 seconds in 2024--2025. At half of each period's direct evaluation cost, scoring one block at a time and testing its highest-ranked member found a mean of 1.76 qualifying programs in 2022--2023 and 2.32 in 2024--2025. Direct evaluation in the same block order found 9.49 and 15.00, respectively. These offline replays start with an assembled candidate pool. Under the observed costs and block quotas, direct evaluation delivered more qualifying programs within budget despite the judge's ability to rank them.
 \end{abstract}
 \noindent\textbf{Keywords:} LLM-generated programs; backtesting; prescreening; runtime cost; empirical software evaluation.
 
@@ -42,13 +44,16 @@ LLM scoring can improve which trading programs are selected without improving wh
 \input{threats_artifacts}
 
 \section{Conclusion}
-Target-related scores enrich historical qualification in the original cohort and in a prospectively specified new-candidate replication with aligned task semantics. This information does not justify screening at the observed charged costs: matched direct evaluation delivers more qualified results before pool exhaustion. The replication's cost result does not depend on a failed scoring call. Paired ordering, explicit activity requirements, selection constraints, and relative-cost budgets make the decision assessable. The new diagnostic separates global allocation from one-per-block selection; neither qualification nor ranking enrichment is equivalent to investment merit. A workflow designer should measure the intended evaluator and judge, retain all proposals and failures, and compare schedules for the declared label and utility objective. The original label audit closes the identified residual-cycle concern for that cohort, while the new brief avoids repeating the description mismatch. Shared themes, securities, and historical scenarios still limit transport. Independent markets, external reproduction, and randomized adaptive searches are needed to establish broader or online effects.
+Across both cohorts, the programs that Astra ranked in the top quarter were more likely to meet the historical target than a random selection. In the replication, direct backtesting nevertheless found more qualifying programs on average than either screening policy at all eight prespecified fractions below the full-pool budget, using the observed costs. Scoring all 176 programs consumed more time than backtesting the pool in either period. Scoring one block at a time allowed evaluation to start sooner, but limited which programs could be tested. Even with the scoring charge set to zero, selecting one program per block yielded fewer discoveries than direct evaluation at the half-pool budget.
+
+For a workflow with a ready pool of programs, the relevant comparison is how many qualifying programs each policy can deliver at the available budget. That comparison requires the judge's cost, the evaluator's cost and the actual selection rule. The results apply to the recorded programs, securities and historical periods. Whether scoring pays off when a developer uses backtest feedback to generate the next candidate remains an open question.
 
 \appendix
 \input{reproducibility}
 \input{revision_appendix}
 \bibliographystyle{unsrtnat}
 \begingroup\small\interlinepenalty=10000
+\setlength{\bibsep}{0.35em plus 0.1em minus 0.1em}
 \bibliography{references}
 \endgroup
 \end{document}

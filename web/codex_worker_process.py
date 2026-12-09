@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import atexit
 import json
 import os
 import subprocess
@@ -17,8 +18,12 @@ from web.backtest_queue import WebWorkerSettings, available_memory_bytes
 from web.codex_contract import execution_overrides
 from web.codex_isolation_lifecycle import codex_sandbox_ownership
 from web.codex_process_resources import ROOT, worker_tree_rss
+from web.codex_worker_standby import StandbyWorkerPool
 from web.library_worker_process import terminate_worker_tree
 from web.strategy_execution_plan import CodexWorkerSettings
+
+_standby_workers = StandbyWorkerPool()
+atexit.register(_standby_workers.close)
 
 
 def build_backtest_worker_command(source_path: Path, output: Path, request: dict, settings: WebWorkerSettings) -> dict:
@@ -97,10 +102,7 @@ def _worker_process(
             start_new_session=sys.platform != "win32",
         )
         try:
-            if process.stdin is None:
-                raise RuntimeError("Codex worker pipe unavailable")
-            process.stdin.write((json.dumps(command) + "\n").encode("utf-8"))
-            process.stdin.flush()
+            _send_worker_command(process, command)
             yield process
         finally:
             try:
@@ -111,6 +113,13 @@ def _worker_process(
                         process.stdin.close()
                     except OSError:
                         pass
+
+
+def _send_worker_command(process: subprocess.Popen[bytes], command: dict) -> None:
+    if process.stdin is None:
+        raise RuntimeError("Codex worker pipe unavailable")
+    process.stdin.write((json.dumps(command) + "\n").encode("utf-8"))
+    process.stdin.flush()
 
 
 def _backtest_environment() -> dict[str, str]:
@@ -127,6 +136,43 @@ def _backtest_environment() -> dict[str, str]:
     ):
         env[key] = "1"
     return env
+
+
+def _standby_enabled() -> bool:
+    return os.environ.get("WEB_CODEX_BACKTEST_STANDBY") == "1"
+
+
+def prime_backtest_standby() -> None:
+    if _standby_enabled():
+        settings = WebWorkerSettings.from_environment()
+        _standby_workers.prime(_backtest_environment(), parent_reserve_bytes=settings.parent_reserve_bytes)
+
+
+@contextmanager
+def _backtest_process(
+    log_path: Path, command: dict, settings: CodexWorkerSettings
+) -> Iterator[tuple[subprocess.Popen[bytes], str]]:
+    env = _backtest_environment()
+    use_standby = _standby_enabled() and settings.execution_plan.isolated
+    worker = _standby_workers.take(env, memory_bytes=settings.memory_bytes) if use_standby else None
+    try:
+        if worker is None:
+            with _worker_process(log_path, command, env=env) as process:
+                yield process, "cold"
+        else:
+            with log_path.open("wb") as log:
+                try:
+                    worker.forward_to(log)
+                    process = worker.process
+                    _send_worker_command(process, command)
+                    yield process, "standby"
+                finally:
+                    worker.close()
+    finally:
+        if worker is not None:
+            worker.close()
+        if use_standby:
+            _standby_workers.prime(env, parent_reserve_bytes=settings.parent_reserve_bytes)
 
 
 def _sample_location(stage_path: Path, last_stage: str) -> str:
@@ -210,7 +256,8 @@ def run_backtest_worker(
     }
     with codex_sandbox_ownership(lease, names):
         try:
-            with _worker_process(output / "backtest.log", command, env=_backtest_environment()) as process:
+            with _backtest_process(output / "backtest.log", command, settings) as (process, startup):
+                usage["worker_startup"] = startup
                 exceeded_at = _monitor_backtest(process, stage_path, settings, usage, checkpoint=checkpoint)
             summary_path = output / "summary.json"
             if exceeded_at is not None:

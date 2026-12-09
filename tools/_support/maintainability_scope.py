@@ -15,6 +15,9 @@ STRATEGY_IMPLEMENTATION_EXEMPTION_REASON = (
 _STRATEGY_FAMILIES = frozenset({"builtin", "custom", "generated", "validated"})
 
 CODEX_STRATEGY_PRODUCTION_EXEMPTION_PATTERNS = (
+    "app/agent_backtest_feedback.py",
+    "app/agent_backtest_service.py",
+    "app/authoring_worker.py",
     "app/strategy_validation/**",
     "app/strategy_validation_service.py",
     "strategies/authoring/**",

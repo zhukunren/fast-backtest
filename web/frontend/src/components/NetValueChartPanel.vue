@@ -1600,69 +1600,6 @@ function attachSelectionHandlers() {
       />
     </Teleport>
 
-    <div
-      v-if="presentation === 'editorial' && inspectedPoint"
-      class="chart-point-inspector"
-      :class="{ 'is-pinned': isFocusPinned }"
-    >
-      <div class="chart-inspector-date">
-        <span>{{ isFocusPinned ? '已固定日期' : hoveredIndex !== null ? '悬停预览' : '当前日期' }}</span
-        ><strong>{{ inspectedPoint.date }}</strong>
-      </div>
-      <div>
-        <span>策略净值</span><strong>{{ inspectedPoint.value }}</strong>
-      </div>
-      <div class="chart-inspector-daily-return">
-        <span>当日涨跌</span><strong>{{ formatDailyReturn(inspectedPoint.dailyReturn) }}</strong>
-      </div>
-      <div v-if="benchmarkVisible && chartData.benchmarkValues.length">
-        <span>基准净值</span><strong>{{ inspectedPoint.benchmark }}</strong>
-      </div>
-      <div v-if="excessVisible && chartData.excessValues.length">
-        <span>超额净值</span><strong>{{ inspectedPoint.excess }}</strong>
-      </div>
-      <div>
-        <span>当日回撤</span
-        ><strong class="metric-negative">{{
-          inspectedPoint.drawdown == null ? '—' : formatSummaryDrawdown(inspectedPoint.drawdown)
-        }}</strong>
-      </div>
-      <div v-if="showHoldings" class="chart-inspector-holdings">
-        <span>当日持仓</span><strong>{{ inspectedPoint.holdings.message }}</strong>
-        <button v-if="holdingsError" class="chart-icon-btn" type="button" @click="emit('requestHoldings', true)">
-          重试持仓
-        </button>
-      </div>
-      <div class="chart-inspector-navigation" role="group" aria-label="净值点导航">
-        <button
-          class="chart-icon-btn"
-          type="button"
-          aria-label="上一个净值点"
-          title="上一个交易日"
-          :disabled="!focusedPoint || focusedPoint.index <= 0"
-          @click="moveFocus(-1)"
-        >
-          <ChevronLeft :size="15" aria-hidden="true" />
-        </button>
-        <button type="button" aria-label="定位到最新净值" title="定位到最新净值" @click="focusLatest">
-          <LocateFixed :size="14" aria-hidden="true" />最新
-        </button>
-        <button
-          class="chart-icon-btn"
-          type="button"
-          aria-label="下一个净值点"
-          title="下一个交易日"
-          :disabled="!focusedPoint || focusedPoint.index >= chartData.dates.length - 1"
-          @click="moveFocus(1)"
-        >
-          <ChevronRight :size="15" aria-hidden="true" />
-        </button>
-        <button v-if="isFocusPinned" class="chart-unpin" type="button" aria-label="解除日期固定" @click="releaseFocus">
-          <Pin :size="13" aria-hidden="true" />解除固定
-        </button>
-      </div>
-    </div>
-
     <div v-if="!hasChartData" class="empty-state detail-chart-empty">暂无回测数据</div>
     <div
       v-else
@@ -1766,6 +1703,69 @@ function attachSelectionHandlers() {
         </div>
       </div>
     </div>
+    <div
+      v-if="presentation === 'editorial' && inspectedPoint"
+      class="chart-point-inspector"
+      :class="{ 'is-pinned': isFocusPinned }"
+    >
+      <div class="chart-inspector-date">
+        <span>{{ isFocusPinned ? '已固定日期' : hoveredIndex !== null ? '悬停预览' : '当前日期' }}</span
+        ><strong>{{ inspectedPoint.date }}</strong>
+      </div>
+      <div>
+        <span>策略净值</span><strong>{{ inspectedPoint.value }}</strong>
+      </div>
+      <div class="chart-inspector-daily-return">
+        <span>当日涨跌</span><strong>{{ formatDailyReturn(inspectedPoint.dailyReturn) }}</strong>
+      </div>
+      <div v-if="benchmarkVisible && chartData.benchmarkValues.length">
+        <span>基准净值</span><strong>{{ inspectedPoint.benchmark }}</strong>
+      </div>
+      <div v-if="excessVisible && chartData.excessValues.length">
+        <span>超额净值</span><strong>{{ inspectedPoint.excess }}</strong>
+      </div>
+      <div>
+        <span>当日回撤</span
+        ><strong class="metric-negative">{{
+          inspectedPoint.drawdown == null ? '—' : formatSummaryDrawdown(inspectedPoint.drawdown)
+        }}</strong>
+      </div>
+      <div v-if="showHoldings" class="chart-inspector-holdings">
+        <span>当日持仓</span><strong>{{ inspectedPoint.holdings.message }}</strong>
+        <button v-if="holdingsError" class="chart-icon-btn" type="button" @click="emit('requestHoldings', true)">
+          重试持仓
+        </button>
+      </div>
+      <div class="chart-inspector-navigation" role="group" aria-label="净值点导航">
+        <button
+          class="chart-icon-btn"
+          type="button"
+          aria-label="上一个净值点"
+          title="上一个交易日"
+          :disabled="!focusedPoint || focusedPoint.index <= 0"
+          @click="moveFocus(-1)"
+        >
+          <ChevronLeft :size="15" aria-hidden="true" />
+        </button>
+        <button type="button" aria-label="定位到最新净值" title="定位到最新净值" @click="focusLatest">
+          <LocateFixed :size="14" aria-hidden="true" />最新
+        </button>
+        <button
+          class="chart-icon-btn"
+          type="button"
+          aria-label="下一个净值点"
+          title="下一个交易日"
+          :disabled="!focusedPoint || focusedPoint.index >= chartData.dates.length - 1"
+          @click="moveFocus(1)"
+        >
+          <ChevronRight :size="15" aria-hidden="true" />
+        </button>
+        <button v-if="isFocusPinned" class="chart-unpin" type="button" aria-label="解除日期固定" @click="releaseFocus">
+          <Pin :size="13" aria-hidden="true" />解除固定
+        </button>
+      </div>
+    </div>
+
     <Teleport :to="chartWrapRef || 'body'" :disabled="!isFullscreen && statsDocked">
       <ChartSelectionStats
         v-if="presentation === 'editorial' && selectionStats && !showIntervalEditor"

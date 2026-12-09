@@ -30,11 +30,15 @@ python -m web
 - **编写策略**。使用确定性规则生成 TopN 信号或目标仓位。策略模板、检查命令与回测反馈见[策略作者入口](strategies/templates/README.md)。
 - **选择引擎**。支持 `legacy`、`slot`、`slot_broker`、`broker`、`fixed_rebalance` 和 `target_weight`。成交、费用、槽位分配和胜率需按所选引擎解释。见[引擎配置](docs/configuration/README.md)与[交易评估统计口径](docs/handbook.md#交易评估统计口径)。
 - **批量运行**。`python tools/multi_strategy_backtest.py` 新建批次并打印目录。`--output-dir <批次目录> --resume` 从账本续跑，`--worker-memory-mb` 指定每个常驻 worker 的内存预算，默认 6144 MiB。见[多策略并行](docs/parallelization.md#多策略并行)。
+- **复用行情与进程**。反复使用同一行情窗口时可配置[单策略行情快照](docs/parallelization.md#单策略行情快照)。Web 隔离回测支持[一次性待命进程](web/README.md#回测待命进程)。
+- **预编译算子**。Windows x64 可以构建滞后、滚动均值和逐股持仓收益算子，兼容输入自动走预编译路径。 [构建说明](docs/parallelization.md#windows-原生滞后算子)
 - **复核结果**。Web 工作台提供净值、持仓、成交、策略对比和任务记录。研究实验的来源与复算步骤见[论文工作线](docs/paper_submission/current_q2/README.md)。
 
 ## 统一策略库
 
-CLI 与 Web 共用根目录 `strategy_library/` 中的策略源码。Web 展示范围由 `strategy_library/published/<名称>/config.ini` 决定。例如，Web 条目 `assess_20261123_001` 使用 `strategy_library.generated.distinct100_board_spread`；修改这一个模块即可更新两端。发布配置保留该条目的回测参数，描述文件绑定真实源码的 SHA-256。只有源码、没有发布配置的策略仍可在 CLI 使用。
+CLI 与 Web 共用根目录 `strategy_library/` 中的策略源码。Web 展示范围由 `strategy_library/published/<名称>/config.ini` 决定。例如，Web 条目 `assess_20261123_001` 绑定发布目录内的 `strategy.py`，也可用 `strategy_library.published.assess_20261123_001.strategy` 从 CLI 选择。发布配置保留该条目的回测参数，描述文件绑定真实源码的 SHA-256。迁移时保留旧模块供既有 CLI 命令和研究复算使用，整库批跑按源码出处与字节内容识别迁移副本。
+
+预备跨目录迁移的便携策略和回退材料时，使用离线迁移批次工具。 [发布策略迁移预备](tools/README.md#发布策略迁移预备)
 
 已有服务器升级时，停止 Web 后迁移本地回测缓存和上传包。命令与目录示例见[策略目录](web/README.md#策略目录)。
 
@@ -52,11 +56,12 @@ python tools/multi_strategy_backtest.py --dir strategy_library assess_20261123_0
 完整发布与继续查询示例见 [本地策略发布到服务器](tools/README.md#本地策略发布到服务器)。
 服务器仍负责行情、依赖和执行准入，上传不会自动修改可信源码清单。
 
-从 [策略作者入口](strategies/templates/README.md) 开始；接口规则、能力目录及按需参考均在同一目录。
+从[策略作者入口](strategies/templates/README.md)开始。默认在主仓库逐个编写策略、运行目标回测并迭代，
+一个或多个策略均采用此流程。只有用户明确指定使用批量策略生产回测子系统（Strategy Lab）时才切换。
 
 `contract` 查询会返回任务简报、实际输入覆盖及本地回测命令模板，支持同时传入收益、回撤和胜率目标。
 每次目标回测自动在输出目录保存完整源码快照，失败尝试也保留；摘要中的 `source_snapshot` 可恢复该轮
-确切源码。运行期间源码改变会使结果无效。显式参数扫描沿用 Strategy Lab 的同源码特征复用入口。
+确切源码。运行期间源码改变会使结果无效。
 该入口统一覆盖本地与 Web 的策略编写、固定条件回测和反馈迭代。
 每项能力有独立参考模板；多能力组合与真实反馈迭代见[完整复杂闭环](strategies/templates/reference/complex_iteration.md)。
 `contract` 与 `backtest` 共用 panel、执行覆盖及动态目标模式参数；普通运行首次有效达标后建议停止并保留。
@@ -107,6 +112,10 @@ objectives、固定 LLM/operator metadata，并先通过 `tools\eswa_protocol_au
 
 **因子研究候选入口**
 
+[因子研究子项目](projects/factor_research/README.md)承载八套通用模板、CLI 编排、评估和报告实现，包含 M5 复跑示例。
+构建独立安装的因子研究原型时运行 `python tools/build_factor_research.py`。 [独立安装原型](projects/factor_research/README.md#独立安装原型)
+在仓库根目录运行 `python -m projects.factor_research`，既有 `python tools/codex_factor.py` 接受同样的命令和参数。
+
 因子 CLI 和 Web 只读工作区仍与策略执行隔离。因子目录的 `config.ini` 是 RunContract 的权威配置，
 配置 canonical hash 会绑定运行身份；源码重复声明不一致时返回 `Invalid`。
 
@@ -115,8 +124,8 @@ objectives、固定 LLM/operator metadata，并先通过 `tools\eswa_protocol_au
 [因子研究快速入门](docs/FACTOR_RESEARCH_QUICKSTART.md)。
 
 ```powershell
-python tools\codex_factor.py check --module factor_library.generated.<name> --config <name>.config.ini
-python tools\codex_factor.py evaluate --module factor_library.generated.<name> --config <name>.config.ini --panel <panel.csv-or-parquet> --calendar <trade_calendar.csv-or-parquet> --output output\factor_runs\<name>
+python -m projects.factor_research check --module factor_library.generated.<name> --config <name>.config.ini
+python -m projects.factor_research evaluate --module factor_library.generated.<name> --config <name>.config.ini --panel <panel.csv-or-parquet> --calendar <trade_calendar.csv-or-parquet> --output output\factor_runs\<name>
 python web\server.py
 ```
 
@@ -145,21 +154,22 @@ python -m web
 
 策略详情的 AI 助手支持下载诊断摘要、净值和成交结果；诊断沿用会话冻结的费用与组合配置，历史 PIT 快照无法验证时明确拒绝重跑。
 
-正式前端采用索引浏览：点击策略名称原位展开规则与净值，通过六个详情页签查看研究证据；
-支持分类筛选、分页、策略对比、目录导出和按日期区间发起回测。未回测策略也可阅读规则。
+研究总览 `/` 提供可切换的近期回测快照、全库覆盖情况、我的关注和风格分布。策略目录 `/strategies` 以卡片并排展示策略，点击“查看档案”可进入净值、持仓、账本、规则与研究诊断。
+目录支持分类筛选、分页、策略对比、导出和按日期区间发起回测。未回测策略也可阅读规则。
 站点统一使用 Vue 3 前端，旧三套视觉设计原型与选择页已移除；持仓规则教学演示继续保留。
-索引和指标表可切换舒适／紧凑密度；未选择策略时右侧显示筛选概况，选择后展示对应研究预览。
+卡片和指标表均可切换显示密度。点击预览打开对应策略的研究摘要，窄屏在卡片内查看净值。
 详情优先呈现主要图表与重新回测入口，对比页先看结论和曲线，再看指标与评分。
 因子只读工作区用中文说明结果状态和静态股票池限制，缺失指标显示“未生成”；支持原位选择与可比结果的 RankIC、衰减图。
 实际页面标题、返回导航、窄屏与亮暗主题的逐页验证见 [前端页面说明](web/frontend/README.md#页面阅读与视觉验证)。
-页面沿用证券蓝，正文 13px、条目标题 14px、辅助信息 12px，并统一数字精度及间距；手机端策略与因子目录纵向排列，通过“更多指标”查看次要数据，回测、详情与评价操作保持可见。
+页面取色自东吴证券标志，深蓝用于导航与主操作，亮蓝用于净值曲线与选中提示。正文 13px，策略卡片标题 17px，辅助信息 12px。手机端策略与因子目录纵向排列，通过“更多指标”可查看次要数据。
 手机端详情的次要净值操作收在“图表工具”中；策略对比用颜色和线型区分曲线，因子 IC 图提供日期与数值刻度，窄屏因子对比按条目显示指标名称。
 选中后的研究聚焦支持按当前筛选与排序左右切换策略，有可用结果时可在大图逐日查看；净值图支持直接拖动框选、显示区间统计、右键／Esc 清除及放大选区，
 并提供日期精确选择、悬停预览、单击固定日期和独立基准／超额开关。
 全周期从回测首日选起时，区间收益和最大回撤计入首日相对初始净值的变化。后续区间从选中首日净值起算。
+策略目录与详情的全周期年化收益共用同一结果，按每年 250 个交易日和实际净值点数折算。
 净值工具栏可一键选择历史极端行情区间；绩效页“回测历史”支持两次已保存结果的曲线、指标与配置差异比较。
 点击账本或持仓表的股票代码，可在右侧抽屉查看日 K、成交量及该次回测的逐笔 B/S 成交标记。
-原表格首页、侧栏详情及旧工作台卡片样式已退役。功能区采用开放式指标、图表与表格版式，
+桌面档案使用独立的分区目录、交互净值图和全周期指标面板，手机通过档案目录选择分区。
 规则可直接双栏阅读，成交与订单在账本内切换；使用流程见 [Web 说明](web/README.md)。
 
 策略生产页点击“回测并导出缓存”后，可查看任务阶段、耗时、策略完成计数和展开的执行详情。
@@ -323,6 +333,8 @@ CI 中的 lint、格式和发布审计统一由完整门禁执行一次。维护
 
 ## Panel 数据管理
 
+业务代码通过 `data.resolve_panel_path(path, cfg=cfg)` 获取具体的行情文件或目录。 [路径解析合同](docs/validation/pydantic.md#行情路径解析)
+
 **清空旧数据后重建（维护者）**
 
 用户自行清空旧数据后，运行按交易日采集的更新脚本；输出沿用现有 Parquet 文件及
@@ -473,6 +485,10 @@ python tools\smoke_full_public_repo.py
 `--strategy-module`、`--threads` 和 `--timeout` 选择可选的 Panel 并行 A/B 测量。历史 panel-native 配对报告和
 冻结输入仍保留在 `output/` 或外部发布归档中，对应的旧 runner 不再作为日常命令维护。
 
+真实行情 profile 输出请求、实际载入、缺失及信号股票数，并列出缺行情代码。阶段耗时以秒计，计数和内存预算分别见 `stage_counts` 和 `stage_bytes`。
+
+`broker` 与 `slot_broker` 可使用实施公告的历史快照核对税前分红、应收现金及转增股份，见[现金分红与送转入账](docs/configuration/README.md#现金分红与送转入账)。
+
 ## 研究可复现性
 
 项目包含 SoftwareX 论文的完整评估证据：
@@ -536,7 +552,8 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - **产品边界**：`docs/PRODUCT_BOUNDARY.md`
 - **工具索引**：`tools/INDEX.md`（按职责分类，清单由登记表派生）
 - **论文材料**：`docs/paper_submission/README.md`
-- **当前版本论文**：[研究与复算入口](docs/paper_submission/current_q2/README.md)；旧 CPPR 设计已由当前工作线替代，冻结实验设计与结果分别保留。
+- [JSS 论文子项目](projects/paper_q2_study/README.md)提供统计复算、表图和审稿附件的生成入口。
+- **当前版本论文**。参见 [JSS 主稿与投稿资料](docs/paper_submission/current_q2/jss_submission_review_zh.md)。解压随稿的统计附件后，运行 `python reproduce.py` 可复算主要数字、图 2 和图 3 的数值，以及 120 秒实测结果。[研究记录](docs/paper_submission/current_q2/README.md)
 - **ESWA V4 实验协议**：`docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`
 
 ## 配置
@@ -707,8 +724,8 @@ MIT。详见 `LICENSE`
 
 ## 业务与共享服务
 
-数万或百万逻辑结构/参数候选的重复研究使用仓库内
-[Strategy Lab](projects/strategy_lab/README.md)。它维护独立 Python 包、批量作者模板、
+用户指定使用批量策略生产回测子系统时，可通过仓库内的
+[Strategy Lab](projects/strategy_lab/README.md) 研究数万或百万逻辑结构或参数候选。它维护独立 Python 包、批量作者模板、
 结构/参数候选账本和常驻执行工具，金融计算复用 V1。先在当前开发环境安装：
 
 ~~~powershell
@@ -719,8 +736,8 @@ python -m strategy_lab --help
 研究 profile 的 `data_directory` 按 profile 所在目录解析。每份配置独立绑定股票清单、交易日历和本地参考行情，
 同一进程可交替加载多份配置。数据目录与结果目录的用法见 [Strategy Lab](projects/strategy_lab/README.md#复用与限制)。
 
-后续 Codex 批量任务从 [AUTHORING.md](projects/strategy_lab/AUTHORING.md) 开始；
-单策略作者入口保持不变。合成 fixture、样本编译、实际完成回测和性能验收分别记录。
+进入该子系统后，从 [AUTHORING.md](projects/strategy_lab/AUTHORING.md) 开始。
+合成 fixture、样本编译、实际完成回测和性能验收分别记录。
 批量候选使用 schema 2 内容/顺序绑定；旧产物保留并在新目录重生成。
 指数/板块择时须预先提供固定本地输入，框架或依赖在批次中变化会被 worker 版本校验拒绝。
 `python -m strategy_lab brief` 查询完整能力与接线，默认 scaffold 使用无投资公式的中性起点；
@@ -764,6 +781,7 @@ native v3 用 `generate-module --variants-per-assembly K` 分别统计装配与�
 本地验证与长任务进度说明统一维护在[手册“验证”](docs/handbook.md#11-验证)。
 Web 使用与报告导出见 [Web 文档](web/README.md)。
 策略详情可导出 Markdown 研究报告；训练、测试区间来自策略声明，缺失时显示“未披露”。
+详情页的净值、明细与导出报告使用打开时的同一次回测结果。新结果发布后可通过“更多 → 刷新数据”切换。
 
 横截面接口与样本口径见 `strategies/templates/reference/cross_section.md`；单股投影与迭代诊断见同目录 `feedback.md`。
 

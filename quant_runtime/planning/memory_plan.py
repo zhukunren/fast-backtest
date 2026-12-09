@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from types import MappingProxyType
 from typing import Iterable, Mapping
 
+import numpy as np
+
 from ..features.graph import FeatureNodeSpec
 from ..stores import FeatureRef
 
@@ -25,6 +27,31 @@ class MemoryPlan:
     release_after_node: Mapping[str, int]
     retained_outputs: tuple[str, ...] = ()
     live_buffer_counts: tuple[int, ...] = ()
+
+    def peak_workspace_bytes_per_row(self, nodes: tuple[FeatureNodeSpec, ...]) -> int | None:
+        """Estimate live fixed-width output and scratch bytes for serial graph waves."""
+        widths: list[int] = []
+        releases = [0] * len(nodes)
+        for node in nodes:
+            if node.custom_kernel is not None:
+                return None
+            try:
+                dtype = np.dtype(node.output_dtype)
+            except TypeError:
+                return None
+            if dtype.hasobject or dtype.itemsize == 0:
+                return None
+            widths.append(dtype.itemsize)
+            release = self.release_after_node.get(node.output.name)
+            if release is not None and 0 <= release < len(nodes):
+                releases[release] += dtype.itemsize
+
+        live = peak = 0
+        for node, width, released in zip(nodes, widths, releases, strict=True):
+            live += width
+            peak = max(peak, live + max(0, int(node.scratch_bytes_per_row)))
+            live -= released
+        return peak
 
     @classmethod
     def from_nodes(

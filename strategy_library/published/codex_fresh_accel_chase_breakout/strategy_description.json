@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/codex_fresh_accel_chase_breakout.py",
-    "sha256": "e0be3162c1b5bf3ccc31e335e995eb9ba5d20733edfaafac0f2ca3d68401507e"
+    "file": "strategy.py",
+    "sha256": "e0be3162c1b5bf3ccc31e335e995eb9ba5d20733edfaafac0f2ca3d68401507e",
+    "original_file": "strategy_library/generated/codex_fresh_accel_chase_breakout.py"
   },
   "profile": {
     "title": "新高加速追涨",

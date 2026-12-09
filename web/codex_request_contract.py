@@ -58,18 +58,18 @@ def authoring_input_policy(execution: ResolvedExecution) -> dict:
 
 def request_execution(request: dict, *, engine_catalog=None) -> ResolvedExecution:
     """Use the engine's declared decision policy throughout Web authoring."""
-    from backtest.engines.contracts import resolve_execution
+    from app.strategy_execution import resolve_strategy_execution
 
-    if engine_catalog is not None:
-        return engine_catalog.resolve(request.get("portfolio_engine", "slot_broker"), request.get("run_mode", "curve"))
-    return resolve_execution(request.get("portfolio_engine", "slot_broker"), request.get("run_mode", "curve"))
+    return resolve_strategy_execution(
+        request.get("portfolio_engine", "slot_broker"), request.get("run_mode", "curve"), engine_catalog=engine_catalog
+    )
 
 
 def authoring_capabilities(*, engine_catalog=None, engine_labels=None) -> dict:
-    from backtest.engines.registry import default_engine_catalog
+    from app.strategy_execution import strategy_execution_profiles
 
-    catalog = default_engine_catalog() if engine_catalog is None else engine_catalog
     labels = ENGINE_LABELS if engine_labels is None else engine_labels
+    profiles, single_execution = strategy_execution_profiles(labels, engine_catalog=engine_catalog)
 
     return {
         "engines": [
@@ -77,12 +77,9 @@ def authoring_capabilities(*, engine_catalog=None, engine_labels=None) -> dict:
                 "id": key,
                 "label": label,
                 "description": description,
-                "modes": sorted(catalog.definitions[key].supported_modes),
+                "modes": list(profiles[key]),
                 "selectable": key not in HISTORICAL_ENGINES,
-                "profiles": {
-                    mode: authoring_input_policy(catalog.resolve(key, mode))
-                    for mode in sorted(catalog.definitions[key].supported_modes)
-                },
+                "profiles": {mode: authoring_input_policy(execution) for mode, execution in profiles[key].items()},
             }
             for key, (label, description) in labels.items()
         ],
@@ -93,7 +90,7 @@ def authoring_capabilities(*, engine_catalog=None, engine_labels=None) -> dict:
                 "id": "single",
                 "label": "单股调试",
                 "description": "检查指定股票的独立信号接口，不作为组合达标或安装依据。",
-                "input_policy": authoring_input_policy(catalog.resolve(None, "single")),
+                "input_policy": authoring_input_policy(single_execution),
             },
         ],
     }

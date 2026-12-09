@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import WorkspaceDialogHeading from '../../../components/WorkspaceDialogHeading.vue'
 import UserFacingMessage from '../../../components/UserFacingMessage.vue'
 import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { ArrowUpRight, RefreshCw, X } from '@lucide/vue'
@@ -140,16 +141,17 @@ function keydown(event: KeyboardEvent) {
         aria-labelledby="stock-drawer-title"
         @keydown="keydown"
       >
-        <header class="stock-drawer-heading">
-          <div>
-            <p>个股交易复盘 <ArrowUpRight :size="13" /></p>
-            <h2 id="stock-drawer-title">{{ selection.symbol }}</h2>
-            <span>定位日期 {{ selection.date || '未记录' }} · 当前策略的回测成交</span>
-          </div>
+        <WorkspaceDialogHeading
+          caption="个股交易复盘"
+          :title="selection.symbol"
+          title-id="stock-drawer-title"
+          :icon="ArrowUpRight"
+          :description="'定位日期 ' + (selection.date || '未记录') + ' · 当前策略的回测成交'"
+        >
           <button ref="closeButton" type="button" aria-label="关闭个股复盘" @click="emit('close')">
             <X :size="20" />
           </button>
-        </header>
+        </WorkspaceDialogHeading>
         <div class="stock-drawer-body">
           <button class="secondary-btn" type="button" @click="emit('ask')">询问 AI：这笔交易与持仓</button>
           <div class="stock-range-chips" role="group" aria-label="行情观察区间">

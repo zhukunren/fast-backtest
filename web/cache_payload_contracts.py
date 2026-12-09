@@ -36,10 +36,24 @@ def read_payload(path: Path) -> dict[str, Any]:
     return payload
 
 
-def meta_status(payload: Mapping[str, Any]) -> str:
+def meta_status(payload: Mapping[str, Any] | None) -> str:
+    if not isinstance(payload, Mapping):
+        return ""
     extra = payload.get("extra")
     extra_status = extra.get("status") if isinstance(extra, Mapping) else None
-    return str(extra_status or payload.get("status") or "").strip()
+    return str(extra_status or "").strip() or str(payload.get("status") or "").strip()
+
+
+def meta_error(payload: Mapping[str, Any] | None) -> str:
+    if not isinstance(payload, Mapping):
+        return ""
+    for source in (payload, payload.get("extra")):
+        if isinstance(source, Mapping):
+            for key in ("error", "reason", "message"):
+                value = str(source.get(key) or "").strip()
+                if value:
+                    return value
+    return ""
 
 
 def _require_list(payload: Mapping[str, Any], key: str, *, filename: str) -> list[Any]:
@@ -320,4 +334,11 @@ def manifest_entries(snapshot: GenerationSnapshot) -> dict[str, dict[str, Any]]:
     return entries
 
 
-__all__ = ["manifest_entries", "meta_status", "normalize_net_value_payload", "read_payload", "validate_payload"]
+__all__ = [
+    "manifest_entries",
+    "meta_error",
+    "meta_status",
+    "normalize_net_value_payload",
+    "read_payload",
+    "validate_payload",
+]

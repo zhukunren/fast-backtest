@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+from collections.abc import Set
 from pathlib import Path
 from typing import Iterable, Mapping
 
@@ -89,7 +90,9 @@ def _graph_nodes(graph: Mapping[str, Iterable[str]]) -> tuple[str, ...]:
     )
 
 
-def render_mermaid(graph: Mapping[str, Iterable[str]], *, granularity: str) -> str:
+def render_mermaid(
+    graph: Mapping[str, Iterable[str]], *, granularity: str, type_only_edges: Set[tuple[str, str]] = frozenset()
+) -> str:
     """Render source-to-dependency edges as a stable Mermaid flowchart."""
     normalized_graph = _sorted_graph(graph)
     nodes = _graph_nodes(normalized_graph)
@@ -99,13 +102,15 @@ def render_mermaid(graph: Mapping[str, Iterable[str]], *, granularity: str) -> s
         "%% Source: tools/audit_dependency_graph.py",
         "%% Regenerate: python tools/generate_dependency_diagram.py",
         f"%% Granularity: {str(granularity).strip().casefold()}",
+        "%% Dotted edges: imports guarded by TYPE_CHECKING only.",
         "flowchart LR",
     ]
     for node in nodes:
         lines.append(f'    {ids[node]}["{_mermaid_escape(node)}"]')
     for source in sorted(normalized_graph, key=str.casefold):
         for target in normalized_graph[source]:
-            lines.append(f"    {ids[source]} --> {ids[target]}")
+            arrow = "-. TYPE_CHECKING .->" if (source, target) in type_only_edges else "-->"
+            lines.append(f"    {ids[source]} {arrow} {ids[target]}")
     if nodes:
         lines.extend(
             [
@@ -116,7 +121,9 @@ def render_mermaid(graph: Mapping[str, Iterable[str]], *, granularity: str) -> s
     return "\n".join(lines) + "\n"
 
 
-def render_dot(graph: Mapping[str, Iterable[str]], *, granularity: str) -> str:
+def render_dot(
+    graph: Mapping[str, Iterable[str]], *, granularity: str, type_only_edges: Set[tuple[str, str]] = frozenset()
+) -> str:
     """Render the same graph as Graphviz DOT without requiring Graphviz."""
     normalized_graph = _sorted_graph(graph)
     nodes = _graph_nodes(normalized_graph)
@@ -133,7 +140,8 @@ def render_dot(graph: Mapping[str, Iterable[str]], *, granularity: str) -> str:
         lines.append(f'    "{escaped}";')
     for source in sorted(normalized_graph, key=str.casefold):
         for target in normalized_graph[source]:
-            lines.append(f'    "{_dot_escape(source)}" -> "{_dot_escape(target)}";')
+            style = ' [style=dashed, label="TYPE_CHECKING"]' if (source, target) in type_only_edges else ""
+            lines.append(f'    "{_dot_escape(source)}" -> "{_dot_escape(target)}"{style};')
     lines.append("}")
     return "\n".join(lines) + "\n"
 
@@ -144,6 +152,7 @@ def build_graph_payload(
     *,
     source_file_count: int,
     granularity: str,
+    type_only_edges: Set[tuple[str, str]] = frozenset(),
 ) -> dict[str, object]:
     normalized_module_graph = _sorted_graph(module_graph)
     normalized_selected_graph = _sorted_graph(selected_graph)
@@ -165,6 +174,9 @@ def build_graph_payload(
         "cycles": [list(cycle) for cycle in cycles],
         "nodes": list(_graph_nodes(normalized_selected_graph)),
         "edges": selected_edges,
+        "type_checking_only_edges": [
+            edge for edge in selected_edges if (edge["source"], edge["target"]) in type_only_edges
+        ],
         "graph": {node: list(dependencies) for node, dependencies in normalized_selected_graph.items()},
     }
 
@@ -224,12 +236,24 @@ def main(argv: list[str] | None = None) -> int:
     source_paths = collect_source_files(root)
     module_graph = build_dependency_graph(source_paths, root=root)
     selected_graph = select_graph(module_graph, granularity=args.granularity)
+    runtime_module_graph = build_dependency_graph(source_paths, root=root, include_type_checking=False)
+    runtime_graph = select_graph(runtime_module_graph, granularity=args.granularity)
+    type_only_edges = {
+        (source, target)
+        for source, targets in selected_graph.items()
+        for target in targets
+        if target not in runtime_graph[source]
+    }
     payload = build_graph_payload(
-        module_graph, selected_graph, source_file_count=len(source_paths), granularity=args.granularity
+        module_graph,
+        selected_graph,
+        source_file_count=len(source_paths),
+        granularity=args.granularity,
+        type_only_edges=type_only_edges,
     )
     json_text = json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n"
-    mmd_text = render_mermaid(selected_graph, granularity=args.granularity)
-    dot_text = render_dot(selected_graph, granularity=args.granularity)
+    mmd_text = render_mermaid(selected_graph, granularity=args.granularity, type_only_edges=type_only_edges)
+    dot_text = render_dot(selected_graph, granularity=args.granularity, type_only_edges=type_only_edges)
 
     json_path = _output_path(args.json_out, default=root / DEFAULT_JSON_RELATIVE)
     mmd_path = _output_path(args.mmd_out, default=root / DEFAULT_MMD_RELATIVE)

@@ -215,12 +215,19 @@ class PanelContract:
         return payload
 
     def validate_manifest(
-        self, panel_path: Path, *, start_date: Optional[str], end_date: Optional[str], required_columns: list[str]
+        self,
+        panel_path: Path,
+        *,
+        start_date: Optional[str],
+        end_date: Optional[str],
+        required_columns: list[str],
+        manifest: dict[str, object] | None = None,
     ) -> None:
         # end_date remains part of the public contract. The manifest's
         # inclusive max date may precede an offset window's requested end.
         del end_date
-        manifest = self.load_manifest(panel_path)
+        if manifest is None:
+            manifest = self.load_manifest(panel_path)
         if manifest is None:
             raise DataValidationError(f"Parquet panel 缺少 manifest: {self.manifest_path(panel_path)}")
         duplicate_keys = int(cast(Any, manifest.get("duplicate_keys") or 0))

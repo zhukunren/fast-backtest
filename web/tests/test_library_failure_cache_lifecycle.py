@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
 
 from tests_support.library_owners import library, patch_library
 from tests_support.run_result_factory import curve_result, ledger_execution
-from web.cache_generation import resolve_current_web_cache, resolve_latest_web_cache_attempt
+from web.cache_generation import read_web_cache_state, resolve_current_web_cache
 
 
 def _write_strategy(strategy_dir: Path, config: str = "[strategy]\nmodule = strategy.py\n") -> None:
@@ -57,14 +57,12 @@ def test_first_failure_is_current_and_catalog_reports_failure(tmp_path, monkeypa
     assert result["error"] == "database unavailable"
     snapshot = resolve_current_web_cache(strategy_dir)
     assert snapshot.generation_id == "demo_failed"
-    latest = resolve_latest_web_cache_attempt(strategy_dir)
-    assert latest is not None
-    latest_snapshot, latest_pointer = latest
-    assert latest_snapshot.generation_id == "demo_failed"
+    latest_pointer = read_web_cache_state(strategy_dir, force_validate=True).latest_attempt
+    assert latest_pointer["generation_id"] == "demo_failed"
     assert latest_pointer["status"] == "failed"
     assert latest_pointer["error"] == "database unavailable"
     assert latest_pointer["activated"] is True
-    failure_meta = json.loads(latest_snapshot.artifact_path("meta.json").read_text(encoding="utf-8"))
+    failure_meta = json.loads(snapshot.artifact_path("meta.json").read_text(encoding="utf-8"))
     assert failure_meta["strategy_module"] == "strategy.py"
     assert failure_meta["extra"]["status"] == "failed"
     assert failure_meta["extra"]["error"] == "database unavailable"
@@ -132,15 +130,13 @@ def test_failed_rerun_replaces_last_known_good_current(tmp_path, monkeypatch):
     second = library._run_single("demo")
 
     snapshot = resolve_current_web_cache(strategy_dir)
-    latest = resolve_latest_web_cache_attempt(strategy_dir)
+    latest_pointer = read_web_cache_state(strategy_dir, force_validate=True).latest_attempt
     catalog_entry = library.get_library_catalog()["items"][0]
 
     assert first["status"] == "completed"
     assert second["status"] == "failed"
     assert snapshot.generation_id == "failed-run"
-    assert latest is not None
-    latest_snapshot, latest_pointer = latest
-    assert latest_snapshot.generation_id == "failed-run"
+    assert latest_pointer["generation_id"] == "failed-run"
     assert latest_pointer["status"] == "failed"
     assert latest_pointer["error"] == "temporary data source failure"
     assert latest_pointer["activated"] is True

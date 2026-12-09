@@ -444,6 +444,8 @@ class EngineSession:
             "status": "completed" if metrics is not None else "no_signal",
             "duration_sec": time.perf_counter() - started,
             "metrics": asdict(metrics) if metrics is not None else None,
+            "stage_counts": result.diagnostics.values.get("stage_counts", {}),
+            "stage_bytes": result.diagnostics.values.get("stage_bytes", {}),
             "timings_sec": {
                 **result.timings_sec,
                 "candidate_validation_compile": compile_sec,

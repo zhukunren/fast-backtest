@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_three_failed_gap__limit_confirmation__valuation_rebase_632333_3423cc.py",
-    "sha256": "0a9bfe9b46c12b14b9072432891b38f4fb75440705346826cf3c795911cc48b2"
+    "file": "strategy.py",
+    "sha256": "0a9bfe9b46c12b14b9072432891b38f4fb75440705346826cf3c795911cc48b2",
+    "original_file": "strategy_library/generated/distinct89_three_failed_gap__limit_confirmation__valuation_rebase_632333_3423cc.py"
   },
   "profile": {
     "title": "092 · 高开需求消退后价幅与筹码收敛等3类事件",

@@ -90,6 +90,7 @@
         "backtest/__init__.py",
         "backtest/broker/**",
         "backtest/constraints.py",
+        "backtest/corporate_actions.py",
         "backtest/costs.py",
         "backtest/decisions/**",
         "backtest/engines/**",

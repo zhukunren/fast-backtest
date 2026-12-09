@@ -122,8 +122,10 @@ flowchart LR
 
 ## 自动生成的模块依赖图
 
-[`generated_dependency_graph.mmd`](./generated_dependency_graph.mmd) 是由当前受审计 Python import graph
-自动生成的 package 级依赖图。它只描述静态模块依赖，不替代本页上方的业务架构图和函数调用关系图。
+生成图与模块环审计使用同一份 Python 静态导入图。实线表示至少存在一条 `TYPE_CHECKING` 守卫外的
+静态导入，包括延迟导入。虚线表示对应的导入均位于识别到的 `TYPE_CHECKING` 分支中。包级折叠后，
+运行引用与类型引用共用一条边时显示实线。模块环审计仍覆盖全部静态导入。
+[生成的包级依赖图](./generated_dependency_graph.mmd)
 
 重新生成并检查：
 

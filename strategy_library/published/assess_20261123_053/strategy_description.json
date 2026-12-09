@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/distinct89_stages_d1528b230f_31e814.py",
-    "sha256": "b16d8852c19c7ba272ce4142c3241cef20f3aa3ed07cb4e4285b457f9b6b2d24"
+    "file": "strategy.py",
+    "sha256": "b16d8852c19c7ba272ce4142c3241cef20f3aa3ed07cb4e4285b457f9b6b2d24",
+    "original_file": "strategy_library/generated/distinct89_stages_d1528b230f_31e814.py"
   },
   "profile": {
     "title": "053 · 低贝塔个股出现异常卖压后主动换手重新扩张等4类事件",

@@ -1,6 +1,7 @@
 :root {
-  --ui-font-sans: 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
-  --ui-font-mono: 'Cascadia Mono', Consolas, 'SFMono-Regular', monospace;
+  --ui-font-sans: 'Inter', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', sans-serif;
+  --ui-font-mono: 'IBM Plex Mono', 'Cascadia Mono', Consolas, 'SFMono-Regular', monospace;
+  --ui-font-number: 'Bahnschrift', 'Inter', var(--ui-font-sans);
   --ui-font-size-body: 13px;
   --ui-font-size-meta: 12px;
   --ui-font-size-title: 14px;
@@ -11,29 +12,37 @@
   --ui-space-6: 24px;
   --ui-space-8: 32px;
 
+  /* The two solid colors in the Soochow Securities wordmark. */
+  --ui-logo-navy: #00225d;
+  --ui-logo-blue: #0079c2;
+
   color-scheme: light;
   --ui-canvas: #f3f6fa;
   --ui-surface: #ffffff;
-  --ui-surface-subtle: #f8fafc;
-  --ui-surface-hover: #f1f6fb;
-  --ui-text: #203249;
-  --ui-text-muted: #566b82;
-  --ui-text-faint: #6b7d90;
-  --ui-border: #dfe7ef;
-  --ui-border-subtle: #e9eef3;
-  --ui-border-strong: #b9c9d8;
+  --ui-surface-subtle: #f5f8fc;
+  --ui-surface-hover: #edf4fb;
+  --ui-text: #172d49;
+  --ui-text-muted: #465d76;
+  --ui-text-faint: #5c7087;
+  --ui-border: #d7e1ec;
+  --ui-border-subtle: #e5ebf2;
+  --ui-border-strong: #a7b9ce;
 
-  /* Soochow blue, aligned with the index-browsing prototype. */
-  --ui-brand: #174f78;
-  --ui-accent: #087e8b;
+  --ui-brand: var(--ui-logo-navy);
+  --ui-accent: var(--ui-logo-blue);
   --ui-primary: var(--ui-brand);
-  --ui-primary-hover: #095679;
-  --ui-primary-active: #074762;
-  --ui-primary-soft: #eaf2fa;
-  --ui-primary-border: #afd0df;
+  --ui-primary-hover: #0b3978;
+  --ui-primary-active: #001a49;
+  --ui-primary-soft: #e9f3fc;
+  --ui-primary-border: #abcbe6;
   --ui-on-primary: #ffffff;
-  --ui-chart-line: #32839b;
-  --ui-chart-area: rgba(50, 131, 155, 0.09);
+  --ui-chart-line: var(--ui-logo-blue);
+  --ui-chart-area: rgba(0, 121, 194, 0.12);
+  --ui-feature-surface: var(--ui-logo-navy);
+  --ui-feature-highlight: #104f86;
+  --ui-feature-text: #f4f9ff;
+  --ui-feature-muted: #c9dcee;
+  --ui-feature-accent: #85d1ff;
 
   --ui-market-up: #be414a;
   --ui-market-up-soft: #faeff0;
@@ -49,22 +58,22 @@
   --ui-warning-soft: #faf5ec;
   --ui-warning-border: #e3d5bc;
 
-  --ui-sidebar: #ffffff;
-  --ui-sidebar-hover: #f0f5fa;
-  --ui-sidebar-active: #edf4fa;
-  --ui-sidebar-line: #dce5ee;
-  --ui-sidebar-text: #3e5a73;
-  --ui-sidebar-muted: #718599;
+  --ui-sidebar: var(--ui-logo-navy);
+  --ui-sidebar-hover: #10366a;
+  --ui-sidebar-active: #124879;
+  --ui-sidebar-line: rgba(185, 213, 244, 0.24);
+  --ui-sidebar-text: #e0ecf9;
+  --ui-sidebar-muted: #afc7e0;
 
   --ui-radius-xs: 6px;
   --ui-radius-sm: 8px;
-  --ui-radius-md: 8px;
+  --ui-radius-md: 12px;
   --ui-radius-pill: 999px;
   --ui-shadow-panel: none;
   --ui-shadow-raised: 0 4px 16px rgba(25, 52, 80, 0.08);
   --ui-shadow-overlay: 0 20px 65px rgba(27, 57, 83, 0.18);
-  --ui-focus-outline: rgba(10, 99, 143, 0.46);
-  --ui-focus-shadow: 0 0 0 3px rgba(10, 99, 143, 0.13);
+  --ui-focus-outline: var(--ui-logo-blue);
+  --ui-focus-shadow: 0 0 0 3px rgba(0, 121, 194, 0.18);
 
   --ui-control-sm: 30px;
   --ui-control-md: 36px;
@@ -77,27 +86,27 @@
 :root[data-theme='dark'],
 :root.theme-dark {
   color-scheme: dark;
-  --ui-canvas: #101923;
-  --ui-surface: #182431;
-  --ui-surface-subtle: #1d2c3b;
-  --ui-surface-hover: #233648;
-  --ui-text: #e6edf2;
-  --ui-text-muted: #a6b7c4;
-  --ui-text-faint: #8498a8;
-  --ui-border: #30414e;
-  --ui-border-subtle: #263640;
-  --ui-border-strong: #506575;
+  --ui-canvas: #0d1726;
+  --ui-surface: #162539;
+  --ui-surface-subtle: #1b2d44;
+  --ui-surface-hover: #223952;
+  --ui-text: #edf4fb;
+  --ui-text-muted: #b8cadd;
+  --ui-text-faint: #98adc4;
+  --ui-border: #34485f;
+  --ui-border-subtle: #283b50;
+  --ui-border-strong: #526d89;
 
-  --ui-brand: #65b7d5;
-  --ui-accent: #65b7d5;
-  --ui-primary: #65b7d5;
-  --ui-primary-hover: #85c9e0;
-  --ui-primary-active: #4ba4c5;
-  --ui-primary-soft: rgba(65, 157, 192, 0.15);
-  --ui-primary-border: rgba(101, 183, 213, 0.42);
-  --ui-on-primary: #0e2029;
-  --ui-chart-line: #78b4df;
-  --ui-chart-area: rgba(120, 180, 223, 0.12);
+  --ui-brand: #8bcdf7;
+  --ui-accent: var(--ui-feature-accent);
+  --ui-primary: var(--ui-brand);
+  --ui-primary-hover: #afdefb;
+  --ui-primary-active: #69bff2;
+  --ui-primary-soft: #1c3854;
+  --ui-primary-border: #466b8d;
+  --ui-on-primary: var(--ui-logo-navy);
+  --ui-chart-line: var(--ui-feature-accent);
+  --ui-chart-area: rgba(133, 209, 255, 0.14);
 
   --ui-market-up: #ff858c;
   --ui-market-up-soft: rgba(239, 68, 68, 0.16);
@@ -113,18 +122,15 @@
   --ui-warning-soft: rgba(245, 158, 11, 0.16);
   --ui-warning-border: rgba(245, 158, 11, 0.35);
 
-  --ui-sidebar: #191c20;
-  --ui-sidebar-hover: #252b33;
-  --ui-sidebar-active: #243445;
-  --ui-sidebar-line: #30363e;
-  --ui-sidebar-text: #e1e6ed;
-  --ui-sidebar-muted: #8b95a3;
+  --ui-sidebar: #0a1e3b;
+  --ui-sidebar-hover: #182f4d;
+  --ui-sidebar-active: #163b60;
 
   --ui-shadow-panel: none;
   --ui-shadow-raised: 0 4px 16px rgba(0, 0, 0, 0.3);
   --ui-shadow-overlay: 0 24px 70px rgba(0, 0, 0, 0.7);
-  --ui-focus-outline: rgba(101, 183, 213, 0.58);
-  --ui-focus-shadow: 0 0 0 3px rgba(101, 183, 213, 0.18);
+  --ui-focus-outline: var(--ui-feature-accent);
+  --ui-focus-shadow: 0 0 0 3px rgba(133, 209, 255, 0.2);
 }
 
 .sr-only {

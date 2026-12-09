@@ -10,6 +10,8 @@ import subprocess
 import sys
 import time
 
+BACKTEST_STANDBY_READY = b"JSHS_BACKTEST_STANDBY_READY"
+
 
 def _exit_tree() -> None:
     if os.name == "nt":

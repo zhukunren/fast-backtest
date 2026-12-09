@@ -284,9 +284,8 @@ def test_run_single_publishes_custom_date_success_as_current_generation(tmp_path
     assert entry["cache_date_source"] == "override"
     assert entry["evaluation_identity"]["run_kind"] == "ad_hoc"
     assert entry["evaluation_identity"]["default_eligible"] is False
-    latest = json.loads((strategy_dir / "web_cache" / "latest_attempt.json").read_text(encoding="utf-8"))
-    assert latest["activated"] is True
-    assert latest["generation_id"] == "custom-window-run"
+    assert entry["latest_attempt_activated"] is True
+    assert entry["latest_attempt_generation_id"] == "custom-window-run"
 
 
 def test_export_cache_removes_stale_payload_files_when_new_run_has_no_payloads(tmp_path, monkeypatch):

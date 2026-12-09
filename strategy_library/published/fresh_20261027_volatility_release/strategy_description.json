@@ -5,8 +5,9 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy_library/generated/fresh_20261027_volatility_release.py",
-    "sha256": "6c61278dfacc97e1a97fa2e98712e54f096647a345c00c7c39e1d3254b8e2063"
+    "file": "strategy.py",
+    "sha256": "6c61278dfacc97e1a97fa2e98712e54f096647a345c00c7c39e1d3254b8e2063",
+    "original_file": "strategy_library/generated/fresh_20261027_volatility_release.py"
   },
   "profile": {
     "title": "双向流动性价格冲击",

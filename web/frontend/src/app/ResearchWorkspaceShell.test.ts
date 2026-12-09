@@ -1,6 +1,10 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+vi.mock('../features/overview/ResearchOverviewPage.vue', () => ({
+  __esModule: true,
+  default: { template: '<section data-page="research-overview" />' },
+}))
 vi.mock('../features/catalog/StrategyLibraryPage.vue', () => ({
   default: { template: '<section data-page="strategy-catalog"><a href="/factors">factors</a></section>' },
 }))
@@ -59,6 +63,21 @@ beforeEach(() => {
 })
 
 describe('ResearchWorkspaceShell', () => {
+  it('navigates between the overview and catalog and restores legacy catalog bookmarks', async () => {
+    const wrapper = await mountAt('/')
+    expect(wrapper.find('[data-page="research-overview"]').exists()).toBe(true)
+    expect(wrapper.get('.research-workspace-switch a[href="/"]').attributes('aria-current')).toBe('page')
+    await wrapper.get('.research-workspace-switch a[href="/strategies"]').trigger('click', { button: 0 })
+    await flushPromises()
+    expect(wrapper.find('[data-page="strategy-catalog"]').exists()).toBe(true)
+    window.history.pushState({}, '', '/?q=trend&view=table')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    expect(window.location.pathname + window.location.search).toBe('/strategies?q=trend&view=table')
+    expect(wrapper.find('[data-page="strategy-catalog"]').exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('opens strategy production at its neutral address and preserves legacy deep-link state', async () => {
     const wrapper = await mountAt('/codex/?portfolio_demo=fixed_rebalance#rules')
     expect(wrapper.find('[data-page="strategy-production"]').exists()).toBe(true)

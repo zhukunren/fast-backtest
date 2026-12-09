@@ -28,7 +28,7 @@ A simple cost model illustrates why ranking accuracy is not enough. Suppose dire
 \frac{a}{e}< f\left(\frac{q}{p}-1\right),\qquad p,q>0.
 \label{eq:break_even}
 \end{equation}
-This relation is an explanatory approximation, not a fitted law. Real candidates have different costs, a finite pool can be exhausted, global ranking charges scoring up front, and first-success probabilities differ from average yield. Our scheduling replay uses the observed costs and labels to address those differences.
+When $q>p$, the corresponding break-even evaluation time is $e^*=a/[f(q/p-1)]$. At fixed scoring cost and precision, screening has a lower expected cost per qualification when $e>e^*$. For $q\leq p$ and a positive scoring cost, no positive evaluation time satisfies the inequality. This approximation treats evaluations as equally costly. The replay uses the measured cost of each candidate and batch, charges global scoring before the first evaluation, and stops when the budget or eligible pool runs out.
 
 \section{Evaluated system}
 

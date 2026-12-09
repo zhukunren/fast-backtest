@@ -16,6 +16,53 @@ import tools.profile_backtest as profile_backtest
 from tests_support.run_result_factory import curve_result
 
 
+def test_stage_measurements_have_the_same_units_in_json_console_and_old_budgets():
+    from backtest.orchestration.mode_runners import StageTimer
+    from tools.performance_budget import _stage_timings
+
+    timer = StageTimer(enabled=True)
+    old_fields = {"panel_load": 0.25, "panel_parallel_scratch_bytes": 6442450944, "panel_parallel_workers": 24}
+    timer.add_many(old_fields)
+    assert timer.snapshot() == {"panel_load": 0.25}
+    assert timer.counts == {"panel_parallel_workers": 24}
+    assert timer.bytes_by_name == {"panel_parallel_scratch_bytes": 6442450944}
+    assert timer.summary() == [
+        "panel_load=0.25s",
+        "panel_parallel_scratch_bytes=6442450944 B",
+        "panel_parallel_workers=24",
+    ]
+    assert _stage_timings({"profile": {"stage_timings_sec": old_fields}}) == timer.snapshot()
+
+
+def test_stock_coverage_distinguishes_loaded_symbols_from_signals_and_deduplicates_requests():
+    from core.profile_measurements import stock_coverage
+
+    assert stock_coverage(["C", "A", "B", "A"], ["B"]) == {
+        "requested_stock_count": 3,
+        "loaded_stock_count": 1,
+        "missing_stock_count": 2,
+        "missing_stock_codes": ["A", "C"],
+    }
+
+
+def test_panel_real_report_exposes_the_observed_load_set(tmp_path):
+    from app.offline_smoke_service import (
+        OFFLINE_SMOKE_STOCK_CODE,
+        materialize_offline_smoke_data,
+        offline_smoke_environment,
+    )
+
+    materialize_offline_smoke_data(tmp_path)
+    with offline_smoke_environment(tmp_path):
+        report = profile_backtest._profile_panel_real(
+            {"start_date": "20250102", "end_date": "20250331", "stock_codes": f"{OFFLINE_SMOKE_STOCK_CODE},300999.SZ"}
+        )
+    assert report["requested_stock_count"] == 2
+    assert report["loaded_stock_count"] == report["signal_stock_count"] == 1
+    assert report["missing_stock_codes"] == ["300999.SZ"]
+    assert report["missing_stock_count"] == 1
+
+
 def test_profile_backtest_writes_structured_stage_timings_json(tmp_path, monkeypatch) -> None:
     fake_result = {
         "case": "offline_smoke",

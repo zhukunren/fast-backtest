@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+
 import pandas as pd
 
 from core.exceptions import ConfigurationError, DataValidationError
@@ -116,9 +118,11 @@ def _prepare_panel_batch(start_time: str, end_time: str, *, requires_signals: bo
         profile_timing=profile_timing,
         timings=timings,
         market_inputs=getattr(ctx, "market_inputs", None),
+        coverage=getattr(ctx, "profile_stock_coverage", None) if profile_timing else None,
     )
     ctx.check_cancelled()
-    execution_cache = getattr(ctx, "execution_cache", None)
+    skip_node_cache = os.environ.get("JSHS_FEATURE_NODE_CACHE") == "0"
+    execution_cache = None if skip_node_cache else getattr(ctx, "execution_cache", None)
     node_cache_identity = None
     # The resident host supplies the node-capable cache.  Direct legacy
     # callers (including the offline curve smoke) do not, so avoid importing

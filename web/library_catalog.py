@@ -12,15 +12,22 @@ from typing import Any, cast
 
 from core.strategy_catalog import publication_directories
 from web import library_cache
-from web.cache_generation import web_cache_current_pointer_path
+from web.cache_generation import WebCacheSnapshot, web_cache_current_pointer_path
+from web.cache_payload_contracts import meta_status
+from web.domains.library.catalog_entry import build_library_entry as _build_library_entry
+from web.domains.library.catalog_entry import scan_library_entries as _scan_library_entries_impl
+from web.domains.library.catalog_entry import (
+    sort_library_entries as _sort_library_entries,  # noqa: F401 - test owner handle
+)
+from web.domains.library.catalog_views import (
+    build_catalog_evaluation as _build_catalog_evaluation,  # noqa: F401 - test owner handle
+)
+from web.domains.library.catalog_views import build_catalog_filters as _build_catalog_filters
+from web.domains.library.catalog_views import build_catalog_overview as _build_catalog_overview
+from web.domains.library.catalog_views import build_catalog_summary
+from web.library_analysis import _round_optional
 from web.library_analysis import derive_curve_metrics as _derive_curve_metrics
 from web.library_analysis import normalize_drawdown_metric as _normalize_drawdown_metric
-from web.library_catalog_entry import build_library_entry as _build_library_entry
-from web.library_catalog_entry import scan_library_entries as _scan_library_entries_impl
-from web.library_catalog_entry import sort_library_entries as _sort_library_entries  # noqa: F401 - test owner handle
-from web.library_catalog_views import build_catalog_evaluation as _build_catalog_evaluation
-from web.library_catalog_views import build_catalog_filters as _build_catalog_filters
-from web.library_catalog_views import build_catalog_overview as _build_catalog_overview
 from web.library_metadata import (
     LIBRARY_ROOT,
     StrategyConfigSnapshot,
@@ -43,12 +50,6 @@ class _CatalogSnapshot:
 
 
 _library_catalog_cache: _CatalogSnapshot | None = None
-
-# The catalog route is a navigation index. Keep source-level strategy prose in
-# the detail endpoint so a list refresh does not transfer every full manifest.
-_CATALOG_SUMMARY_EXCLUDED_FIELDS = frozenset(
-    {"buy_logic", "sell_logic", "position_text", "strategy_description", "description_diagnostics"}
-)
 
 
 def _catalog_path_signature(path: Path) -> tuple[int, int] | None:
@@ -130,26 +131,10 @@ def _catalog_snapshot() -> _CatalogSnapshot:
         catalog = {"overview": overview, "filters": _build_catalog_filters(entries), "items": entries}
         canonical = cast(dict[str, Any], json.loads(json.dumps(catalog, ensure_ascii=False)))
         snapshot = _CatalogSnapshot(
-            time.monotonic(), source_signature, configurations, canonical, _build_catalog_summary(canonical)
+            time.monotonic(), source_signature, configurations, canonical, build_catalog_summary(canonical)
         )
         _library_catalog_cache = snapshot
         return snapshot
-
-
-def _build_catalog_summary(catalog: dict[str, Any]) -> dict[str, Any]:
-    items = catalog["items"]
-    return {
-        "overview": catalog.get("overview", {}),
-        "filters": catalog.get("filters", {}),
-        "evaluation": _build_catalog_evaluation(
-            [item for item in items if isinstance(item, dict) and item.get("cache_status") == "valid"]
-        ),
-        "items": [
-            {key: value for key, value in item.items() if key not in _CATALOG_SUMMARY_EXCLUDED_FIELDS}
-            for item in items
-            if isinstance(item, dict)
-        ],
-    }
 
 
 def get_library_catalog() -> dict[str, Any]:
@@ -195,23 +180,31 @@ def _definition_detail(directory: Path, cache: library_cache.LibraryCacheContext
     }
 
 
-def get_library_detail(name: str) -> dict[str, Any] | None:
+def read_library_detail_with_snapshot(
+    name: str, *, snapshot: WebCacheSnapshot | None = None
+) -> tuple[dict[str, Any] | None, WebCacheSnapshot | None]:
+    """Return the detail and the exact data source for further reads in the same view."""
     if not name or name in {".", ".."} or "/" in name or "\\" in name:
-        return None
+        return None, None
     directory = LIBRARY_ROOT / name
     if directory.resolve().parent != LIBRARY_ROOT.resolve():
-        return None
-    cache = library_cache._resolve_library_cache_context(name)
+        return None, None
+    if snapshot is not None and snapshot.strategy_dir.resolve() != directory.resolve():
+        return None, None
+    cache = library_cache._resolve_library_cache_context(name, snapshot=snapshot)
+    if snapshot is not None and cache.meta is None:
+        return None, None
     snapshot, meta = cache.snapshot, cache.meta
     if snapshot is None or meta is None:
-        return _definition_detail(directory, cache)
+        return _definition_detail(directory, cache), None
     has_config = (directory / "config.ini").is_file()
-    failed = library_cache._cached_status(meta) in {"failed", "config_failed", "error"}
+    failed = meta_status(meta) in {"failed", "config_failed", "error"}
     detail = dict(meta)
     if failed:
         # A failed generation must not expose scalar metrics from an older run.
         for key in (
             "ann_return",
+            "annualized_return",
             "calmar",
             "cum_return",
             "equity_curve",
@@ -232,24 +225,32 @@ def get_library_detail(name: str) -> dict[str, Any] | None:
         # current library identity without rewriting cache artifacts on disk.
         detail["library_strategy"] = {**cached_library_strategy, "name": name}
     detail["name"] = name
-    # Curves own artifact reads; keep the import lazy to avoid an import cycle.
-    from web.library_curves import _read_snapshot_net_value
+    detail["cache_generation_id"] = snapshot.generation_id
+    from web.domains.library.results import _read_snapshot_net_value
 
-    curve_metrics = _derive_curve_metrics(_read_snapshot_net_value(snapshot)) if has_config and not failed else {}
-    if curve_metrics:
-        detail.update(curve_metrics)
+    curve_metrics: dict[str, Any] = {}
+    result = detail.get("result")
+    if has_config and not failed:
+        curve_metrics.update(_derive_curve_metrics(_read_snapshot_net_value(snapshot)))
+        curve_metrics["ann_return"] = _round_optional(snapshot.annualized_return)
+        if "annualized_return" in detail or (isinstance(result, dict) and "annualized_return" in result):
+            curve_metrics["annualized_return"] = curve_metrics["ann_return"]
+    detail.update(curve_metrics)
     if "max_drawdown" in detail:
         detail["max_drawdown"] = _normalize_drawdown_metric(detail.get("max_drawdown"))
-    result = detail.get("result")
     if isinstance(result, dict):
         normalized_result = dict(result)
         if "max_drawdown" in normalized_result:
             normalized_result["max_drawdown"] = _normalize_drawdown_metric(normalized_result.get("max_drawdown"))
-        if curve_metrics:
-            normalized_result.update(curve_metrics)
+        normalized_result.update(curve_metrics)
         detail["result"] = normalized_result
     if has_config:
         detail["catalog_entry"] = _build_library_entry(directory, cache=cache)
+    return detail, snapshot
+
+
+def get_library_detail(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
+    detail, _ = read_library_detail_with_snapshot(name, snapshot=snapshot)
     return detail
 
 
@@ -259,4 +260,5 @@ __all__ = [
     "get_library_detail",
     "invalidate_library_catalog_cache",
     "list_library",
+    "read_library_detail_with_snapshot",
 ]

@@ -6,12 +6,27 @@ import ast
 import json
 import subprocess
 from fnmatch import fnmatchcase
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, Mapping
 
 ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_INVENTORY = ROOT / "config" / "module_inventory.json"
 TOOL_CATEGORIES = frozenset({"public", "automation", "worker", "internal"})
+_FACTOR_PROJECT = PurePosixPath("projects/factor_research")
+
+
+def factor_project_source_path(relative: str) -> str | None:
+    """Return the public package path for a shipped factor project file."""
+    path = PurePosixPath(relative.replace("\\", "/"))
+    if path == _FACTOR_PROJECT / "__main__.py":
+        return path.as_posix()
+    if path.parent == _FACTOR_PROJECT / "src/factor_runtime" and path.suffix == ".py":
+        return f"factor_runtime/{path.name}"
+    if path.parent == _FACTOR_PROJECT / "src/factor_library/templates" and (
+        path.name in {"__init__.py", "README.md"} or path.name.endswith(("_template.py", "_template.config.ini"))
+    ):
+        return f"factor_library/templates/{path.name}"
+    return None
 
 
 def workspace_python_paths(root: Path = ROOT) -> list[str]:

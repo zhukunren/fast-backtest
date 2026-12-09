@@ -322,7 +322,13 @@ def _run_session_body(
     ctx.control.check_cancelled()
     stage.value = "run_backtest"
     _emit_session_progress(ctx, stage=stage.value, message="[RUN] 正在执行回测...")
-    with _session_span(getattr(ctx, "event_logger", None), stage.value):
+    host = getattr(ctx.runtime_resources, "host", None)
+    market_scope = (
+        host.borrow_market_inputs(ctx.cfg, ctx.output_root)
+        if host is not None and prepared.execution.data_scope == "universe"
+        else nullcontext()
+    )
+    with _session_span(getattr(ctx, "event_logger", None), stage.value), market_scope as market_inputs:
         result = run_prepared_backtest(
             prepared,
             execution_cache=ctx.execution_cache,
@@ -331,6 +337,7 @@ def _run_session_body(
             logger=ctx.logger,
             run_id=ctx.run_id,
             engine_catalog=ctx.engine_catalog,
+            **({"market_inputs": market_inputs} if market_inputs is not None else {}),
         )
     ctx.control.check_cancelled()
     stage.value = "artifact_projection"

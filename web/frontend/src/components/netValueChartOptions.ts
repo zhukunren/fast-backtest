@@ -11,8 +11,8 @@ export type ChartVariant = 'default' | 'workbench'
 export function netValuePalette(variant: ChartVariant, dark: boolean) {
   const workbench = variant === 'workbench'
   return {
-    strategy: dark ? '#78b4df' : '#377fae',
-    strategyArea: dark ? 'rgba(120, 180, 223, 0.12)' : 'rgba(55, 127, 174, 0.08)',
+    strategy: dark ? '#85d1ff' : '#0079c2',
+    strategyArea: dark ? 'rgba(133, 209, 255, 0.14)' : 'rgba(0, 121, 194, 0.12)',
     benchmark: dark ? '#b4c4d4' : '#9aabc0',
     excess: workbench ? (dark ? '#8099ae' : '#60778c') : '#0f766e',
     drawdown: workbench ? (dark ? '#59bea6' : '#208575') : '#0f766e',

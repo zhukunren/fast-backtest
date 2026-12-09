@@ -37,16 +37,24 @@
       "owner": "app",
       "consumers": [
         "main.py",
+        "tools/codex_strategy.py",
+        "web/codex_backtest_worker.py",
+        "web/codex_request_contract.py",
         "web/server.py",
-        "tools/codex_strategy.py"
+        "web/strategy_execution_trust.py"
       ],
       "tests": [
+        "tests/test_agent_strategy_backtest_tool.py",
         "tests/test_app_entrypoint.py",
-        "tests/test_backtest_session_service.py",
         "tests/test_application_diagnostics.py",
-        "tests/test_runtime_host.py"
+        "tests/test_backtest_session_service.py",
+        "tests/test_codex_strategy_runtime.py",
+        "tests/test_runtime_host.py",
+        "tests/test_strategy_execution_trust.py",
+        "web/tests/test_codex_execution.py",
+        "web/tests/test_strategy_execution_plan.py"
       ],
-      "notes": "CLI and Web call the embedded host for session bootstrap, configuration binding, strategy loading, and run protocol composition. Descriptors own strategy plans. The host accounts for resource reservations and the execution cache."
+      "notes": "CLI and Web share the runtime host and the packaged authoring backtest service. The application resolves Web execution profiles and binds admitted sandbox sessions to strategy descriptors. Web owns admission and leases. The authoring worker owns the protected subprocess and failure artifacts."
     },
     {
       "id": "v1.backtest",
@@ -144,10 +152,13 @@
       "id": "research.factor_runtime",
       "paths": [
         "factor_library/**",
-        "factor_runtime/**"
+        "factor_runtime/**",
+        "projects/factor_research/__main__.py",
+        "projects/factor_research/src/factor_library/templates/**",
+        "projects/factor_research/src/factor_runtime/**"
       ],
       "status": "experimental",
-      "owner": "factor_runtime",
+      "owner": "projects/factor_research",
       "consumers": [
         "tools/codex_factor.py",
         "web/factor_library/**",
@@ -159,7 +170,7 @@
         "tests/test_quant_runtime_contracts.py",
         "web/tests/test_factor_routes.py"
       ],
-      "notes": "Candidate factor research surface; it does not own the standard V1 strategy execution chain."
+      "notes": "Factor templates, scoring, evaluation, and reporting with stable factor_runtime and factor_library import names."
     },
     {
       "id": "v1.quant_runtime",
@@ -279,11 +290,13 @@
       "owner": "tools.paper_q2_study",
       "consumers": [
         "docs/paper_submission/current_q2/README.md",
+        "projects/paper_q2_study/__main__.py",
         "research operator"
       ],
       "tests": [
         "tests/test_module_inventory.py",
-        "tests/test_paper_q2_evidence.py"
+        "tests/test_paper_q2_evidence.py",
+        "tests/test_paper_q2_workspace.py"
       ],
       "notes": "Current-version paper evidence, retained formal and replication audits, analysis and manuscript/statistical packaging. Completed pilot preparation and one-off timing probes are retired. Frozen numerical analysis sources and result records are preserved; no production imports."
     },
@@ -374,12 +387,14 @@
       "tests": [
         "web/tests/test_server_runtime.py",
         "web/tests/test_library_runtime_contracts.py",
+        "web/tests/test_library_summary_views.py",
         "web/tests/test_product_boundary.py",
         "web/tests/test_library_queue_runtime.py",
         "web/tests/test_library_worker_process.py",
+        "web/tests/test_strategy_library_catalog.py",
         "web/tests/test_daily_refresh.py"
       ],
-      "notes": "Flask composition, API, catalog, bounded resident worker queue, task coordination, artifact projection, maintenance, and the Linux daily_refresh supervisor/private worker boundary. Strategy production exposes configuration only at /api/codex/runs/<task_id>/config; the former source endpoint is removed. Valid backtest budgets default to 20 and are capped at 40."
+      "notes": "Flask composition, API, catalog, bounded resident worker queue, task coordination, artifact projection, maintenance, and the Linux daily_refresh supervisor/private worker boundary. web.domains.library owns catalog scans, published result reads, and report rendering. Strategy production exposes configuration only at /api/codex/runs/<task_id>/config; the former source endpoint is removed. Valid backtest budgets default to 20 and are capped at 40."
     },
     {
       "id": "test.python",
@@ -471,7 +486,11 @@
       "config/models.py",
       "config/sections_trading.py",
       "core/config_validator.py",
-      "web/cache_compatibility.py"
+      "web/cache_compatibility.py",
+      "web/library_catalog_entry.py",
+      "web/library_catalog_views.py",
+      "web/library_curves.py",
+      "web/library_summary_views.py"
     ]
   },
   "tool_entrypoint_policy": {
@@ -531,11 +550,6 @@
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
       },
-      "tools/_support/agent_backtest_feedback.py": {
-        "category": "internal",
-        "change_rule": "authoring_surface",
-        "maintainability_exempt": true
-      },
       "tools/_support/authoring_model_probe.py": {
         "category": "internal",
         "change_rule": "authoring_surface",
@@ -553,6 +567,14 @@
       "tools/benchmark_quant_runtime.py": {
         "category": "public",
         "change_rule": "governance"
+      },
+      "tools/build_factor_research.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
+      "tools/build_native_stock_shift.py": {
+        "category": "public",
+        "change_rule": "framework_runtime"
       },
       "tools/build_panel_parquet.py": {
         "category": "public",
@@ -693,6 +715,9 @@
       "tools/paper_q2_study/benchmark_worker.py": {
         "category": "worker"
       },
+      "tools/paper_q2_study/build_jss_materials.py": {
+        "category": "automation"
+      },
       "tools/paper_q2_study/build_manuscript_assets.py": {
         "category": "automation"
       },
@@ -712,6 +737,12 @@
         "category": "automation"
       },
       "tools/paper_q2_study/build_statistical_bundle.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/deadline_trial.py": {
+        "category": "automation"
+      },
+      "tools/paper_q2_study/review_statistics.py": {
         "category": "automation"
       },
       "tools/paper_q2_study/evaluate_formal.py": {
@@ -904,6 +935,10 @@
       "tools/publish_strategy.py": {
         "category": "public",
         "change_rule": "authoring_surface"
+      },
+      "tools/stage_strategy_migration.py": {
+        "category": "public",
+        "change_rule": "governance"
       },
       "tools/_support/strategy_batch_ledger.py": {
         "category": "internal",

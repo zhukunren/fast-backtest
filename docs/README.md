@@ -36,10 +36,11 @@ python -m web
 - [产品边界](PRODUCT_BOUNDARY.md)（`docs/PRODUCT_BOUNDARY.md`）：保留能力、排除能力与执行信任边界。
 - [当前架构](architecture/CURRENT_ARCHITECTURE.md)（`docs/architecture/CURRENT_ARCHITECTURE.md`）：会话、准备、执行、发布、冻结引擎目录与执行值传递、按模式声明的操作能力、隔离角色计划、新预设完整会话验收、Web 输入协议及数据所有权。
 - [六引擎装配扩展收尾记录](validation/ENGINE_COMPOSITION_CLOSEOUT_2026-11-17.md)：前端能力协议、提交后概览/结果卡/规则演示同步、测试合同修正、完整验收结果及 Windows 符号链接九项、四文件和完整作者门禁本地复验。
-- [架构图与调用图](architecture/DIAGRAMS.md)（`docs/architecture/DIAGRAMS.md`）可从 CLI 入口追踪配置加载、会话请求和回测执行。
-- [模块所有权](architecture/MODULE_OWNERSHIP.md)说明现金成交、净值、共享风控账本、Codex 单次回测及 Web 任务租约与对话事务的职责。机器清单见 `config/module_inventory.json`。
+- 从 `docs/architecture/DIAGRAMS.md` 追踪 CLI 配置加载、会话和回测执行。自动生成的包级图以虚线标示纯类型引用。 [架构图与调用图](architecture/DIAGRAMS.md) · [生成的依赖图](architecture/generated_dependency_graph.mmd)
+- [模块所有权](architecture/MODULE_OWNERSHIP.md)说明现金成交、净值、共享风控账本、Codex 回测服务，以及 Web 策略目录、结果读取、报告和任务租约的职责。机器清单见 `config/module_inventory.json`。
 - [变更验证路由](CHANGE_RECIPES.md)（`docs/CHANGE_RECIPES.md`）：以 `config/change-impact.json` 和规划器输出为准；覆盖槽位报价、任务归属与行情采集的具名专项，以及执行与批量热路径和公共作者性能诊断。
 - [工具说明](../tools/README.md)（`tools/README.md`）与[工具索引](../tools/INDEX.md)：常用 CLI、真实内部调用与研究复算入口；一次性及无消费者工具按 Git 历史取回。
+- 发布策略迁移先核对候选目录、源码指纹和回退材料，再验证本地切换后的执行准入与历史版本。 [迁移预备](../tools/README.md#发布策略迁移预备) · [切换验证](validation/pydantic.md#本地发布配置切换)
 - [架构目录](architecture/README.md)：当前事实、实施中的计划、未完成验收与长期证据合同。
 - [维护性债务登记](architecture/MAINTAINABILITY_DEBT_REGISTER.md)：现行红线、告警和重开规则。
 - [清债证据合同](architecture/V1_DEBT_ARCHITECTURE_CLOSEOUT_2026-07-25.md)
@@ -95,22 +96,24 @@ python -m web
   native-million 提供百万接线参考；v2 原生库绑定候选、装配和拒绝内容，支持有界编译、内存准入与受检恢复。
 
 - [统一策略库](../web/README.md#策略目录)说明共享源码、Web 发布范围和旧部署的缓存迁移。
-- [策略作者入口](../strategies/templates/README.md)：默认工作流、停止条件与模板选择。
+- [研究工作台导航与首页](../web/frontend/README.md#工作台导航与首页)说明独立研究总览、策略卡片目录、档案分区、手机底部导航和管理后台入口。
+- [策略作者入口](../strategies/templates/README.md)规定单个和多个策略的主仓库默认迭代流程、停止条件与模板选择。
   `contract.task_brief` 提供固定目标、输入覆盖、hooks 和本地命令模板；每轮完整源码快照与运行中源码
-  变化的无效语义见[回测反馈](../strategies/templates/reference/feedback.md)。显式参数研究复用既有 Strategy Lab。
+  变化的无效语义见[回测反馈](../strategies/templates/reference/feedback.md)。仅当用户指定使用批量策略生产回测子系统时切换至 Strategy Lab。
 - [完整复杂策略闭环](../strategies/templates/reference/complex_iteration.md)：逐能力参考、复杂信号/目标权重模板、真实反馈修复与显式自主调用验收。
   Windows 符号链接特权复测见[测试环境](TESTING.md#windows-测试环境)，自主子进程的执行设置见[作者验收](../strategies/templates/reference/validation.md)。
 - [唯一作者合同](../strategies/templates/CONTRACT.md)、[完整能力目录](../strategies/templates/CAPABILITIES.md)
   与[按需专题参考](../strategies/templates/reference/)：接口、金融不变量、数据、横截面、风控、参数和反馈。
 - [Agent 文档索引](agent/README.md)：companion plugin、底层 runner 与用户显式要求的正式研究工作流。
+- [因子研究子项目](../projects/factor_research/README.md)包含模板、评估入口、M5 复跑示例及独立安装原型。
 - [因子研究快速入门](FACTOR_RESEARCH_QUICKSTART.md)：模板、配置绑定、CLI 评价与报告。
-- [因子库](../factor_library/README.md)、[因子模板](../factor_library/templates/README.md)
+- [因子库](../factor_library/README.md)、[因子模板](../projects/factor_research/src/factor_library/templates/README.md)
   与[因子运行时](../factor_runtime/README.md)：公式、参数、统计、产物和只读 Web 边界。
 - [策略字段字典](strategy_field_dictionary.md)：字段、单位与加载声明。
 
 ## Web 与前端
 
-- Web 策略库的详情读代、缓存清理、行情维护和交易日自动更新见 [Web 操作与维护](../web/README.md)。
+- Web 策略库的年化收益口径、详情与报告的固定版本读取、缓存与任务进度、行情维护和交易日自动更新见 [Web 操作与维护](../web/README.md)。
 - 在线行情的断点与中断恢复见 [Panel 重建与更新](../tools/README.md#panel-重建与更新)。
 - [前端说明](../web/frontend/README.md)涵盖构建与发布。[前端架构](../web/frontend/ARCHITECTURE.md)说明页面职责、回测任务跟踪与缓存导出历史。
 - [Web 安全模型](../web/SECURITY.md)与[Web 子系统索引](../web/docs/README.md)。
@@ -121,10 +124,12 @@ python -m web
 - [成交量参与率验证](validation/pydantic.md#成交量参与率)覆盖缺量时的建仓、卖出重试与风控回补。
 
 - [验证索引](validation/README.md)（`docs/validation/README.md`）：数据、策略、性能预算与长窗口协议。
+- [真实行情 profile 口径](validation/pydantic.md#真实行情-profile-口径)说明覆盖数、缺失代码与分阶段性能单位。
+- [现金分红与送转入账](configuration/README.md#现金分红与送转入账)说明原始成交、登记日权益和 PIT 事件字段。
 - [验证合同](validation/pydantic.md)：因果性、行序、OHLCV、账户、卖出重试、分析助手请求幂等、任务归属及下载、发布与正式证据边界。
 - 日线资格验证覆盖历史 ST 名称、批量行情、注册表中的全部执行模式，以及 `broker`、`slot`、`slot_broker` 的风控回补。[验证用例与命令](validation/pydantic.md#日线-st-买入资格)
 - [验证指南](guides/VERIFICATION_GUIDE.md)与[测试指南](TESTING.md)：规划与执行边界、真实测试入口、Windows 环境与结果判读。
-- [并行化指南](parallelization.md)说明独立策略批跑的常驻 worker、共享行情、按历史耗时调度、账本续跑、`--worker-memory-mb` 预算与真实性能验收。
+- [并行化指南](parallelization.md)说明独立策略批跑的常驻 worker、共享行情、按历史耗时调度、账本续跑、内存预算与真实性能验收。 [单策略行情快照](parallelization.md#单策略行情快照) · [受信只读发布](parallelization.md#受信只读发布) · [Windows 预编译算子](parallelization.md#windows-原生滞后算子)
 - [配置参考](configuration/README.md)与[数据接入](full/data_onboarding.md)：配置优先级、统一行情、更新与恢复。
 - [存储治理](STORAGE_GOVERNANCE.md)：output 清理、证据保留和工作树维护。
 
@@ -133,7 +138,7 @@ python -m web
 ### 策略开发
 - `docs/FACTOR_RESEARCH_QUICKSTART.md` - 八个因子模板、配置绑定、CLI 评价与报告命令；分层、暴露、衰减统计和静态股票池边界。
 - `factor_runtime/README.md` - 因子计算与评价合同、分组加权中性化、分层/衰减分析、完整产物读取、只读资源接口和比较诊断。
-- `factor_runtime/visualization.py` - 因子图表的无界面 PNG/HTML 导出；渲染不创建桌面窗口，退出时恢复调用方样式。
+- [因子图表导出](../projects/factor_research/src/factor_runtime/visualization.py)使用无界面画布生成 PNG/HTML，退出时恢复调用方样式。
 - **`strategies/templates/README.md`** - 唯一策略作者入口：默认工作流、合同、能力目录和按需参考
 - `strategies/templates/CONTRACT.md` - 唯一作者接口、元数据、数据所有权和金融不变量
 - `strategies/templates/CAPABILITIES.md` - 从注册表生成的完整能力索引，链接按需详情
@@ -187,9 +192,12 @@ python -m web
 - `docs/chinese_journal_submission/README.md` - 中文期刊备选投稿包
 ### 当前论文与公开发布
 
+- [JSS 论文复算与审稿材料](../projects/paper_q2_study/README.md)提供子项目命令和新旧入口对照方式。
 - [论文材料索引](paper_submission/README.md)：当前研究、保留的实验协议与历史稿件边界。
 - [当前版本二区论文](paper_submission/current_q2/README.md)：已完成研究、冻结实验设计、英文正文、修订回复与复算入口。
-  当前交付包括 PDF、可编译源码和精简统计复算材料；共享授权文件待补，完整审计账本保留在本地。
+  [11 月 30 日校订稿](../output/pdf/current_q2_manuscript.pdf)补明了历史合格标准、批次评分成本和全池与入选组的统计分母。研究材料归档附可编译源码与精简统计材料。
+  [JSS 投稿核查与附件](paper_submission/current_q2/jss_submission_review_zh.md)含英文投稿信、研究亮点与可填写投稿系统的数据声明。
+  [12 月 1 日 JSS 投稿包](../output/pdf/JSS_Submission_Ready_20261201.zip)含主稿、源码、投稿信、亮点和[审稿复算附件](../output/pdf/JSS_Ready_20261201/JSS_Review_Materials.zip)。主稿报告达标条件拆解、成本交叉点区间及真实 120 秒截止时间下的三种调度。[作者确认单](paper_submission/current_q2/jss_author_review/author_confirmations_zh.md)供三位作者核准。
 - [中文期刊投稿包](chinese_journal_submission/README.md)：中文稿、图表与历史 release 复现说明。
 - [完整工作区说明](full/README.md)、[发行候选](full/release_candidate.md)
   与[公共源码发布合同](full/public_release.md)：完整 V1 的交付和证据要求。
