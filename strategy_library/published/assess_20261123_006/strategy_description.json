@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/distinct100_liquid_leader_rotation.py",
     "sha256": "eb712592247754bb4f1aecc29a27eb53637b843c7fc612201fd282dc43d48ef9",
     "original_file": "strategy_library/generated/distinct100_liquid_leader_rotation.py"
   },

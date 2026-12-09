@@ -30,7 +30,7 @@ from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPl
 from web.task_coordinator import TaskOwnershipError
 
 
-def _backtest(source_path: Path, output: Path, request: dict, lease, settings: WebWorkerSettings) -> dict:
+def _backtest(source_path: Path, output: Path, request: dict, lease, settings: CodexWorkerSettings) -> dict:
     return run_backtest_worker(
         source_path, output, request, lease, settings, checkpoint=partial(runs.checkpoint, lease)
     )

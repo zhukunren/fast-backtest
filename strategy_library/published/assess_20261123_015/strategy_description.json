@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/distinct89_pd_small_name_diffusion__turnover_55b78a.py",
     "sha256": "3ce396914faf76f1d3ccb4dd2d92d5da17882eb508ad14f233157e49312a18f2",
     "original_file": "strategy_library/generated/distinct89_pd_small_name_diffusion__turnover_55b78a.py"
   },

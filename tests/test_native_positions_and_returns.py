@@ -3,6 +3,7 @@ from __future__ import annotations
 import ctypes
 import sysconfig
 from itertools import product
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -33,7 +34,7 @@ def test_windows_returns_dispatches_readonly_arrays_before_numba(monkeypatch: py
             ctypes.memmove(pointer, array.ctypes.data, array.nbytes)
 
     monkeypatch.delenv("JSHS_POSITIONS_RETURNS_AOT", raising=False)
-    monkeypatch.setattr(aot.sys, "platform", "win32")
+    monkeypatch.setattr(aot, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(aot, "_windows_kernel", lambda: kernel)
     monkeypatch.setattr(returns, "_get_par_jit", lambda: pytest.fail("the native path should dispatch before Numba"))
     for actual, reference in zip(returns.compute_positions_and_returns(*inputs, **_OPTIONS), expected, strict=True):
@@ -44,7 +45,7 @@ def test_windows_returns_validates_layout_and_respects_opt_out(monkeypatch: pyte
     inputs = _inputs()
     expected = returns.compute_positions_and_returns(*inputs, **_OPTIONS, prefer_jit=False)
     monkeypatch.delenv("JSHS_POSITIONS_RETURNS_AOT", raising=False)
-    monkeypatch.setattr(aot.sys, "platform", "win32")
+    monkeypatch.setattr(aot, "sys", SimpleNamespace(platform="win32"))
     monkeypatch.setattr(aot, "_windows_kernel", lambda: lambda *_: pytest.fail("expected the original backend"))
     monkeypatch.setattr(returns, "_get_par_jit", lambda: None)
     for subset in (tuple(array[::2] for array in inputs), (*inputs[:3], inputs[3][:-1])):

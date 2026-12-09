@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/fresh_20261027_volatility_release.py",
     "sha256": "6c61278dfacc97e1a97fa2e98712e54f096647a345c00c7c39e1d3254b8e2063",
     "original_file": "strategy_library/generated/fresh_20261027_volatility_release.py"
   },

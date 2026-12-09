@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/ab_current_03_trend_pullback_3x2_20261116.py",
     "sha256": "56d7d45ee0e0a4e3446a0a5329fc4c8fe5fd83cd3b6f5cfdabc4873787d97514",
     "original_file": "strategy_library/generated/ab_current_03_trend_pullback_3x2_20261116.py"
   },

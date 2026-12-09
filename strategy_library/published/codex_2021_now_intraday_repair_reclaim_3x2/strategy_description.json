@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/codex_2021_now_intraday_repair_reclaim_3x2.py",
     "sha256": "34ee7356b716205d2515dd11cca7fd1d1a705701c5540c275c06f1f23bcc764c",
     "original_file": "strategy_library/generated/codex_2021_now_intraday_repair_reclaim_3x2.py"
   },

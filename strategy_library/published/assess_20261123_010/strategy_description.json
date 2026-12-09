@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/distinct100_false_low_cross.py",
     "sha256": "58fd374373ae9e4c628a0a066c02b941d12f87ca7e89962943e3fc4548dc1993",
     "original_file": "strategy_library/generated/distinct100_false_low_cross.py"
   },

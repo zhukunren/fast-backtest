@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/distinct89_dual_downside_extension__range_neutral_85ce27_a78e8a.py",
     "sha256": "3c22c77c1d07465442726752fa9987bc84a725bd11357f174b1402a6b96e1944",
     "original_file": "strategy_library/generated/distinct89_dual_downside_extension__range_neutral_85ce27_a78e8a.py"
   },

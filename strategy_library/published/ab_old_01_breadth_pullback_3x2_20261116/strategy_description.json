@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/ab_old_01_breadth_pullback_3x2_20261116.py",
     "sha256": "9331a13d96cdd45a0858b3f34d2f5d4ea9ccc0b4421df4c3da10370114afc1ee",
     "original_file": "strategy_library/generated/ab_old_01_breadth_pullback_3x2_20261116.py"
   },

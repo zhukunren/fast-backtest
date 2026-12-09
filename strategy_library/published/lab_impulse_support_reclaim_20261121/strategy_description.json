@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/lab_impulse_support_reclaim_20261121.py",
     "sha256": "5938c4373b741990e36e6d98b48391620ac142ffce82b904b22ff08f22c58d69",
     "original_file": "strategy_library/generated/lab_impulse_support_reclaim_20261121.py"
   },

@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/distinct89_stages_250bfa20ec_d4c3fc.py",
     "sha256": "78f867ea0252bd72ee453318bdc6403a6ce2a04f0dbed0203a026ebbcb97ffcc",
     "original_file": "strategy_library/generated/distinct89_stages_250bfa20ec_d4c3fc.py"
   },

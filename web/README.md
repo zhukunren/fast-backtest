@@ -371,7 +371,7 @@ strategy_library/
 module = strategy.py
 ```
 
-发布目录维护名称、说明和回测参数，配置可绑定包内源码或 `strategy_library/{builtin,custom,generated,validated}/` 的共享模块。描述的 `source.file` 使用包内相对路径或共享模块的仓库相对路径，`source.sha256` 绑定实际源码字节。由生成模块迁移的发布副本在 `source.original_file` 记录原入口，供既有 CLI 命令和研究复算定位。
+发布目录维护名称、说明和回测参数，配置可绑定包内源码或 `strategy_library/{builtin,custom,generated,validated}/` 的共享模块。描述的 `source.file` 使用包内相对路径或共享模块的仓库相对路径，`source.sha256` 绑定实际源码字节。旧迁移记录的 `source.original_file` 标明原生成模块。目录审计要求经过字节核对的迁移副本使用该共享绑定，原发布名和旧 CLI 别名继续解析到配置绑定的源码。
 
 管理员上传仍接收自包含 ZIP。若四个源码分组中已有字节相同的模块，上传会直接绑定它；同名不同源码会报告冲突。全新上传的代码和配置一起安装到 `published/<名称>/`，CLI 也可显式选择这个包。重命名或删除共享模块的发布条目只作用于该发布目录；个人策略产物继续遵守原用户权限。Web 进程内执行仍要求部署清单中路径和源码哈希同时匹配。
 

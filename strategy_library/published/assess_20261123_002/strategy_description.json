@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/distinct100_volterm.py",
     "sha256": "de20c846ee154bfdc1d8d508f2b7c06367ecba18cba672f2b83e35267b503b3c",
     "original_file": "strategy_library/generated/distinct100_volterm.py"
   },

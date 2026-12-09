@@ -5,7 +5,7 @@
     "language": "zh-CN"
   },
   "source": {
-    "file": "strategy.py",
+    "file": "strategy_library/generated/codex_chase_dd_control_breakout.py",
     "sha256": "15981e90b84426703aa431c38e234e770aeb62e3c9a043738826a01f8cd5832b",
     "original_file": "strategy_library/generated/codex_chase_dd_control_breakout.py"
   },

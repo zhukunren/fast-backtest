@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import numpy as np
 
-from core.native_positions_and_returns import try_windows_positions_and_returns
-
 _NUMBA_JIT_RESOLVED = False
 _par_jit = None
 
@@ -226,6 +224,8 @@ def compute_positions_and_returns(
     sell_timing = str(sell_timing).strip().lower()
 
     if prefer_jit:
+        from core.native_positions_and_returns import try_windows_positions_and_returns
+
         precompiled = try_windows_positions_and_returns(
             open_arr,
             close_arr,
