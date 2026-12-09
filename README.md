@@ -58,6 +58,7 @@ python tools/multi_strategy_backtest.py --dir strategy_library assess_20261123_0
 
 从[策略作者入口](strategies/templates/README.md)开始。默认在主仓库逐个编写策略、运行目标回测并迭代，
 一个或多个策略均采用此流程。只有用户明确指定使用批量策略生产回测子系统（Strategy Lab）时才切换。
+本地试稿可用 `scaffold --draft` 保存到 `workspace/strategy_drafts/`。[本地工作区草稿](strategies/templates/README.md#本地工作区草稿)
 
 `contract` 查询会返回任务简报、实际输入覆盖及本地回测命令模板，支持同时传入收益、回撤和胜率目标。
 每次目标回测自动在输出目录保存完整源码快照，失败尝试也保留；摘要中的 `source_snapshot` 可恢复该轮

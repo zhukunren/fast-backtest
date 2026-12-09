@@ -22,6 +22,7 @@ from .requirements import STANDARD_RUNTIME_ID, standard_runtime_payload
 SCAFFOLD_SCHEMA_VERSION = "2.0"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 GENERATED_STRATEGY_DIR = PROJECT_ROOT / "strategy_library" / "generated"
+LOCAL_DRAFT_DIR = PROJECT_ROOT / "workspace" / "strategy_drafts"
 SKELETON_DIR = Path(__file__).resolve().parent / "skeletons"
 
 _SAFE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
@@ -38,8 +39,8 @@ def _validate_strategy_name(name: str) -> str:
     return normalized
 
 
-def _resolve_output_path(name: str, output_path: str | Path | None) -> Path:
-    root = Path(GENERATED_STRATEGY_DIR).resolve()
+def _resolve_output_path(name: str, output_path: str | Path | None, *, base: Path) -> Path:
+    root = base.resolve()
     if output_path is None:
         target = root / f"{name}.py"
     else:
@@ -56,7 +57,7 @@ def _resolve_output_path(name: str, output_path: str | Path | None) -> Path:
     except ValueError:
         raise ValueError(f"Strategy scaffold output must stay inside {root}") from None
     if len(relative.parts) != 1:
-        raise ValueError("Strategy scaffold output must be a direct child of strategy_library/generated")
+        raise ValueError(f"Strategy scaffold output must be a direct child of {root}")
     return target
 
 
@@ -432,6 +433,8 @@ def scaffold_strategy(
     portfolio_engine: str | None = None,
     run_mode: str | None = None,
     execution=None,
+    *,
+    workspace_draft: bool = False,
 ) -> dict[str, Any]:
     """Generate one neutral strategy module and return its reproducible manifest."""
     strategy_name = _validate_strategy_name(name)
@@ -455,7 +458,12 @@ def scaffold_strategy(
             f"runtime {normalized_runtime_id!r} cannot execute selected capabilities: {unavailable}; "
             "set allow_unavailable_runtime=True only for schema or programmatic-runtime work"
         )
-    target = _resolve_output_path(strategy_name, output_path)
+    if not isinstance(workspace_draft, bool):
+        raise TypeError("workspace_draft must be a bool")
+    root = Path(LOCAL_DRAFT_DIR if workspace_draft else GENERATED_STRATEGY_DIR)
+    if workspace_draft and root.resolve() != root.absolute():
+        raise ValueError("The local strategy draft directory must be inside the checkout without directory links")
+    target = _resolve_output_path(strategy_name, output_path, base=root)
     source = _render_strategy(strategy_name, normalized_profile, resolved_capabilities)
 
     if not isinstance(force, bool):
@@ -468,7 +476,8 @@ def scaffold_strategy(
     with target.open(mode, encoding="utf-8", newline="\n") as handle:
         handle.write(source)
 
-    module_name = f"strategy_library.generated.{strategy_name}"
+    namespace = "workspace.strategy_drafts" if workspace_draft else "strategy_library.generated"
+    module_name = f"{namespace}.{strategy_name}"
     digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
     manifest = {
         "schema_version": SCAFFOLD_SCHEMA_VERSION,

@@ -97,10 +97,11 @@ def _build_fields_parser() -> argparse.ArgumentParser:
 def _build_scaffold_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python tools/codex_strategy.py scaffold",
-        description="Create a neutral strategy module under strategy_library/generated/.",
+        description="Create a neutral strategy module or an explicit local workspace draft.",
         allow_abbrev=False,
     )
     parser.add_argument("--name", required=True, help="Generated module name without the .py suffix.")
+    parser.add_argument("--draft", action="store_true", help="Write to the local workspace/strategy_drafts directory.")
     parser.add_argument("--profile", choices=("rule", "factor", "panel"), default="rule")
     parser.add_argument(
         "--capability",
@@ -129,7 +130,7 @@ def _build_scaffold_parser() -> argparse.ArgumentParser:
         help="Generate schema/programmatic-runtime scaffolds even when the selected runtime cannot execute them.",
     )
     parser.add_argument(
-        "--output", default="", help="Optional explicit output path inside strategy_library/generated/."
+        "--output", default="", help="Optional output path directly inside the selected draft or generated directory."
     )
     parser.add_argument("--json", action="store_true", help="Print the scaffold result as JSON.")
     return parser
@@ -529,6 +530,8 @@ def _scaffold_command(args: list[str]) -> int:
             "runtime_id": runtime_id,
             "allow_unavailable_runtime": bool(parsed.allow_unavailable_runtime),
         }
+        if parsed.draft:
+            scaffold_kwargs["workspace_draft"] = True
         if portfolio_engine:
             scaffold_kwargs["portfolio_engine"] = portfolio_engine
         if run_mode:

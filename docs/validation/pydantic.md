@@ -330,6 +330,8 @@ Windows 子进程测试可通过进程环境 `PYTHONUTF8=1` 统一编码；符�
 
 ## 统一作者合同与任务反馈
 
+`tests/test_strategy_authoring.py` 验证本地工作区草稿与默认 scaffold 生成相同源码，且具有独立输出路径、模块引用和覆盖保护。现有 CLI 支持按草稿路径检查、编译及显式本地回测。
+
 `tests/test_authoring_capability_guidance.py` 覆盖全部注册能力的详情完整性、动态模式实际互斥、
 参数字段与 canonical parser 的一致性，以及本地/Web 查询同源。新增能力须同步提供用途、参数和接线。
 元数据允许先定义的纯字面量常量和字典展开，Web 与静态检查共用无执行解析；函数调用仍拒绝。

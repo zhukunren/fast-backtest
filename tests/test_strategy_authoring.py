@@ -31,6 +31,23 @@ def _scaffold(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, **kwar
     return result, Path(result["path"])
 
 
+def test_workspace_draft_scaffold_has_an_independent_output_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    draft_dir = tmp_path / "workspace" / "strategy_drafts"
+    monkeypatch.setattr(scaffold_module, "LOCAL_DRAFT_DIR", draft_dir)
+    _, generated = _scaffold(tmp_path, monkeypatch, "local_probe", profile="rule")
+
+    result = scaffold_strategy("local_probe", profile="rule", workspace_draft=True)
+    draft = Path(result["path"])
+    assert draft == draft_dir / "local_probe.py"
+    assert result["module"] == "workspace.strategy_drafts.local_probe"
+    assert draft.read_bytes() == generated.read_bytes()
+
+    with pytest.raises(FileExistsError):
+        scaffold_strategy("local_probe", profile="rule", workspace_draft=True)
+    with pytest.raises(ValueError, match="must stay inside"):
+        scaffold_strategy("local_probe", profile="rule", output_path=generated, workspace_draft=True)
+
+
 def test_authoring_security_remains_blocking_when_ast_diagnostics_are_skipped(tmp_path: Path) -> None:
     path = tmp_path / "unsafe.py"
     path.write_text("import pathlib\n", encoding="utf-8")

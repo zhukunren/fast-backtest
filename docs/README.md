@@ -97,7 +97,7 @@ python -m web
 
 - [统一策略库](../web/README.md#策略目录)说明共享源码绑定、Web 发布范围和旧部署的缓存迁移。
 - [研究工作台导航与首页](../web/frontend/README.md#工作台导航与首页)说明独立研究总览、策略卡片目录、档案分区、手机底部导航和管理后台入口。
-- [策略作者入口](../strategies/templates/README.md)规定单个和多个策略的主仓库默认迭代流程、停止条件与模板选择。
+- [策略作者入口](../strategies/templates/README.md)提供主仓库迭代流程、停止条件、模板选择和本地工作区草稿。
   `contract.task_brief` 提供固定目标、输入覆盖、hooks 和本地命令模板；每轮完整源码快照与运行中源码
   变化的无效语义见[回测反馈](../strategies/templates/reference/feedback.md)。仅当用户指定使用批量策略生产回测子系统时切换至 Strategy Lab。
 - [完整复杂策略闭环](../strategies/templates/reference/complex_iteration.md)：逐能力参考、复杂信号/目标权重模板、真实反馈修复与显式自主调用验收。
