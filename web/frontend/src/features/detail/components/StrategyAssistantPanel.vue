@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import WorkspaceDialogHeading from '../../../components/WorkspaceDialogHeading.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AssistantDiagnosticSummary from './AssistantDiagnosticSummary.vue'
 import ResearchMarkdown from '../../../components/ResearchMarkdown.vue'
@@ -398,7 +397,11 @@ onBeforeUnmount(() => {
         aria-labelledby="assistant-title"
         @keydown="keydown"
       >
-        <WorkspaceDialogHeading caption="AI 助手" :title="title" title-id="assistant-title" :icon="MessageCircle">
+        <header class="assistant-heading">
+          <div>
+            <span><MessageCircle :size="15" />AI 助手</span>
+            <h2 id="assistant-title">{{ title }}</h2>
+          </div>
           <button
             ref="closeButton"
             type="button"
@@ -408,7 +411,7 @@ onBeforeUnmount(() => {
           >
             <X :size="20" />
           </button>
-        </WorkspaceDialogHeading>
+        </header>
         <label v-if="docked" class="assistant-width-control"
           >面板宽度<input
             v-model.number="panelWidth"

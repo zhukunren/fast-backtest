@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { Gauge } from '@lucide/vue'
 
 const props = defineProps<{
   cumulativeReturn: number | null
@@ -57,7 +56,7 @@ const metrics = computed(() => [
 ])
 const explanations: Record<string, string> = {
   cum_return: '整个回测期间的总收益',
-  ann_return: '按每年 250 个交易日折算，使用初始净值 1、期末净值与实际净值点数',
+  ann_return: '将回测收益折算为年收益率，不代表未来收益',
   max_drawdown: '净值从历史高点到随后低点的最大跌幅',
   sharpe: '夏普比率：衡量每单位波动对应的超额收益',
   calmar: '卡玛比率：衡量年化收益相对于最大回撤的水平',
@@ -69,7 +68,6 @@ const explanations: Record<string, string> = {
 
 <template>
   <section class="metrics-dashboard" aria-label="核心指标仪表板" :aria-busy="loading || undefined">
-    <h2 class="archive-metric-heading"><Gauge :size="17" aria-hidden="true" />全周期指标</h2>
     <dl class="dashboard-metrics dashboard-primary">
       <div v-for="metric in metrics.slice(0, 3)" :key="metric.key" class="dashboard-metric" :data-metric="metric.key">
         <dt>{{ metric.label }}</dt>
@@ -77,18 +75,23 @@ const explanations: Record<string, string> = {
         <dd class="metric-explanation">{{ explanations[metric.key] }}</dd>
       </div>
     </dl>
+    <dl class="dashboard-secondary-strip" aria-label="风险与交易核心指标">
+      <div
+        v-for="metric in metrics.slice(3)"
+        :key="metric.key"
+        class="dashboard-secondary-item"
+        :data-metric="metric.key"
+        :title="explanations[metric.key]"
+      >
+        <dt>{{ metric.label }}</dt>
+        <dd>{{ loading ? '-' : metric.value }}</dd>
+      </div>
+    </dl>
     <details class="dashboard-more">
-      <summary>更多指标与说明<span>风险收益比 · 胜率 · 交易次数</span></summary>
-      <dl class="dashboard-primary-notes" aria-label="主要指标说明">
-        <div v-for="metric in metrics.slice(0, 3)" :key="metric.key">
-          <dt>{{ metric.label }}</dt>
-          <dd class="metric-explanation">{{ explanations[metric.key] }}</dd>
-        </div>
-      </dl>
+      <summary>指标口径与说明<span>夏普 · 卡玛 · 胜率 · 波动率定义</span></summary>
       <dl class="dashboard-extended">
-        <div v-for="metric in metrics.slice(3)" :key="metric.key" class="dashboard-metric" :data-metric="metric.key">
+        <div v-for="metric in metrics.slice(3)" :key="metric.key" class="dashboard-definition-item">
           <dt>{{ metric.label }}</dt>
-          <dd>{{ loading ? '-' : metric.value }}</dd>
           <dd class="metric-explanation">{{ explanations[metric.key] }}</dd>
         </div>
       </dl>
@@ -98,33 +101,42 @@ const explanations: Record<string, string> = {
 
 <style scoped>
 .metrics-dashboard {
-  border-block: 1px solid var(--ui-border);
-  background: var(--ui-surface);
+  border: 0;
+  background: transparent;
   letter-spacing: 0;
 }
 .dashboard-metrics.dashboard-primary {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
   margin: 0;
 }
 .dashboard-metric {
   min-width: 0;
-  padding: 18px 14px;
+  padding: 11px 14px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
+  transition:
+    border-color var(--ui-transition),
+    background-color var(--ui-transition);
 }
-.dashboard-metric + .dashboard-metric {
-  border-left: 1px solid var(--ui-border-subtle);
+.dashboard-metric:hover {
+  border-color: var(--ui-border);
 }
 dt {
   color: var(--ui-text-muted);
   font-size: 12px;
+  font-weight: 550;
 }
 dd {
-  margin: 7px 0 0;
+  margin: 4px 0 0;
   color: var(--ui-text);
-  font-family: var(--ui-font-mono);
-  font-size: 20px;
-  font-weight: 650;
-  line-height: 1.3;
+  font-family: var(--ui-font-numeric);
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
@@ -135,45 +147,110 @@ dd.is-down {
   color: var(--ui-market-down);
 }
 .metrics-dashboard .dashboard-metric .metric-explanation {
+  margin: 3px 0 0;
+  color: var(--ui-text-faint);
+  font: 11.5px/1.4 var(--ui-font-sans);
+  letter-spacing: 0;
+}
+.dashboard-secondary-strip {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   margin: 8px 0 0;
-  color: var(--ui-text-muted);
-  font: 12px/1.7 var(--ui-font-sans);
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-subtle);
+}
+.dashboard-secondary-item {
+  min-width: 0;
+  padding: 8px 14px;
+}
+.dashboard-secondary-item + .dashboard-secondary-item {
+  border-left: 1px solid var(--ui-border-subtle);
+}
+.dashboard-secondary-item dd {
+  margin: 3px 0 0;
+  font-size: 16px;
+  font-weight: 650;
 }
 .dashboard-more {
-  padding: 12px 0;
+  margin-top: 8px;
+  padding: 7px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: transparent;
 }
 .dashboard-more summary {
   cursor: pointer;
-  color: var(--ui-primary);
+  color: var(--ui-text-muted);
   font-size: 12px;
-  line-height: 1.8;
+  font-weight: 550;
+  line-height: 1.6;
+}
+.dashboard-more summary:hover {
+  color: var(--ui-primary);
 }
 .dashboard-more summary span {
-  margin-left: 16px;
+  margin-left: 10px;
   color: var(--ui-text-faint);
+  font-weight: 400;
+  font-size: 12px;
 }
 .dashboard-extended {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  margin: 18px 0 0;
-  gap: 18px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 10px 0 4px;
+  gap: 10px;
 }
-.metrics-dashboard .dashboard-extended .dashboard-metric {
-  padding: 0;
-  border: 0;
+.dashboard-definition-item {
+  padding: 10px 12px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-surface-subtle);
 }
-.metrics-dashboard .dashboard-extended dd:not(.metric-explanation) {
-  font-size: 20px;
+.dashboard-definition-item .metric-explanation {
+  margin: 4px 0 0;
+  color: var(--ui-text-muted);
+  font: 12px/1.5 var(--ui-font-sans);
+  letter-spacing: 0;
 }
 @media (max-width: 1380px) {
   .dashboard-metric {
     padding: 12px 14px;
   }
+  .dashboard-extended {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
   dd {
-    font-size: 19px;
+    font-size: 22px;
+  }
+}
+@media (max-width: 780px) {
+  .dashboard-secondary-strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .dashboard-secondary-item:nth-child(4) {
+    border-left: 0;
+  }
+  .dashboard-secondary-item:nth-child(n + 4) {
+    border-top: 1px solid var(--ui-border-subtle);
   }
 }
 @media (max-width: 600px) {
+  .dashboard-metrics.dashboard-primary {
+    gap: 8px;
+  }
+  .dashboard-secondary-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .dashboard-secondary-item:nth-child(odd) {
+    border-left: 0;
+  }
+  .dashboard-secondary-item:nth-child(4) {
+    border-left: 1px solid var(--ui-border-subtle);
+  }
+  .dashboard-secondary-item:nth-child(n + 3) {
+    border-top: 1px solid var(--ui-border-subtle);
+  }
   .dashboard-extended {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -181,13 +258,13 @@ dd.is-down {
     display: none;
   }
   .dashboard-metric {
-    padding: 12px 9px;
+    padding: 10px;
   }
   dt {
     font-size: var(--ui-font-size-meta);
   }
   dd {
-    font-size: 15px;
+    font-size: 17px;
   }
 }
 </style>

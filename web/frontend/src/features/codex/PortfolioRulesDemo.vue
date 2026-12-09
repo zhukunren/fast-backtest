@@ -1,29 +1,19 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { CircleHelp, X } from '@lucide/vue'
 import { isDarkMode } from '../../stores/themeStore'
-import type { DemoKind } from './codexPolicies'
 
-const props = defineProps<{ engine: string; demoKind?: DemoKind | null }>()
+const props = defineProps<{ engine: string }>()
 const engines = ['slot_broker', 'fixed_rebalance', 'target_weight'] as const
 type DemoEngine = (typeof engines)[number]
-// IDs in the embedded demonstration protocol are independent of registered engine IDs.
-const demos: Record<DemoKind, DemoEngine> = {
-  slots: 'slot_broker',
-  fixed_weights: 'fixed_rebalance',
-  target_weights: 'target_weight',
-}
-const supportedEngine = (value: string): DemoEngine | null =>
-  engines.includes(value as DemoEngine) ? (value as DemoEngine) : null
-const initialDemo = computed(() =>
-  props.demoKind === undefined ? supportedEngine(props.engine) : props.demoKind ? demos[props.demoKind] : null,
-)
+const supportedEngine = (value: string): DemoEngine =>
+  engines.includes(value as DemoEngine) ? (value as DemoEngine) : 'slot_broker'
 const trigger = ref<HTMLButtonElement | null>(null)
 const dialog = ref<HTMLDialogElement | null>(null)
 const frame = ref<HTMLIFrameElement | null>(null)
 const opened = ref(false)
 const ready = ref(false)
-const demoEngine = ref<DemoEngine | null>(initialDemo.value)
+const demoEngine = ref<DemoEngine>(supportedEngine(props.engine))
 const source = `${import.meta.env.BASE_URL}portfolio-rules/index.html`
 const themeVariables = [
   '--ui-surface',
@@ -45,7 +35,7 @@ const themeVariables = [
 let previousOverflow: string | null = null
 
 function configure() {
-  if (!opened.value || !demoEngine.value || !frame.value?.contentWindow) return
+  if (!opened.value || !frame.value?.contentWindow) return
   const style = getComputedStyle(document.documentElement)
   frame.value.contentWindow.postMessage(
     {
@@ -58,8 +48,8 @@ function configure() {
   )
 }
 
-async function open(engine = initialDemo.value) {
-  if (opened.value || !engine) return
+async function open(engine = supportedEngine(props.engine)) {
+  if (opened.value) return
   demoEngine.value = engine
   ready.value = false
   opened.value = true
@@ -101,20 +91,17 @@ function handleLoad() {
 }
 
 watch(isDarkMode, configure)
-watch(initialDemo, (engine) => {
-  demoEngine.value = engine
-  if (!engine && opened.value) close()
-  configure()
-})
+watch(
+  () => props.engine,
+  (engine) => {
+    demoEngine.value = supportedEngine(engine)
+    configure()
+  },
+)
 onMounted(() => {
   window.addEventListener('message', receiveMessage)
   const requested = new URLSearchParams(window.location.search).get('portfolio_demo')
-  if (requested !== null)
-    void open(
-      requested
-        ? supportedEngine(requested) || (requested === props.engine ? initialDemo.value : null)
-        : initialDemo.value,
-    )
+  if (requested !== null) void open(supportedEngine(requested || props.engine))
 })
 onBeforeUnmount(() => {
   window.removeEventListener('message', receiveMessage)
@@ -125,8 +112,8 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="portfolio-rules-demo">
-    <button ref="trigger" class="demo-trigger" type="button" :disabled="!initialDemo" @click="open()">
-      <CircleHelp :size="15" aria-hidden="true" />{{ initialDemo ? '持仓规则演示' : '暂无该组合规则演示' }}
+    <button ref="trigger" class="demo-trigger" type="button" @click="open()">
+      <CircleHelp :size="15" aria-hidden="true" />持仓规则演示
     </button>
     <Teleport to="body">
       <dialog

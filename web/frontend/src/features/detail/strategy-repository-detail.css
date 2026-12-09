@@ -60,9 +60,16 @@
   cursor: not-allowed;
 }
 .repository-detail .primary-btn {
-  color: var(--ui-on-primary);
-  background: var(--ui-primary);
-  border-color: var(--ui-primary);
+  color: var(--ui-cta-text, var(--ui-on-primary));
+  background: var(--ui-cta-bg, var(--ui-primary));
+  border-color: var(--ui-cta-bg, var(--ui-primary));
+  font-weight: 600;
+  box-shadow: 0 2px 6px rgba(15, 61, 122, 0.22);
+}
+.repository-detail .primary-btn:hover:not(:disabled) {
+  color: var(--ui-cta-text, var(--ui-on-primary));
+  background: var(--ui-cta-hover, var(--ui-primary-hover));
+  border-color: var(--ui-cta-hover, var(--ui-primary-hover));
 }
 .repository-detail input:not([type='checkbox']),
 .repository-detail select {
@@ -99,6 +106,11 @@
   align-items: flex-start;
   gap: 22px;
 }
+.repository-detail .strategy-identity-overline {
+  font-size: var(--ui-font-size-meta);
+  color: var(--ui-text-faint);
+  margin: 0 0 11px;
+}
 .repository-detail #strategy-detail-title {
   color: var(--reading-ink);
   font-size: 30px;
@@ -113,6 +125,14 @@
   flex-wrap: wrap;
   gap: 8px;
   padding-top: 2px;
+}
+.repository-detail .research-topbar-secondary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-left: 8px;
+  border-left: 1px solid var(--ui-border-subtle);
 }
 .repository-detail .research-topbar-actions .icon-btn {
   width: 30px;
@@ -131,32 +151,50 @@
   background: transparent;
 }
 .repository-detail .strategy-identity-meta :is(span, code) {
-  color: var(--ui-text-faint);
+  color: var(--ui-text-muted);
   font-size: var(--ui-font-size-meta);
-  font-weight: 400;
+  font-weight: 500;
+}
+.repository-detail .strategy-identity-meta > span:not(.status-pill) {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-surface-subtle);
 }
 .repository-detail .strategy-identity-meta code {
-  font-family: 'Segoe UI', sans-serif;
+  font-family: var(--ui-font-mono);
   overflow-wrap: anywhere;
 }
 .repository-detail .status-pill {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 1px 5px;
-  border: 0;
-  border-radius: 3px;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid var(--ui-success-border);
+  border-radius: var(--ui-radius-pill);
   background: var(--ui-success-soft);
-  color: var(--ui-success);
+  color: var(--ui-success) !important;
   font-size: var(--ui-font-size-meta);
+  font-weight: 600;
 }
 .repository-detail .status-failed {
-  color: var(--ui-danger);
+  color: var(--ui-danger) !important;
   background: var(--ui-danger-soft);
+  border-color: var(--ui-danger-border);
 }
 .repository-detail :is(.status-idle, .status-no-signal) {
-  color: var(--ui-text-faint);
+  color: var(--ui-text-muted) !important;
   background: var(--ui-surface-subtle);
+  border-color: var(--ui-border);
+}
+.repository-detail .strategy-identity-description {
+  max-width: 1120px;
+  margin: 17px 0 0;
+  font-size: var(--ui-font-size-body);
+  line-height: 1.9;
+  color: var(--reading-muted);
 }
 .repository-result-information {
   position: relative;
@@ -240,9 +278,27 @@
   container-name: detail-reading;
 }
 .repository-tab-panel {
-  padding: 25px 25px 30px;
+  padding: 22px 24px 28px;
   min-width: 0;
   scroll-margin-top: 14px;
+}
+.repository-section-block {
+  margin-top: 24px;
+  padding-top: 24px;
+  border-top: 1px solid var(--reading-line);
+}
+.repository-definition-inline {
+  margin-bottom: 18px;
+  padding: 16px 18px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-subtle);
+  text-align: left;
+}
+.rule-strategy-thesis {
+  color: var(--reading-ink);
+  font-size: 13.5px;
+  line-height: 1.75;
 }
 .repository-tab-panel:focus {
   outline: none;
@@ -305,7 +361,7 @@
   padding: 0;
   margin: 0;
   border: 0;
-  scroll-margin-top: 14px;
+  scroll-margin-top: calc(var(--workspace-nav-height, 60px) + 64px);
 }
 .repository-detail .detail-section-head {
   display: flex;
@@ -411,6 +467,29 @@
 }
 .repository-detail .dashboard-metric .is-down {
   color: var(--ui-market-down);
+}
+.repository-detail .dashboard-secondary {
+  display: flex;
+  gap: 23px;
+  margin: 24px 0 0;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--reading-line);
+}
+.repository-detail .dashboard-secondary .dashboard-metric {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  border: 0;
+  padding: 0;
+}
+.repository-detail .dashboard-secondary dt {
+  font-size: var(--ui-font-size-meta);
+}
+.repository-detail .dashboard-secondary dd {
+  font-size: var(--ui-font-size-body);
+  font-weight: 400;
+  margin: 0;
+  color: var(--reading-muted);
 }
 .repository-detail .detail-metric-strip {
   display: grid;
@@ -813,6 +892,14 @@
   color: var(--reading-muted);
   font-size: var(--ui-font-size-meta);
   font-weight: 400;
+}
+.repository-detail .trade-tag.trade-tag-buy {
+  color: var(--ui-market-up);
+  background: var(--ui-market-up-soft);
+}
+.repository-detail .trade-tag.trade-tag-sell {
+  color: var(--ui-market-down);
+  background: var(--ui-market-down-soft);
 }
 .repository-detail .data-table-pagination {
   padding: 13px 0 0;
@@ -1727,6 +1814,10 @@
     justify-content: flex-start;
     padding: 0;
   }
+  .repository-detail .research-topbar-secondary {
+    border-left: 0;
+    padding-left: 0;
+  }
   .repository-detail .dashboard-metrics {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 23px 0;
@@ -1759,6 +1850,9 @@
     font-size: var(--ui-font-size-meta);
     gap: 7px 10px;
   }
+  .repository-detail .strategy-identity-description {
+    font-size: var(--ui-font-size-body);
+  }
   .repository-detail-tabs {
     gap: 25px;
   }
@@ -1776,6 +1870,10 @@
   }
   .repository-detail .dashboard-metric dt {
     font-size: var(--ui-font-size-meta);
+  }
+  .repository-detail .dashboard-secondary {
+    gap: 19px;
+    margin-top: 20px;
   }
   .repository-detail .detail-metric-strip {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -2056,13 +2154,15 @@
   background: var(--ui-primary-soft);
   border-color: var(--ui-primary-border);
 }
-.repository-detail .chart-point-inspector > div > span {
+.repository-detail .chart-point-inspector > div > span,
+.repository-detail .chart-range-result > div > span {
   display: block;
   font-size: var(--ui-font-size-meta);
   color: var(--ui-text-faint);
   margin-bottom: 4px;
 }
-.repository-detail .chart-point-inspector > div > strong {
+.repository-detail .chart-point-inspector > div > strong,
+.repository-detail .chart-range-result > div > strong {
   color: var(--ui-text);
   font:
     500 16px/1.5 'Bahnschrift',
@@ -2121,6 +2221,24 @@
   flex: none;
   margin-top: 3px;
 }
+.repository-detail .chart-range-result {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 15px 28px;
+  padding: 15px 18px;
+  border: 1px solid var(--ui-primary-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-primary-soft);
+}
+.repository-detail .chart-range-result > div:first-child > strong {
+  font-size: var(--ui-font-size-body);
+}
+.repository-detail .chart-range-result > button {
+  margin-left: auto;
+  background: var(--ui-surface);
+  min-height: 30px;
+}
 .repository-detail .chart-editorial .chart-interaction-toolbar.is-fullscreen-toolbar {
   position: absolute;
   top: 12px;
@@ -2174,6 +2292,13 @@
   .repository-detail .chart-view-tools button {
     padding-inline: 7px;
   }
+  .repository-detail .chart-range-result {
+    gap: 12px 20px;
+    padding: 13px;
+  }
+  .repository-detail .chart-range-result > div:first-child {
+    flex-basis: 100%;
+  }
   .repository-detail .signal-card {
     padding: 16px;
   }
@@ -2186,6 +2311,10 @@
   right: 50px;
   bottom: 115px;
   pointer-events: none;
+}
+.repository-detail .is-fullscreen-summary .chart-range-result {
+  pointer-events: auto;
+  box-shadow: var(--ui-shadow-raised);
 }
 .repository-detail .is-fullscreen-summary .chart-interaction-hint {
   display: none;
@@ -2488,6 +2617,37 @@
   top: var(--workspace-nav-height);
   z-index: 24;
   background: var(--ui-surface);
+  scroll-margin-top: calc(var(--workspace-nav-height, 60px) + 12px);
+}
+.detail-location-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 24px;
+  border: 1px solid var(--ui-border);
+  border-top: 0;
+  background: var(--ui-surface);
+  font-size: var(--ui-font-size-body);
+  color: var(--ui-text-muted);
+}
+.detail-location-bar > span {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+.detail-location-bar strong {
+  font-weight: 500;
+  color: var(--ui-text);
+}
+.detail-location-bar button {
+  flex: none;
+  min-height: 30px;
+  border: 0;
+  background: transparent;
+  color: var(--ui-primary);
+  font: inherit;
+  cursor: pointer;
 }
 .repository-detail :is(.repository-tab-panel, .detail-subsection-anchor) {
   scroll-margin-top: 120px;
@@ -2498,6 +2658,14 @@
 }
 .repository-detail .performance-secondary-grid {
   margin: 0;
+}
+@media (max-width: 600px) {
+  .detail-location-bar {
+    padding: 6px 16px;
+  }
+  .detail-location-bar > span > span {
+    display: none;
+  }
 }
 
 /* Visual acceptance: keep all six destinations visible on narrow screens. */
@@ -2543,19 +2711,38 @@
 /* Keep the main curve in the opening viewport while retaining every chart control. */
 .repository-detail .repository-back-link {
   min-height: 28px;
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+  font-size: var(--ui-font-size-meta);
+  font-weight: 500;
+}
+.repository-detail .repository-back-link:hover {
+  color: var(--ui-primary);
 }
 .repository-detail .strategy-identity-band {
-  padding: 4px 0 6px 14px;
   margin-bottom: 16px;
-  border-left: 3px solid var(--ui-primary-border);
+  padding: 20px 22px 18px;
+  border: 1px solid var(--ui-border);
+  border-top: 2px solid var(--ui-primary);
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
+  box-shadow: var(--ui-shadow-panel);
+}
+.repository-detail .strategy-identity-overline {
+  margin-bottom: 4px;
 }
 .repository-detail #strategy-detail-title {
-  font-size: var(--research-title-size, 28px);
-  line-height: var(--research-title-line-height, 1.35);
+  font-size: var(--research-title-size, 26px);
+  line-height: var(--research-title-line-height, 1.3);
+  font-weight: 700;
+  letter-spacing: -0.02em;
 }
 .repository-detail .strategy-identity-meta {
-  margin-top: 7px;
+  margin-top: 10px;
+}
+.repository-detail .strategy-identity-description {
+  margin-top: 8px;
+  font-size: var(--ui-font-size-body);
+  line-height: 1.75;
 }
 .repository-detail .repository-more-actions {
   position: relative;
@@ -2616,57 +2803,69 @@
   align-items: stretch;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-md) var(--ui-radius-md) 0 0;
+  background: var(--ui-surface);
+  box-shadow: 0 2px 8px -4px rgba(15, 36, 66, 0.08);
 }
 .repository-detail .repository-detail-tabs {
   flex: 1;
   min-width: 0;
   gap: 24px;
-  padding: 0 20px;
+  padding: 0 22px;
   border: 0;
+  background: transparent;
 }
 .repository-detail .repository-detail-tabs a {
-  min-height: 42px;
-  padding: 9px 0;
+  min-height: 46px;
+  padding: 10px 0;
   font-size: var(--ui-font-size-body);
+  font-weight: 500;
+  transition:
+    color var(--ui-transition),
+    border-color var(--ui-transition);
+}
+.repository-detail .repository-detail-tabs a:hover {
+  color: var(--ui-primary);
+}
+.repository-detail .repository-detail-tabs a.active {
+  font-weight: 650;
 }
 .repository-detail .detail-return-top {
   align-self: center;
   flex: none;
   min-height: 30px;
-  padding: 4px 9px;
-  margin-right: 12px;
+  padding: 4px 10px;
+  margin-right: 14px;
   border-color: transparent;
   background: transparent;
   color: var(--ui-text-muted);
+  font-size: var(--ui-font-size-meta);
 }
 .repository-detail .repository-tab-panel {
-  padding: 16px 20px 24px;
+  padding: 16px 22px 24px;
 }
 .repository-detail .metrics-dashboard {
-  margin-bottom: 6px;
+  margin-bottom: 10px;
 }
 .repository-detail .dashboard-metrics.dashboard-primary {
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 0;
-  padding: 6px 0 8px;
+  gap: 10px;
+  padding: 0;
 }
 .repository-detail .dashboard-primary .dashboard-metric {
-  padding-inline: 16px;
-}
-.repository-detail .dashboard-primary .dashboard-metric:first-child {
-  padding-left: 0;
+  padding: 13px 16px;
 }
 .repository-detail .dashboard-primary .dashboard-metric dd:not(.metric-explanation) {
-  margin-top: 5px;
+  margin-top: 4px;
   font-size: 24px;
 }
 .repository-detail .dashboard-primary .dashboard-metric .metric-explanation {
   margin-top: 4px;
   font-size: var(--ui-font-size-meta);
-  line-height: 1.5;
+  line-height: 1.45;
 }
 .repository-detail .dashboard-more {
-  padding: 5px 0;
+  margin-top: 8px;
+  padding: 7px 12px;
 }
 .repository-detail .showcase-chart-panel {
   padding: 8px 0 10px;

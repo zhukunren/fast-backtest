@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import WorkspaceDialogHeading from './WorkspaceDialogHeading.vue'
 import UserFacingMessage from './UserFacingMessage.vue'
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { Play, X } from '@lucide/vue'
@@ -99,17 +98,20 @@ function keydown(event: KeyboardEvent) {
         @submit.prevent="submit"
         @keydown="keydown"
       >
-        <WorkspaceDialogHeading
-          caption="回测区间"
-          :title="'回测 ' + title"
-          title-id="detail-run-title"
-          :icon="Play"
-          :description="requireDates ? '所有所选策略将使用相同日期重新回测。' : '日期留空时使用策略配置区间。'"
-        >
+        <header class="backtest-dialog-head">
+          <div>
+            <p>回测区间</p>
+            <h2 id="detail-run-title">回测 {{ title }}</h2>
+            <span>{{
+              requireDates
+                ? '所有所选策略将使用相同日期重新回测，其他配置保持各自设置。'
+                : '日期留空时使用策略配置区间。'
+            }}</span>
+          </div>
           <button type="button" aria-label="关闭回测窗口" :disabled="pending" @click="emit('close')">
             <X :size="18" />
           </button>
-        </WorkspaceDialogHeading>
+        </header>
         <div class="backtest-dialog-fields">
           <label
             ><span>起始日期</span

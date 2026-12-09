@@ -1,19 +1,14 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-vi.mock('../features/overview/ResearchOverviewPage.vue', () => ({
-  __esModule: true,
-  default: { template: '<section data-page="research-overview" />' },
-}))
-vi.mock('../features/catalog/StrategyLibraryPage.vue', () => ({
-  default: { template: '<section data-page="strategy-catalog"><a href="/factors">factors</a></section>' },
-}))
-vi.mock('../features/detail/StrategyDetailPage.vue', () => ({
+vi.mock('../features/workbench/StrategyResearchWorkbench.vue', () => ({
   __esModule: true,
   default: {
-    name: 'StrategyDetailStub',
-    props: ['name'],
-    template: '<section data-page="strategy-detail" :data-name="name" />',
+    name: 'StrategyWorkbenchStub',
+    props: ['strategyName', 'returnTo', 'initialMode'],
+    emits: ['page-title'],
+    template:
+      '<section data-page="strategy-workbench" :data-name="strategyName" :data-mode="initialMode"><a href="/factors">factors</a></section>',
   },
 }))
 vi.mock('../features/compare/StrategyComparePage.vue', () => ({
@@ -63,18 +58,32 @@ beforeEach(() => {
 })
 
 describe('ResearchWorkspaceShell', () => {
-  it('navigates between the overview and catalog and restores legacy catalog bookmarks', async () => {
+  it('focuses top navigation on strategy research and production while opening master-detail workbench by default', async () => {
     const wrapper = await mountAt('/')
-    expect(wrapper.find('[data-page="research-overview"]').exists()).toBe(true)
-    expect(wrapper.get('.research-workspace-switch a[href="/"]').attributes('aria-current')).toBe('page')
-    await wrapper.get('.research-workspace-switch a[href="/strategies"]').trigger('click', { button: 0 })
-    await flushPromises()
-    expect(wrapper.find('[data-page="strategy-catalog"]').exists()).toBe(true)
-    window.history.pushState({}, '', '/?q=trend&view=table')
+    const navLinks = wrapper.findAll('.research-workspace-switch a')
+    expect(navLinks.map((link) => link.text().trim())).toEqual(['策略研究', '策略生产'])
+    expect(wrapper.find('.research-workspace-switch a[href="/factors"]').exists()).toBe(false)
+    expect(wrapper.find('.research-workspace-switch a[href="/strategies/compare"]').exists()).toBe(false)
+    expect(wrapper.get('[data-page="strategy-workbench"]').attributes('data-mode')).toBe('workbench')
+    expect(wrapper.get('.research-workspace-switch a[href="/strategies"]').attributes('aria-current')).toBe('page')
+    expect(wrapper.find('.repository-breadcrumb-strip').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('switches strategy workbench into catalog mode for explicit catalog or filter queries', async () => {
+    const wrapper = await mountAt('/strategies?view=catalog')
+    expect(wrapper.get('[data-page="strategy-workbench"]').attributes('data-mode')).toBe('catalog')
+
+    window.history.pushState({}, '', '/strategies?q=trend')
     window.dispatchEvent(new PopStateEvent('popstate'))
     await flushPromises()
-    expect(window.location.pathname + window.location.search).toBe('/strategies?q=trend&view=table')
-    expect(wrapper.find('[data-page="strategy-catalog"]').exists()).toBe(true)
+    expect(wrapper.get('[data-page="strategy-workbench"]').attributes('data-mode')).toBe('catalog')
+
+    window.history.pushState({}, '', '/strategies/alpha')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    expect(wrapper.get('[data-page="strategy-workbench"]').attributes('data-name')).toBe('alpha')
+    expect(wrapper.get('[data-page="strategy-workbench"]').attributes('data-mode')).toBe('workbench')
     wrapper.unmount()
   })
 
@@ -91,50 +100,55 @@ describe('ResearchWorkspaceShell', () => {
     wrapper.unmount()
   })
 
-  it('keeps factor and strategy routes in separate workspace navigation', async () => {
+  it('preserves legacy factor and compare deep links without exposing them in primary navigation', async () => {
     const wrapper = await mountAt('/factors?status=Passed')
     expect(wrapper.find('[data-page="factor-catalog"]').exists()).toBe(true)
-    expect(wrapper.get('a[href="/factors"]').attributes('aria-current')).toBe('page')
     expect(document.title).toBe('因子研究 | 东吴证券')
 
     await wrapper.get('[data-page="factor-catalog"] a[href="/strategies"]').trigger('click', { button: 0 })
     await flushPromises()
     expect(window.location.pathname).toBe('/strategies')
     expect(window.location.search).toBe('')
-    expect(wrapper.find('[data-page="strategy-catalog"]').exists()).toBe(true)
+    expect(wrapper.find('[data-page="strategy-workbench"]').exists()).toBe(true)
+
+    window.history.pushState({}, '', '/strategies/compare?names=alpha,beta')
+    window.dispatchEvent(new PopStateEvent('popstate'))
+    await flushPromises()
+    expect(wrapper.get('[data-page="strategy-compare"]').attributes('data-names')).toBe('alpha,beta')
+    expect(wrapper.get('.repository-breadcrumb [aria-current="page"]').text()).toBe('策略对比')
+    wrapper.unmount()
   })
 
-  it('routes detail and compare names without document reload', async () => {
+  it('routes factor detail and compare names without document reload', async () => {
     const wrapper = await mountAt('/factors/factor%20a?returnTo=%2Ffactors')
     expect(wrapper.get('[data-page="factor-detail"]').attributes('data-name')).toBe('factor a')
     window.history.pushState({}, '', '/factors/compare?names=a,b&names=b,c')
     window.dispatchEvent(new PopStateEvent('popstate'))
     await flushPromises()
     expect(wrapper.get('[data-page="factor-compare"]').attributes('data-names')).toBe('a,b,c')
+    wrapper.unmount()
   })
 
   it('does not intercept modified or cross-origin links', async () => {
     const wrapper = await mountAt('/strategies')
     const pushState = vi.spyOn(window.history, 'pushState')
-    await wrapper.get('[data-page="strategy-catalog"] a').trigger('click', { button: 0, ctrlKey: true })
+    await wrapper.get('[data-page="strategy-workbench"] a').trigger('click', { button: 0, ctrlKey: true })
     expect(pushState).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
-  it('shows the loaded detail title, preserves catalog filters and rejects a late title from another strategy', async () => {
+  it('updates document title for active strategy and rejects a late title from another strategy', async () => {
     const wrapper = await mountAt('/strategies/alpha?returnTo=%2Fstrategies%3Fq%3Dtrend')
-    const detail = wrapper.getComponent({ name: 'StrategyDetailStub' })
-    detail.vm.$emit('page-title', { name: 'alpha', title: '趋势策略' })
+    const workbench = wrapper.getComponent({ name: 'StrategyWorkbenchStub' })
+    workbench.vm.$emit('page-title', { name: 'alpha', title: '趋势策略' })
     await flushPromises()
-    expect(wrapper.get('.repository-breadcrumb [aria-current="page"]').text()).toBe('趋势策略')
-    expect(wrapper.get('.repository-breadcrumb a').attributes('href')).toBe('/strategies?q=trend')
     expect(document.title).toBe('趋势策略 | 东吴证券')
 
     window.history.pushState({}, '', '/strategies/beta')
     window.dispatchEvent(new PopStateEvent('popstate'))
     await flushPromises()
-    detail.vm.$emit('page-title', { name: 'alpha', title: '过期标题' })
+    workbench.vm.$emit('page-title', { name: 'alpha', title: '过期标题' })
     await flushPromises()
-    expect(wrapper.get('.repository-breadcrumb [aria-current="page"]').text()).toBe('策略详情')
     expect(document.title).toBe('策略回测结果 | 东吴证券')
     wrapper.unmount()
   })

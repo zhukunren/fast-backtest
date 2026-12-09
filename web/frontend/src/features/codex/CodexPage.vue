@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import WorkspaceHeading from '../../components/WorkspaceHeading.vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import {
   Bot,
@@ -30,21 +29,17 @@ import {
 } from '../../stores/cacheExportStore'
 
 import { useProductionDraft } from './useProductionDraft'
-import {
-  forgetWorkspaceTask,
-  prepareProductionHistoryMerge,
-  trackProduction,
-  workspaceTasks,
-} from '../../stores/workspaceTasks'
+import { forgetWorkspaceTask, trackProduction, workspaceTasks } from '../../stores/workspaceTasks'
 import CodexRunCard from './CodexRunCard.vue'
 import CodexBriefPanel from './CodexBriefPanel.vue'
 import PortfolioRulesDemo from './PortfolioRulesDemo.vue'
 import type { Run } from './codexTypes'
-import { policyForRequest, type Capabilities } from './codexPolicies'
 import {
   formatRecordTime,
   groupRunRecords,
+  isPortfolioRule,
   portfolioRuleLabel,
+  portfolioRuleLabels,
   runRecordTime,
   serviceMessage,
 } from './codexPresentation'
@@ -56,12 +51,23 @@ interface Account {
   models: { id: string; name: string; default: boolean }[]
   error?: string
 }
-const capabilities = ref<Capabilities>({ engines: [], modes: [] })
+interface Capability {
+  id: string
+  label: string
+  description: string
+  modes?: string[]
+}
+const capabilities = ref<{ engines: Capability[]; modes: Capability[] }>({ engines: [], modes: [] })
 const capabilitiesReady = ref(false)
 const portfolioEngine = ref('slot_broker')
-const selectableEngines = computed(() => capabilities.value.engines.filter((item) => item.selectable === true))
-const historicalEngine = computed(() => !selectableEngines.value.some((item) => item.id === portfolioEngine.value))
-const defaultEngine = (mode: string) => selectableEngines.value.find((item) => item.modes?.includes(mode))?.id || ''
+const selectableEngines = computed(() =>
+  Object.entries(portfolioRuleLabels).map(([id, label]) => ({
+    id,
+    label,
+    modes: capabilities.value.engines.find((item) => item.id === id)?.modes || [],
+  })),
+)
+const historicalEngine = computed(() => !isPortfolioRule(portfolioEngine.value))
 const runMode = ref('curve')
 const singleStock = ref('300001.SZ')
 const panelDebugStock = ref('')
@@ -70,24 +76,17 @@ const maxPositions = ref(5)
 const frequency = ref('daily')
 const weights = ref([{ symbol: '300001.SZ', percent: 100 }])
 const weightTotal = computed(() => weights.value.reduce((sum, item) => sum + Number(item.percent), 0))
+const configured = computed(() => runMode.value !== 'single' && portfolioEngine.value === 'fixed_rebalance')
+const dynamic = computed(() => runMode.value !== 'single' && portfolioEngine.value === 'target_weight')
+const usesSlots = computed(() => runMode.value !== 'single' && !configured.value && !dynamic.value)
 const engineCapability = computed(() => capabilities.value.engines.find((item) => item.id === portfolioEngine.value))
-const inputPolicy = computed(() =>
-  runMode.value === 'single'
-    ? capabilities.value.modes.find((item) => item.id === 'single')?.input_policy
-    : engineCapability.value?.profiles?.[runMode.value],
-)
-const configured = computed(() => inputPolicy.value?.input_kind === 'fixed_weights')
-const dynamic = computed(() => inputPolicy.value?.input_kind === 'target_weights')
-const usesSlots = computed(() => inputPolicy.value?.input_kind === 'slots')
-const requiresModel = computed(() => inputPolicy.value?.requires_model === true)
 watch(runMode, (value) => {
-  if (value !== 'single' && !engineCapability.value?.modes?.includes(value))
-    portfolioEngine.value = defaultEngine(value)
+  if (value !== 'single' && !engineCapability.value?.modes?.includes(value)) portfolioEngine.value = 'slot_broker'
 })
 watch(
-  inputPolicy,
+  portfolioEngine,
   (value) => {
-    if (value?.default_frequency) frequency.value = value.default_frequency
+    frequency.value = value === 'fixed_rebalance' ? 'month_start' : 'daily'
   },
   { flush: 'sync' },
 )
@@ -215,10 +214,9 @@ const strategyDisabled = computed(
     needsAuth.value ||
     active.value ||
     !capabilitiesReady.value ||
-    !inputPolicy.value ||
     (runMode.value !== 'single' && historicalEngine.value) ||
     (runMode.value !== 'single' && !engineCapability.value?.modes?.includes(runMode.value)) ||
-    (requiresModel.value &&
+    (!configured.value &&
       (!account.value?.authenticated || !requirement.value.trim() || !selectedModel.value || blockedModel.value)) ||
     (configured.value && Math.abs(weightTotal.value - 100) > 0.000001),
 )
@@ -227,7 +225,6 @@ const submissionHint = computed(() => {
   if (needsAuth.value) return '请先填写访问令牌并连接。'
   if (active.value) return '当前任务正在运行，你可以先编辑并保存下一份草稿，结束后再提交。'
   if (!capabilitiesReady.value) return '正在加载配置…'
-  if (!inputPolicy.value) return '此组合缺少可用的输入协议，请重新选择。'
   if (runMode.value !== 'single' && historicalEngine.value) return '请选择新的组合方式后提交。'
   if (runMode.value !== 'single' && !engineCapability.value?.modes?.includes(runMode.value))
     return '当前模式不支持此组合方式，请重新选择。'
@@ -278,9 +275,8 @@ function newTask() {
   selectedId.value = ''
   requirement.value = ''
   model.value = DEFAULT_MODEL
-  iterations.value = inputPolicy.value?.default_iterations ?? 20
-  if (historicalEngine.value)
-    portfolioEngine.value = defaultEngine(runMode.value === 'single' ? 'curve' : runMode.value)
+  iterations.value = 20
+  if (historicalEngine.value) portfolioEngine.value = 'slot_broker'
   runConfig.value = ''
   showConfig.value = false
   error.value = ''
@@ -311,7 +307,7 @@ function restoreConditions(run?: Run) {
   startDate.value = isoDate(request.start_date)
   endDate.value = isoDate(request.end_date)
   runMode.value = request.run_mode || 'curve'
-  portfolioEngine.value = request.portfolio_engine || defaultEngine('curve')
+  portfolioEngine.value = request.portfolio_engine || 'slot_broker'
   if (request.model) model.value = request.model
   if (request.single_stock_code) singleStock.value = request.single_stock_code
   panelDebugStock.value = request.panel_debug_stock || ''
@@ -359,7 +355,6 @@ async function refresh(includeAccount = true) {
   if (disposed || refreshing) return
   refreshing = true
   const generation = authGeneration
-  const mergeHistory = prepareProductionHistoryMerge()
   try {
     const [status, history, choices] = await Promise.all([
       includeAccount
@@ -368,14 +363,18 @@ async function refresh(includeAccount = true) {
       getJson<{ runs: Run[] }>('/api/codex/runs', controller.signal, 'codex'),
       capabilitiesReady.value
         ? Promise.resolve(capabilities.value)
-        : getJson<Capabilities>('/api/codex/capabilities', controller.signal, 'codex'),
+        : getJson<{ engines: Capability[]; modes: Capability[] }>(
+            '/api/codex/capabilities',
+            controller.signal,
+            'codex',
+          ),
     ])
     if (disposed || generation !== authGeneration) return
     account.value = status
     capabilities.value = choices
     capabilitiesReady.value = true
-    const visibleRun = (run: Run) => !deletedRunIds.has(run.task_id)
-    runs.value = mergeHistory(history.runs.filter(visibleRun)).filter(visibleRun)
+    runs.value = history.runs.filter((run) => !deletedRunIds.has(run.task_id))
+    runs.value.forEach(trackProduction)
     if (requestedTask && !requestedTaskLoaded && runs.value.some((run) => run.task_id === requestedTask)) {
       selectedId.value = requestedTask
       requestedTaskLoaded = true
@@ -450,7 +449,6 @@ async function login() {
   })
 }
 async function submit() {
-  if (strategyDisabled.value) return
   await act(async () => {
     const result = await command<{ run: Run; error?: string }>('/api/codex/runs', {
       requirement: requirement.value,
@@ -459,10 +457,10 @@ async function submit() {
       end_date: endDate.value,
       portfolio_engine: runMode.value === 'single' ? null : portfolioEngine.value,
       run_mode: runMode.value,
-      iterations: configured.value ? inputPolicy.value!.default_iterations : iterations.value,
+      iterations: configured.value ? 1 : iterations.value,
       ...(usesSlots.value ? { portfolio_num_j: slotsJ.value, portfolio_num_i: slotsI.value } : {}),
       ...(runMode.value === 'single' ? { single_stock_code: singleStock.value } : {}),
-      ...(inputPolicy.value?.panel_debug && panelDebugStock.value.trim()
+      ...(runMode.value !== 'single' && !configured.value && panelDebugStock.value.trim()
         ? { panel_debug_stock: panelDebugStock.value.trim().toUpperCase() }
         : {}),
       ...(configured.value ? { target_weights: fixedWeights(), rebalance_frequency: frequency.value } : {}),
@@ -476,7 +474,9 @@ async function submit() {
       min_return: runMode.value !== 'curve' || minReturn.value === '' ? null : Number(minReturn.value) / 100,
       max_drawdown: runMode.value !== 'curve' || maxDrawdown.value === '' ? null : Number(maxDrawdown.value) / 100,
       min_win_rate:
-        !inputPolicy.value?.win_rate_target || minWinRate.value === '' ? null : Number(minWinRate.value) / 100,
+        runMode.value === 'single' || configured.value || minWinRate.value === ''
+          ? null
+          : Number(minWinRate.value) / 100,
     })
     selectedId.value = result.run.task_id
     draft.discard()
@@ -685,10 +685,7 @@ function downloadConfig() {
   URL.revokeObjectURL(url)
 }
 function capabilityLabel(id: string | null | undefined, mode = false) {
-  if (!mode) {
-    const item = capabilities.value.engines.find((item) => item.id === id)
-    return item?.selectable ? item.label : portfolioRuleLabel(id)
-  }
+  if (!mode) return portfolioRuleLabel(id)
   return capabilities.value.modes.find((item) => item.id === id)?.label || '未设置'
 }
 onMounted(() => {
@@ -706,17 +703,13 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="codex-page">
-    <WorkspaceHeading class="codex-heading" title="策略生产" :icon="Bot"
-      ><template #meta>设定回测目标，跟踪策略的迭代记录。</template>
+    <header class="codex-heading">
+      <div class="page-title">
+        <h1>策略生产</h1>
+        <p class="codex-subtitle">固定条件 · 持续迭代 · 达标即停</p>
+      </div>
       <div class="codex-account">
-        <PortfolioRulesDemo
-          :engine="selected ? selected.request.portfolio_engine || '' : portfolioEngine"
-          :demo-kind="
-            selected
-              ? (policyForRequest(selected.request, capabilities)?.demo_kind ?? null)
-              : (inputPolicy?.demo_kind ?? null)
-          "
-        />
+        <PortfolioRulesDemo :engine="selected?.request.portfolio_engine || portfolioEngine" />
         <span class="connection-state"
           ><i class="account-indicator" :class="{ connected: account?.authenticated }"></i>
           {{ loading ? '连接中' : account?.authenticated ? '策略服务已连接' : '策略服务未连接' }}
@@ -736,7 +729,7 @@ onBeforeUnmount(() => {
           <ExternalLink :size="15" />完成账号登录
         </a>
       </div>
-    </WorkspaceHeading>
+    </header>
     <form v-if="needsAuth" class="codex-auth" @submit.prevent="submitAccessToken">
       <p class="codex-auth-hint">填写访问令牌，连接策略服务并查看生产记录。</p>
       <label for="codex-token">访问令牌</label>
@@ -873,7 +866,6 @@ onBeforeUnmount(() => {
           <CodexBriefPanel
             :key="selected.task_id"
             :request="selected.request"
-            :input-policy="policyForRequest(selected.request, capabilities)"
             :mode-label="capabilityLabel(selected.request.run_mode || 'curve', true)"
             :engine-label="
               capabilityLabel(
@@ -884,7 +876,6 @@ onBeforeUnmount(() => {
           <CodexRunCard
             :key="selected.task_id"
             :run="selected"
-            :input-policy="policyForRequest(selected.request, capabilities)"
             :busy="busy"
             :active="active"
             :installed-strategy="installed[selectedId]"
@@ -951,19 +942,16 @@ onBeforeUnmount(() => {
                 {{ draft.feedback.value }}
               </p>
               <section class="request-section strategy-definition">
-                <div class="definition-field-head">
-                  <label for="strategy-requirement">{{ configured ? '组合名称' : '策略要求' }}</label
-                  ><span>{{ requirement.length.toLocaleString('zh-CN') }} / 12,000</span>
-                </div>
+                <label class="sr-only" for="strategy-requirement">策略要求</label>
                 <textarea
                   id="strategy-requirement"
                   v-model="requirement"
-                  :required="requiresModel"
+                  :required="!configured"
                   maxlength="12000"
                   rows="3"
                   :placeholder="configured ? '组合名称（可选）' : '描述选股、买卖和风控规则…'"
                 />
-                <div v-if="requiresModel" class="starter-prompts">
+                <div v-if="!configured" class="starter-prompts">
                   <button v-for="item in starters" :key="item.label" type="button" @click="useStarter(item.text)">
                     {{ item.label }}
                   </button>
@@ -979,197 +967,191 @@ onBeforeUnmount(() => {
                   <span class="configuration-summary">{{ configurationSummary }}</span
                   ><ChevronDown :size="15" />
                 </summary>
-                <div class="production-configuration-grid">
-                  <div class="production-parameters">
-                    <section class="configuration-section essential-settings" aria-label="回测区间">
-                      <h3>回测区间</h3>
-                      <div class="codex-fields">
-                        <label>开始日期<input v-model="startDate" type="date" required /></label>
-                        <label>结束日期<input v-model="endDate" type="date" required :min="startDate" /></label>
-                      </div>
-                    </section>
-                    <section v-if="runMode !== 'single'" class="configuration-section" aria-label="达标条件">
-                      <h3>达标条件</h3>
-                      <p class="configuration-note">收益与胜率填下限，回撤填上限；留空表示不限制。</p>
-                      <div class="codex-fields">
-                        <template v-if="runMode === 'curve'">
-                          <label
-                            >累计收益下限 (%)<input
-                              id="codex-min-return"
-                              v-model.number="minReturn"
-                              type="number"
-                              min="0"
-                              step="0.1"
-                              placeholder="不限制"
-                          /></label>
-                          <label
-                            >最大回撤上限 (%)<input
-                              id="codex-max-drawdown"
-                              v-model.number="maxDrawdown"
-                              type="number"
-                              min="0"
-                              max="100"
-                              step="0.1"
-                              placeholder="不限制"
-                          /></label>
-                        </template>
-                        <label v-if="inputPolicy?.win_rate_target"
-                          >实际交易胜率下限 (%)<input
-                            id="codex-win-rate"
-                            v-model.number="minWinRate"
-                            type="number"
-                            :required="runMode === 'assess'"
-                            min="0"
-                            max="100"
-                            step="0.1"
-                            placeholder="不限制"
-                        /></label>
-                      </div>
-                    </section>
+                <section class="configuration-section essential-settings" aria-label="回测区间">
+                  <h3>回测区间</h3>
+                  <div class="codex-fields">
+                    <label>开始日期<input v-model="startDate" type="date" required /></label>
+                    <label>结束日期<input v-model="endDate" type="date" required :min="startDate" /></label>
                   </div>
-                  <div class="production-portfolio-inputs">
-                    <section class="configuration-section" aria-label="持仓配置">
-                      <h3>{{ runMode === 'single' ? '验证股票' : '持仓配置' }}</h3>
-                      <p v-if="usesSlots" id="codex-holdings-help" class="configuration-note">
-                        组合数量是持仓分组数，每组持仓是每组最多持有的股票数。当前 {{ slotsJ }} 组 × {{ slotsI }} 只，共
-                        {{ slotsJ * slotsI }} 个持仓槽位。
-                        <template v-if="inputPolicy?.demo_kind === 'slots'">
-                          初始资金按槽位等分，各槽位独立使用自己的资金，卖出后的余额用于后续补仓。
-                        </template>
-                      </p>
-                      <p v-else-if="dynamic" id="codex-holdings-help" class="configuration-note">
-                        目标总仓位是计划投入股票的资产比例，剩余部分保留现金；最多持仓数是同时持有股票的数量上限。
-                        按所选调仓频率生成目标权重，下一交易日开盘执行，实际仓位还受风控和成交条件影响。
-                      </p>
-                      <p v-else-if="configured" id="codex-holdings-help" class="configuration-note">
-                        按下方指定的股票和目标权重建立组合，并按所选频率调仓。权重按组合总资产的百分比填写，合计须为
-                        100%；两次调仓之间，实际权重会随股价变化。
-                      </p>
-                      <p v-else id="codex-holdings-help" class="configuration-note">
-                        填写需要验证的股票代码，以六位数字加 .SH 或 .SZ 结尾，例如 300001.SZ。
-                      </p>
-                      <div class="codex-fields">
-                        <template v-if="usesSlots"
-                          ><label
-                            >组合数量<input
-                              v-model.number="slotsJ"
-                              type="number"
-                              required
-                              min="1"
-                              max="20"
-                              step="1"
-                              aria-describedby="codex-holdings-help"
-                          /></label>
-                          <label
-                            >每组持仓<input
-                              v-model.number="slotsI"
-                              type="number"
-                              required
-                              min="1"
-                              max="20"
-                              aria-describedby="codex-holdings-help"
-                              step="1" /></label
-                        ></template>
-                        <label v-if="runMode === 'single'"
-                          >股票代码<input
-                            id="codex-single-stock"
-                            v-model="singleStock"
-                            required
-                            pattern="[0-9]{6}\.(SH|SZ)"
-                            aria-describedby="codex-holdings-help"
-                            placeholder="300001.SZ"
-                        /></label>
-                        <template v-if="dynamic"
-                          ><label
-                            >目标总仓位 (%)<input
-                              id="codex-exposure"
-                              v-model.number="targetExposure"
-                              type="number"
-                              required
-                              min="0.1"
-                              max="100"
-                              step="0.1"
-                              aria-describedby="codex-holdings-help"
-                          /></label>
-                          <label
-                            >最多持仓数<input
-                              id="codex-max-positions"
-                              v-model.number="maxPositions"
-                              type="number"
-                              required
-                              min="1"
-                              max="20"
-                              aria-describedby="codex-holdings-help"
-                              step="1" /></label
-                        ></template>
-                        <label v-if="dynamic || configured"
-                          >调仓频率<select
-                            id="codex-frequency"
-                            v-model="frequency"
-                            aria-describedby="codex-holdings-help"
-                          >
-                            <option v-for="item in inputPolicy?.frequencies || []" :key="item.id" :value="item.id">
-                              {{ item.label }}
-                            </option>
-                          </select></label
-                        >
-                      </div>
-                      <div v-if="configured" class="codex-weights">
-                        <h4>固定股票权重</h4>
-                        <div v-for="(item, index) in weights" :key="index" class="codex-weight-row">
-                          <label
-                            >股票代码<input
-                              v-model="item.symbol"
-                              required
-                              pattern="[0-9]{6}\.(SH|SZ)"
-                              aria-describedby="codex-holdings-help"
-                              placeholder="300001.SZ"
-                          /></label>
-                          <label
-                            >权重 (%)<input
-                              v-model.number="item.percent"
-                              type="number"
-                              required
-                              min="0.1"
-                              max="100"
-                              step="0.1"
-                              aria-describedby="codex-holdings-help"
-                          /></label>
-                          <button
-                            type="button"
-                            :disabled="weights.length === 1"
-                            :aria-label="`移除股票 ${index + 1}`"
-                            @click="weights.splice(index, 1)"
-                          >
-                            移除
-                          </button>
-                        </div>
-                        <div class="weight-footer">
-                          <button
-                            type="button"
-                            :disabled="weights.length >= 20"
-                            @click="weights.push({ symbol: '', percent: 10 })"
-                          >
-                            <Plus :size="13" />添加股票
-                          </button>
-                          <span :class="{ 'weight-invalid': Math.abs(weightTotal - 100) > 0.000001 }"
-                            >合计 {{ weightTotal.toFixed(1) }}% / 100%</span
-                          >
-                        </div>
-                        <p class="codex-help">权重合计须为 100%。</p>
-                      </div>
-                    </section>
-                    <section v-if="inputPolicy?.panel_debug" class="configuration-section">
-                      <label for="codex-panel-debug-stock">查看单股指标（可选）</label>
-                      <input
-                        id="codex-panel-debug-stock"
-                        v-model="panelDebugStock"
-                        placeholder="300001.SZ"
+                </section>
+                <section class="configuration-section" aria-label="持仓配置">
+                  <h3>{{ runMode === 'single' ? '验证股票' : '持仓配置' }}</h3>
+                  <p v-if="usesSlots" id="codex-holdings-help" class="configuration-note">
+                    组合数量是持仓分组数，每组持仓是每组最多持有的股票数。当前 {{ slotsJ }} 组 × {{ slotsI }} 只，共
+                    {{ slotsJ * slotsI }} 个持仓槽位。
+                    <template v-if="portfolioEngine === 'slot_broker'">
+                      初始资金按槽位等分，各槽位独立使用自己的资金，卖出后的余额用于后续补仓。
+                    </template>
+                  </p>
+                  <p v-else-if="dynamic" id="codex-holdings-help" class="configuration-note">
+                    目标总仓位是计划投入股票的资产比例，剩余部分保留现金；最多持仓数是同时持有股票的数量上限。
+                    按所选调仓频率生成目标权重，下一交易日开盘执行，实际仓位还受风控和成交条件影响。
+                  </p>
+                  <p v-else-if="configured" id="codex-holdings-help" class="configuration-note">
+                    按下方指定的股票和目标权重建立组合，并按所选频率调仓。权重按组合总资产的百分比填写，合计须为
+                    100%；两次调仓之间，实际权重会随股价变化。
+                  </p>
+                  <p v-else id="codex-holdings-help" class="configuration-note">
+                    填写需要验证的股票代码，以六位数字加 .SH 或 .SZ 结尾，例如 300001.SZ。
+                  </p>
+                  <div class="codex-fields">
+                    <template v-if="usesSlots"
+                      ><label
+                        >组合数量<input
+                          v-model.number="slotsJ"
+                          type="number"
+                          required
+                          min="1"
+                          max="20"
+                          step="1"
+                          aria-describedby="codex-holdings-help"
+                      /></label>
+                      <label
+                        >每组持仓<input
+                          v-model.number="slotsI"
+                          type="number"
+                          required
+                          min="1"
+                          max="20"
+                          aria-describedby="codex-holdings-help"
+                          step="1" /></label
+                    ></template>
+                    <label v-if="runMode === 'single'"
+                      >股票代码<input
+                        id="codex-single-stock"
+                        v-model="singleStock"
+                        required
                         pattern="[0-9]{6}\.(SH|SZ)"
-                      />
-                    </section>
+                        aria-describedby="codex-holdings-help"
+                        placeholder="300001.SZ"
+                    /></label>
+                    <template v-if="dynamic"
+                      ><label
+                        >目标总仓位 (%)<input
+                          id="codex-exposure"
+                          v-model.number="targetExposure"
+                          type="number"
+                          required
+                          min="0.1"
+                          max="100"
+                          step="0.1"
+                          aria-describedby="codex-holdings-help"
+                      /></label>
+                      <label
+                        >最多持仓数<input
+                          id="codex-max-positions"
+                          v-model.number="maxPositions"
+                          type="number"
+                          required
+                          min="1"
+                          max="20"
+                          aria-describedby="codex-holdings-help"
+                          step="1" /></label
+                    ></template>
+                    <label v-if="dynamic || configured"
+                      >调仓频率<select id="codex-frequency" v-model="frequency" aria-describedby="codex-holdings-help">
+                        <option value="daily">每天</option>
+                        <option :value="configured ? 'week_start' : 'week_end'">
+                          {{ configured ? '周初' : '周末决策，下一交易日执行' }}
+                        </option>
+                        <option :value="configured ? 'month_start' : 'month_end'">
+                          {{ configured ? '月初' : '月末决策，下一交易日执行' }}
+                        </option>
+                      </select></label
+                    >
                   </div>
-                </div>
+                  <div v-if="configured" class="codex-weights">
+                    <h4>固定股票权重</h4>
+                    <div v-for="(item, index) in weights" :key="index" class="codex-weight-row">
+                      <label
+                        >股票代码<input
+                          v-model="item.symbol"
+                          required
+                          pattern="[0-9]{6}\.(SH|SZ)"
+                          aria-describedby="codex-holdings-help"
+                          placeholder="300001.SZ"
+                      /></label>
+                      <label
+                        >权重 (%)<input
+                          v-model.number="item.percent"
+                          type="number"
+                          required
+                          min="0.1"
+                          max="100"
+                          step="0.1"
+                          aria-describedby="codex-holdings-help"
+                      /></label>
+                      <button
+                        type="button"
+                        :disabled="weights.length === 1"
+                        :aria-label="`移除股票 ${index + 1}`"
+                        @click="weights.splice(index, 1)"
+                      >
+                        移除
+                      </button>
+                    </div>
+                    <div class="weight-footer">
+                      <button
+                        type="button"
+                        :disabled="weights.length >= 20"
+                        @click="weights.push({ symbol: '', percent: 10 })"
+                      >
+                        <Plus :size="13" />添加股票
+                      </button>
+                      <span :class="{ 'weight-invalid': Math.abs(weightTotal - 100) > 0.000001 }"
+                        >合计 {{ weightTotal.toFixed(1) }}% / 100%</span
+                      >
+                    </div>
+                    <p class="codex-help">权重合计须为 100%。</p>
+                  </div>
+                </section>
+                <section v-if="runMode !== 'single' && !configured" class="configuration-section">
+                  <label for="codex-panel-debug-stock">查看单股指标（可选）</label>
+                  <input
+                    id="codex-panel-debug-stock"
+                    v-model="panelDebugStock"
+                    placeholder="300001.SZ"
+                    pattern="[0-9]{6}\.(SH|SZ)"
+                  />
+                </section>
+                <section v-if="runMode !== 'single'" class="configuration-section" aria-label="达标条件">
+                  <h3>达标条件</h3>
+                  <p class="configuration-note">收益与胜率填下限，回撤填上限；留空表示不限制。</p>
+                  <div class="codex-fields">
+                    <template v-if="runMode === 'curve'">
+                      <label
+                        >累计收益下限 (%)<input
+                          id="codex-min-return"
+                          v-model.number="minReturn"
+                          type="number"
+                          min="0"
+                          step="0.1"
+                          placeholder="不限制"
+                      /></label>
+                      <label
+                        >最大回撤上限 (%)<input
+                          id="codex-max-drawdown"
+                          v-model.number="maxDrawdown"
+                          type="number"
+                          min="0"
+                          max="100"
+                          step="0.1"
+                          placeholder="不限制"
+                      /></label>
+                    </template>
+                    <label v-if="!configured"
+                      >实际交易胜率下限 (%)<input
+                        id="codex-win-rate"
+                        v-model.number="minWinRate"
+                        type="number"
+                        :required="runMode === 'assess'"
+                        min="0"
+                        max="100"
+                        step="0.1"
+                        placeholder="不限制"
+                    /></label>
+                  </div>
+                </section>
                 <details
                   class="advanced-settings"
                   :open="advancedOpen"
@@ -1210,10 +1192,10 @@ onBeforeUnmount(() => {
                         type="number"
                         required
                         min="1"
-                        :max="inputPolicy?.max_iterations"
+                        max="40"
                         step="1"
                     /></label>
-                    <label v-if="requiresModel" for="codex-model" class="model-field">
+                    <label v-if="!configured" for="codex-model" class="model-field">
                       <span><Bot :size="15" />生成模型</span>
                       <select id="codex-model" v-model="model" required>
                         <option v-if="!selectedModel" :value="model" disabled>{{ model }}（当前不可用）</option>

@@ -2,7 +2,6 @@
 import { computed, nextTick, ref, useId, watch } from 'vue'
 import { Activity, Check, Clock3, Download, ExternalLink, Play, Settings, Square, Upload } from '@lucide/vue'
 import type { Result, Run } from './codexTypes'
-import { runPresentation, type InputPolicy } from './codexPolicies'
 import { serviceMessage } from './codexPresentation'
 import CacheExportTaskPanel from '../../components/CacheExportTaskPanel.vue'
 import { cacheExportTaskStatus, type CacheExportTask } from '../../utils/cacheExportTask'
@@ -18,7 +17,6 @@ const props = defineProps<{
   showConfig: boolean
   modeLabel: string
   engineLabel: string
-  inputPolicy?: InputPolicy
 }>()
 const emit = defineEmits<{
   cancel: []
@@ -58,8 +56,7 @@ const latestResult = computed(() => [...orderedResults.value].reverse().find((it
 const selectedResult = computed(() => orderedResults.value.find((item) => item.iteration === selectedIteration.value))
 const displayedResult = computed(() => selectedResult.value || latestResult.value || orderedResults.value.at(-1))
 const mode = computed(() => props.run.request.run_mode || 'curve')
-const presentation = computed(() => runPresentation(props.run.request, props.inputPolicy))
-const showWinRate = computed(() => presentation.value.showWinRate)
+const showWinRate = computed(() => mode.value !== 'single' && props.run.request.portfolio_engine !== 'fixed_rebalance')
 const resultColumnCount = computed(() => 2 + (mode.value === 'curve' ? 2 : 0) + (showWinRate.value ? 1 : 0))
 const successful = computed(
   () => ['qualified', 'validated'].includes(props.run.status) && finalResult.value?.valid !== false,
@@ -102,7 +99,7 @@ const currentStage = computed(() =>
           : 0,
 )
 const stages = computed(() => [
-  presentation.value.requiresModel === false ? '读取配置' : presentation.value.requiresModel ? '策略生成' : '任务准备',
+  props.run.request.portfolio_engine === 'fixed_rebalance' ? '读取配置' : '策略生成',
   '真实回测',
   mode.value === 'single' ? '信号验证' : '目标验证',
   ...(mode.value === 'curve' ? [props.run.valid_backtests_only === false ? '保存个人策略' : '加入策略库'] : []),
@@ -117,7 +114,7 @@ const metrics = computed(() => {
           { key: 'max_drawdown', label: '最大回撤', target: props.run.request.max_drawdown, maximum: true },
         ]
       : []),
-    ...(showWinRate.value
+    ...(props.run.request.portfolio_engine !== 'fixed_rebalance'
       ? [
           {
             key: 'actual_segment_win_rate',

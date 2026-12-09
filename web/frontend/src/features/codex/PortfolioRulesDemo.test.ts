@@ -2,8 +2,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import PortfolioRulesDemo from './PortfolioRulesDemo.vue'
 import { applyTheme } from '../../stores/themeStore'
-import capabilityFixture from './codexCapabilities.fixture.json'
-import { policyForRequest, type Capabilities, type DemoKind } from './codexPolicies'
 
 afterEach(() => {
   applyTheme('light')
@@ -11,8 +9,8 @@ afterEach(() => {
   window.history.replaceState(null, '', '/codex')
 })
 
-async function openDemo(engine = 'slot_broker', demoKind?: DemoKind | null) {
-  const wrapper = mount(PortfolioRulesDemo, { props: { engine, demoKind }, attachTo: document.body })
+async function openDemo(engine = 'slot_broker') {
+  const wrapper = mount(PortfolioRulesDemo, { props: { engine }, attachTo: document.body })
   await wrapper.get('button').trigger('click')
   await flushPromises()
   const iframe = document.querySelector<HTMLIFrameElement>('.portfolio-demo-dialog iframe')!
@@ -27,35 +25,6 @@ async function openDemo(engine = 'slot_broker', demoKind?: DemoKind | null) {
 }
 
 describe('Portfolio rules demonstration', () => {
-  it.each([
-    ['preset_a', 'fixed_rebalance'],
-    ['preset_b', 'target_weight'],
-  ])('maps %s to its declared demonstration', async (engine, expected) => {
-    const policy = policyForRequest(
-      { requirement: '', start_date: '', end_date: '', portfolio_engine: engine },
-      capabilityFixture.extended as Capabilities,
-    )!
-    const { wrapper, post, message } = await openDemo(engine, policy.demo_kind)
-    message({ type: 'portfolio-rules:ready' })
-    expect(post).toHaveBeenLastCalledWith(expect.objectContaining({ engine: expected }), '*')
-    expect(wrapper.props('engine')).toBe(engine)
-    wrapper.unmount()
-  })
-
-  it.each([
-    ['unknown', undefined],
-    ['slot_broker', null],
-  ] as const)('does not substitute a slot demo when unavailable: %s', async (engine, demoKind) => {
-    window.history.replaceState(null, '', '/codex?portfolio_demo=unknown')
-    const wrapper = mount(PortfolioRulesDemo, { props: { engine, demoKind }, attachTo: document.body })
-    await flushPromises()
-    expect(wrapper.get('button').attributes('disabled')).toBeDefined()
-    expect(wrapper.text()).toContain('暂无该组合规则演示')
-    await wrapper.get('button').trigger('click')
-    expect(document.querySelector('.portfolio-demo-dialog')).toBeNull()
-    wrapper.unmount()
-  })
-
   it('isolates display selection from the production engine and ignores messages from other frames', async () => {
     const { wrapper, iframe, post, message } = await openDemo('fixed_rebalance')
     expect(iframe.getAttribute('sandbox')).toBe('allow-scripts')

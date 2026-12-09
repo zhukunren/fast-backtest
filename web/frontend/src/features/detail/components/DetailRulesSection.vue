@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { ChevronDown, Download, LogIn, LogOut } from '@lucide/vue'
+import { ChevronDown, Download } from '@lucide/vue'
 import { useDetailPageContext } from '../detailPageContext'
 
 const context = useDetailPageContext()
@@ -17,7 +17,13 @@ const ruleCount = computed(() =>
     <header class="rule-reading-head">
       <div>
         <h2>策略逻辑</h2>
-        <p>按入场与离场顺序阅读，条件与指标来自当前策略的规则说明。</p>
+        <p
+          v-if="context.strategyDescription && context.strategyDescription !== '暂无策略简介'"
+          class="rule-strategy-thesis"
+        >
+          {{ context.strategyDescription }}
+        </p>
+        <p v-else>按入场与离场顺序阅读，条件与指标来自当前策略的规则说明。</p>
       </div>
       <span>{{ ruleCount }} 项条件 · {{ context.investorIndicators.length }} 项指标</span>
     </header>
@@ -31,11 +37,7 @@ const ruleCount = computed(() =>
           :aria-labelledby="'investor-' + section.key + '-title'"
         >
           <header class="investor-condition-head">
-            <h3 :id="'investor-' + section.key + '-title'">
-              <component :is="section.key === 'buy' ? LogIn : LogOut" :size="17" aria-hidden="true" />{{
-                section.label
-              }}
-            </h3>
+            <h3 :id="'investor-' + section.key + '-title'">{{ section.label }}</h3>
             <button
               class="secondary-btn"
               :aria-label="section.key === 'buy' ? '导出买入条件' : '导出卖出条件'"
@@ -75,11 +77,12 @@ const ruleCount = computed(() =>
         </header>
         <div class="strategy-indicator-grid">
           <details
-            v-for="indicator in context.investorIndicators"
+            v-for="(indicator, index) in context.investorIndicators"
             :key="indicator.name"
             class="strategy-indicator-card"
           >
             <summary>
+              <span class="indicator-order">{{ String(index + 1).padStart(2, '0') }}</span>
               <div>
                 <h4>{{ indicator.name }}</h4>
                 <p v-if="indicator.purpose">{{ indicator.purpose }}</p>

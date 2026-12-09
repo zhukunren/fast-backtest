@@ -108,6 +108,7 @@ export interface DetailPageContext {
 
   investorConditionSections: InvestorConditionSection[]
   investorIndicators: InvestorIndicator[]
+  strategyDescription?: string
   researchScore: LibraryAnalysisResponse['score'] | null
   researchScoreClass: string
   researchFactCards: DetailMetricCell[]

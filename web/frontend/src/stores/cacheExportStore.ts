@@ -1,8 +1,9 @@
-import { computed, reactive, ref } from 'vue'
-import { fetchBacktestStatus } from '../api/backtest'
+import { computed, reactive } from 'vue'
+import { fetchBacktestStatus, storeTrackedStrategyRunId } from '../api/backtest'
 import { HttpError } from '../api/http'
 import type { BacktestProgress } from '../types/library'
 import { cacheExportTaskStatus, type CacheExportTask } from '../utils/cacheExportTask'
+import { syncCacheExportTask, taskHistoryList } from './taskStore'
 
 export const CACHE_EXPORT_TASK_STORAGE_KEY = 'jshs.codexCacheExportTasks'
 const tasks = reactive<Record<string, CacheExportTask>>({})
@@ -12,52 +13,8 @@ let timer: ReturnType<typeof setTimeout> | null = null
 let enabled = false
 let epoch = 0
 
-interface ExportHistoryEntry {
-  task: CacheExportTask
-  status: 'running' | 'completed' | 'cancelled' | 'failed'
-  startedAt: number
-}
-
-export const cacheExportHistory = ref<ExportHistoryEntry[]>([])
-const currentExportId = ref('')
-export const currentExport = computed(() =>
-  cacheExportHistory.value.find(({ task }) => task.taskId === currentExportId.value),
-)
-
-function exportHistoryStatus(task: CacheExportTask): ExportHistoryEntry['status'] {
-  const status = cacheExportTaskStatus(task)
-  if (status === 'completed' || status === 'cancelled') return status
-  if (status === 'failed' || status === 'unavailable') return 'failed'
-  return 'running'
-}
-
 export function isCacheExportTaskActive(task?: CacheExportTask): boolean {
-  return !!task && exportHistoryStatus(task) === 'running'
-}
-
-export function clearFinishedExport() {
-  if (currentExport.value?.status !== 'running') currentExportId.value = ''
-}
-
-function recordExport(task: CacheExportTask) {
-  const history = cacheExportHistory.value
-  const index = history.findIndex((entry) => entry.task.taskId === task.taskId)
-  const start = task.progress?.start_time || task.progress?.queued_at
-  const entry: ExportHistoryEntry = {
-    task,
-    status: exportHistoryStatus(task),
-    startedAt: start ? start * 1000 : history[index]?.startedAt || Date.now(),
-  }
-  if (index < 0) history.unshift(entry)
-  else history[index] = entry
-  if (!currentExport.value || index < 0) currentExportId.value = task.taskId
-
-  const running = history.filter((item) => item.status === 'running')
-  if (running[0] && currentExport.value?.status !== 'running') currentExportId.value = running[0].task.taskId
-  if (history.length > Math.max(20, running.length)) {
-    const finished = history.filter((item) => item.status !== 'running').slice(0, Math.max(0, 20 - running.length))
-    cacheExportHistory.value = history.filter((item) => item.status === 'running' || finished.includes(item))
-  }
+  return !!task && ['pending', 'queued', 'running', 'cancelling'].includes(cacheExportTaskStatus(task))
 }
 
 function persistTasks() {
@@ -114,7 +71,7 @@ export function startCacheExportTracking() {
   if (enabled) return
   enabled = true
   restoreTasks()
-  for (const task of Object.values(tasks)) recordExport(task)
+  for (const task of Object.values(tasks)) syncCacheExportTask(task)
   schedule(0)
 }
 
@@ -127,8 +84,9 @@ export function trackCacheExportTask(runId: string, strategyName: string, progre
   delete tasks[runId]
   tasks[runId] = task
   enabled = true
+  storeTrackedStrategyRunId(taskId)
   persistTasks()
-  recordExport(task)
+  syncCacheExportTask(task)
   schedule()
 }
 
@@ -168,7 +126,7 @@ export async function refreshCacheExportTask(runId: string) {
   } finally {
     if (requests.get(runId) === controller) requests.delete(runId)
     if (requestEpoch === epoch && tasks[runId]?.taskId === taskId && !controller.signal.aborted) {
-      recordExport(tasks[runId]!)
+      syncCacheExportTask(tasks[runId]!)
       schedule()
     }
   }
@@ -186,7 +144,7 @@ export function stopCacheExportTracking() {
 export async function refreshCacheExportTaskById(taskId: string) {
   const runId = Object.keys(tasks).find((id) => tasks[id]?.taskId === taskId)
   if (runId) return refreshCacheExportTask(runId)
-  const task = cacheExportHistory.value.find((entry) => entry.task.taskId === taskId)?.task
+  const task = taskHistoryList.value.find((item) => item.id === taskId)?.cacheExport
   const requestKey = `history:${taskId}`
   if (!enabled || !task || requests.has(requestKey)) return
   const requestEpoch = epoch
@@ -197,9 +155,9 @@ export async function refreshCacheExportTaskById(taskId: string) {
     if (
       requestEpoch === epoch &&
       !controller.signal.aborted &&
-      cacheExportHistory.value.some((entry) => entry.task.taskId === taskId)
+      taskHistoryList.value.some((item) => item.id === taskId)
     )
-      recordExport(updated)
+      syncCacheExportTask(updated)
   } finally {
     if (requests.get(requestKey) === controller) requests.delete(requestKey)
   }

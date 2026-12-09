@@ -11,7 +11,6 @@ import {
   fetchLibraryTradeSummary,
   libraryReportUrl,
 } from '../../../api/strategies'
-import { HttpError } from '../../../api/http'
 import type {
   DailyHoldingsPayload,
   DailyHoldingsSummaryPayload,
@@ -106,12 +105,6 @@ function projectHoldingsSummary(summary: DailyHoldingsSummaryPayload): DailyHold
     holdings_by_date: latestDate ? { [latestDate]: summary.latest_holdings_preview } : {},
     summary_by_date: summary.summary_by_date,
   }
-}
-
-function readFailure(fallback: string, ...reasons: unknown[]): string {
-  return reasons.some((reason) => reason instanceof HttpError && reason.status === 409)
-    ? '此回测版本不可用，请刷新策略详情。'
-    : fallback
 }
 
 export function useStrategyData(getName: () => string) {
@@ -240,25 +233,17 @@ export function useStrategyData(getName: () => string) {
     { label: '频率', value: strategyFrequencyText.value },
   ])
 
-  const pageGeneration = computed(() => {
-    const opened = detail.value
-    if (!opened || opened.view === 'definition') return ''
-    return readString(opened.cache_generation_id) || readString(opened.catalog_entry?.cache_generation_id)
-  })
-  const strategyReportUrl = computed(() =>
-    pageGeneration.value ? libraryReportUrl(getName(), pageGeneration.value) : '',
-  )
+  const strategyReportUrl = computed(() => libraryReportUrl(getName()))
 
   async function loadCoreData(currentToken: number) {
     const name = getName()
-    const results = await Promise.allSettled([
-      fetchLibraryNetValue(name, undefined, pageGeneration.value),
-      fetchLibraryMetrics(name, undefined, pageGeneration.value),
-      fetchLibraryAnalysis(name, pageGeneration.value),
+    const [netValueResult, metricsResult, analysisResult] = await Promise.allSettled([
+      fetchLibraryNetValue(name),
+      fetchLibraryMetrics(name),
+      fetchLibraryAnalysis(name),
     ])
 
     if (currentToken !== loadToken) return
-    const [netValueResult, metricsResult, analysisResult] = results
 
     if (netValueResult.status === 'fulfilled') netValue.value = netValueResult.value
     if (metricsResult.status === 'fulfilled') metrics.value = metricsResult.value
@@ -270,10 +255,7 @@ export function useStrategyData(getName: () => string) {
       analysisResult.status === 'rejected' ? '研究分析' : '',
     ].filter(Boolean)
     if (failedCoreSources.length) {
-      coreDataWarning.value = readFailure(
-        `部分核心数据加载失败：${failedCoreSources.join('、')}`,
-        ...results.filter((r) => r.status === 'rejected').map((r) => r.reason),
-      )
+      coreDataWarning.value = `部分核心数据加载失败：${failedCoreSources.join('、')}`
     }
   }
 
@@ -281,22 +263,20 @@ export function useStrategyData(getName: () => string) {
     currentToken: number,
     onFocusReady?: (payload: DailyHoldingsPayload | null) => void,
   ) {
-    if (!pageGeneration.value || currentToken !== loadToken) return
     const name = getName()
     supportingDataLoading.value = true
     supportingDataError.value = ''
 
-    const results = await Promise.allSettled([
-      fetchLibraryTradeSummary(name, undefined, pageGeneration.value),
-      fetchLibraryHoldingsSummary(name, undefined, pageGeneration.value),
+    const [tradeSummaryResult, holdingsSummaryResult] = await Promise.allSettled([
+      fetchLibraryTradeSummary(name),
+      fetchLibraryHoldingsSummary(name),
     ])
 
     if (currentToken !== loadToken) return
-    const [tradeSummaryResult, holdingsSummaryResult] = results
 
     if (tradeSummaryResult.status === 'fulfilled') {
       tradeSummary.value = tradeSummaryResult.value
-      if (!fullTradesLoaded.value) trades.value = projectTradeSummary(tradeSummaryResult.value)
+      trades.value = projectTradeSummary(tradeSummaryResult.value)
     }
     if (holdingsSummaryResult.status === 'fulfilled') {
       holdingsSummaryPayload.value = holdingsSummaryResult.value
@@ -308,10 +288,7 @@ export function useStrategyData(getName: () => string) {
       holdingsSummaryResult.status === 'rejected' ? '持仓摘要' : '',
     ].filter(Boolean)
     if (failedSources.length) {
-      supportingDataError.value = readFailure(
-        `部分摘要数据加载失败：${failedSources.join('、')}`,
-        ...results.filter((r) => r.status === 'rejected').map((r) => r.reason),
-      )
+      supportingDataError.value = `部分摘要数据加载失败：${failedSources.join('、')}`
     }
 
     if (onFocusReady) {
@@ -328,13 +305,12 @@ export function useStrategyData(getName: () => string) {
     let request!: Promise<void>
     request = (async () => {
       try {
-        const result = await fetchLibraryTradeRecords(name, pageGeneration.value)
+        const result = await fetchLibraryTradeRecords(name)
         if (currentToken !== loadToken) return
         trades.value = result
         fullTradesLoaded.value = true
-      } catch (reason) {
-        if (currentToken === loadToken)
-          fullTradesError.value = readFailure('完整交易账单加载失败，请稍后重试。', reason)
+      } catch {
+        if (currentToken === loadToken) fullTradesError.value = '完整交易账单加载失败，请稍后重试。'
       } finally {
         if (fullTradesRequest !== request) return
         fullTradesRequest = null
@@ -353,13 +329,12 @@ export function useStrategyData(getName: () => string) {
     let request!: Promise<void>
     request = (async () => {
       try {
-        const result = await fetchLibraryHoldingsHistory(name, undefined, pageGeneration.value)
+        const result = await fetchLibraryHoldingsHistory(name)
         if (currentToken !== loadToken) return
         holdings.value = result
         fullHoldingsLoaded.value = true
-      } catch (reason) {
-        if (currentToken === loadToken)
-          fullHoldingsError.value = readFailure('完整持仓历史加载失败，请稍后重试。', reason)
+      } catch {
+        if (currentToken === loadToken) fullHoldingsError.value = '完整持仓历史加载失败，请稍后重试。'
       } finally {
         if (fullHoldingsRequest !== request) return
         fullHoldingsRequest = null
@@ -371,7 +346,8 @@ export function useStrategyData(getName: () => string) {
   }
 
   async function ensureFullDataForSection(sectionId: string, currentToken = loadToken) {
-    if (!pageGeneration.value || currentToken !== loadToken) return
+    if (detail.value?.view === 'definition') return
+    if (currentToken !== loadToken) return
     if (sectionId === 'holdings') {
       await Promise.all([loadFullHoldings(currentToken), loadFullTrades(currentToken)])
     } else if (sectionId === 'chart') {
@@ -387,19 +363,19 @@ export function useStrategyData(getName: () => string) {
   }
 
   async function loadReviewData(currentToken: number) {
-    if (!pageGeneration.value || currentToken !== loadToken) return
+    if (detail.value?.view === 'definition') return
     const name = getName()
     if (reviewDataLoading.value || review.value) return
     reviewDataLoading.value = true
     reviewDataError.value = ''
 
     try {
-      const result = await fetchLibraryReview(name, pageGeneration.value)
+      const result = await fetchLibraryReview(name)
       if (currentToken !== loadToken) return
       review.value = result
-    } catch (reason) {
+    } catch {
       if (currentToken !== loadToken) return
-      reviewDataError.value = readFailure('持仓交易复盘加载失败，请稍后重试。', reason)
+      reviewDataError.value = '持仓交易复盘加载失败，请稍后重试。'
     } finally {
       if (currentToken === loadToken) reviewDataLoading.value = false
     }
@@ -456,10 +432,6 @@ export function useStrategyData(getName: () => string) {
       return
     }
 
-    if (!pageGeneration.value) {
-      coreDataWarning.value = '这份回测缺少结果版本，请重新加载策略详情。'
-      return
-    }
     void loadCoreData(currentToken)
     void loadSupportingSummary(currentToken, onFocusReady)
   }
@@ -496,7 +468,6 @@ export function useStrategyData(getName: () => string) {
     strategyDescriptionManifest,
     strategyMetaItems,
     strategyCacheLabel,
-    pageGeneration,
     strategyReportUrl,
     cacheActualEndDate,
     benchmarkLabel,

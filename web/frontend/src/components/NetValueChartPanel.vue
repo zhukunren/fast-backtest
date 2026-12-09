@@ -17,18 +17,22 @@ import {
 } from '@lucide/vue'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init } from '../lib/echarts'
-import type { ECharts, EChartsOption } from '../lib/echarts'
+import type { ECharts, EChartsOption, SeriesOption } from '../lib/echarts'
 import type { DailyHoldingsPayload, NetValuePayload } from '../types/library'
-import { buildDailyReturns, buildHoldingStocksByDate, chartDateKey, formatDailyReturn } from '../utils/chartDayDetails'
+import {
+  buildDailyReturns,
+  buildHoldingStocksByDate,
+  chartDateKey,
+  formatDailyReturn,
+  formatHoldingPnl,
+} from '../utils/chartDayDetails'
 import {
   clamp,
-  buildRangeSummary,
-  createDrawdownTracker,
-  normalizeIndexRange,
-  type RangeIndices as IndexRange,
+  computeSliceMetrics,
   formatDrawdown,
   formatPercent,
   normalizeRangeValue,
+  resolveFixedAxisRange,
   resolveRangeIndices,
 } from '../utils/chart'
 import { isDarkMode } from '../stores/themeStore'
@@ -36,16 +40,42 @@ import ChartIntervalPanel from './ChartIntervalPanel.vue'
 import HistoricalScenarioPanel from './HistoricalScenarioPanel.vue'
 import ChartSelectionStats from './ChartSelectionStats.vue'
 import { buildNavSelectionStats } from '../utils/navSelection'
-import {
-  buildChartYAxis,
-  buildNetValueChartOption,
-  buildPlotLayout,
-  netValuePalette,
-  type ChartVariant,
-  type NetValuePlot,
-} from './netValueChartOptions'
-import { buildNetValueTooltip, formatNetValueTooltip } from './netValueChartTooltip'
-import { useNetValueChartSelection, type ChartSelection as SelectionState } from './useNetValueChartSelection'
+
+interface SelectionState {
+  startIndex: number
+  endIndex: number
+  yMin: number
+  yMax: number
+}
+
+interface DragState {
+  startX: number
+  startY: number
+  currentX: number
+  currentY: number
+}
+
+interface IndexRange {
+  startIndex: number
+  endIndex: number
+}
+
+interface AxisScale {
+  min: number
+  max: number
+  interval: number
+}
+
+interface RangeSummary {
+  startDate: string
+  endDate: string
+  pointCount: number
+  latestValue: number | null
+  returnRate: number | null
+  maxDrawdown: number | null
+}
+
+type ChartVariant = 'default' | 'workbench'
 
 const props = withDefaults(
   defineProps<{
@@ -113,6 +143,12 @@ const selectionBoxStyle = ref<Record<string, string>>({
   left: '0px',
   top: '0px',
 })
+const selectionBoxPayload = ref<{
+  dateRange: string
+  valueRange: string
+  returnRate: number
+  maxDrawdown: number
+} | null>(null)
 const rangeValue = ref<'all' | 10 | 60>('all')
 const visibleRange = ref<IndexRange | null>(null)
 const isLogScale = ref(false)
@@ -121,12 +157,7 @@ const excessVisible = ref(props.presentation !== 'editorial')
 const interactionMode = ref<'inspect' | 'select'>('inspect')
 const mobileToolsOpen = ref(false)
 const showIntervalEditor = ref(false)
-const selection = useNetValueChartSelection(
-  () => chartData.value,
-  () => chartBaselineValue.value,
-)
-const { analysisRange, selectionShape, pendingIntervalStart, intervalPreview, analysisStatus, selectionBoxPayload } =
-  selection
+const analysisRange = ref<IndexRange | null>(null)
 watch(analysisRange, (range) => {
   const dates = props.data?.dates || []
   emit(
@@ -136,15 +167,30 @@ watch(analysisRange, (range) => {
       : null,
   )
 })
+const pendingIntervalStart = ref<number | null>(null)
+const intervalPreview = ref<SelectionState | null>(null)
+const selectionShape = ref<SelectionState | null>(null)
+const analysisStatus = ref('')
 const plotArea = ref({ left: 56, top: 24, right: 36, bottom: 104, width: 0, height: 0 })
 const statsDocked = computed(() => plotArea.value.width < 560)
+let intervalPointer: {
+  id: number
+  startIndex: number
+  startX: number
+  startY: number
+  startValue: number
+  moved: boolean
+} | null = null
 const hoveredIndex = ref<number | null>(null)
 const isFocusPinned = ref(false)
 watch([benchmarkVisible, excessVisible], () => {
   renderChart(true)
 })
 watch(interactionMode, async () => {
-  selection.resetPointer()
+  intervalPointer = null
+  intervalPreview.value = null
+  pendingIntervalStart.value = null
+  analysisStatus.value = ''
   releaseFocus()
   await nextTick()
   refreshChartLayout()
@@ -157,6 +203,7 @@ watch(showIntervalEditor, (open) => {
   if (open && !analysisRange.value) analyzeVisibleRange()
 })
 const isBandVisible = ref(false)
+const isSelectionBoxVisible = ref(false)
 const isFullscreen = ref(false)
 const isTooltipVisible = ref(false)
 const isCrosshairVisible = ref(false)
@@ -166,6 +213,8 @@ const crosshairStyle = ref<Record<string, string>>({
 })
 
 let chart: ECharts | null = null
+let dragState: DragState | null = null
+let activeSelection: SelectionState | null = null
 let resizeObserver: ResizeObserver | null = null
 const lastFocusedIndex = ref(-1)
 
@@ -188,16 +237,11 @@ const chartData = computed(() => {
 })
 
 const hasChartData = computed(() => chartData.value.dates.length > 0)
-const chartBaselineValue = computed(() => {
-  const value = Number(props.baselineValue)
-  return Number.isFinite(value) && value > 0 ? value : null
-})
 const selectionStats = computed(() =>
   buildNavSelectionStats(
     chartData.value.dates,
     chartData.value.values,
     !statsDocked.value && intervalPreview.value ? intervalPreview.value : analysisRange.value,
-    chartBaselineValue.value,
   ),
 )
 const focusedPoint = computed(() => {
@@ -214,7 +258,11 @@ const focusedPoint = computed(() => {
     value: Number.isFinite(value) ? value : null,
   }
 })
-const drawdownValues = computed(() => chartData.value.values.map(createDrawdownTracker(chartBaselineValue.value)))
+const chartBaselineValue = computed(() => {
+  const value = Number(props.baselineValue)
+  return Number.isFinite(value) && value > 0 ? value : null
+})
+const drawdownValues = computed(() => buildDrawdownValues(chartData.value.values, chartBaselineValue.value))
 const dailyReturnByDate = computed(() => props.dailyReturns ?? buildDailyReturns(props.data, chartBaselineValue.value))
 const holdingStocksByDate = computed(() => buildHoldingStocksByDate(props.holdings))
 function dayHoldings(date: string) {
@@ -256,18 +304,40 @@ watch(
     chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: index })
   },
 )
-const chartPalette = computed(() => netValuePalette(props.variant, isDarkMode.value))
-const plot = computed<NetValuePlot>(() => ({
-  data: chartData.value,
-  variant: props.variant,
-  dark: isDarkMode.value,
-  logScale: isLogScale.value,
-  rangeValue: rangeValue.value,
-  benchmarkVisible: benchmarkVisible.value,
-  excessVisible: excessVisible.value,
-  drawdownValues: drawdownValues.value,
-  palette: chartPalette.value,
-}))
+const chartPalette = computed(() =>
+  props.variant === 'workbench'
+    ? {
+        strategy: isDarkMode.value ? '#78b4df' : '#377fae',
+        strategyArea: isDarkMode.value ? 'rgba(120, 180, 223, 0.12)' : 'rgba(55, 127, 174, 0.08)',
+        benchmark: isDarkMode.value ? '#b4c4d4' : '#9aabc0',
+        excess: isDarkMode.value ? '#8099ae' : '#60778c',
+        drawdown: isDarkMode.value ? '#59bea6' : '#208575',
+        drawdownArea: isDarkMode.value ? 'rgba(89, 190, 166, 0.16)' : 'rgba(32, 133, 117, 0.10)',
+      }
+    : {
+        strategy: isDarkMode.value ? '#78b4df' : '#377fae',
+        strategyArea: isDarkMode.value ? 'rgba(120, 180, 223, 0.12)' : 'rgba(55, 127, 174, 0.08)',
+        benchmark: isDarkMode.value ? '#b4c4d4' : '#9aabc0',
+        excess: '#0f766e',
+        drawdown: '#0f766e',
+        drawdownArea: 'rgba(15, 118, 110, 0.16)',
+      },
+)
+const chartTooltipPalette = computed(() =>
+  isDarkMode.value
+    ? {
+        backgroundColor: 'rgba(25, 41, 55, 0.96)',
+        borderColor: 'rgba(148, 163, 184, 0.36)',
+        textColor: '#e6f0f7',
+        shadow: '0 8px 24px rgba(0, 0, 0, 0.28)',
+      }
+    : {
+        backgroundColor: '#ffffff',
+        borderColor: '#c8d9e5',
+        textColor: '#24415c',
+        shadow: '0 8px 24px rgba(35, 74, 103, 0.14)',
+      },
+)
 const chartNote = computed(() => {
   if (!hasChartData.value) return '当前策略还没有可展示的净值曲线。'
   const parts = ['十字光标会同步每日持仓焦点。']
@@ -282,9 +352,8 @@ const chartNote = computed(() => {
 const displayChartNote = computed(() => props.note ?? chartNote.value)
 const rangeSummary = computed(() =>
   buildRangeSummary(
-    chartData.value.dates,
-    chartData.value.values,
     visibleRange.value ?? resolveRangeIndices(chartData.value.dates, rangeValue.value),
+    chartData.value.values,
     chartBaselineValue.value,
   ),
 )
@@ -329,7 +398,7 @@ watch(isFullscreen, async () => {
   await nextTick()
   chart?.resize()
   refreshChartLayout()
-  if (selectionShape.value) syncSelectionOverlay(selectionShape.value)
+  if (activeSelection) syncSelectionOverlay(activeSelection)
 })
 
 watch(
@@ -382,8 +451,8 @@ onBeforeUnmount(() => {
 function handleResize() {
   chart?.resize()
   refreshChartLayout()
-  if (selectionShape.value) {
-    syncSelectionOverlay(selectionShape.value)
+  if (activeSelection) {
+    syncSelectionOverlay(activeSelection)
   }
 }
 
@@ -431,7 +500,10 @@ function disposeChart() {
   isCrosshairVisible.value = false
 }
 
-function chartLayout() {
+function buildOption(): EChartsOption {
+  const hasBenchmark = benchmarkVisible.value && chartData.value.benchmarkValues.length === chartData.value.dates.length
+  const hasExcess = excessVisible.value && chartData.value.excessValues.length === chartData.value.dates.length
+  const isWorkbench = props.variant === 'workbench'
   const fullscreenPlotTop =
     props.presentation === 'editorial'
       ? Math.ceil(
@@ -444,37 +516,262 @@ function chartLayout() {
     isFullscreen.value && props.presentation === 'editorial' && hasDockedPanel
       ? Math.ceil((chartWrapRef.value?.querySelector(dockedPanelSelector)?.getBoundingClientRect().height || 240) + 24)
       : 0
-  return buildPlotLayout(plot.value, {
-    editorial: props.presentation === 'editorial',
-    fullscreen: isFullscreen.value,
-    showControls: props.showControls,
-    showDataZoom: props.showDataZoom,
-    selecting: interactionMode.value === 'select',
-    fullscreenPlotTop,
-    analysisOffset,
-    ariaLabel: chartAriaLabel.value,
+  const palette = chartPalette.value
+  const benchmarkSeriesName = isWorkbench
+    ? chartData.value.benchmarkLabel.replace(/\s+\d{6}\.(?:SZ|SH)$/i, '')
+    : chartData.value.benchmarkLabel
+  const legendData = [
+    '策略净值',
+    ...(hasBenchmark ? [benchmarkSeriesName] : []),
+    ...(hasExcess ? ['超额曲线'] : []),
+    ...(isWorkbench ? ['回撤'] : []),
+  ]
+  const series: SeriesOption[] = [
+    {
+      id: 'net-value-series',
+      name: '策略净值',
+      type: 'line',
+      data: chartData.value.values,
+      showSymbol: false,
+      lineStyle: { width: 2, color: palette.strategy },
+      itemStyle: { color: palette.strategy },
+      areaStyle: { color: palette.strategyArea },
+      markLine: {
+        silent: true,
+        symbol: 'none',
+        lineStyle: { color: 'rgba(132, 148, 168, 0.5)', type: 'dashed' },
+        label: { color: '#718599', formatter: '1.00' },
+        data: [{ yAxis: 1 }],
+      },
+    },
+  ]
+  if (hasBenchmark) {
+    series.push({
+      id: 'benchmark-series',
+      name: benchmarkSeriesName,
+      type: 'line',
+      data: chartData.value.benchmarkValues,
+      showSymbol: false,
+      lineStyle: { width: 1.7, color: palette.benchmark },
+      itemStyle: { color: palette.benchmark },
+    })
+  }
+  if (hasExcess) {
+    series.push({
+      id: 'excess-series',
+      name: '超额曲线',
+      type: 'line',
+      data: chartData.value.excessValues,
+      showSymbol: false,
+      lineStyle: { width: 1.9, color: palette.excess },
+      itemStyle: { color: palette.excess },
+    })
+  }
+  if (isWorkbench) {
+    series.push({
+      id: 'drawdown-risk-series',
+      name: '回撤',
+      type: 'line',
+      xAxisIndex: 1,
+      yAxisIndex: 1,
+      data: drawdownValues.value,
+      showSymbol: false,
+      lineStyle: { width: 1.35, color: palette.drawdown },
+      itemStyle: { color: palette.drawdown },
+      areaStyle: { color: palette.drawdownArea },
+      z: 2,
+    })
+  }
+
+  const primaryXAxis = {
+    type: 'category' as const,
+    gridIndex: 0,
+    data: chartData.value.dates,
+    boundaryGap: false,
+    axisLabel: {
+      show: !isWorkbench,
+      color: '#718599',
+      rotate: isWorkbench ? 0 : 28,
+      hideOverlap: true,
+    },
+    axisTick: { show: !isWorkbench },
+    axisLine: { lineStyle: { color: '#dce5ee' } },
+  }
+  const workbenchTimeAxis = {
+    type: 'category' as const,
+    gridIndex: 1,
+    data: chartData.value.dates,
+    boundaryGap: false,
+    axisLabel: {
+      color: '#718599',
+      fontSize: 10,
+      width: 64,
+      overflow: 'truncate' as const,
+      hideOverlap: true,
+      showMinLabel: true,
+      showMaxLabel: true,
+    },
+    axisTick: { show: false },
+    axisLine: { lineStyle: { color: '#dce5ee' } },
+  }
+  const zoomAxisIndex = isWorkbench ? [0, 1] : 0
+
+  return {
+    animation: false,
+    aria: { enabled: true, decal: { show: false }, label: { description: chartAriaLabel.value } },
+    axisPointer: isWorkbench ? { link: [{ xAxisIndex: [0, 1] }] } : undefined,
+    legend:
+      props.presentation !== 'editorial' && legendData.length > 1
+        ? {
+            type: 'scroll',
+            data: legendData,
+            top: isFullscreen.value && props.showControls ? 88 : 2,
+            left: 56,
+            right: 36,
+            itemWidth: 18,
+            itemHeight: 2,
+            textStyle: { color: '#60778c', fontSize: 12 },
+          }
+        : undefined,
+    tooltip: {
+      trigger: 'axis',
+      triggerOn: 'none',
+      alwaysShowContent: false,
+      backgroundColor: chartTooltipPalette.value.backgroundColor,
+      borderColor: chartTooltipPalette.value.borderColor,
+      borderWidth: 1,
+      textStyle: { color: chartTooltipPalette.value.textColor },
+      extraCssText: `border-radius: 4px; box-shadow: ${chartTooltipPalette.value.shadow}; max-width:min(320px,calc(100vw - 32px)); max-height:min(360px,70vh); overflow-y:auto; white-space:normal;`,
+      enterable: true,
+      className: 'net-value-point-tooltip',
+      axisPointer: { type: 'none' },
+      formatter: isWorkbench ? formatWorkbenchTooltip : undefined,
+      valueFormatter: (value: unknown) => {
+        const num = Number(value)
+        if (!Number.isFinite(num)) return '-'
+        return num.toFixed(4)
+      },
+      position: (point, _params, dom, _rect, size) => {
+        const [x, y] = point as number[]
+        const [boxWidth, boxHeight] = size.contentSize as number[]
+        const [viewWidth, viewHeight] = size.viewSize as number[]
+        const chartTop = chartRef.value?.getBoundingClientRect().top || 0
+        const bottomReserve = props.showHoldings && window.innerWidth <= 740 ? 72 : 0
+        const visibleBottom = Math.min(viewHeight - 12, window.innerHeight - chartTop - bottomReserve - 12)
+        const maxHeight = Math.max(80, Math.min(360, visibleBottom - 12))
+        if (dom instanceof HTMLElement) {
+          dom.style.maxHeight = `${maxHeight}px`
+          dom.style.boxSizing = 'border-box'
+          dom.style.overscrollBehavior = 'contain'
+        }
+        const height = Math.min(boxHeight, maxHeight)
+        return [
+          clamp(x + 18, 12, Math.max(12, viewWidth - boxWidth - 12)),
+          clamp(y - height - 18, 12, Math.max(12, visibleBottom - height)),
+        ]
+      },
+    },
+    grid: isWorkbench
+      ? [
+          {
+            left: 56,
+            right: 36,
+            top:
+              isFullscreen.value && props.showControls
+                ? fullscreenPlotTop
+                : props.presentation === 'editorial'
+                  ? 24
+                  : 36,
+            bottom: (props.showDataZoom ? 104 : 68) + analysisOffset,
+          },
+          {
+            left: 56,
+            right: 36,
+            height: 36,
+            bottom: (props.showDataZoom ? 54 : 22) + analysisOffset,
+          },
+        ]
+      : {
+          left: 56,
+          right: 24,
+          top: isFullscreen.value && props.showControls ? fullscreenPlotTop : hasBenchmark || hasExcess ? 56 : 28,
+          bottom: (props.showDataZoom ? 48 : 22) + analysisOffset,
+        },
+    xAxis: isWorkbench ? [primaryXAxis, workbenchTimeAxis] : primaryXAxis,
+    yAxis: buildChartYAxis(visibleRange.value),
+    dataZoom: props.showDataZoom
+      ? [
+          {
+            id: 'detail-zoom-inside',
+            type: 'inside',
+            xAxisIndex: zoomAxisIndex,
+            ...(props.presentation === 'editorial'
+              ? { disabled: interactionMode.value === 'select', zoomOnMouseWheel: 'ctrl', moveOnMouseMove: false }
+              : {}),
+          },
+          {
+            id: 'detail-zoom-slider',
+            type: 'slider',
+            xAxisIndex: zoomAxisIndex,
+            height: 12,
+            bottom: (isWorkbench ? 16 : 14) + analysisOffset,
+            showDetail: false,
+            borderColor: '#dce5ee',
+            fillerColor: 'rgba(37, 99, 235, 0.14)',
+            backgroundColor: 'rgba(220, 229, 238, 0.28)',
+            textStyle: { color: '#718599' },
+          },
+        ]
+      : undefined,
+    series,
+  }
+}
+
+function buildDrawdownValues(values: number[], initialValue: number | null = null): number[] {
+  let peak = initialValue != null && initialValue > 0 ? initialValue : Number.NEGATIVE_INFINITY
+  return values.map((rawValue) => {
+    const value = Number(rawValue)
+    if (!Number.isFinite(value)) return 0
+    peak = Math.max(peak, value)
+    return peak > 0 ? Math.min(0, value / peak - 1) : 0
   })
 }
 
-function buildOption(): EChartsOption {
-  const tooltip = buildNetValueTooltip(
-    isDarkMode.value,
-    props.variant === 'workbench'
-      ? (params) =>
-          formatNetValueTooltip(
-            params,
-            plot.value,
-            lastFocusedIndex.value,
-            dailyReturnByDate.value,
-            props.showHoldings ? dayHoldings : undefined,
-          )
-      : undefined,
-    () => ({
-      chartTop: chartRef.value?.getBoundingClientRect().top || 0,
-      bottomReserve: props.showHoldings && window.innerWidth <= 740 ? 72 : 0,
-    }),
-  )
-  return buildNetValueChartOption(plot.value, visibleRange.value, chartLayout(), tooltip)
+function buildRangeSummary(range: IndexRange | null, values: number[], baseline: number | null): RangeSummary | null {
+  if (!range || !chartData.value.dates.length) return null
+  const safeRange = normalizeIndexRange(range)
+  const startDate = chartData.value.dates[safeRange.startIndex]
+  const endDate = chartData.value.dates[safeRange.endIndex]
+  if (!startDate || !endDate) return null
+
+  const startValue = Number(values[safeRange.startIndex])
+  const latestValue = Number(values[safeRange.endIndex])
+  const returnBaseline = safeRange.startIndex === 0 && baseline != null && baseline > 0 ? baseline : startValue
+  const returnRate = returnBaseline > 0 && Number.isFinite(latestValue) ? latestValue / returnBaseline - 1 : null
+
+  const slice = values
+    .slice(safeRange.startIndex, safeRange.endIndex + 1)
+    .map(Number)
+    .filter(Number.isFinite)
+  let maxDrawdown: number | null = null
+  if (slice.length) {
+    let peak = returnBaseline > 0 ? returnBaseline : slice[0]
+    let minimum = 0
+    for (const value of slice) {
+      peak = Math.max(peak, value)
+      if (peak > 0) minimum = Math.min(minimum, value / peak - 1)
+    }
+    maxDrawdown = minimum
+  }
+
+  return {
+    startDate,
+    endDate,
+    pointCount: safeRange.endIndex - safeRange.startIndex + 1,
+    latestValue: Number.isFinite(latestValue) ? latestValue : null,
+    returnRate,
+    maxDrawdown,
+  }
 }
 
 function formatSummaryDrawdown(value: number | null): string {
@@ -488,8 +785,259 @@ function metricTone(value: number | null): string {
   return value > 0 ? 'is-positive' : 'is-negative'
 }
 
+function normalizeIndexRange(range: IndexRange | null): IndexRange {
+  const lastIndex = Math.max(0, chartData.value.dates.length - 1)
+  if (!range) return { startIndex: 0, endIndex: lastIndex }
+  const startIndex = clamp(Math.round(range.startIndex), 0, lastIndex)
+  const endIndex = clamp(Math.round(range.endIndex), startIndex, lastIndex)
+  return { startIndex, endIndex }
+}
+
+function buildNiceStep(rawStep: number): number {
+  if (!Number.isFinite(rawStep) || rawStep <= 0) return 0.01
+  const exponent = Math.floor(Math.log10(rawStep))
+  const magnitude = 10 ** exponent
+  const fraction = rawStep / magnitude
+  const niceFraction = fraction <= 1 ? 1 : fraction <= 2 ? 2 : fraction <= 2.5 ? 2.5 : fraction <= 5 ? 5 : 10
+  return niceFraction * magnitude
+}
+
+function roundAxisValue(value: number): number {
+  return Number(value.toPrecision(12))
+}
+
+function buildWorkbenchValueScale(range: IndexRange | null): AxisScale {
+  const visibleRange = normalizeIndexRange(range)
+  const seriesValues = [
+    chartData.value.values,
+    ...(benchmarkVisible.value ? [chartData.value.benchmarkValues] : []),
+    ...(excessVisible.value ? [chartData.value.excessValues] : []),
+  ]
+  let minimum = 1
+  let maximum = 1
+  for (const values of seriesValues) {
+    for (let index = visibleRange.startIndex; index <= visibleRange.endIndex; index += 1) {
+      const value = Number(values[index])
+      if (!Number.isFinite(value)) continue
+      minimum = Math.min(minimum, value)
+      maximum = Math.max(maximum, value)
+    }
+  }
+
+  const rawSpan = maximum - minimum
+  const span = rawSpan > 0 ? rawSpan : 0.1
+  const padding = Math.max(span * 0.08, 0.005)
+  const paddedMinimum = minimum - padding
+  const paddedMaximum = maximum + padding
+  const interval = buildNiceStep((paddedMaximum - paddedMinimum) / 5)
+  const axisMinimum = 1 + Math.floor((paddedMinimum - 1) / interval) * interval
+  const axisMaximum = 1 + Math.ceil((paddedMaximum - 1) / interval) * interval
+
+  return {
+    min: roundAxisValue(axisMinimum),
+    max: roundAxisValue(Math.max(axisMinimum + interval, axisMaximum)),
+    interval: roundAxisValue(interval),
+  }
+}
+
+function buildDrawdownScale(range: IndexRange | null): AxisScale {
+  const visibleRange = normalizeIndexRange(range)
+  let maximumDrawdown = 0
+  for (let index = visibleRange.startIndex; index <= visibleRange.endIndex; index += 1) {
+    const value = Number(drawdownValues.value[index])
+    if (!Number.isFinite(value)) continue
+    maximumDrawdown = Math.max(maximumDrawdown, Math.abs(Math.min(0, value)))
+  }
+  const paddedDrawdown = Math.max(maximumDrawdown * 1.08, 0.02)
+  const interval = buildNiceStep(paddedDrawdown / 2.5)
+  const minimum = -Math.max(interval * 2, Math.ceil(paddedDrawdown / interval) * interval)
+  return {
+    min: roundAxisValue(minimum),
+    max: 0,
+    interval: roundAxisValue(interval),
+  }
+}
+
+function buildYAxisOption(value: 'all' | 10 | 60, range: IndexRange | null = null) {
+  if (props.variant === 'workbench') return buildWorkbenchValueScale(range)
+  const fixed = resolveFixedAxisRange(chartData.value.values, value)
+  if (fixed) {
+    return {
+      min: fixed.min,
+      max: fixed.max,
+    }
+  }
+  return {
+    min: (axis: { min: number }) => Math.min(0.8, Number(axis.min || 0.8)),
+    max: null,
+  }
+}
+
+function buildChartYAxis(range: IndexRange | null = null) {
+  const isDark = isDarkMode.value
+  const gridColor = isDark ? 'rgba(255, 255, 255, 0.08)' : '#edf2f8'
+  const textColor = isDark ? '#94a3b8' : '#8494a8'
+  const badgeBg = isDark ? 'rgba(20, 25, 35, 0.9)' : 'rgba(255, 255, 255, 0.9)'
+
+  const primaryAxis = {
+    type: isLogScale.value ? ('log' as const) : ('value' as const),
+    gridIndex: 0,
+    ...(buildYAxisOption(rangeValue.value, range) as Record<string, unknown>),
+    axisPointer: props.variant === 'workbench' ? { label: { show: false } } : undefined,
+    axisLabel: {
+      color: textColor,
+      formatter: (value: number) => Number(value).toFixed(2),
+    },
+    splitLine: { lineStyle: { color: gridColor } },
+  }
+  if (props.variant !== 'workbench') return primaryAxis
+
+  return [
+    primaryAxis,
+    {
+      type: 'value' as const,
+      gridIndex: 1,
+      ...buildDrawdownScale(range),
+      name: '回撤',
+      nameLocation: 'end' as const,
+      nameRotate: 0,
+      nameGap: -14,
+      nameTextStyle: {
+        color: textColor,
+        fontSize: 9,
+        align: 'left' as const,
+        backgroundColor: badgeBg,
+        borderRadius: 2,
+        padding: [1, 3],
+      },
+      axisLabel: {
+        color: textColor,
+        fontSize: 9,
+        formatter: (value: number) => `${Math.round(Number(value) * 100)}%`,
+      },
+      axisTick: { show: false },
+      axisLine: { show: false },
+      splitLine: { lineStyle: { color: gridColor, type: 'dashed' as const } },
+    },
+  ]
+}
+
+function escapeTooltipText(value: unknown): string {
+  return String(value ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+}
+
+function resolveTooltipDataIndex(rawParams: unknown): number {
+  const params = Array.isArray(rawParams) ? rawParams : [rawParams]
+  for (const param of params) {
+    if (!param || typeof param !== 'object') continue
+    const dataIndex = Number((param as { dataIndex?: unknown }).dataIndex)
+    if (Number.isFinite(dataIndex)) {
+      return clamp(Math.round(dataIndex), 0, Math.max(0, chartData.value.dates.length - 1))
+    }
+  }
+  return clamp(lastFocusedIndex.value, 0, Math.max(0, chartData.value.dates.length - 1))
+}
+
+function resolveTooltipSeriesNames(rawParams: unknown): Set<string> | null {
+  const params = Array.isArray(rawParams) ? rawParams : [rawParams]
+  const names = params
+    .map((param) => {
+      if (!param || typeof param !== 'object') return null
+      const seriesName = (param as { seriesName?: unknown }).seriesName
+      return typeof seriesName === 'string' && seriesName ? seriesName : null
+    })
+    .filter((name): name is string => name != null)
+  return names.length ? new Set(names) : null
+}
+
+function formatWorkbenchTooltip(rawParams: unknown): string {
+  const index = resolveTooltipDataIndex(rawParams)
+  const visibleSeriesNames = resolveTooltipSeriesNames(rawParams)
+  const palette = chartPalette.value
+  const rows = [
+    {
+      label: '策略净值',
+      value: chartData.value.values[index],
+      color: palette.strategy,
+      formatter: (value: number) => value.toFixed(4),
+    },
+    ...(chartData.value.benchmarkValues.length
+      ? [
+          {
+            label: chartData.value.benchmarkLabel.replace(/\s+\d{6}\.(?:SZ|SH)$/i, ''),
+            value: chartData.value.benchmarkValues[index],
+            color: palette.benchmark,
+            formatter: (value: number) => value.toFixed(4),
+          },
+        ]
+      : []),
+    ...(chartData.value.excessValues.length
+      ? [
+          {
+            label: '超额曲线',
+            value: chartData.value.excessValues[index],
+            color: palette.excess,
+            formatter: (value: number) => value.toFixed(4),
+          },
+        ]
+      : []),
+    {
+      label: '回撤',
+      value: drawdownValues.value[index],
+      color: palette.drawdown,
+      formatter: (value: number) => formatDrawdown(value),
+    },
+  ].filter(
+    (row) => Number.isFinite(Number(row.value)) && (visibleSeriesNames == null || visibleSeriesNames.has(row.label)),
+  )
+
+  return [
+    `<div style="margin-bottom:6px;font-weight:700">${escapeTooltipText(chartData.value.dates[index])}</div>`,
+    ...rows.map(
+      (row) =>
+        `<div style="display:flex;min-width:190px;align-items:center;justify-content:space-between;gap:16px">` +
+        `<span><i style="display:inline-block;width:8px;height:8px;margin-right:7px;border-radius:50%;background:${row.color}"></i>${escapeTooltipText(row.label)}</span>` +
+        `<strong>${escapeTooltipText(row.formatter(Number(row.value)))}</strong>` +
+        '</div>',
+    ),
+    `<div style="display:flex;justify-content:space-between;gap:16px;margin-top:4px"><span>当日涨跌</span><strong>${formatDailyReturn(dailyReturnByDate.value.get(chartDateKey(chartData.value.dates[index]!)))}</strong></div>`,
+    ...(props.showHoldings ? [formatHoldingsTooltip(chartData.value.dates[index]!)] : []),
+  ].join('')
+}
+
+function formatHoldingsTooltip(date: string): string {
+  const holdings = dayHoldings(date)
+  return (
+    `<div style="margin-top:8px;padding-top:6px;border-top:1px solid ${chartTooltipPalette.value.borderColor}">` +
+    `<div style="margin-bottom:4px">当日持仓 · ${escapeTooltipText(holdings.message)}</div>` +
+    (holdings.stocks.length
+      ? '<div style="font-size:12px;opacity:.85;margin-bottom:6px">浮动盈亏（元 / 比例）</div>'
+      : '') +
+    holdings.stocks
+      .map(
+        (stock) =>
+          `<div data-holding-code="${escapeTooltipText(stock.code)}" style="margin-top:6px;overflow-wrap:anywhere">` +
+          `<div>${escapeTooltipText(stock.name || stock.code)}${stock.name && stock.code ? ` <span style="opacity:.8">${escapeTooltipText(stock.code)}</span>` : ''}</div>` +
+          `<div style="font-variant-numeric:tabular-nums;color:${holdingPnlColor(stock.unrealizedPnl ?? stock.unrealizedPnlPct)}">${formatHoldingPnl(stock.unrealizedPnl)} 元 <span style="margin-left:8px">${formatDailyReturn(stock.unrealizedPnlPct)}</span></div>` +
+          '</div>',
+      )
+      .join('') +
+    '</div>'
+  )
+}
+
 function asEventRecord(value: unknown): Record<string, unknown> | null {
   return value && typeof value === 'object' ? (value as Record<string, unknown>) : null
+}
+
+function holdingPnlColor(value: number | null): string {
+  if (value === null || value === 0) return chartTooltipPalette.value.textColor
+  return value > 0 ? (isDarkMode.value ? '#ff858c' : '#be414a') : isDarkMode.value ? '#52c9a9' : '#208575'
 }
 
 function resolveZoomIndex(rawValue: unknown, rawPercent: unknown, fallback: number): number {
@@ -514,7 +1062,7 @@ function resolveDataZoomRange(rawEvent: unknown): IndexRange | null {
   if (!event || !chartData.value.dates.length) return null
   const batch = Array.isArray(event.batch) ? event.batch.map(asEventRecord).find(Boolean) : null
   const payload = batch ?? event
-  const currentRange = normalizeIndexRange(visibleRange.value, chartData.value.dates.length)
+  const currentRange = normalizeIndexRange(visibleRange.value)
   const startIndex = resolveZoomIndex(payload.startValue, payload.start, currentRange.startIndex)
   const endIndex = resolveZoomIndex(payload.endValue, payload.end, currentRange.endIndex)
   return {
@@ -538,7 +1086,7 @@ function handleDataZoom(rawEvent: unknown) {
     hoveredIndex.value = null
     updatePlotArea()
   }
-  if (props.variant === 'workbench') chart.setOption({ yAxis: buildChartYAxis(plot.value, nextRange) })
+  if (props.variant === 'workbench') chart.setOption({ yAxis: buildChartYAxis(nextRange) })
 }
 
 function attachDataZoomHandler() {
@@ -558,7 +1106,7 @@ function renderChart(preserveView = false) {
   chart = instance
   const savedRange = preserveView ? visibleRange.value : null
   const savedFocus = preserveView ? lastFocusedIndex.value : -1
-  const savedSelection = preserveView ? selectionShape.value : null
+  const savedSelection = preserveView ? activeSelection : null
   if (!preserveView) releaseFocus()
   const initialRange = savedRange ?? resolveRangeIndices(chartData.value.dates, rangeValue.value)
   visibleRange.value = initialRange
@@ -663,7 +1211,7 @@ function focusIndex(index: number) {
     const maxStart = Math.max(0, total - span)
     const nextStart = clamp(safeIndex - Math.floor((span - 1) / 2), 0, maxStart)
     updateVisibleRange({ startIndex: nextStart, endIndex: nextStart + span - 1 }, false)
-  } else if (selectionShape.value && props.presentation !== 'editorial') {
+  } else if (activeSelection && props.presentation !== 'editorial') {
     clearSelection()
   }
   syncFocusToIndex(safeIndex)
@@ -685,12 +1233,12 @@ function focusLatest() {
 }
 
 function updateVisibleRange(range: IndexRange, showTooltip = true) {
-  const safeRange = normalizeIndexRange(range, chartData.value.dates.length)
+  const safeRange = normalizeIndexRange(range)
   visibleRange.value = safeRange
   rangeValue.value = 'all'
   if (chart) {
     chart.setOption({
-      yAxis: buildChartYAxis(plot.value, safeRange),
+      yAxis: buildChartYAxis(safeRange),
       dataZoom: props.showDataZoom
         ? [
             {
@@ -708,7 +1256,8 @@ function updateVisibleRange(range: IndexRange, showTooltip = true) {
     })
   }
   if (props.presentation === 'editorial') {
-    selection.resetPreview()
+    intervalPreview.value = null
+    pendingIntervalStart.value = null
     hideTooltip()
     hideCrosshair()
     updatePlotArea()
@@ -790,7 +1339,7 @@ function applyRange(value: 'all' | 10 | 60, showTooltip = true) {
   }
 
   chart.setOption({
-    yAxis: buildChartYAxis(plot.value, range),
+    yAxis: buildChartYAxis(range),
     dataZoom: props.showDataZoom
       ? [
           {
@@ -813,16 +1362,16 @@ function applyRange(value: 'all' | 10 | 60, showTooltip = true) {
 
 function refreshChartLayout() {
   if (!chart) return
-  const layout = chartLayout()
-  chart.setOption(layout)
-  updatePlotArea(layout.grid)
+  const layout = buildOption()
+  chart.setOption({ grid: layout.grid, legend: layout.legend, dataZoom: layout.dataZoom, aria: layout.aria })
+  updatePlotArea()
 }
 
-function updatePlotArea(measuredGrid?: EChartsOption['grid']) {
+function updatePlotArea() {
   const wrap = chartWrapRef.value
   const element = chartRef.value
   if (!wrap || !element) return
-  const grids = measuredGrid ?? chartLayout().grid
+  const grids = buildOption().grid
   const grid = (Array.isArray(grids) ? grids[0] : grids) as {
     left?: number
     right?: number
@@ -904,8 +1453,17 @@ const selectionStatsStyle = computed(() => {
 })
 
 function selectAnalysisRange(range: IndexRange, notifyFocus = true) {
-  const bounds = selection.dateSelection(range)
-  if (bounds) applySelection(bounds, notifyFocus)
+  const startIndex = clamp(Math.min(range.startIndex, range.endIndex), 0, chartData.value.dates.length - 1)
+  const endIndex = clamp(Math.max(range.startIndex, range.endIndex), 0, chartData.value.dates.length - 1)
+  if (endIndex <= startIndex) {
+    analysisStatus.value = '请再选择一个不同的交易日作为终点。'
+    return
+  }
+  const values = chartData.value.values.slice(startIndex, endIndex + 1)
+  pendingIntervalStart.value = null
+  intervalPreview.value = null
+  analysisStatus.value = ''
+  applySelection({ startIndex, endIndex, yMin: Math.min(...values), yMax: Math.max(...values) }, notifyFocus)
 }
 
 function analyzeVisibleRange() {
@@ -949,63 +1507,92 @@ function intervalValueAtPointer(event: PointerEvent): number {
 }
 
 function startIntervalPointer(event: PointerEvent) {
-  if (event.button !== 0 || selection.pointerId !== null) return
-  if (
-    !selection.startPointer(
-      event.pointerId,
-      event.clientX,
-      event.clientY,
-      intervalIndexAtPointer(event),
-      intervalValueAtPointer(event),
-    )
-  )
-    return
+  if (event.button !== 0 || intervalPointer) return
+  const index = intervalIndexAtPointer(event)
+  const value = intervalValueAtPointer(event)
+  if (index < 0 || !Number.isFinite(value)) return
   event.preventDefault()
   hideTooltip()
   hoveredIndex.value = null
+  intervalPointer = {
+    id: event.pointerId,
+    startIndex: index,
+    startX: event.clientX,
+    startY: event.clientY,
+    startValue: value,
+    moved: false,
+  }
   const surface = event.currentTarget as HTMLElement
   surface.focus({ preventScroll: true })
   surface.setPointerCapture?.(event.pointerId)
 }
 
 function moveIntervalPointer(event: PointerEvent) {
-  if (selection.pointerId === null) {
+  if (!intervalPointer) {
     if (chartRef.value) {
       const rect = chartRef.value.getBoundingClientRect()
       previewPointAtPixel(event.clientX - rect.left, event.clientY - rect.top)
     }
     return
   }
-  if (
-    selection.pointerId === event.pointerId &&
-    selection.movePointer(
-      event.pointerId,
-      event.clientX,
-      event.clientY,
-      intervalIndexAtPointer(event),
-      intervalValueAtPointer(event),
-    )
-  )
-    releaseFocus()
+  if (event.pointerId !== intervalPointer.id) return
+  const index = intervalIndexAtPointer(event)
+  const value = intervalValueAtPointer(event)
+  if (index < 0 || !Number.isFinite(value)) return
+  if (Math.max(Math.abs(event.clientX - intervalPointer.startX), Math.abs(event.clientY - intervalPointer.startY)) >= 5)
+    intervalPointer.moved = true
+  if (!intervalPointer.moved) return
+  releaseFocus()
+  pendingIntervalStart.value = null
+  intervalPreview.value = {
+    startIndex: Math.min(intervalPointer.startIndex, index),
+    endIndex: Math.max(intervalPointer.startIndex, index),
+    yMin: Math.min(intervalPointer.startValue, value),
+    yMax: Math.max(intervalPointer.startValue, value),
+  }
+  analysisStatus.value = `${chartData.value.dates[intervalPreview.value.startIndex]} 至 ${chartData.value.dates[intervalPreview.value.endIndex]}，松开保留统计。`
 }
 
 function finishIntervalPointer(event: PointerEvent) {
-  if (selection.pointerId !== event.pointerId) return
+  const pointer = intervalPointer
+  if (!pointer || event.pointerId !== pointer.id) return
   const index = intervalIndexAtPointer(event)
-  const result = selection.finishPointer(event.pointerId, index, intervalValueAtPointer(event), interactionMode.value)
+  const value = intervalValueAtPointer(event)
+  intervalPointer = null
   ;(event.currentTarget as HTMLElement).releasePointerCapture?.(event.pointerId)
-  if (result === 'inspect') {
+  if (index < 0) return
+  if (pointer.moved) {
+    intervalPreview.value = null
+    if (index === pointer.startIndex || !Number.isFinite(value)) {
+      analysisStatus.value = '请横向框选至少两个交易日。'
+      return
+    }
+    pendingIntervalStart.value = null
+    analysisStatus.value = ''
+    applySelection({
+      startIndex: Math.min(pointer.startIndex, index),
+      endIndex: Math.max(pointer.startIndex, index),
+      yMin: Math.min(pointer.startValue, value),
+      yMax: Math.max(pointer.startValue, value),
+    })
+  } else if (interactionMode.value === 'inspect') {
     if (isFocusPinned.value && index === lastFocusedIndex.value) releaseFocus()
     else {
       focusIndex(index)
       const rect = chartRef.value!.getBoundingClientRect()
       showCrosshairAtPixel(event.clientX - rect.left, event.clientY - rect.top)
     }
-  } else if (result) applySelection(result)
+  } else if (pendingIntervalStart.value != null) {
+    selectAnalysisRange({ startIndex: pendingIntervalStart.value, endIndex: index })
+  } else {
+    intervalPreview.value = null
+    pendingIntervalStart.value = index
+    analysisStatus.value = `已选起点 ${chartData.value.dates[index]}，请点击另一个日期作为终点。`
+  }
 }
 
 function leaveIntervalPointer() {
-  if (selection.pointerId !== null) return
+  if (intervalPointer) return
   hoveredIndex.value = null
   if (!isFocusPinned.value) {
     hideTooltip()
@@ -1016,15 +1603,35 @@ function leaveIntervalPointer() {
 function handlePlotWheel(event: WheelEvent) {
   if (!event.ctrlKey || !props.showDataZoom) return
   event.preventDefault()
-  if (selection.pointerId !== null) return
+  if (intervalPointer) return
   const index = intervalIndexAtPointer(event)
   zoomChart(event.deltaY < 0 ? 1 : -1, index >= 0 ? index : undefined)
 }
 
+function cancelIntervalPointer() {
+  if (!intervalPointer) return
+  intervalPointer = null
+  intervalPreview.value = null
+  analysisStatus.value = '本次拖选已取消，可以重新拖选或输入日期。'
+}
+
 function clearSelection() {
-  selection.clear()
+  selectionShape.value = null
+  analysisRange.value = null
+  pendingIntervalStart.value = null
+  intervalPreview.value = null
+  intervalPointer = null
+  analysisStatus.value = ''
+  activeSelection = null
+  dragState = null
   isBandVisible.value = false
-  if (chart) chart.setOption({ series: [{ id: 'net-value-series', markArea: { data: [] } }] })
+  isSelectionBoxVisible.value = false
+  selectionBoxPayload.value = null
+  if (chart) {
+    chart.setOption({
+      series: [{ id: 'net-value-series', markArea: { data: [] } }],
+    })
+  }
 }
 
 function updateSelectionBand(startX: number, startY: number, currentX: number, currentY: number) {
@@ -1074,9 +1681,15 @@ function syncSelectionOverlay(selection: SelectionState) {
   updateSelectionBand(pixels.left, pixels.top, pixels.right, pixels.bottom)
 }
 
-function applySelection(bounds: SelectionState, notifyFocus = true) {
-  const pixels = selectionPixels(bounds)
-  if (!pixels || !chartWrapRef.value || !selection.commit(bounds, props.presentation === 'editorial')) return
+function applySelection(selection: SelectionState, notifyFocus = true) {
+  const metrics = computeSliceMetrics(chartData.value.values, selection.startIndex, selection.endIndex)
+  const pixels = selectionPixels(selection)
+  if (!metrics || !pixels || !chartWrapRef.value) return
+
+  activeSelection = selection
+  selectionShape.value = selection
+  if (props.presentation === 'editorial')
+    analysisRange.value = { startIndex: selection.startIndex, endIndex: selection.endIndex }
   chart?.setOption({
     series: [
       {
@@ -1086,15 +1699,21 @@ function applySelection(bounds: SelectionState, notifyFocus = true) {
           itemStyle: { color: 'rgba(37, 99, 235, 0.10)' },
           data: [
             [
-              { xAxis: chartData.value.dates[bounds.startIndex], yAxis: bounds.yMax },
-              { xAxis: chartData.value.dates[bounds.endIndex], yAxis: bounds.yMin },
+              { xAxis: chartData.value.dates[selection.startIndex], yAxis: selection.yMax },
+              { xAxis: chartData.value.dates[selection.endIndex], yAxis: selection.yMin },
             ],
           ],
         },
       },
     ],
   })
-  syncSelectionOverlay(bounds)
+  syncSelectionOverlay(selection)
+  selectionBoxPayload.value = {
+    dateRange: `${chartData.value.dates[selection.startIndex]} ~ ${chartData.value.dates[selection.endIndex]}`,
+    valueRange: `${selection.yMin.toFixed(4)} ~ ${selection.yMax.toFixed(4)}`,
+    returnRate: metrics.returnRate,
+    maxDrawdown: metrics.maxDrawdown,
+  }
   const wrap = chartWrapRef.value
   const margin = 12
   const boxLeft = clamp(pixels.right + 16, margin, Math.max(margin, wrap.clientWidth - 260))
@@ -1103,8 +1722,9 @@ function applySelection(bounds: SelectionState, notifyFocus = true) {
     left: `${boxLeft}px`,
     top: `${boxTop}px`,
   }
-  syncFocusToIndex(bounds.endIndex)
-  if (notifyFocus) emitFocusDate(bounds.endIndex)
+  isSelectionBoxVisible.value = true
+  syncFocusToIndex(selection.endIndex)
+  if (notifyFocus) emitFocusDate(selection.endIndex)
   if (
     notifyFocus &&
     props.presentation === 'editorial' &&
@@ -1188,12 +1808,17 @@ function attachSelectionHandlers() {
     const pointerEvent = event.event as MouseEvent | undefined
     if (pointerEvent && typeof pointerEvent.button === 'number' && pointerEvent.button !== 0) return
     if (!chart?.containPixel({ gridIndex: 0 }, [event.offsetX, event.offsetY])) return
-    if (selectionShape.value) {
+    if (activeSelection) {
       clearSelection()
       syncFocusToPixel(event.offsetX)
       return
     }
-    selection.startCanvasDrag(event.offsetX, event.offsetY)
+    dragState = {
+      startX: event.offsetX,
+      startY: event.offsetY,
+      currentX: event.offsetX,
+      currentY: event.offsetY,
+    }
     syncFocusToPixel(event.offsetX)
     updateSelectionBand(event.offsetX, event.offsetY, event.offsetX, event.offsetY)
   })
@@ -1203,8 +1828,10 @@ function attachSelectionHandlers() {
       if (props.presentation === 'editorial') previewPointAtPixel(event.offsetX, event.offsetY)
       else syncFocusToPixel(event.offsetX)
     }
-    const drag = selection.moveCanvasDrag(event.offsetX, event.offsetY)
-    if (drag) updateSelectionBand(drag.startX, drag.startY, drag.currentX, drag.currentY)
+    if (!dragState) return
+    dragState.currentX = event.offsetX
+    dragState.currentY = event.offsetY
+    updateSelectionBand(dragState.startX, dragState.startY, dragState.currentX, dragState.currentY)
   })
 
   zr.on('click', (event) => {
@@ -1228,19 +1855,51 @@ function attachSelectionHandlers() {
 
   zr.on('mouseup', () => {
     if (props.presentation === 'editorial') return
-    if (!chart) return
-    const instance = chart
-    const bounds = selection.finishCanvasDrag(
-      (x) => resolveDataIndex(instance.convertFromPixel({ xAxisIndex: 0 }, x)),
-      (y) => Number(instance.convertFromPixel({ yAxisIndex: 0 }, y)),
+    if (!chart || !dragState) return
+    const moved = Math.max(
+      Math.abs(dragState.currentX - dragState.startX),
+      Math.abs(dragState.currentY - dragState.startY),
     )
-    if (bounds === 'hide-band') isBandVisible.value = false
-    else if (bounds) applySelection(bounds)
+    if (moved < 6) {
+      dragState = null
+      isBandVisible.value = false
+      return
+    }
+
+    const leftPixel = Math.min(dragState.startX, dragState.currentX)
+    const rightPixel = Math.max(dragState.startX, dragState.currentX)
+    const topPixel = Math.min(dragState.startY, dragState.currentY)
+    const bottomPixel = Math.max(dragState.startY, dragState.currentY)
+    let startIndex = resolveDataIndex(chart.convertFromPixel({ xAxisIndex: 0 }, leftPixel))
+    let endIndex = resolveDataIndex(chart.convertFromPixel({ xAxisIndex: 0 }, rightPixel))
+    dragState = null
+
+    if (startIndex < 0 || endIndex < 0) return
+    startIndex = clamp(startIndex, 0, chartData.value.dates.length - 1)
+    endIndex = clamp(endIndex, 0, chartData.value.dates.length - 1)
+    if (endIndex <= startIndex) {
+      isBandVisible.value = false
+      return
+    }
+
+    const yTopRaw = Number(chart.convertFromPixel({ yAxisIndex: 0 }, topPixel))
+    const yBottomRaw = Number(chart.convertFromPixel({ yAxisIndex: 0 }, bottomPixel))
+    if (!Number.isFinite(yTopRaw) || !Number.isFinite(yBottomRaw)) return
+
+    applySelection({
+      startIndex,
+      endIndex,
+      yMin: Math.min(yTopRaw, yBottomRaw),
+      yMax: Math.max(yTopRaw, yBottomRaw),
+    })
   })
 
   zr.on('globalout', () => {
     if (props.presentation === 'editorial') {
-      if (selection.cancelCanvasDrag()) isBandVisible.value = false
+      if (dragState) {
+        dragState = null
+        isBandVisible.value = false
+      }
       hoveredIndex.value = null
       if (!isFocusPinned.value) {
         hideTooltip()
@@ -1588,7 +2247,6 @@ function attachSelectionHandlers() {
         :class="{ 'is-fullscreen-analysis': isFullscreen }"
         :dates="chartData.dates"
         :values="chartData.values"
-        :baseline-value="chartBaselineValue"
         :range="analysisRange"
         :status="analysisStatus"
         @select="selectAnalysisRange"
@@ -1600,109 +2258,6 @@ function attachSelectionHandlers() {
       />
     </Teleport>
 
-    <div v-if="!hasChartData" class="empty-state detail-chart-empty">暂无回测数据</div>
-    <div
-      v-else
-      ref="chartWrapRef"
-      class="detail-chart-wrap"
-      :class="{
-        'is-chart-fullscreen': isFullscreen,
-        'is-selecting-range': presentation === 'editorial' && interactionMode === 'select',
-      }"
-    >
-      <button
-        v-if="isFullscreen"
-        class="chart-icon-btn chart-inline-fullscreen-exit"
-        type="button"
-        aria-label="退出全屏"
-        title="退出全屏"
-        @click="toggleFullscreen"
-      >
-        <Minimize2 :size="17" aria-hidden="true" />
-      </button>
-      <div
-        ref="chartRef"
-        class="detail-chart"
-        role="img"
-        tabindex="0"
-        aria-keyshortcuts="ArrowLeft ArrowRight Home End + - Escape"
-        :aria-label="chartAriaLabel"
-        @keydown="handleChartKeydown"
-        @dblclick="presentation === 'editorial' && interactionMode === 'inspect' && applyRange('all', false)"
-      ></div>
-      <div
-        v-if="isCrosshairVisible"
-        class="detail-crosshair detail-crosshair-vertical"
-        :style="{ left: crosshairStyle.left }"
-        aria-hidden="true"
-      ></div>
-      <div
-        v-if="isCrosshairVisible"
-        class="detail-crosshair detail-crosshair-horizontal"
-        :style="{ top: crosshairStyle.top }"
-        aria-hidden="true"
-      ></div>
-      <div
-        v-if="isBandVisible && presentation !== 'editorial'"
-        class="detail-selection-band"
-        :style="selectionBandStyle"
-      ></div>
-      <div
-        v-if="presentation === 'editorial'"
-        class="interval-range-surface"
-        :style="intervalSurfaceStyle"
-        :data-mode="interactionMode"
-        role="group"
-        aria-label="净值图交互区：拖动框选统计，单击定位日期"
-        tabindex="0"
-        aria-keyshortcuts="ArrowLeft ArrowRight Home End + - Escape"
-        @pointerdown.stop="startIntervalPointer"
-        @pointermove.stop="moveIntervalPointer"
-        @pointerup.stop="finishIntervalPointer"
-        @pointerleave="leaveIntervalPointer"
-        @pointercancel="selection.cancelPointer"
-        @lostpointercapture="selection.cancelPointer"
-        @wheel="handlePlotWheel"
-        @keydown="handleChartKeydown"
-        @contextmenu.prevent="clearSelection"
-        @dblclick="applyRange('all', false)"
-      >
-        <div
-          v-if="intervalBandStyle"
-          class="interval-range-band"
-          :class="{ 'is-preview': intervalPreview }"
-          :style="intervalBandStyle"
-        ></div>
-        <span
-          v-if="pendingIntervalStart != null || (interactionMode === 'select' && !analysisRange && !intervalPreview)"
-          class="interval-range-instruction"
-          >{{ pendingIntervalStart == null ? '拖动框选，或点击两个端点' : '起点已选，点击终点完成统计' }}</span
-        >
-      </div>
-      <div
-        v-if="presentation !== 'editorial' && selectionBoxPayload"
-        class="detail-selection-box"
-        :style="selectionBoxStyle"
-      >
-        <p class="detail-selection-title">框选区间</p>
-        <div class="detail-selection-row">
-          <span>时间区间</span>
-          <span>{{ selectionBoxPayload.dateRange }}</span>
-        </div>
-        <div class="detail-selection-row">
-          <span>净值范围</span>
-          <span>{{ selectionBoxPayload.valueRange }}</span>
-        </div>
-        <div class="detail-selection-row">
-          <span>区间收益</span>
-          <span>{{ formatPercent(selectionBoxPayload.returnRate) }}</span>
-        </div>
-        <div class="detail-selection-row">
-          <span>最大回撤</span>
-          <span>{{ formatDrawdown(selectionBoxPayload.maxDrawdown) }}</span>
-        </div>
-      </div>
-    </div>
     <div
       v-if="presentation === 'editorial' && inspectedPoint"
       class="chart-point-inspector"
@@ -1766,6 +2321,109 @@ function attachSelectionHandlers() {
       </div>
     </div>
 
+    <div v-if="!hasChartData" class="empty-state detail-chart-empty">暂无回测数据</div>
+    <div
+      v-else
+      ref="chartWrapRef"
+      class="detail-chart-wrap"
+      :class="{
+        'is-chart-fullscreen': isFullscreen,
+        'is-selecting-range': presentation === 'editorial' && interactionMode === 'select',
+      }"
+    >
+      <button
+        v-if="isFullscreen"
+        class="chart-icon-btn chart-inline-fullscreen-exit"
+        type="button"
+        aria-label="退出全屏"
+        title="退出全屏"
+        @click="toggleFullscreen"
+      >
+        <Minimize2 :size="17" aria-hidden="true" />
+      </button>
+      <div
+        ref="chartRef"
+        class="detail-chart"
+        role="img"
+        tabindex="0"
+        aria-keyshortcuts="ArrowLeft ArrowRight Home End + - Escape"
+        :aria-label="chartAriaLabel"
+        @keydown="handleChartKeydown"
+        @dblclick="presentation === 'editorial' && interactionMode === 'inspect' && applyRange('all', false)"
+      ></div>
+      <div
+        v-if="isCrosshairVisible"
+        class="detail-crosshair detail-crosshair-vertical"
+        :style="{ left: crosshairStyle.left }"
+        aria-hidden="true"
+      ></div>
+      <div
+        v-if="isCrosshairVisible"
+        class="detail-crosshair detail-crosshair-horizontal"
+        :style="{ top: crosshairStyle.top }"
+        aria-hidden="true"
+      ></div>
+      <div
+        v-if="isBandVisible && presentation !== 'editorial'"
+        class="detail-selection-band"
+        :style="selectionBandStyle"
+      ></div>
+      <div
+        v-if="presentation === 'editorial'"
+        class="interval-range-surface"
+        :style="intervalSurfaceStyle"
+        :data-mode="interactionMode"
+        role="group"
+        aria-label="净值图交互区：拖动框选统计，单击定位日期"
+        tabindex="0"
+        aria-keyshortcuts="ArrowLeft ArrowRight Home End + - Escape"
+        @pointerdown.stop="startIntervalPointer"
+        @pointermove.stop="moveIntervalPointer"
+        @pointerup.stop="finishIntervalPointer"
+        @pointerleave="leaveIntervalPointer"
+        @pointercancel="cancelIntervalPointer"
+        @lostpointercapture="cancelIntervalPointer"
+        @wheel="handlePlotWheel"
+        @keydown="handleChartKeydown"
+        @contextmenu.prevent="clearSelection"
+        @dblclick="applyRange('all', false)"
+      >
+        <div
+          v-if="intervalBandStyle"
+          class="interval-range-band"
+          :class="{ 'is-preview': intervalPreview }"
+          :style="intervalBandStyle"
+        ></div>
+        <span
+          v-if="pendingIntervalStart != null || (interactionMode === 'select' && !analysisRange && !intervalPreview)"
+          class="interval-range-instruction"
+          >{{ pendingIntervalStart == null ? '拖动框选，或点击两个端点' : '起点已选，点击终点完成统计' }}</span
+        >
+      </div>
+      <div
+        v-if="presentation !== 'editorial' && isSelectionBoxVisible && selectionBoxPayload"
+        class="detail-selection-box"
+        :style="selectionBoxStyle"
+      >
+        <p class="detail-selection-title">框选区间</p>
+        <div class="detail-selection-row">
+          <span>时间区间</span>
+          <span>{{ selectionBoxPayload.dateRange }}</span>
+        </div>
+        <div class="detail-selection-row">
+          <span>净值范围</span>
+          <span>{{ selectionBoxPayload.valueRange }}</span>
+        </div>
+        <div class="detail-selection-row">
+          <span>区间收益</span>
+          <span>{{ formatPercent(selectionBoxPayload.returnRate) }}</span>
+        </div>
+        <div class="detail-selection-row">
+          <span>最大回撤</span>
+          <span>{{ formatDrawdown(selectionBoxPayload.maxDrawdown) }}</span>
+        </div>
+      </div>
+    </div>
     <Teleport :to="chartWrapRef || 'body'" :disabled="!isFullscreen && statsDocked">
       <ChartSelectionStats
         v-if="presentation === 'editorial' && selectionStats && !showIntervalEditor"

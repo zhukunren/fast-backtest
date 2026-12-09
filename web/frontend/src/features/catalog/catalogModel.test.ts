@@ -5,7 +5,6 @@ import {
   analyzeEvaluationComparability,
   catalogItemState,
   hasMeaningfulFilter,
-  recentValidBacktests,
   matchesCatalogStatus,
   sortCatalogItems,
 } from './catalogModel'
@@ -31,17 +30,6 @@ function evaluatedItem(
 }
 
 describe('catalogModel', () => {
-  it('selects the newest dated usable result across legacy and ISO timestamps', () => {
-    const ready = { name: 'ready', status: 'completed', timestamp: '20261124' }
-    const recent = { ...ready, name: 'recent', timestamp: '2026-11-24T16:00:00' }
-    const invalid = [
-      { ...ready, latest_attempt_status: 'failed', timestamp: '2026-11-26' },
-      { ...ready, cache_status: 'invalid', timestamp: '2026-11-27' },
-      { ...ready, timestamp: 'unavailable' },
-    ]
-    expect(recentValidBacktests([recent, ready, ...invalid], 2)).toEqual([recent, ready])
-    expect(recentValidBacktests(invalid, 2)).toEqual([])
-  })
   it('ranks risk-adjusted metrics ahead of cumulative return by default', () => {
     const items: StrategyLibraryItem[] = [
       { name: 'high-return', cum_return: 0.8, sharpe: 0.4, max_drawdown: -0.5 },

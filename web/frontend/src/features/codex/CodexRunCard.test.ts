@@ -2,8 +2,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import CodexRunCard from './CodexRunCard.vue'
 import type { Result, Run } from './codexTypes'
-import capabilityFixture from './codexCapabilities.fixture.json'
-import { policyForRequest, type Capabilities } from './codexPolicies'
 
 function result(iteration: number, overrides: Partial<Result> = {}): Result {
   return {
@@ -43,7 +41,6 @@ function render(task = run(), overrides = {}) {
     attachTo: document.body,
     props: {
       run: task,
-      inputPolicy: policyForRequest(task.request, capabilityFixture.extended as Capabilities),
       busy: false,
       active: false,
       config: '',
@@ -61,33 +58,6 @@ afterEach(() => {
 })
 
 describe('strategy production results', () => {
-  it.each(['fixed_rebalance', 'preset_a'])('uses configured-weight stages and metrics for %s', (engine) => {
-    const task = run()
-    task.request = { ...task.request, portfolio_engine: engine, target_weights: { '300001.SZ': 1 } }
-    const view = render(task)
-    expect(view.text()).toContain('读取配置')
-    expect(view.text()).not.toContain('策略生成')
-    expect(view.find('[data-metric="actual_segment_win_rate"]').exists()).toBe(false)
-    expect(view.findAll('th').map((node) => node.text())).toEqual(['轮次', '回测', '累计收益', '最大回撤'])
-  })
-
-  it.each(['target_weight', 'preset_b'])('keeps strategy generation and win rate for %s', (engine) => {
-    const task = run()
-    task.request = { ...task.request, portfolio_engine: engine, target_exposure: 0.6, max_positions: 4 }
-    const view = render(task)
-    expect(view.text()).toContain('策略生成')
-    expect(view.find('[data-metric="actual_segment_win_rate"]').exists()).toBe(true)
-    expect(view.findAll('th').at(-1)?.text()).toBe('实际胜率')
-  })
-
-  it('uses saved weight fields for a retired preset without capabilities', () => {
-    const task = run()
-    task.request = { ...task.request, portfolio_engine: 'retired', target_weights: { '300001.SZ': 1 } }
-    const view = render(task)
-    expect(view.text()).toContain('读取配置')
-    expect(view.find('[data-metric="actual_segment_win_rate"]').exists()).toBe(false)
-  })
-
   it('shows target gaps in percentage points and compares the magnitude of drawdown', () => {
     const view = render()
     expect(view.get('[data-metric="cum_return"]').text()).toContain('还差 20.00 个百分点')

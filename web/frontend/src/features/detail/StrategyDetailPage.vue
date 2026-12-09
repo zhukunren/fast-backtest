@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import UserFacingMessage from '../../components/UserFacingMessage.vue'
-import ResearchDossierHeader from '../../components/ResearchDossierHeader.vue'
 import {
   computed,
   defineAsyncComponent,
@@ -12,18 +11,11 @@ import {
   ref,
   watch,
   watchEffect,
-  type Component,
 } from 'vue'
 import {
   ArrowLeft,
   ArrowUp,
-  BookOpen,
-  ChartLine,
-  FolderOpen,
-  ListChecks,
-  ScrollText,
   Fingerprint,
-  GitCompareArrows,
   ChartNoAxesCombined,
   CircleCheck,
   Info,
@@ -35,6 +27,7 @@ import {
   TriangleAlert,
   WalletCards,
 } from '@lucide/vue'
+import FavoriteStrategyButton from '../../components/FavoriteStrategyButton.vue'
 
 import DetailHoldingsSection from './components/DetailHoldingsSection.vue'
 import DetailLedgerSection from './components/DetailLedgerSection.vue'
@@ -45,18 +38,10 @@ import DetailPerformanceSection from './components/DetailPerformanceSection.vue'
 import DetailReviewSection from './components/DetailReviewSection.vue'
 import DetailRulesSection from './components/DetailRulesSection.vue'
 import BacktestPeriodDialog from '../../components/BacktestPeriodDialog.vue'
-import { useCompareSelection } from '../catalog/useCompareSelection'
 import { buildDailyReturns } from '../../utils/chartDayDetails'
 
-import {
-  formatDateText,
-  formatPercent,
-  formatPlainNumber,
-  metricTrendClass,
-  normalizeDateKey,
-  readNumber,
-} from './detailFormatters'
-import { useDetailBacktest } from './useDetailBacktest'
+import { formatPercent, formatPlainNumber, metricTrendClass, normalizeDateKey, readNumber } from './detailFormatters'
+import { useDetailBacktestPolling } from './useDetailBacktestPolling'
 import { safeWorkspaceReturnTarget } from '../../app/researchRoutes'
 import { DETAIL_PAGE_CONTEXT_KEY, type DetailPageContext } from './detailPageContext'
 
@@ -85,10 +70,17 @@ const assistantInterval = ref<{ start: string; end: string } | null>(null)
 const assistantTradeContext = ref('')
 const stockSelection = ref<StockSelection | null>(null)
 
-const props = defineProps<{
-  name: string
-  returnTo?: string | null
-}>()
+const props = withDefaults(
+  defineProps<{
+    name: string
+    returnTo?: string | null
+    workbenchMode?: boolean
+  }>(),
+  {
+    returnTo: null,
+    workbenchMode: false,
+  },
+)
 const assistantContext = computed(
   () =>
     assistantTradeContext.value ||
@@ -115,7 +107,7 @@ function locateAssistantEvidence(target: { kind: 'date' | 'stock'; value: string
     stockSelection.value = {
       symbol: target.value,
       date: holdingsState.showcaseFocusDate.value || '',
-      generation: dataState.pageGeneration.value,
+      generation: String(dataState.detail.value?.cache_generation_id || ''),
     }
 }
 async function askAboutTrade() {
@@ -128,19 +120,13 @@ const emit = defineEmits<{
 }>()
 
 const returnHref = computed(() => safeWorkspaceReturnTarget(props.returnTo ?? null, 'strategies') || '/strategies')
-const returnLabel = computed(() =>
-  returnHref.value === '/'
-    ? '返回研究总览'
-    : returnHref.value.startsWith('/strategies/compare')
-      ? '返回策略对比'
-      : '返回策略库',
-)
+const returnLabel = computed(() => (returnHref.value.startsWith('/strategies/compare') ? '返回策略对比' : '返回策略库'))
 
 interface DetailSectionNavItem {
   id: string
   label: string
   note: string
-  icon: Component
+  groupLabel?: string
 }
 
 interface DetailSubsectionNavItem {
@@ -152,39 +138,42 @@ interface DetailSubsectionNavItem {
 }
 
 const DETAIL_SECTIONS: ReadonlyArray<DetailSectionNavItem> = [
-  { id: 'overview', label: '绩效表现', note: '净值与最新账户', icon: ChartLine },
-  { id: 'review', label: '交易复盘', note: '信号与个股贡献', icon: ListChecks },
-  { id: 'holdings', label: '持仓与仓位', note: '当前账户与历史快照', icon: WalletCards },
-  { id: 'details', label: '交易账本', note: '逐笔成交与订单', icon: ScrollText },
-  { id: 'rules', label: '策略规则', note: '买入、卖出与指标', icon: BookOpen },
-  { id: 'performance', label: '研究诊断', note: '风险、分布与归因', icon: ChartNoAxesCombined },
+  { id: 'overview', label: '绩效与规则', note: '核心指标、净值曲线、策略逻辑与最新账户' },
+  { id: 'holdings', label: '持仓与复盘', note: '当前持仓、历史快照、最近信号与个股贡献' },
+  { id: 'details', label: '交易与诊断', note: '逐笔成交、订单流水、回撤分布与风险归因' },
 ]
+
+const SECTION_ALIASES: Record<string, { sectionId: string; anchorId?: string }> = {
+  rules: { sectionId: 'overview', anchorId: 'rules' },
+  review: { sectionId: 'holdings', anchorId: 'review' },
+  performance: { sectionId: 'details', anchorId: 'performance' },
+}
 
 const DETAIL_SUBSECTIONS: ReadonlyArray<DetailSubsectionNavItem> = [
   {
     id: 'rules/conditions',
-    sectionId: 'rules',
+    sectionId: 'overview',
     label: '买卖条件',
     anchorId: 'rules-conditions',
     expandPanels: ['strategyRules'],
   },
   {
     id: 'performance/distribution',
-    sectionId: 'performance',
+    sectionId: 'details',
     label: '回撤与分布',
     anchorId: 'performance-distribution',
     expandPanels: ['tradeDistribution'],
   },
   {
     id: 'performance/risk',
-    sectionId: 'performance',
+    sectionId: 'details',
     label: '风险研究',
     anchorId: 'performance-risk',
     expandPanels: ['advancedMetrics'],
   },
   {
     id: 'performance/cycles',
-    sectionId: 'performance',
+    sectionId: 'details',
     label: '周期与市场',
     anchorId: 'performance-cycles',
     expandPanels: ['returnHeatmap'],
@@ -204,11 +193,11 @@ const DETAIL_SUBSECTIONS: ReadonlyArray<DetailSubsectionNavItem> = [
     anchorId: 'holdings-heatmap',
     expandPanels: ['holdingsHeatmap'],
   },
-  { id: 'review/signals', sectionId: 'review', label: '最近信号', anchorId: 'review-signals' },
-  { id: 'review/holdings', sectionId: 'review', label: '持仓贡献', anchorId: 'review-holdings' },
+  { id: 'review/signals', sectionId: 'holdings', label: '最近信号', anchorId: 'review-signals' },
+  { id: 'review/holdings', sectionId: 'holdings', label: '持仓贡献', anchorId: 'review-holdings' },
   {
     id: 'review/stocks',
-    sectionId: 'review',
+    sectionId: 'holdings',
     label: '个股复盘',
     anchorId: 'review-stocks',
     expandPanels: ['reviewStocks'],
@@ -230,11 +219,6 @@ const DETAIL_SUBSECTIONS: ReadonlyArray<DetailSubsectionNavItem> = [
   },
 ]
 
-const indexMedia = window.matchMedia('(min-width:1001px)')
-const verticalIndex = ref(indexMedia.matches)
-function updateIndexOrientation(event: MediaQueryListEvent) {
-  verticalIndex.value = event.matches
-}
 const activeSection = ref('overview')
 const visitedSections = ref(new Set(['overview']))
 const activeSubsection = ref<string | null>(null)
@@ -243,7 +227,7 @@ const isResearchMode = computed(() => detailViewMode.value === 'advanced')
 
 const initialExpandedPanels: Record<string, boolean> = {
   strategyRules: true,
-  accountOverview: false,
+  accountOverview: true,
   advancedMetrics: false,
   metricsDetails: false,
   scoreDetails: false,
@@ -276,20 +260,16 @@ function setPanelExpanded(panelId: string, expanded: boolean) {
 }
 
 function returnToSectionTop() {
-  const navigation = document.getElementById('strategy-summary')
+  const navigation = document.getElementById('detail-navigation')
   navigation?.scrollIntoView({ behavior: 'auto', block: 'start' })
-  const control = window.matchMedia('(max-width:690px)').matches
-    ? document.querySelector<HTMLSelectElement>('.archive-mobile-picker select')
-    : document.getElementById(`repository-tab-control-${activeSection.value}`)
-  control?.focus({ preventScroll: true })
+  document.getElementById(`repository-tab-control-${activeSection.value}`)?.focus({ preventScroll: true })
 }
 
 async function handleTabKeydown(event: KeyboardEvent, sectionId: string) {
   const index = DETAIL_SECTIONS.findIndex((section) => section.id === sectionId)
   let next = index
-  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') next = (index + 1) % DETAIL_SECTIONS.length
-  else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp')
-    next = (index - 1 + DETAIL_SECTIONS.length) % DETAIL_SECTIONS.length
+  if (event.key === 'ArrowRight') next = (index + 1) % DETAIL_SECTIONS.length
+  else if (event.key === 'ArrowLeft') next = (index - 1 + DETAIL_SECTIONS.length) % DETAIL_SECTIONS.length
   else if (event.key === 'Home') next = 0
   else if (event.key === 'End') next = DETAIL_SECTIONS.length - 1
   else return
@@ -315,14 +295,9 @@ watch(
   },
 )
 const definitionOnly = computed(() => dataState.detail.value?.view === 'definition')
-const { selectedNames: comparisonNames, toggle: toggleComparison } = useCompareSelection(
-  computed(() => [{ name: props.name, title: dataState.pageTitle.value }]),
-)
-const inComparison = computed(() => comparisonNames.value.includes(props.name))
 const resultInformation = computed(() => [
   ...dataState.strategyMetaItems.value,
   { label: '策略标识', value: dataState.entry.value.name },
-  { label: '回测结果版本', value: dataState.pageGeneration.value || '—' },
   { label: '源码版本', value: String(dataState.detail.value?.catalog_entry?.strategy_version || '—') },
   { label: '结果更新时间', value: dataState.detailCreatedDate.value || '—' },
 ])
@@ -394,7 +369,11 @@ const {
   backtestActionMessage,
   rerunCurrentStrategy,
   reset: resetBacktestTracking,
-} = useDetailBacktest(() => props.name)
+} = useDetailBacktestPolling({
+  name: () => props.name,
+  loadPage: handlePageLoad,
+  hasError: () => Boolean(dataState.error.value),
+})
 
 watchEffect(() => {
   document.title = `${dataState.pageTitle.value} - 策略详情`
@@ -404,25 +383,6 @@ const rerunButtonText = computed(() => (backtestActionPending.value ? '提交中
 const runDialogOpen = ref(false)
 const runDialogError = ref('')
 const configuredStart = computed(() => String(dataState.detail.value?.catalog_entry?.start_time || ''))
-const dossierFacts = computed(() => {
-  const dates = performanceState.netValueDates.value
-  const facts = []
-  if (definitionOnly.value) {
-    if (configuredStart.value && configuredEnd.value)
-      facts.push({
-        label: '配置区间',
-        value: formatDateText(configuredStart.value) + ' — ' + formatDateText(configuredEnd.value),
-      })
-  } else {
-    if (dates.length && dataState.detailStatusClass.value !== 'status-failed') {
-      facts.push({ label: '净值区间', value: formatDateText(dates[0]) + ' — ' + formatDateText(dates.at(-1)) })
-      facts.push({ label: '净值样本', value: dates.length.toLocaleString('zh-CN') + ' 个' })
-    }
-    if (dataState.entry.value.timestamp)
-      facts.push({ label: '最近回测', value: formatDateText(dataState.entry.value.timestamp) })
-  }
-  return facts
-})
 const configuredEnd = computed(() => String(dataState.detail.value?.catalog_entry?.end_time || ''))
 function openRunDialog() {
   runDialogError.value = ''
@@ -486,7 +446,9 @@ function detailSubsectionById(subsectionId: string): DetailSubsectionNavItem | u
   return DETAIL_SUBSECTIONS.find((subsection) => subsection.id === subsectionId)
 }
 
-async function scrollToSection(sectionId: string) {
+async function scrollToSection(rawSectionId: string) {
+  const alias = SECTION_ALIASES[rawSectionId]
+  const sectionId = alias ? alias.sectionId : rawSectionId
   if (!DETAIL_SECTIONS.some((section) => section.id === sectionId)) return
   visitedSections.value.add(sectionId)
   activeSection.value = sectionId
@@ -494,15 +456,24 @@ async function scrollToSection(sectionId: string) {
   if (typeof window !== 'undefined') {
     const url = new URL(window.location.href)
     url.searchParams.set('tab', sectionId)
-    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}#${sectionId}`)
+    window.history.replaceState(
+      window.history.state,
+      '',
+      `${url.pathname}${url.search}#${alias?.anchorId || sectionId}`,
+    )
   }
   await nextTick()
-  const el = document.getElementById('repository-tab-' + sectionId)
+  const anchorEl = alias?.anchorId ? document.getElementById(alias.anchorId) : null
+  const el = anchorEl || document.getElementById('repository-tab-' + sectionId)
   if (el) {
-    document.getElementById('archive-reading')?.scrollIntoView({ behavior: 'auto', block: 'start' })
+    if (anchorEl) {
+      anchorEl.scrollIntoView({ behavior: 'auto', block: 'start' })
+    } else {
+      document.getElementById('detail-navigation')?.scrollIntoView({ behavior: 'auto', block: 'start' })
+    }
     el.focus({ preventScroll: true })
   }
-  if (sectionId === 'review') {
+  if (sectionId === 'holdings') {
     void dataState.loadReviewData(dataState.getLoadToken())
   }
   void dataState.ensureFullDataForSection(sectionId)
@@ -525,6 +496,10 @@ async function scrollToSubsection(subsectionId: string) {
     url.searchParams.set('tab', subsection.sectionId)
     window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}#${subsectionId}`)
   }
+  if (subsection.sectionId === 'holdings') {
+    void dataState.loadReviewData(dataState.getLoadToken())
+  }
+  void dataState.ensureFullDataForSection(subsection.sectionId)
   await nextTick()
   const target = document.getElementById(subsection.anchorId)
   if (target) {
@@ -545,45 +520,31 @@ function syncNavigationFromUrl() {
       void scrollToSubsection(subsection.id)
       return
     }
-    const matchingSection = DETAIL_SECTIONS.find((s) => s.id === rawHash)
-    if (matchingSection) {
-      if (activeSection.value === matchingSection.id && activeSubsection.value === null) return
-      void scrollToSection(matchingSection.id)
+    if (DETAIL_SECTIONS.some((s) => s.id === rawHash) || SECTION_ALIASES[rawHash]) {
+      const targetSection = SECTION_ALIASES[rawHash]?.sectionId || rawHash
+      if (activeSection.value === targetSection && activeSubsection.value === null && !SECTION_ALIASES[rawHash]) return
+      void scrollToSection(rawHash)
       return
     }
   }
-  if (tabParam && DETAIL_SECTIONS.some((s) => s.id === tabParam)) {
-    if (activeSection.value === tabParam && activeSubsection.value === null) return
+  if (tabParam && (DETAIL_SECTIONS.some((s) => s.id === tabParam) || SECTION_ALIASES[tabParam])) {
+    const targetSection = SECTION_ALIASES[tabParam]?.sectionId || tabParam
+    if (activeSection.value === targetSection && activeSubsection.value === null) return
     void scrollToSection(tabParam)
   }
 }
 
 function retrySupportingData() {
   void dataState.loadSupportingData(dataState.getLoadToken(), activeSection.value)
-  if (activeSection.value === 'review') void dataState.loadReviewData(dataState.getLoadToken())
+  if (activeSection.value === 'holdings') void dataState.loadReviewData(dataState.getLoadToken())
 }
 
 async function handlePageLoad() {
-  stockSelection.value = null
-  assistantInterval.value = null
-  assistantTradeContext.value = ''
-  holdingsState.focusDate.value = ''
-  if (!backtestActionPending.value) backtestActionMessage.value = ''
   await dataState.loadPage((payload) => {
     if (!holdingsState.focusDate.value) {
       holdingsState.focusDate.value = payload?.dates?.[payload.dates.length - 1] || ''
     }
-    if (
-      !new URLSearchParams(window.location.search).has('tab') &&
-      !window.location.hash &&
-      !['completed', 'cached', 'no_signal'].includes(dataState.entry.value.status)
-    ) {
-      activeSection.value = 'rules'
-      visitedSections.value.add('rules')
-    }
     syncNavigationFromUrl()
-    void dataState.ensureFullDataForSection(activeSection.value)
-    if (activeSection.value === 'review') void dataState.loadReviewData(dataState.getLoadToken())
   })
 }
 
@@ -603,7 +564,6 @@ watch(
 )
 
 onMounted(() => {
-  indexMedia.addEventListener('change', updateIndexOrientation)
   if (typeof window !== 'undefined') {
     setDetailViewMode('advanced')
     window.addEventListener('popstate', syncNavigationFromUrl)
@@ -612,7 +572,6 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  indexMedia.removeEventListener('change', updateIndexOrientation)
   if (typeof window !== 'undefined') {
     window.removeEventListener('popstate', syncNavigationFromUrl)
     window.removeEventListener('hashchange', syncNavigationFromUrl)
@@ -634,6 +593,7 @@ const detailPageContext = reactive({
 
   investorConditionSections: rulesState.investorConditionSections,
   investorIndicators: rulesState.investorIndicators,
+  strategyDescription: dataState.strategyDescription,
   researchScore: rulesState.researchScore,
   researchScoreClass: rulesState.researchScoreClass,
   researchFactCards: rulesState.researchFactCards,
@@ -754,6 +714,8 @@ const detailPageContext = reactive({
 
 provide(DETAIL_PAGE_CONTEXT_KEY, detailPageContext as unknown as DetailPageContext)
 provide(STOCK_DRILLDOWN, (symbol, row, source) => {
+  const generation =
+    source === 'holdings' ? dataState.holdings.value?.generation_id : dataState.trades.value?.generation_id
   const rawDate = String(
     row['日期'] ||
       row.date ||
@@ -770,7 +732,7 @@ provide(STOCK_DRILLDOWN, (symbol, row, source) => {
     .join('，')}`
   stockSelection.value = {
     symbol,
-    generation: dataState.pageGeneration.value,
+    generation: generation || '',
     date: /^\d{8}$/.test(key) ? `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6)}` : '',
   }
 })
@@ -810,356 +772,300 @@ watch(
     </section>
 
     <template v-else>
-      <ResearchDossierHeader
-        id="strategy-summary"
-        class="strategy-identity-band"
-        kind="策略档案"
-        title-id="strategy-detail-title"
-        :icon="FolderOpen"
-        :title="dataState.pageTitle.value"
-        :facts="dossierFacts"
+      <a v-if="!props.workbenchMode" class="workbench-library-link repository-back-link" :href="returnHref"
+        ><ArrowLeft :size="14" />{{ returnLabel }}</a
       >
-        <template #meta>
-          <span class="dossier-status status-pill" :class="dataState.detailStatusClass.value">
-            <TriangleAlert v-if="dataState.detailStatusClass.value === 'status-failed'" :size="12" aria-hidden="true" />
-            <Info v-else-if="definitionOnly" :size="12" aria-hidden="true" />
-            <CircleCheck v-else :size="12" aria-hidden="true" />{{ dataState.entry.value.status_label }}
-          </span>
-          <span v-if="dataState.detail.value?.catalog_entry?.style_label" class="dossier-tag">{{
+      <section id="strategy-summary" class="strategy-identity-band" aria-labelledby="strategy-detail-title">
+        <div class="repository-title-line">
+          <div>
+            <h1 id="strategy-detail-title">{{ dataState.pageTitle.value }}</h1>
+          </div>
+          <div class="research-topbar-actions">
+            <FavoriteStrategyButton :name="props.name" :title="dataState.pageTitle.value" />
+            <button
+              class="primary-btn rerun-command"
+              type="button"
+              aria-label="设置回测区间"
+              :disabled="backtestActionPending"
+              @click="openRunDialog"
+            >
+              <RefreshCw v-if="backtestActionPending" :size="14" class="is-spinning" /><Play v-else :size="13" />{{
+                rerunButtonText
+              }}
+            </button>
+            <a
+              v-if="!definitionOnly"
+              class="secondary-btn command-download"
+              :href="dataState.strategyReportUrl.value"
+              target="_blank"
+              rel="noreferrer"
+              aria-label="查看报告（新窗口）"
+              ><ReceiptText :size="14" />策略报告</a
+            >
+            <details class="repository-more-actions" @keydown.esc.prevent.stop="closeMoreActions">
+              <summary><MoreHorizontal :size="16" />更多</summary>
+              <div class="repository-more-content">
+                <details class="repository-result-information">
+                  <summary><Fingerprint :size="14" />结果信息</summary>
+                  <dl>
+                    <div v-for="item in resultInformation" :key="item.label">
+                      <dt>{{ item.label }}</dt>
+                      <dd>{{ item.value }}</dd>
+                    </div>
+                  </dl>
+                </details>
+                <button class="secondary-btn command-refresh" type="button" @click="handlePageLoad">
+                  <RefreshCw :size="14" />刷新数据
+                </button>
+              </div>
+            </details>
+          </div>
+        </div>
+        <div class="strategy-identity-meta">
+          <span class="status-pill" :class="dataState.detailStatusClass.value"
+            ><TriangleAlert v-if="dataState.detailStatusClass.value === 'status-failed'" :size="11" /><Info
+              v-else-if="definitionOnly"
+              :size="11"
+            /><CircleCheck v-else :size="11" />{{ dataState.entry.value.status_label }}</span
+          >
+
+          <span v-if="dataState.detail.value?.catalog_entry?.style_label">{{
             dataState.detail.value.catalog_entry.style_label
           }}</span>
-          <span v-if="dataState.detail.value?.catalog_entry?.portfolio_label" class="dossier-tag">{{
+          <span v-if="dataState.detail.value?.catalog_entry?.portfolio_label">{{
             dataState.detail.value.catalog_entry.portfolio_label
           }}</span>
-        </template>
-        <template #back>
-          <a class="workbench-library-link repository-back-link" :href="returnHref" :aria-label="returnLabel"
-            ><ArrowLeft :size="15" aria-hidden="true" /><span>{{ returnLabel }}</span></a
-          >
-        </template>
-        <template #actions>
-          <button
-            class="primary-btn rerun-command"
-            type="button"
-            aria-label="设置回测区间"
-            :disabled="backtestActionPending"
-            @click="openRunDialog"
-          >
-            <RefreshCw v-if="backtestActionPending" :size="14" class="is-spinning" /><Play v-else :size="13" />{{
-              rerunButtonText
-            }}
-          </button>
+        </div>
+        <div
+          v-if="dataState.entry.value.error && dataState.detailStatusClass.value === 'status-failed'"
+          class="strategy-failure-alert"
+          role="alert"
+        >
+          <strong>回测失败</strong
+          ><UserFacingMessage
+            :message="dataState.entry.value.error"
+            fallback="这次回测未生成可用结果，请重新回测；若仍失败，请联系维护人员。"
+          />
+        </div>
+        <p v-if="backtestActionMessage" class="backtest-action-note" :class="backtestActionTone" aria-live="polite">
+          <UserFacingMessage
+            :message="backtestActionMessage"
+            fallback="回测未能完成，请重试；若仍失败，请联系维护人员。"
+          />
+        </p>
+      </section>
+      <div id="detail-navigation" class="repository-detail-navigation">
+        <nav class="repository-detail-tabs" aria-label="详情分区" role="tablist">
           <a
-            v-if="!definitionOnly && dataState.strategyReportUrl.value"
-            class="secondary-btn command-download"
-            :href="dataState.strategyReportUrl.value"
-            target="_blank"
-            rel="noreferrer"
-            aria-label="查看报告（新窗口）"
-            ><ReceiptText :size="14" /><span class="archive-command-label">策略报告</span></a
+            v-for="section in DETAIL_SECTIONS"
+            :key="section.id"
+            :id="'repository-tab-control-' + section.id"
+            class="research-main-tab"
+            :class="{ active: activeSection === section.id }"
+            :href="'#' + section.id"
+            role="tab"
+            :tabindex="activeSection === section.id ? 0 : -1"
+            @keydown="handleTabKeydown($event, section.id)"
+            :aria-selected="activeSection === section.id"
+            :aria-current="activeSection === section.id ? 'location' : undefined"
+            :aria-controls="'repository-tab-' + section.id"
+            :title="section.note"
+            @click.prevent="scrollToSection(section.id)"
+            >{{ section.label }}</a
           >
-          <button
-            class="secondary-btn detail-compare-button"
-            :aria-label="inComparison ? '移出对比' : '加入对比'"
-            :aria-pressed="inComparison"
-            :disabled="!inComparison && comparisonNames.length >= 4"
-            @click="toggleComparison(props.name)"
-          >
-            <GitCompareArrows :size="14" /><span class="archive-command-label">{{
-              inComparison ? '移出对比' : '加入对比'
-            }}</span>
-          </button>
-          <details class="repository-more-actions" @keydown.esc.prevent.stop="closeMoreActions">
-            <summary><MoreHorizontal :size="16" />更多</summary>
-            <div class="repository-more-content">
-              <details class="repository-result-information">
-                <summary><Fingerprint :size="14" />结果信息</summary>
-                <dl>
-                  <div v-for="item in resultInformation" :key="item.label">
-                    <dt>{{ item.label }}</dt>
-                    <dd>{{ item.value }}</dd>
-                  </div>
-                </dl>
-              </details>
-              <button class="secondary-btn command-refresh" type="button" @click="handlePageLoad">
-                <RefreshCw :size="14" />刷新数据
-              </button>
-            </div>
-          </details>
-        </template>
-      </ResearchDossierHeader>
+        </nav>
+        <button class="detail-return-top" type="button" aria-label="回到本页顶部" @click="returnToSectionTop">
+          <ArrowUp :size="14" aria-hidden="true" /><span>页首</span>
+        </button>
+      </div>
+      <div v-if="dataState.coreDataWarning.value" class="strategy-data-notice warning" role="alert">
+        <span>{{ dataState.coreDataWarning.value }}</span>
+        <button class="secondary-btn" type="button" @click="handlePageLoad">
+          <RefreshCw :size="14" aria-hidden="true" />重试核心数据
+        </button>
+      </div>
+      <div v-if="dataState.supportingDataLoading.value" class="strategy-data-notice" aria-live="polite">
+        <span class="strategy-data-spinner" aria-hidden="true"></span>
+        正在载入持仓与交易摘要...
+      </div>
+      <div v-else-if="dataState.supportingDataError.value" class="strategy-data-notice danger" role="alert">
+        <span>{{ dataState.supportingDataError.value }}</span>
+        <button class="secondary-btn" type="button" @click="retrySupportingData">
+          <RefreshCw :size="14" aria-hidden="true" />重试明细
+        </button>
+      </div>
       <div
-        v-if="dataState.entry.value.error && dataState.detailStatusClass.value === 'status-failed'"
-        class="strategy-failure-alert"
+        v-else-if="dataState.fullTradesError.value || dataState.fullHoldingsError.value"
+        class="strategy-data-notice danger"
         role="alert"
       >
-        <strong>回测失败</strong
-        ><UserFacingMessage
-          :message="dataState.entry.value.error"
-          fallback="这次回测未生成可用结果，请重新回测；若仍失败，请联系维护人员。"
-        />
+        <span>{{ dataState.fullTradesError.value || dataState.fullHoldingsError.value }}</span>
+        <button class="secondary-btn" type="button" @click="dataState.ensureFullDataForSection(activeSection)">
+          <RefreshCw :size="14" aria-hidden="true" />重试完整数据
+        </button>
       </div>
-      <p v-if="backtestActionMessage" class="backtest-action-note" :class="backtestActionTone" aria-live="polite">
-        <UserFacingMessage
-          :message="backtestActionMessage"
-          fallback="回测未能完成，请重试；若仍失败，请联系维护人员。"
-        />
-      </p>
-      <div id="archive-reading" class="dossier-reading-layout">
-        <aside id="detail-navigation" class="repository-detail-navigation">
-          <span class="dossier-index-label">档案目录</span>
-          <label class="archive-mobile-picker"
-            >档案目录<select
-              aria-label="档案目录"
-              :value="activeSection"
-              @change="scrollToSection(($event.target as HTMLSelectElement).value)"
+
+      <div id="detail-workspace" class="repository-detail-content">
+        <div v-if="definitionOnly && activeSection !== 'overview'" class="repository-definition-empty">
+          <strong>暂无可用回测结果</strong>
+          <p>这份策略已收录研究规则，完成回测后可查看绩效、持仓和交易记录。</p>
+          <button class="secondary-btn" @click="openStrategyRules">阅读策略规则</button>
+        </div>
+        <section
+          v-if="visitedSections.has('overview')"
+          v-show="activeSection === 'overview'"
+          id="repository-tab-overview"
+          class="repository-tab-panel"
+          role="tabpanel"
+          aria-labelledby="repository-tab-control-overview"
+          tabindex="-1"
+        >
+          <div v-if="definitionOnly" class="repository-definition-empty repository-definition-inline">
+            <strong>暂无可用回测结果</strong>
+            <p>这份策略已收录完整研究规则，可直接阅读下方策略逻辑，或点击右上角“重新回测”生成收益曲线。</p>
+          </div>
+          <DetailMetricsDashboard
+            v-if="!definitionOnly"
+            :cumulative-return="performanceState.fullMetricSnapshot.value.cum_return"
+            :annual-return="performanceState.fullMetricSnapshot.value.ann_return"
+            :max-drawdown="performanceState.fullMetricSnapshot.value.max_drawdown"
+            :sharpe="performanceState.fullMetricSnapshot.value.sharpe"
+            :calmar="readNumber(dataState.metrics.value?.calmar)"
+            :win-rate="performanceState.fullMetricSnapshot.value.win_rate"
+            :trade-count="performanceState.fullMetricSnapshot.value.total_trades"
+            :volatility="performanceState.fullCurveMetrics.value.ann_volatility"
+            :loading="dataState.loading.value"
+          />
+
+          <div v-if="!definitionOnly" class="strategy-showcase-grid">
+            <NetValueChartPanel
+              v-if="dataState.netValue.value?.dates?.length"
+              class="showcase-chart-panel"
+              :data="performanceState.visibleNetValue.value"
+              :daily-returns="chartDailyReturns"
+              show-holdings
+              :holdings="dataState.holdings.value"
+              :holdings-loaded="dataState.fullHoldingsLoaded.value"
+              :holdings-loading="dataState.fullHoldingsLoading.value"
+              :holdings-error="dataState.fullHoldingsError.value"
+              :holdings-generation="
+                String(
+                  dataState.detail.value?.cache_generation_id ||
+                    dataState.detail.value?.catalog_entry?.cache_generation_id ||
+                    dataState.detail.value?.run_id ||
+                    '',
+                )
+              "
+              :baseline-value="performanceState.activeRange.value === 'all' ? 1 : null"
+              :focus-date="holdingsState.showcaseFocusDate.value"
+              title="策略净值走势"
+              :note="`${performanceState.activeRangeOption.value.label} · ${performanceState.visibleDateRangeText.value}`"
+              :show-controls="true"
+              :show-data-zoom="true"
+              variant="workbench"
+              :show-summary="false"
+              presentation="editorial"
+              @focus-date="focusAssistantDate"
+              @analysis-range="selectAssistantInterval"
+              @full-range="performanceState.setActiveRange('all')"
+              @request-holdings="loadChartHoldings"
             >
-              <option v-for="part in DETAIL_SECTIONS" :key="part.id" :value="part.id">{{ part.label }}</option>
-            </select></label
-          >
-          <nav
-            class="repository-detail-tabs"
-            aria-label="详情分区"
-            role="tablist"
-            :aria-orientation="verticalIndex ? 'vertical' : 'horizontal'"
-          >
-            <a
-              v-for="section in DETAIL_SECTIONS"
-              :key="section.id"
-              :id="'repository-tab-control-' + section.id"
-              class="research-main-tab"
-              :class="{ active: activeSection === section.id }"
-              :href="'#' + section.id"
-              role="tab"
-              :tabindex="activeSection === section.id ? 0 : -1"
-              @keydown="handleTabKeydown($event, section.id)"
-              :aria-selected="activeSection === section.id"
-              :aria-current="activeSection === section.id ? 'location' : undefined"
-              :aria-controls="'repository-tab-' + section.id"
-              :title="section.note"
-              @click.prevent="scrollToSection(section.id)"
-              ><component :is="section.icon" :size="16" aria-hidden="true" />{{ section.label }}</a
-            >
-          </nav>
-          <button class="detail-return-top" type="button" aria-label="回到本页顶部" @click="returnToSectionTop">
-            <ArrowUp :size="14" aria-hidden="true" /><span>页首</span>
-          </button>
-        </aside>
-        <div class="dossier-reading-pane">
-          <div v-if="dataState.coreDataWarning.value" class="strategy-data-notice warning" role="alert">
-            <span>{{ dataState.coreDataWarning.value }}</span>
-            <button class="secondary-btn" type="button" @click="handlePageLoad">
-              <RefreshCw :size="14" aria-hidden="true" />刷新详情
-            </button>
+              <template #range-controls
+                ><button
+                  v-for="option in DETAIL_RANGE_OPTIONS"
+                  :key="option.value"
+                  class="toolbar-btn"
+                  :class="{ active: performanceState.activeRange.value === option.value }"
+                  :aria-pressed="performanceState.activeRange.value === option.value"
+                  @click="performanceState.setActiveRange(option.value)"
+                >
+                  {{ option.label }}
+                </button></template
+              >
+            </NetValueChartPanel>
+            <section v-else class="panel showcase-chart-panel repository-no-curve" aria-live="polite">
+              <strong>{{
+                dataState.coreDataWarning.value
+                  ? '净值加载失败'
+                  : dataState.netValue.value
+                    ? '暂无可用回测结果'
+                    : '正在载入净值曲线…'
+              }}</strong>
+              <p>{{ dataState.coreDataWarning.value || '可先阅读下方策略规则，回测生成结果后这里会展示实际净值。' }}</p>
+            </section>
           </div>
-          <div v-if="dataState.supportingDataLoading.value" class="strategy-data-notice" aria-live="polite">
-            <span class="strategy-data-spinner" aria-hidden="true"></span>
-            正在载入持仓与交易摘要...
-          </div>
-          <div v-else-if="dataState.supportingDataError.value" class="strategy-data-notice danger" role="alert">
-            <span>{{ dataState.supportingDataError.value }}</span>
-            <button class="secondary-btn" type="button" @click="retrySupportingData">
-              <RefreshCw :size="14" aria-hidden="true" />重试明细
-            </button>
-          </div>
-          <div
-            v-else-if="dataState.fullTradesError.value || dataState.fullHoldingsError.value"
-            class="strategy-data-notice danger"
-            role="alert"
-          >
-            <span>{{ dataState.fullTradesError.value || dataState.fullHoldingsError.value }}</span>
-            <button class="secondary-btn" type="button" @click="dataState.ensureFullDataForSection(activeSection)">
-              <RefreshCw :size="14" aria-hidden="true" />重试完整数据
+          <div v-if="!definitionOnly" class="repository-curve-actions">
+            <span>{{ dataState.strategyCacheLabel.value }} · 更新于 {{ dataState.detailCreatedDate.value || '—' }}</span
+            ><button class="secondary-btn" :disabled="!canOpenShowcaseHolding" @click="openShowcaseHolding">
+              <WalletCards :size="14" />查看 {{ showcaseHoldingTargetDate || '该日' }} 持仓</button
+            ><button class="secondary-btn" @click="scrollToSection('performance')">
+              <ChartNoAxesCombined :size="14" />交易与诊断
             </button>
           </div>
 
-          <div id="detail-workspace" class="repository-detail-content">
-            <div v-if="definitionOnly && activeSection !== 'rules'" class="repository-definition-empty">
-              <strong>暂无可用回测结果</strong>
-              <p>这份策略已收录研究规则，完成回测后可查看绩效、持仓和交易记录。</p>
-              <button class="secondary-btn" @click="openStrategyRules">阅读策略规则</button>
-            </div>
-            <section
-              v-if="visitedSections.has('overview')"
-              v-show="activeSection === 'overview'"
-              id="repository-tab-overview"
-              class="repository-tab-panel"
-              role="tabpanel"
-              aria-labelledby="repository-tab-control-overview"
-              tabindex="-1"
-            >
-              <div v-if="!definitionOnly" class="archive-overview-layout">
-                <div class="archive-chart-card">
-                  <NetValueChartPanel
-                    v-if="dataState.netValue.value?.dates?.length"
-                    class="showcase-chart-panel"
-                    :data="performanceState.visibleNetValue.value"
-                    :daily-returns="chartDailyReturns"
-                    show-holdings
-                    :holdings="dataState.holdings.value"
-                    :holdings-loaded="dataState.fullHoldingsLoaded.value"
-                    :holdings-loading="dataState.fullHoldingsLoading.value"
-                    :holdings-error="dataState.fullHoldingsError.value"
-                    :holdings-generation="dataState.pageGeneration.value"
-                    :baseline-value="performanceState.activeRange.value === 'all' ? 1 : null"
-                    :focus-date="holdingsState.showcaseFocusDate.value"
-                    title="策略净值走势"
-                    :note="`${performanceState.activeRangeOption.value.label} · ${performanceState.visibleDateRangeText.value}`"
-                    :show-controls="true"
-                    :show-data-zoom="true"
-                    variant="workbench"
-                    :show-summary="false"
-                    presentation="editorial"
-                    @focus-date="focusAssistantDate"
-                    @analysis-range="selectAssistantInterval"
-                    @full-range="performanceState.setActiveRange('all')"
-                    @request-holdings="loadChartHoldings"
-                  >
-                    <template #range-controls
-                      ><button
-                        v-for="option in DETAIL_RANGE_OPTIONS"
-                        :key="option.value"
-                        class="toolbar-btn"
-                        :class="{ active: performanceState.activeRange.value === option.value }"
-                        :aria-pressed="performanceState.activeRange.value === option.value"
-                        @click="performanceState.setActiveRange(option.value)"
-                      >
-                        {{ option.label }}
-                      </button></template
-                    >
-                  </NetValueChartPanel>
-                  <section v-else class="panel showcase-chart-panel repository-no-curve" aria-live="polite">
-                    <strong>{{
-                      dataState.coreDataWarning.value
-                        ? '净值加载失败'
-                        : dataState.netValue.value
-                          ? '暂无可用回测结果'
-                          : '正在载入净值曲线…'
-                    }}</strong>
-                    <p>
-                      {{ dataState.coreDataWarning.value || '可先阅读策略规则，回测生成结果后这里会展示实际净值。' }}
-                    </p>
-                  </section>
-                  <div class="repository-curve-actions">
-                    <span
-                      >{{ dataState.strategyCacheLabel.value }} · 更新于
-                      {{ dataState.detailCreatedDate.value || '—' }}</span
-                    ><button class="secondary-btn" :disabled="!canOpenShowcaseHolding" @click="openShowcaseHolding">
-                      <WalletCards :size="14" />查看 {{ showcaseHoldingTargetDate || '该日' }} 持仓</button
-                    ><button class="secondary-btn" @click="scrollToSection('performance')">
-                      <ChartNoAxesCombined :size="14" />研究诊断
-                    </button>
-                  </div>
-                </div>
-                <DetailMetricsDashboard
-                  :cumulative-return="performanceState.fullMetricSnapshot.value.cum_return"
-                  :annual-return="performanceState.fullMetricSnapshot.value.ann_return"
-                  :max-drawdown="performanceState.fullMetricSnapshot.value.max_drawdown"
-                  :sharpe="performanceState.fullMetricSnapshot.value.sharpe"
-                  :calmar="readNumber(dataState.metrics.value?.calmar)"
-                  :win-rate="performanceState.fullMetricSnapshot.value.win_rate"
-                  :trade-count="performanceState.fullMetricSnapshot.value.total_trades"
-                  :volatility="performanceState.fullCurveMetrics.value.ann_volatility"
-                  :loading="dataState.loading.value"
-                />
-              </div>
-              <div class="archive-records">
-                <BacktestHistoryPanel :name="props.name" :revision="dataState.pageGeneration.value" />
-                <CollapsiblePanel
-                  v-if="!definitionOnly"
-                  title="最新账户与仓位"
-                  :summary="dataState.detailCreatedDate.value || ''"
-                  :model-value="expandedPanels.accountOverview"
-                  @update:model-value="setPanelExpanded('accountOverview', $event)"
-                  ><DetailOverviewSection
-                /></CollapsiblePanel>
-              </div>
-            </section>
-            <section
-              v-if="visitedSections.has('review')"
-              v-show="activeSection === 'review'"
-              id="repository-tab-review"
-              class="repository-tab-panel"
-              role="tabpanel"
-              aria-labelledby="repository-tab-control-review"
-              tabindex="-1"
-            >
-              <DetailReviewSection v-if="!definitionOnly" />
-            </section>
-            <section
-              v-if="visitedSections.has('holdings')"
-              v-show="activeSection === 'holdings'"
-              id="repository-tab-holdings"
-              class="repository-tab-panel"
-              role="tabpanel"
-              aria-labelledby="repository-tab-control-holdings"
-              tabindex="-1"
-            >
-              <DetailHoldingsSection v-if="!definitionOnly" />
-            </section>
-            <section
-              v-if="visitedSections.has('details')"
-              v-show="activeSection === 'details'"
-              id="repository-tab-details"
-              class="repository-tab-panel"
-              role="tabpanel"
-              aria-labelledby="repository-tab-control-details"
-              tabindex="-1"
-            >
-              <DetailLedgerSection v-if="!definitionOnly" />
-            </section>
-            <section
-              v-if="visitedSections.has('rules')"
-              v-show="activeSection === 'rules'"
-              id="repository-tab-rules"
-              class="repository-tab-panel"
-              role="tabpanel"
-              aria-labelledby="repository-tab-control-rules"
-              tabindex="-1"
-            >
-              <DetailRulesSection />
-            </section>
-            <section
-              v-if="visitedSections.has('performance')"
-              v-show="activeSection === 'performance'"
-              id="repository-tab-performance"
-              class="repository-tab-panel"
-              role="tabpanel"
-              aria-labelledby="repository-tab-control-performance"
-              tabindex="-1"
-            >
-              <DetailPerformanceSection v-if="!definitionOnly">
-                <template #range>
-                  <label class="repository-observation-range"
-                    >观察区间
-                    <select
-                      :value="performanceState.activeRange.value"
-                      aria-label="收益观察区间"
-                      @change="
-                        performanceState.setActiveRange(($event.target as HTMLSelectElement).value as DetailRangeId)
-                      "
-                    >
-                      <option v-for="option in DETAIL_RANGE_OPTIONS" :key="option.value" :value="option.value">
-                        {{ option.label }}
-                      </option>
-                    </select>
-                  </label>
-                </template>
-                <template #navigation>
-                  <nav v-if="isResearchMode" class="archive-diagnostic-jumps" aria-label="诊断分区">
-                    <a
-                      v-for="part in DETAIL_SUBSECTIONS.filter((entry) => entry.sectionId === 'performance')"
-                      :key="part.id"
-                      :href="'#' + part.id"
-                      @click.prevent="scrollToSubsection(part.id)"
-                      >{{ part.label }}</a
-                    >
-                  </nav>
-                </template>
-              </DetailPerformanceSection>
-            </section>
+          <div class="repository-section-block">
+            <DetailRulesSection />
           </div>
-        </div>
+
+          <CollapsiblePanel
+            v-if="!definitionOnly"
+            title="最新账户与仓位"
+            :summary="dataState.detailCreatedDate.value || ''"
+            :model-value="expandedPanels.accountOverview"
+            @update:model-value="setPanelExpanded('accountOverview', $event)"
+            ><DetailOverviewSection
+          /></CollapsiblePanel>
+          <BacktestHistoryPanel
+            v-if="!definitionOnly"
+            :name="props.name"
+            :revision="String(dataState.detail.value?.run_id || '')"
+          />
+        </section>
+
+        <section
+          v-if="visitedSections.has('holdings')"
+          v-show="activeSection === 'holdings'"
+          id="repository-tab-holdings"
+          class="repository-tab-panel"
+          role="tabpanel"
+          aria-labelledby="repository-tab-control-holdings"
+          tabindex="-1"
+        >
+          <template v-if="!definitionOnly">
+            <DetailHoldingsSection />
+            <div class="repository-section-block">
+              <DetailReviewSection />
+            </div>
+          </template>
+        </section>
+
+        <section
+          v-if="visitedSections.has('details')"
+          v-show="activeSection === 'details'"
+          id="repository-tab-details"
+          class="repository-tab-panel"
+          role="tabpanel"
+          aria-labelledby="repository-tab-control-details"
+          tabindex="-1"
+        >
+          <template v-if="!definitionOnly">
+            <DetailLedgerSection />
+            <div class="repository-section-block">
+              <label class="repository-observation-range"
+                >观察区间<select
+                  :value="performanceState.activeRange.value"
+                  aria-label="收益观察区间"
+                  @change="performanceState.setActiveRange(($event.target as HTMLSelectElement).value as DetailRangeId)"
+                >
+                  <option v-for="option in DETAIL_RANGE_OPTIONS" :key="option.value" :value="option.value">
+                    {{ option.label }}
+                  </option>
+                </select></label
+              >
+              <DetailPerformanceSection />
+            </div>
+          </template>
+        </section>
       </div>
       <Teleport to="body">
         <button
@@ -1193,11 +1099,11 @@ watch(
       @ask="askAboutTrade"
     />
     <StrategyAssistantPanel
-      v-if="assistantOpen && dataState.detail.value"
+      v-if="assistantOpen"
       :key="props.name"
       :name="props.name"
       :title="dataState.pageTitle.value"
-      :generation="dataState.pageGeneration.value"
+      :generation="String(dataState.detail.value?.cache_generation_id || '')"
       :conversation-id="assistantConversationId"
       :context="assistantContext"
       @locate="locateAssistantEvidence"
@@ -1207,5 +1113,4 @@ watch(
 </template>
 
 <style src="./strategy-repository-detail.css"></style>
-<style src="./strategy-dossier.css"></style>
 <style src="./components/strategy-assistant-launcher.css"></style>

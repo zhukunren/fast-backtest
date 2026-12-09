@@ -10,7 +10,6 @@ const { favorites, toggleFavorite } = useResearchPreferences()
     class="favorite-strategy"
     :aria-pressed="favorites.includes(name)"
     :aria-label="`${favorites.includes(name) ? '取消关注' : '关注'} ${title}`"
-    :title="favorites.includes(name) ? '取消关注' : '关注策略'"
     @click="toggleFavorite(name)"
   >
     <Star :size="14" :fill="favorites.includes(name) ? 'currentColor' : 'none'" aria-hidden="true" />

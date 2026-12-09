@@ -1,7 +1,7 @@
 # 前端架构
 
 Status: active
-Last verified: 2026-12-01
+Last verified: 2026-10-16
 
 本文描述当前 Vue 前端的入口、职责和数据流。运行与构建命令见
 [`README.md`](./README.md)，产品行为和权限边界以
@@ -29,8 +29,7 @@ src/
   main.ts                  挂载研究工作区并加载全局样式
   app/                     工作区 shell、路由解析和工作区样式
   features/
-    overview/              研究首页、目录统计与回测快照
-    catalog/               策略卡片和指标表、筛选、选择和回测提交
+    catalog/               策略目录、筛选、选择和回测轮询
     detail/                策略详情、持仓交易与图表
     compare/               策略对比
     factors/               因子目录、详情与对比
@@ -38,7 +37,7 @@ src/
     admin/                 受限管理操作
   api/                     分业务请求函数、HTTP 错误和鉴权头构造
   components/              多页面共用的展示与交互组件
-  stores/                  任务跟踪、任务抽屉和主题状态
+  stores/                  任务抽屉状态和主题状态
   types/                   业务响应与前端数据类型
   lib/                     共享库接入
   utils/                   格式化、图表和纯数据转换
@@ -52,17 +51,13 @@ feature 内；多个业务确实共享的语义再放入公共目录。
 ## 导航与状态
 
 `ResearchWorkspaceShell.vue` 持有当前 `ResearchRoute`，调用 `researchRoutes.ts`
-解析研究总览 `/`、策略和因子的目录、档案与对比，以及 `/admin`、`/strategy-production` 和兼容入口 `/codex`。shell 处理同源研究链接、
+解析策略/因子的目录、详情、对比，以及 `/admin`、`/codex`。shell 处理同源研究链接、
 `pushState` 和 `popstate`；修饰键、新窗口、下载和外部链接保留浏览器行为。
 较重的详情、对比、管理和 Codex 页面通过 `defineAsyncComponent` 加载。
 
-页面状态、结果加载和 URL 筛选归对应 feature。`stores/workspaceTasks.ts` 统一跟踪策略回测的任务 ID，
-按工作区节奏查询状态并合并同一任务的在途请求。目录页在整个任务结束后刷新，详情页在当前策略结果到达时刷新。
-同标签页恢复使用任务摘要与任务 ID，回测响应保存在内存中。`stores/cacheExportStore.ts` 跟踪和恢复缓存导出，
-保留进行中的导出与近期历史。`TaskCenterDrawer.vue` 展示工作区任务和导出记录，并在组件内管理抽屉开闭。
+页面状态和请求生命周期归对应 feature；筛选和返回位置按已有 URL query 合同传递。
+`stores/taskStore.ts` 使用 `reactive/computed` 管理当前任务、有限历史和任务抽屉；
 `stores/themeStore.ts` 管理主题，主题偏好写入 `localStorage`。
-
-净值图手势由 `components/useNetValueChartSelection.ts` 管理。指针预览和待选端点在确认前独立于已选区间。日期编辑、鼠标拖选和触屏确认共用一次提交，Esc 和右键清空选区。面板负责 ECharts 坐标转换、绘制和焦点同步。
 
 ## 请求与权限
 

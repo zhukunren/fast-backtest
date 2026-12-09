@@ -348,38 +348,6 @@ describe('NetValueChartPanel', () => {
     wrapper.unmount()
   })
 
-  it('restores the committed selection when a later preview loses pointer capture, then clears it with Escape', async () => {
-    const mock = createChart(dates)
-    chartApi.init.mockReturnValue(mock.chart)
-    const wrapper = mount(NetValueChartPanel, {
-      props: { data: payload, focusDate: '', variant: 'workbench', presentation: 'editorial' },
-    })
-    try {
-      await flushPromises()
-      setChartDimensions(wrapper)
-      window.dispatchEvent(new Event('resize'))
-      await flushPromises()
-      const surface = wrapper.get('.interval-range-surface')
-      const stats = () => wrapper.get('.plot-selection-stats').text()
-      await surface.trigger('pointerdown', { clientX: 100, clientY: 80, pointerId: 1, button: 0 })
-      await surface.trigger('pointermove', { clientX: 400, clientY: 220, pointerId: 1 })
-      await surface.trigger('pointerup', { clientX: 400, clientY: 220, pointerId: 1, button: 0 })
-      const accepted = stats()
-      const messages = wrapper.emitted('analysisRange')!.length
-      await surface.trigger('pointerdown', { clientX: 200, clientY: 80, pointerId: 2, button: 0 })
-      await surface.trigger('pointermove', { clientX: 500, clientY: 210, pointerId: 2 })
-      expect(stats()).toContain('框选中')
-      await surface.trigger('lostpointercapture', { pointerId: 2 })
-      expect(stats()).toBe(accepted)
-      expect(wrapper.emitted('analysisRange')).toHaveLength(messages)
-      await surface.trigger('keydown', { key: 'Escape' })
-      expect(wrapper.find('.plot-selection-stats').exists()).toBe(false)
-      expect(wrapper.emitted('analysisRange')?.at(-1)).toEqual([null])
-    } finally {
-      wrapper.unmount()
-    }
-  })
-
   it('accepts reversed endpoint clicks, zooms the selection and opens precise dates without losing it', async () => {
     const mock = createChart(dates)
     chartApi.init.mockReturnValue(mock.chart)
@@ -798,62 +766,6 @@ describe('NetValueChartPanel', () => {
     expect(drawdownData[0]).toBeCloseTo(-0.01)
     expect(drawdownData[1]).toBe(0)
   })
-
-  it.each(['default', 'editorial'] as const)(
-    'shows identical first-day metrics in the %s selection and summary',
-    async (presentation) => {
-      const sampleDates = dates.slice(0, 3)
-      const mock = createChart(sampleDates)
-      // The first data point is on the grid's left edge, 56px into the canvas.
-      mock.chart.convertFromPixel.mockImplementation((finder, pixel) =>
-        'xAxisIndex' in finder ? Math.round((pixel - 56) / 100) : 1.3 - pixel / 1000,
-      )
-      mock.chart.convertToPixel.mockImplementation((finder, value) =>
-        'xAxisIndex' in finder ? 56 + sampleDates.indexOf(String(value)) * 100 : (1.3 - Number(value)) * 1000,
-      )
-      chartApi.init.mockReturnValue(mock.chart)
-      const wrapper = mount(NetValueChartPanel, {
-        attachTo: document.body,
-        props: {
-          data: { dates: sampleDates, net_value: [0.9, 0.95, 0.99] },
-          baselineValue: 1,
-          focusDate: '',
-          variant: 'workbench',
-          presentation,
-        },
-      })
-      try {
-        await flushPromises()
-        setChartDimensions(wrapper)
-        window.dispatchEvent(new Event('resize'))
-        await flushPromises()
-        const expectMetrics = (text: string) => {
-          expect(text).toContain('-1.00%')
-          expect(text).toContain('-10.00%')
-        }
-        expectMetrics(wrapper.get('.net-value-chart-summary').text())
-        if (presentation === 'editorial') {
-          const surface = wrapper.get('.interval-range-surface')
-          await surface.trigger('pointerdown', { clientX: 56, clientY: 60, pointerId: 1, button: 0 })
-          await surface.trigger('pointermove', { clientX: 256, clientY: 170, pointerId: 1 })
-          await surface.trigger('pointerup', { clientX: 256, clientY: 170, pointerId: 1, button: 0 })
-          await flushPromises()
-          expectMetrics(wrapper.get('.plot-selection-stats').text())
-          await wrapper.findAll('.chart-interaction-modes button')[2]!.trigger('click')
-          await flushPromises()
-          expectMetrics(wrapper.get('.chart-analysis-results').text())
-        } else {
-          mock.zrHandlers.get('mousedown')!({ offsetX: 56, offsetY: 60, event: { button: 0 } })
-          mock.zrHandlers.get('mousemove')!({ offsetX: 256, offsetY: 170 })
-          mock.zrHandlers.get('mouseup')!({})
-          await flushPromises()
-          expectMetrics(wrapper.get('.detail-selection-box').text())
-        }
-      } finally {
-        wrapper.unmount()
-      }
-    },
-  )
 
   it('updates focus and variant without recreating the chart, then disposes all handlers', async () => {
     const mock = createChart(dates)

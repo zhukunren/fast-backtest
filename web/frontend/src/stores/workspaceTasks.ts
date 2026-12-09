@@ -1,10 +1,9 @@
 import { computed, ref } from 'vue'
-import { fetchBacktestStatus, loadTrackedStrategyRunId, storeTrackedStrategyRunId } from '../api/backtest'
+import { fetchBacktestStatus, loadTrackedStrategyRunId } from '../api/backtest'
 import { getJson, HttpError } from '../api/http'
 import { assistantConversation, type AssistantConversation } from '../api/strategyAssistant'
 import type { Run } from '../features/codex/codexTypes'
 import type { BacktestProgress } from '../types/library'
-import { cacheExportTasks } from './cacheExportStore'
 
 type Kind = 'backtest' | 'production' | 'assistant'
 export interface WorkspaceTask {
@@ -22,11 +21,8 @@ export interface WorkspaceTask {
   started: number
   syncError?: string
   lastSynced?: number
-  backtestProgress?: BacktestProgress
-  productionRun?: Run
 }
 const STORAGE_KEY = 'jshs.workspace-tasks.v1'
-export const BACKTEST_IDENTITY_ERROR = '任务身份已变化，未确认原任务结果。'
 export const workspaceTasks = ref<WorkspaceTask[]>([])
 export const taskNotices = ref<{ key: string; title: string; message: string; href: string }[]>([])
 export const workspaceRunningCount = computed(() => workspaceTasks.value.filter((task) => task.running).length)
@@ -34,16 +30,10 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let controller: AbortController | undefined
 let enabled = false
 let epoch = 0
-const backtestRequests = new Map<string, Promise<void>>()
 
 function persist() {
   try {
-    window.sessionStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify(workspaceTasks.value, (key, value) =>
-        key === 'backtestProgress' || key === 'productionRun' ? undefined : value,
-      ),
-    )
+    window.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(workspaceTasks.value))
   } catch {
     /* Optional. */
   }
@@ -74,15 +64,10 @@ export function forgetWorkspaceTask(key: string) {
   dismissTaskNotice(key)
   persist()
 }
-
-export function findBacktestTask(taskId: string) {
-  return workspaceTasks.value.find((item) => item.key === `backtest:${taskId}`)
-}
-
 export function trackBacktest(progress: BacktestProgress, title = '策略回测', href = '/strategies', synced = true) {
   if (!progress.task_id) return
   const key = `backtest:${progress.task_id}`
-  const old = findBacktestTask(progress.task_id)
+  const old = workspaceTasks.value.find((item) => item.key === key)
   const results = progress.results || []
   const complete =
     !progress.running &&
@@ -119,9 +104,7 @@ export function trackBacktest(progress: BacktestProgress, title = '策略回测'
     elapsed: progress.elapsed_sec || 0,
     started: old?.started || Date.now(),
     lastSynced: synced ? Date.now() : old?.lastSynced,
-    backtestProgress: synced ? progress : undefined,
   })
-  if (!progress.running && progress.task_id === loadTrackedStrategyRunId()) storeTrackedStrategyRunId('')
 }
 export function trackProduction(run: Run) {
   const key = `production:${run.task_id}`
@@ -151,40 +134,8 @@ export function trackProduction(run: Run) {
     elapsed: run.elapsed_sec || 0,
     started: old?.started || (run.start_time ? run.start_time * 1000 : Date.now()),
     lastSynced: Date.now(),
-    productionRun: run,
   })
 }
-
-function productionTasksById() {
-  return new Map(workspaceTasks.value.filter((task) => task.kind === 'production').map((task) => [task.id, task]))
-}
-
-export function prepareProductionHistoryMerge() {
-  const beforeRequest = productionTasksById()
-  return (history: Run[]): Run[] => {
-    const current = productionTasksById()
-    const received = new Set(history.map((run) => run.task_id))
-    const added: Run[] = []
-    for (const [id, task] of current) {
-      if (task !== beforeRequest.get(id) && task.productionRun && !received.has(id)) added.push(task.productionRun)
-    }
-
-    return added.concat(
-      history.map((run) => {
-        const previous = beforeRequest.get(run.task_id)
-        const task = current.get(run.task_id)
-        // Keep updates that arrived through the task center or a command while the list was in flight.
-        if (task !== previous) {
-          if (!task) return previous?.productionRun ?? run
-          if (task.productionRun) return task.productionRun
-        }
-        trackProduction(run)
-        return run
-      }),
-    )
-  }
-}
-
 export function trackAssistant(name: string, conversation: AssistantConversation) {
   const key = `assistant:${name}:${conversation.id}`
   const old = workspaceTasks.value.find((item) => item.key === key)
@@ -215,45 +166,6 @@ export function trackAssistant(name: string, conversation: AssistantConversation
   })
 }
 
-function syncErrorMessage(reason: unknown) {
-  return reason instanceof HttpError && reason.status === 401
-    ? '连接已过期，请打开任务重新连接；后台状态待确认'
-    : '暂时无法同步进度，将自动重试；后台状态待确认'
-}
-
-export async function refreshBacktestTask(taskId: string): Promise<void> {
-  if (!taskId) return
-  const pending = backtestRequests.get(taskId)
-  if (pending) return pending
-  if (!findBacktestTask(taskId)) trackBacktest({ task_id: taskId, running: true }, '策略回测', '/strategies', false)
-  const task = findBacktestTask(taskId)!
-  if (!task.running && task.backtestProgress) return
-
-  const requestEpoch = epoch
-  const signal = controller?.signal
-  const isCurrent = () => requestEpoch === epoch && !signal?.aborted && findBacktestTask(taskId) === task
-  const request = (async () => {
-    try {
-      const result = await fetchBacktestStatus(taskId, signal)
-      if (!isCurrent()) return
-      const progress =
-        result.task_id === taskId
-          ? result
-          : { task_id: taskId, running: false, failed: true, error: BACKTEST_IDENTITY_ERROR }
-      trackBacktest(progress, task.title, task.href)
-    } catch (reason) {
-      if (isCurrent()) task.syncError = syncErrorMessage(reason)
-      persist()
-    }
-  })()
-  backtestRequests.set(taskId, request)
-  try {
-    await request
-  } finally {
-    if (backtestRequests.get(taskId) === request) backtestRequests.delete(taskId)
-  }
-}
-
 export async function refreshWorkspaceTasks() {
   const requestEpoch = epoch
   const signal = controller?.signal
@@ -264,7 +176,6 @@ export async function refreshWorkspaceTasks() {
     : null
   await Promise.allSettled(
     tasks.map(async (task) => {
-      if (task.kind === 'backtest') return refreshBacktestTask(task.id)
       // A page update or another poll replaces the task object. Only the request
       // for the still-current snapshot may publish progress or a sync error.
       const isCurrent = () =>
@@ -272,7 +183,10 @@ export async function refreshWorkspaceTasks() {
         !signal?.aborted &&
         workspaceTasks.value.find((item) => item.key === task.key) === task
       try {
-        if (task.kind === 'production') {
+        if (task.kind === 'backtest') {
+          const result = await fetchBacktestStatus(task.id, signal)
+          if (isCurrent()) trackBacktest(result, task.title, task.href)
+        } else if (task.kind === 'production') {
           const result = await production!
           const run = result.runs.find((item) => item.task_id === task.id)
           if (!isCurrent()) return
@@ -286,7 +200,10 @@ export async function refreshWorkspaceTasks() {
         if (!isCurrent()) return
         const current = workspaceTasks.value.find((item) => item.key === task.key)
         if (!current) return
-        current.syncError = syncErrorMessage(reason)
+        current.syncError =
+          reason instanceof HttpError && reason.status === 401
+            ? '连接已过期，请打开任务重新连接；后台状态待确认'
+            : '暂时无法同步进度，将自动重试；后台状态待确认'
       }
     }),
   )
@@ -297,7 +214,6 @@ export function startWorkspaceTracking() {
   enabled = true
   epoch += 1
   controller = new AbortController()
-  const exportIds = new Set(Object.values(cacheExportTasks.value).map((task) => task.taskId))
   try {
     const stored: unknown = JSON.parse(window.sessionStorage.getItem(STORAGE_KEY) || '[]')
     if (Array.isArray(stored))
@@ -307,7 +223,6 @@ export function startWorkspaceTracking() {
             item &&
             ['backtest', 'production', 'assistant'].includes(item.kind) &&
             typeof item.id === 'string' &&
-            (item.kind !== 'backtest' || !exportIds.has(item.id)) &&
             typeof item.key === 'string' &&
             typeof item.href === 'string' &&
             /^\/(strategies|strategy-production)([/?]|$)/.test(item.href) &&
@@ -320,9 +235,7 @@ export function startWorkspaceTracking() {
     /* Retain current state when browser storage is unavailable. */
   }
   const tracked = loadTrackedStrategyRunId()
-  if (exportIds.has(tracked)) {
-    storeTrackedStrategyRunId('')
-  } else if (tracked && !findBacktestTask(tracked)) {
+  if (tracked && !workspaceTasks.value.some((item) => item.id === tracked)) {
     trackBacktest(
       { task_id: tracked, running: true, total: 0, completed: 0, results: [] },
       '策略回测',
@@ -343,5 +256,4 @@ export function stopWorkspaceTracking() {
   clearTimeout(timer)
   controller?.abort()
   controller = undefined
-  backtestRequests.clear()
 }

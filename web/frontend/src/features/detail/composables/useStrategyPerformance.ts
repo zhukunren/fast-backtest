@@ -176,7 +176,7 @@ export function useStrategyPerformance(options: {
   cacheActualEndDate: ComputedRef<string>
   trades: Ref<TradesPayload | null>
 }) {
-  const { entry, detail, metrics, analysis, review, netValue, benchmarkLabel, cacheActualEndDate, trades } = options
+  const { entry, metrics, analysis, review, netValue, benchmarkLabel, cacheActualEndDate, trades } = options
 
   const activeRange = ref<DetailRangeId>('all')
 
@@ -225,10 +225,7 @@ export function useStrategyPerformance(options: {
       fullCurveMetrics.value.max_drawdown ??
       normalizeDrawdownValue(readNumber(metrics.value?.max_drawdown)) ??
       normalizeDrawdownValue(entry.value.max_drawdown),
-    ann_return:
-      detail.value?.ann_return === undefined
-        ? (fullCurveMetrics.value.ann_return ?? readNumber(metrics.value?.ann_return))
-        : detail.value.ann_return,
+    ann_return: fullCurveMetrics.value.ann_return ?? readNumber(metrics.value?.ann_return),
     sharpe: fullCurveMetrics.value.sharpe ?? readNumber(metrics.value?.sharpe),
     win_rate: readNumber(metrics.value?.win_rate) ?? entry.value.win_rate,
     total_trades: readNumber(metrics.value?.total_trades) ?? entry.value.trade_count,
@@ -241,7 +238,7 @@ export function useStrategyPerformance(options: {
     return {
       cum_return: curveMetrics.cum_return ?? fullMetricSnapshot.value.cum_return,
       max_drawdown: curveMetrics.max_drawdown ?? fullMetricSnapshot.value.max_drawdown,
-      ann_return: curveMetrics.ann_return,
+      ann_return: curveMetrics.ann_return ?? fullMetricSnapshot.value.ann_return,
       sharpe: curveMetrics.sharpe ?? fullMetricSnapshot.value.sharpe,
       win_rate: readNumber(metrics.value?.win_rate) ?? entry.value.win_rate,
       total_trades: readNumber(metrics.value?.total_trades) ?? entry.value.trade_count,
@@ -699,7 +696,6 @@ export function useStrategyPerformance(options: {
   return {
     activeRange,
     activeRangeOption,
-    netValueDates,
     rangeStartDate,
     visibleNetValue,
     visibleNetValueDates,

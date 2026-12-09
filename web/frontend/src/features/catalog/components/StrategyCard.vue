@@ -11,12 +11,14 @@ const props = withDefaults(
     displayRank: number
     running: boolean
     runDisabled: boolean
+    showCompare?: boolean
     selectedForCompare: boolean
     compareDisabled: boolean
     detailHref: string
     activeForPreview?: boolean
   }>(),
   {
+    showCompare: true,
     activeForPreview: false,
   },
 )
@@ -176,6 +178,7 @@ const tradeCountText = computed(() => (hasUsableResult.value ? formatCount(props
   >
     <div class="record-primary" role="cell">
       <label
+        v-if="showCompare"
         class="record-compare-option"
         :class="{ 'is-selected': selectedForCompare }"
         :title="selectedForCompare ? `取消对比 ${title}` : `加入对比 ${title}`"

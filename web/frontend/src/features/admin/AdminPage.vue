@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import WorkspaceHeading from '../../components/WorkspaceHeading.vue'
 import {
   Activity,
   AlertTriangle,
+  ArrowDown,
   CalendarDays,
   CheckCircle2,
   Database,
@@ -37,26 +37,6 @@ const loading = ref(true)
 const statusLoaded = ref(false)
 const submitting = ref(false)
 const pageError = ref('')
-const adminSections = [
-  { id: 'maintenance', label: '行情与版本', icon: Database },
-  { id: 'server-strategies', label: '服务器策略', icon: ServerCog },
-  { id: 'maintenance-record', label: '任务记录', icon: Terminal },
-] as const
-type AdminSection = (typeof adminSections)[number]['id']
-function sectionFromUrl(): AdminSection {
-  return adminSections.find((section) => '#' + section.id === window.location.hash)?.id ?? 'maintenance'
-}
-const activeAdminSection = ref<AdminSection>(sectionFromUrl())
-function syncAdminSection() {
-  activeAdminSection.value = sectionFromUrl()
-}
-function selectAdminSection(id: AdminSection) {
-  activeAdminSection.value = id
-  const url = new URL(window.location.href)
-  url.hash = id
-  window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash)
-}
-
 const actionMessage = ref('')
 const actionTone = ref<'success' | 'warning' | 'danger'>('success')
 const authRequired = ref(false)
@@ -532,8 +512,6 @@ function handleKeydown(event: KeyboardEvent) {
 
 onMounted(() => {
   window.addEventListener('keydown', handleKeydown)
-  window.addEventListener('hashchange', syncAdminSection)
-  window.addEventListener('popstate', syncAdminSection)
   void loadStatus()
 })
 
@@ -541,20 +519,22 @@ onBeforeUnmount(() => {
   anomalyRequestId += 1
   stopPolling()
   window.removeEventListener('keydown', handleKeydown)
-  window.removeEventListener('hashchange', syncAdminSection)
-  window.removeEventListener('popstate', syncAdminSection)
 })
 </script>
 
 <template>
   <section class="maintenance-page">
-    <WorkspaceHeading class="maintenance-header" title="管理后台" :icon="ServerCog"
-      ><template #meta>管理行情数据、应用版本与服务器策略。</template>
+    <header class="maintenance-header">
+      <div>
+        <p class="maintenance-kicker">WORKSPACE ADMINISTRATION</p>
+        <h1>管理后台<span>系统与资源</span></h1>
+        <p>管理行情数据、应用版本与服务器策略，让研究环境保持就绪。</p>
+      </div>
       <button class="maintenance-button is-secondary" type="button" :disabled="loading" @click="loadStatus">
         <RefreshCw :size="15" :class="{ 'is-spinning': loading }" aria-hidden="true" />
         {{ loading ? '读取中' : '刷新状态' }}
       </button>
-    </WorkspaceHeading>
+    </header>
 
     <div v-if="pageError" class="maintenance-feedback is-danger" role="alert">
       <XCircle :size="17" aria-hidden="true" /><span>{{ pageError }}</span>
@@ -571,6 +551,7 @@ onBeforeUnmount(() => {
 
     <section v-if="authRequired" class="maintenance-auth" aria-labelledby="admin-auth-title">
       <span class="maintenance-auth-icon"><KeyRound :size="24" aria-hidden="true" /></span>
+      <p class="maintenance-kicker">ADMIN ACCESS</p>
       <h2 id="admin-auth-title">管理令牌</h2>
       <p>验证身份后，即可管理数据更新、应用版本和策略资源。</p>
       <form @submit.prevent="connectWithToken">
@@ -627,18 +608,15 @@ onBeforeUnmount(() => {
         </div>
       </section>
 
-      <nav class="workspace-sections maintenance-navigation" aria-label="管理分区">
-        <button
-          v-for="section in adminSections"
-          :key="section.id"
-          type="button"
-          :aria-pressed="activeAdminSection === section.id"
-          :aria-controls="section.id"
-          @click="selectAdminSection(section.id)"
-        >
-          <component :is="section.icon" :size="16" aria-hidden="true" />{{ section.label }}
-        </button>
-      </nav>
+      <div class="maintenance-section-heading">
+        <div>
+          <span class="maintenance-section-marker"></span>
+          <h2>系统维护</h2>
+          <span>数据与应用版本</span>
+        </div>
+        <a href="#server-strategies" @click.stop>管理服务器策略<ArrowDown :size="14" aria-hidden="true" /></a>
+      </div>
+
       <div v-if="restartCompleted" class="maintenance-feedback is-success" role="status">
         <CheckCircle2 :size="17" aria-hidden="true" /><span>服务已自动重启，新版本已生效。</span>
       </div>
@@ -649,12 +627,7 @@ onBeforeUnmount(() => {
         <AlertTriangle :size="17" aria-hidden="true" /><span>新版本已写入，重启 Web 服务后生效。</span>
       </div>
 
-      <div
-        v-show="activeAdminSection === 'maintenance'"
-        id="maintenance"
-        class="maintenance-grid"
-        aria-label="行情与版本"
-      >
+      <div class="maintenance-grid">
         <section class="maintenance-panel" aria-labelledby="data-update-title">
           <header class="maintenance-panel-head">
             <div>
@@ -903,7 +876,7 @@ onBeforeUnmount(() => {
         </section>
       </div>
 
-      <div v-show="activeAdminSection === 'server-strategies'" id="server-strategies" class="maintenance-strategies">
+      <div id="server-strategies" class="maintenance-strategies">
         <StrategyManagementPanel
           :token="adminToken"
           :busy="!canStartDataUpdate"
@@ -912,22 +885,7 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <section
-        v-if="!hasMaintenanceRecord"
-        v-show="activeAdminSection === 'maintenance-record'"
-        id="maintenance-record"
-        class="workspace-empty"
-      >
-        <Terminal :size="24" aria-hidden="true" /><strong>暂无维护任务记录</strong>
-        <p>行情更新或版本维护的执行结果会显示在这里。</p>
-      </section>
-      <section
-        v-if="hasMaintenanceRecord"
-        v-show="activeAdminSection === 'maintenance-record'"
-        id="maintenance-record"
-        class="maintenance-results"
-        aria-labelledby="maintenance-results-title"
-      >
+      <section v-if="hasMaintenanceRecord" class="maintenance-results" aria-labelledby="maintenance-results-title">
         <header>
           <div>
             <span class="maintenance-panel-icon"><ServerCog :size="19" aria-hidden="true" /></span>
@@ -1000,6 +958,7 @@ onBeforeUnmount(() => {
         >
           <header>
             <div>
+              <p class="maintenance-kicker">VERSION UPDATE</p>
               <h2 id="version-dialog-title">从 GitHub 更新</h2>
             </div>
             <button type="button" title="关闭" aria-label="关闭" :disabled="submitting" @click="closeVersionDialog">

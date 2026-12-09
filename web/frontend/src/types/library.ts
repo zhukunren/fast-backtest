@@ -223,14 +223,12 @@ export interface LibraryCatalogResponse {
 }
 
 export interface LibraryDetailResponse extends Record<string, unknown> {
-  cache_generation_id?: string
   name?: string
   title?: string
   status?: string
   status_label?: string
   timestamp?: string | null
   cum_return?: number | null
-  ann_return?: number | null
   max_drawdown?: number | null
   win_rate?: number | null
   trade_count?: number | null

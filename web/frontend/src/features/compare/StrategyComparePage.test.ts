@@ -93,7 +93,6 @@ function mountPage(names = ['alpha', 'beta']) {
     props: { names, returnTo: '/?family=momentum' },
     global: {
       stubs: {
-        WorkspaceHeading: false,
         CompareChartsPanel: CompareChartsPanelStub,
         CompareReturnHeatmapPanel: CompareReturnHeatmapPanelStub,
         CorrelationMatrixPanel: CorrelationMatrixPanelStub,
@@ -211,8 +210,6 @@ describe('StrategyComparePage', () => {
   it('selects strategies from the live catalog when opened without names', async () => {
     const wrapper = mountPage([])
     await flushPromises()
-    expect(wrapper.get('.compare-start').text()).toContain('选择对比组合')
-    expect(wrapper.find('.error-state').exists()).toBe(false)
     await wrapper.get('.repository-pick-strategies').trigger('click')
     await flushPromises()
     const choices = wrapper.findAll('.repository-picker-list input[type="checkbox"]')

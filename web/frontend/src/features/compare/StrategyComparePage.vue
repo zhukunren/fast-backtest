@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import WorkspaceHeading from '../../components/WorkspaceHeading.vue'
-import { ArrowLeft, ArrowUpRight, GitCompareArrows, RefreshCw, SlidersHorizontal, X } from '@lucide/vue'
+import { ArrowLeft, ArrowUpRight, RefreshCw, SlidersHorizontal, X } from '@lucide/vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
 import { fetchEnhancedCompare, fetchLibraryCatalog, fetchLibraryNetValue } from '../../api/strategies'
 import BacktestPeriodDialog from '../../components/BacktestPeriodDialog.vue'
@@ -71,7 +70,6 @@ const props = defineProps<{
 const COMPARE_SELECTION_KEY = 'strategy-library:compare-selection'
 
 const loading = ref(true)
-const emptySelection = ref(false)
 const pickerOpen = ref(false)
 const pickerLoading = ref(false)
 const pickerError = ref('')
@@ -340,7 +338,6 @@ async function loadPage() {
     }
   }
   const normalized = normalizeNames(props.names.length ? props.names : storedNames)
-  emptySelection.value = normalized.length === 0
   loading.value = true
   error.value = ''
   curves.value = null
@@ -358,7 +355,7 @@ async function loadPage() {
   }
 
   if (normalized.length < 2) {
-    if (!emptySelection.value) error.value = '请至少选择 2 个策略后再进入对比页。'
+    error.value = '请至少选择 2 个策略后再进入对比页。'
     loading.value = false
     return
   }
@@ -544,7 +541,7 @@ function buildCompareCurves(
         .filter((date) => dateSets.every((set) => set.has(date)))
         .sort((left, right) => left.localeCompare(right))
     : []
-  const palette = ['#0079c2', '#ba7b32', '#2b9081', '#9566ac']
+  const palette = ['#377fae', '#ba7b32', '#2b9081', '#9566ac']
   const benchmarkLabels = new Set<string>()
 
   const netSeries: CompareSeries[] = []
@@ -694,9 +691,9 @@ function formatNumber(value?: number | null, digits = 2): string {
 
 <template>
   <section class="detail-layout repository-compare-page">
-    <WorkspaceHeading class="compare-page-head" title="净值与超额对比" :icon="GitCompareArrows"
-      ><template #meta>在共同区间内比较净值、超额收益与风险表现。</template>
-      <div class="compare-page-actions">
+    <div class="detail-page-nav">
+      <a class="secondary-btn" :href="catalogReturnHref"><ArrowLeft :size="16" aria-hidden="true" />返回策略列表</a>
+      <div class="compare-nav-actions">
         <SavedResearchViews
           compact
           kind="comparison"
@@ -704,10 +701,8 @@ function formatNumber(value?: number | null, digits = 2): string {
           :disabled="normalizeNames(props.names).length < 2"
           @select="restoreComparison"
         />
-        <a class="secondary-btn" :href="catalogReturnHref"><ArrowLeft :size="16" aria-hidden="true" />返回策略列表</a>
         <button
-          v-if="!emptySelection || pickerOpen"
-          class="primary-btn repository-pick-strategies"
+          class="secondary-btn repository-pick-strategies"
           type="button"
           :aria-expanded="pickerOpen"
           aria-controls="repository-compare-picker"
@@ -716,8 +711,7 @@ function formatNumber(value?: number | null, digits = 2): string {
           <SlidersHorizontal :size="15" />{{ selectedEntries.length ? '调整对比策略' : '选择策略' }}
         </button>
       </div>
-    </WorkspaceHeading>
-
+    </div>
     <p v-if="unifiedTask" class="compare-evaluation-notice" role="status">
       {{ unifiedTask.message }}<span v-if="unifiedTask.syncError">{{ unifiedTask.syncError }}</span>
     </p>
@@ -776,42 +770,31 @@ function formatNumber(value?: number | null, digits = 2): string {
       <div class="loading-state detail-page-feedback">正在加载对比数据...</div>
     </section>
 
-    <template v-else-if="emptySelection">
-      <section v-if="!pickerOpen" class="compare-start workspace-empty">
-        <GitCompareArrows :size="27" aria-hidden="true" />
-        <h2>选择对比组合</h2>
-        <p>选取 2–4 个策略，查看共同区间的净值、超额收益与风险。</p>
-        <button
-          type="button"
-          class="primary-btn repository-pick-strategies"
-          aria-controls="repository-compare-picker"
-          :aria-expanded="false"
-          @click="openPicker"
-        >
-          <SlidersHorizontal :size="15" />选择策略
-        </button>
-      </section>
-    </template>
-
     <section v-else-if="error" class="panel">
       <div class="error-state detail-page-feedback">{{ error }}</div>
     </section>
 
     <template v-else>
-      <section class="compare-selected">
-        <div class="page-count">已选 {{ selectedEntries.length }} 个策略</div>
-        <div class="compare-chip-list">
-          <span v-for="item in selectedEntries" :key="item.name" class="compare-chip">
-            <span>{{ item.title || item.name }}</span>
-            <button
-              type="button"
-              :title="`移除 ${item.title || item.name}`"
-              :aria-label="`移除 ${item.title || item.name}`"
-              @click="removeComparedStrategy(item.name)"
-            >
-              <X :size="13" aria-hidden="true" />
-            </button>
-          </span>
+      <section class="page-head compare-page-head">
+        <div class="page-head-main">
+          <h1>净值与超额对比</h1>
+          <p class="intro">在共同区间内比较净值、超额收益与风险表现。</p>
+        </div>
+        <div class="page-side compare-head-side">
+          <div class="page-count">已选 {{ selectedEntries.length }} 个策略</div>
+          <div class="compare-chip-list">
+            <span v-for="item in selectedEntries" :key="item.name" class="compare-chip">
+              <span>{{ item.title || item.name }}</span>
+              <button
+                type="button"
+                :title="`移除 ${item.title || item.name}`"
+                :aria-label="`移除 ${item.title || item.name}`"
+                @click="removeComparedStrategy(item.name)"
+              >
+                <X :size="13" aria-hidden="true" />
+              </button>
+            </span>
+          </div>
         </div>
       </section>
 
@@ -851,12 +834,12 @@ function formatNumber(value?: number | null, digits = 2): string {
         </dl>
       </section>
 
-      <nav class="compare-section-nav workspace-sections" aria-label="对比分析导航">
+      <section id="compare-curves" class="compare-analysis-section"><CompareChartsPanel :curves="curves" /></section>
+
+      <nav class="compare-section-nav" aria-label="对比分析导航">
         <span>分析目录</span>
         <a v-for="link in compareSectionLinks" :key="link.id" :href="`#${link.id}`">{{ link.label }}</a>
       </nav>
-
-      <section id="compare-curves" class="compare-analysis-section"><CompareChartsPanel :curves="curves" /></section>
 
       <div
         id="compare-summary"

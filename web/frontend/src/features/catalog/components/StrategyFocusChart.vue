@@ -82,9 +82,8 @@ function inspectPointer(event: PointerEvent, commit = false) {
   if (commit) selectedIndex.value = point
   hoverIndex.value = point
 }
-// The catalog loads the complete curve normalized to an initial NAV of one.
 const rangeStats = computed(() =>
-  buildNavSelectionStats(dates.value, values.value, previewBox.value ?? selectedBox.value, 1),
+  buildNavSelectionStats(dates.value, values.value, previewBox.value ?? selectedBox.value),
 )
 const box = computed(() => {
   const range = previewBox.value ?? selectedBox.value
@@ -266,25 +265,27 @@ function stepFocus(step: number) {
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  color: var(--ui-text-faint);
-  font-size: 11px;
+  color: var(--ui-text-muted);
+  font-size: 12px;
 }
 .focus-nav-readout strong {
   color: var(--ui-text);
-  font:
-    500 21px 'Bahnschrift',
-    var(--ui-font-sans);
+  font: 650 22px/1.2 var(--ui-font-numeric);
   font-variant-numeric: tabular-nums;
 }
 .focus-nav-readout small {
   margin-left: 7px;
   color: var(--ui-text-faint);
-  font: 11px var(--ui-font-sans);
+  font: 12px var(--ui-font-sans);
 }
 .focus-nav-plot {
   position: relative;
-  height: 200px;
-  margin-top: 8px;
+  height: 196px;
+  margin-top: 10px;
+  padding: 6px;
+  border: 1px solid var(--ui-border-subtle);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-subtle);
 }
 .focus-nav-plot svg {
   display: block;
@@ -302,32 +303,33 @@ function stepFocus(step: number) {
   border-radius: 4px;
 }
 .focus-nav-grid {
-  stroke: var(--ui-border-subtle);
+  stroke: var(--ui-border);
   stroke-width: 1;
   fill: none;
+  opacity: 0.65;
 }
 .focus-nav-cursor {
   stroke: var(--ui-text-faint);
   stroke-dasharray: 3 4;
-  opacity: 0.6;
+  opacity: 0.7;
 }
 .focus-nav-scale {
   position: absolute;
-  left: 0;
+  left: 8px;
   color: var(--ui-text-faint);
-  font: 10px var(--ui-font-mono);
+  font: 500 11px var(--ui-font-mono);
   pointer-events: none;
 }
 .focus-nav-scale.is-high {
-  top: 0;
+  top: 6px;
 }
 .focus-nav-scale.is-low {
-  bottom: 0;
+  bottom: 6px;
 }
 .focus-nav-chart input[type='range'] {
   display: block;
   width: 100%;
-  margin: 8px 0;
+  margin: 10px 0 6px;
   height: 14px;
   accent-color: var(--ui-primary);
   cursor: ew-resize;
@@ -336,7 +338,7 @@ function stepFocus(step: number) {
   display: flex;
   justify-content: space-between;
   color: var(--ui-text-faint);
-  font: 10px var(--ui-font-mono);
+  font: 11px var(--ui-font-mono);
   gap: 8px;
 }
 .focus-nav-placeholder {
@@ -345,17 +347,19 @@ function stepFocus(step: number) {
   justify-content: center;
   align-items: center;
   gap: 12px;
-  min-height: 260px;
+  min-height: 220px;
+  border: 1px dashed var(--ui-border);
+  border-radius: var(--ui-radius-sm);
   color: var(--ui-text-muted);
-  font-size: 12px;
+  font-size: 12.5px;
   text-align: center;
 }
 .focus-nav-placeholder button {
-  padding: 7px 12px;
+  padding: 7px 14px;
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
   color: var(--ui-primary);
-  border-radius: 6px;
+  border-radius: var(--ui-radius-sm);
   cursor: pointer;
 }
 .focus-nav-selection {
@@ -369,8 +373,8 @@ function stepFocus(step: number) {
   stroke-dasharray: 4 3;
 }
 .focus-nav-help {
-  margin: 10px 0 0;
-  font-size: 10px;
+  margin: 8px 0 0;
+  font-size: 11.5px;
   color: var(--ui-text-faint);
 }
 .focus-range-stats {

@@ -27,6 +27,7 @@ describe('DetailMetricsDashboard', () => {
     expect(metric('trade_count').text()).toBe('0')
     expect(metric('volatility').text()).toBe('-')
     expect(wrapper.findAll('.dashboard-primary [data-metric]')).toHaveLength(3)
+    expect(wrapper.findAll('.dashboard-secondary-strip [data-metric]')).toHaveLength(5)
     expect(wrapper.get('.dashboard-more').attributes('open')).toBeUndefined()
     expect(wrapper.get('.dashboard-more').text()).toContain('夏普比率')
     expect(wrapper.get('[data-metric="max_drawdown"] .metric-explanation').text()).toContain('最大跌幅')

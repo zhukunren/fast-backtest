@@ -81,15 +81,30 @@ function save() {
 <style scoped>
 .saved-research {
   margin: 10px 0;
-  font-size: 13px;
+  font-size: var(--ui-font-size-body);
 }
 .saved-research button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
   cursor: pointer;
   background: var(--ui-surface);
   border: 1px solid var(--ui-border);
-  border-radius: 5px;
-  padding: 7px 10px;
+  border-radius: var(--ui-radius-sm);
+  padding: 6px 12px;
   color: var(--ui-text);
+  font-size: var(--ui-font-size-meta);
+  font-weight: 500;
+  transition:
+    background-color var(--ui-transition),
+    border-color var(--ui-transition),
+    color var(--ui-transition);
+}
+.saved-research button:hover:not(:disabled) {
+  background: var(--ui-surface-hover);
+  border-color: var(--ui-primary-border);
+  color: var(--ui-primary);
 }
 .saved-research button:disabled {
   cursor: default;
@@ -97,47 +112,103 @@ function save() {
 }
 .saved-research-toggle {
   color: var(--ui-primary) !important;
+  border-color: var(--ui-primary-border) !important;
+  background: var(--ui-primary-soft) !important;
+}
+.saved-research-toggle:hover:not(:disabled) {
+  background: var(--ui-surface-hover) !important;
+  border-color: var(--ui-primary) !important;
 }
 .saved-research-content {
-  padding: 12px;
+  padding: 16px;
   margin-top: 8px;
   border: 1px solid var(--ui-border);
-  border-radius: 6px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface);
 }
-.saved-research form,
-.saved-research label {
+.saved-research form {
   display: flex;
-  align-items: center;
+  align-items: flex-end;
   flex-wrap: wrap;
   gap: 10px;
 }
+.saved-research label {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  flex: 1 1 180px;
+  gap: 6px;
+  font-size: var(--ui-font-size-meta);
+  font-weight: 500;
+  color: var(--ui-text-muted);
+}
 .saved-research input {
-  padding: 7px 10px;
+  height: 36px;
+  padding: 0 11px;
   border: 1px solid var(--ui-border);
-  border-radius: 5px;
-  background: var(--ui-surface);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface-subtle);
   color: var(--ui-text);
+  font-size: var(--ui-font-size-body);
   max-width: 100%;
   min-width: 0;
+  transition:
+    border-color var(--ui-transition),
+    background-color var(--ui-transition),
+    box-shadow var(--ui-transition);
+}
+.saved-research input:focus {
+  outline: none;
+  background: var(--ui-surface);
+  border-color: var(--ui-primary);
+  box-shadow: var(--ui-focus-shadow);
+}
+.saved-research form button[type='submit'] {
+  min-height: 36px;
+  background: var(--ui-primary);
+  border-color: var(--ui-primary);
+  color: var(--ui-on-primary);
+  font-weight: 600;
+}
+.saved-research form button[type='submit']:hover:not(:disabled) {
+  background: var(--ui-primary-hover);
+  border-color: var(--ui-primary-hover);
+  color: var(--ui-on-primary);
 }
 .saved-research ul {
   list-style: none;
   padding: 0;
-  margin: 10px 0 0;
+  margin: 12px 0 0;
   display: grid;
-  gap: 8px;
+  gap: 6px;
 }
 .saved-research li {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 8px;
 }
 .saved-research li button:first-child {
+  flex: 1;
+  justify-content: flex-start;
   text-align: left;
   overflow-wrap: anywhere;
+  background: var(--ui-surface-subtle);
+  border-color: var(--ui-border-subtle);
+}
+.saved-research li button:last-child {
+  color: var(--ui-text-faint);
+  border-color: transparent;
+  background: transparent;
+}
+.saved-research li button:last-child:hover:not(:disabled) {
+  color: var(--ui-danger);
+  border-color: var(--ui-danger-border);
+  background: var(--ui-danger-soft);
 }
 .saved-research-hint {
-  color: var(--ui-text-muted);
+  margin: 10px 0 0;
+  color: var(--ui-text-faint);
   font-size: 12px;
 }
 .saved-research.is-compact {
@@ -151,9 +222,9 @@ function save() {
 .is-compact .saved-research-content {
   position: absolute;
   right: 0;
-  top: 100%;
+  top: calc(100% + 4px);
   z-index: 30;
-  width: min(380px, calc(100vw - 48px));
+  width: min(390px, calc(100vw - 48px));
   max-height: min(480px, 65vh);
   overflow-y: auto;
   background: var(--ui-surface);

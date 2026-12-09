@@ -23,8 +23,8 @@ describe('StrategyFocusChart', () => {
     expect(signal.aborted).toBe(true)
   })
 
-  it('selects an area with the pointer and includes the first trading day in full-period statistics', async () => {
-    api.fetchLibraryNetValue.mockResolvedValue({ ...data, net_value: [0.9, 0.95, 0.99] })
+  it('selects an area with the pointer and displays the full date-window statistics', async () => {
+    api.fetchLibraryNetValue.mockResolvedValue(data)
     const wrapper = mount(StrategyFocusChart, { props: { item: { name: 'alpha' } } })
     await flushPromises()
     const svg = wrapper.get('svg[role="img"]')
@@ -33,8 +33,7 @@ describe('StrategyFocusChart', () => {
     await svg.trigger('pointermove', { pointerId: 1, clientX: 8, clientY: 50 })
     expect(wrapper.get('.focus-nav-selection').attributes('height')).toBe('100')
     await svg.trigger('pointerup', { button: 0, pointerId: 1, clientX: 8, clientY: 50 })
-    expect(wrapper.get('[aria-label="框选区间统计"]').text()).toContain('-1.00%')
-    expect(wrapper.get('[aria-label="框选区间统计"]').text()).toContain('-10.00%')
+    expect(wrapper.get('[aria-label="框选区间统计"]').text()).toContain('+12.00%')
     expect(wrapper.get('[aria-label="框选区间统计"]').text()).toContain('3 个交易日')
     await svg.trigger('contextmenu')
     expect(wrapper.find('[aria-label="框选区间统计"]').exists()).toBe(false)

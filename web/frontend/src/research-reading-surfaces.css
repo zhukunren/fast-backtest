@@ -81,10 +81,8 @@
   color: var(--ui-text-faint);
 }
 .research-shell-main.is-factors .factor-metric-strip dd {
-  font:
-    500 25px/1.4 'Bahnschrift',
-    'Segoe UI',
-    sans-serif;
+  font: 650 25px/1.35 var(--ui-font-numeric);
+  font-variant-numeric: tabular-nums;
   color: var(--ui-text);
   margin: 8px 0 0;
 }
@@ -298,7 +296,24 @@
   padding-top: 13px;
 }
 .research-shell-main.is-factors .factor-page {
-  padding: 0;
+  padding: 28px 18px 25px;
+}
+.research-shell-main.is-factors .factor-filter-bar {
+  padding: 15px;
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-sm);
+  background: var(--ui-surface);
+}
+.research-shell-main.is-factors :is(.factor-filter-bar input, .factor-filter-bar select) {
+  font-size: var(--ui-font-size-meta);
+  min-height: 34px;
+  border-color: var(--ui-border);
+  border-radius: var(--ui-radius-xs);
+}
+.research-shell-main.is-factors .factor-table-panel {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  box-shadow: var(--ui-shadow-panel);
 }
 .research-shell-main.is-factors .factor-table th {
   font-size: var(--ui-font-size-meta);
@@ -313,6 +328,71 @@
   font-weight: 400;
   color: var(--surface-copy);
 }
+.research-shell-main.is-factors .factor-name-link {
+  font-size: var(--ui-font-size-body);
+  font-weight: 500;
+  color: var(--surface-heading);
+}
+.research-shell-main.is-factors .factor-code {
+  font-size: var(--ui-font-size-meta);
+  color: var(--ui-text-faint);
+  font-family: 'Segoe UI', sans-serif;
+}
+.research-shell-main.is-factors .factor-status-badge {
+  font-size: var(--ui-font-size-meta);
+  font-weight: 400;
+  border-radius: 3px;
+  padding: 2px 5px;
+  border: 0;
+}
+.research-shell-main.is-factors :is(.factor-summary-strip, .factor-metrics-strip) {
+  border: 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  background: var(--ui-surface);
+  padding: 22px 0;
+}
+.research-shell-main.is-factors :is(.factor-summary-strip > div, .factor-metric-card) {
+  padding: 0 21px;
+  border-right: 1px solid var(--ui-border-subtle);
+}
+.research-shell-main.is-factors :is(.factor-summary-strip strong, .factor-metric-card strong) {
+  font:
+    500 25px/1.4 'Bahnschrift',
+    'Segoe UI',
+    sans-serif;
+  color: var(--ui-text);
+}
+.research-shell-main.is-factors :is(.factor-summary-strip span, .factor-metric-card span) {
+  font-size: var(--ui-font-size-meta);
+  color: var(--ui-text-faint);
+  font-weight: 400;
+}
+.research-shell-main.is-factors .factor-detail-tabs {
+  gap: 25px;
+  padding: 0;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--ui-border);
+}
+.research-shell-main.is-factors .factor-detail-tabs button {
+  font-size: var(--ui-font-size-body);
+  font-weight: 400;
+  padding: 12px 0;
+  border-radius: 0;
+  background: transparent;
+}
+.research-shell-main.is-factors .factor-detail-tabs button.active {
+  color: var(--ui-primary);
+  border-bottom-color: var(--ui-primary);
+}
+.research-shell-main.is-factors .factor-evidence-section {
+  border: 0;
+  border-bottom: 1px solid var(--ui-border-subtle);
+  border-radius: 0;
+  padding: 24px;
+  background: var(--ui-surface);
+  box-shadow: none;
+}
 @media (max-width: 740px) {
   .research-shell-main:is(.is-compare, .is-factors)
     :is(h1, .page-head h1, .factor-page-header h1, .factor-detail-header h1, .maintenance-header h1) {
@@ -322,7 +402,7 @@
     padding: 20px 15px;
   }
   .research-shell-main.is-factors .factor-page {
-    padding: 0;
+    padding: 24px 14px;
   }
   .research-shell-main.is-compare .compare-chart-grid {
     grid-template-columns: 1fr;
@@ -430,60 +510,20 @@
   font-family: var(--ui-font-sans);
   font-weight: 500;
 }
-.research-shell .research-shell-main :is(.factor-filter-band, .production-settings, .run-phase) {
+.research-shell .research-shell-main :is(.catalog-toolbar, .factor-filter-band, .production-settings, .run-phase) {
   background: transparent;
   box-shadow: none;
 }
-.research-shell .research-shell-main .factor-filter-band {
+.research-shell .research-shell-main :is(.catalog-toolbar, .factor-filter-band) {
   border-inline: 0;
   border-radius: 0;
   padding-inline: 0;
 }
-.research-shell .research-shell-main .index-entry-kind > span {
-  margin-bottom: 4px;
-  background: var(--ui-surface-subtle);
+.research-shell .research-shell-main :is(.index-entry-kind > span:first-child, .record-tags span) {
+  background: transparent;
   border: 0;
-  border-radius: 4px;
-  padding: 1px 6px;
+  padding-inline: 0;
   color: var(--ui-text-muted);
-}
-.research-shell .research-shell-main .index-entry-kind > span:first-child {
-  background: var(--ui-primary-soft);
-  color: var(--ui-primary);
-}
-.research-shell .research-shell-main .index-entry-toggle {
-  font-size: 16px;
-  text-align: left;
-}
-.catalog-key-hint {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-.catalog-key-hint kbd {
-  padding: 0 4px;
-  border: 1px solid var(--ui-border);
-  border-bottom-width: 2px;
-  border-radius: 4px;
-  font: 10px/1.45 var(--ui-font-mono);
-}
-@media (min-width: 761px) {
-  .research-shell .index-entry-actions :is(.favorite-strategy, .index-preview-button) span {
-    display: none;
-  }
-  .research-shell
-    .repository-index
-    .index-entry-actions
-    :is(.favorite-strategy, .index-preview-button, .library-run-button) {
-    width: 29px;
-    min-height: 29px;
-    padding: 0;
-    flex: none;
-  }
-  .research-shell .repository-index .index-entry-actions .library-result-link {
-    min-height: 29px;
-    padding-inline: 5px;
-  }
 }
 .research-shell .research-shell-main :is(.repository-index-entry, .factor-table td) {
   padding-block: var(--ui-space-4);

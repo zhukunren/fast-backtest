@@ -4,7 +4,6 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { init } from '../lib/echarts'
 import type { ECharts, EChartsOption, SeriesOption } from '../lib/echarts'
 import type { NetValuePayload } from '../types/library'
-import { createDrawdownTracker } from '../utils/chart'
 
 interface DrawdownPoint {
   date: string
@@ -37,14 +36,19 @@ const drawdownPoints = computed<DrawdownPoint[]>(() => {
   const values = Array.isArray(props.data?.net_value) ? props.data.net_value : []
   const pointCount = Math.min(dates.length, values.length)
   const points: DrawdownPoint[] = []
-  const drawdown = createDrawdownTracker(props.baselineValue)
+  const baselineValue = Number(props.baselineValue)
+  let runningPeak = Number.isFinite(baselineValue) && baselineValue > 0 ? baselineValue : Number.NEGATIVE_INFINITY
 
   for (let index = 0; index < pointCount; index += 1) {
     const date = String(dates[index] ?? '').trim()
     const value = Number(values[index])
     if (!date || !Number.isFinite(value) || value <= 0) continue
 
-    points.push({ date, drawdown: drawdown(value) * 100 })
+    runningPeak = Math.max(runningPeak, value)
+    points.push({
+      date,
+      drawdown: (value / runningPeak - 1) * 100,
+    })
   }
 
   return points

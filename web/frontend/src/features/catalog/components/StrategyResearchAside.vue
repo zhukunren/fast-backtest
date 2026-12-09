@@ -1,18 +1,24 @@
 <script setup lang="ts">
-import { ChartBar, ChevronDown, ChevronLeft, ChevronRight, Compass, Eye, PanelRightClose, X } from '@lucide/vue'
-import { computed, ref } from 'vue'
+import { ChevronLeft, ChevronRight, Compass, Eye, PanelRightClose, X } from '@lucide/vue'
+import { computed } from 'vue'
 import type { FilterOption, StrategyLibraryItem } from '../../../types/library'
 import { catalogItemState, formatEvaluationWindow } from '../catalogModel'
 import StrategyFocusChart from './StrategyFocusChart.vue'
 
-const props = defineProps<{
-  strategies: { item: StrategyLibraryItem; detailHref: string }[]
-  activeName: string
-  filterSummary: string[]
-  styles: FilterOption[]
-  styleFilter: string
-  loading: boolean
-}>()
+const props = withDefaults(
+  defineProps<{
+    strategies: { item: StrategyLibraryItem; detailHref: string }[]
+    activeName: string
+    filterSummary: string[]
+    styles: FilterOption[]
+    styleFilter: string
+    loading: boolean
+    showCompare?: boolean
+  }>(),
+  {
+    showCompare: false,
+  },
+)
 const emit = defineEmits<{
   style: [value: string]
   select: [name: string]
@@ -22,18 +28,6 @@ const emit = defineEmits<{
 const activeIndex = computed(() => props.strategies.findIndex((entry) => entry.item.name === props.activeName))
 const item = computed(() => props.strategies[activeIndex.value]?.item)
 const state = computed(() => (item.value ? catalogItemState(item.value) : 'idle'))
-const showAllStyles = ref(false)
-const rankedStyles = computed(() =>
-  props.styles
-    .filter((option) => option.value !== 'all')
-    .sort((left, right) => (right.count ?? 0) - (left.count ?? 0) || left.label.localeCompare(right.label, 'zh-CN')),
-)
-const visibleStyles = computed(() =>
-  showAllStyles.value
-    ? rankedStyles.value
-    : rankedStyles.value.filter((option, index) => index < 4 || option.value === props.styleFilter),
-)
-const largestCount = computed(() => rankedStyles.value[0]?.count || 1)
 const totalReturn = computed(() =>
   state.value === 'ready' && typeof item.value?.cum_return === 'number' && Number.isFinite(item.value.cum_return)
     ? `${item.value.cum_return > 0 ? '+' : ''}${(item.value.cum_return * 100).toFixed(2)}%`
@@ -52,9 +46,9 @@ function moveStrategy(step: number) {
 </script>
 
 <template>
-  <aside class="repository-research-aside" :class="{ 'has-focus': item }" aria-label="选中策略预览">
+  <aside class="repository-research-aside" aria-label="选中策略预览">
     <div class="repository-margin-title">
-      <Compass :size="16" aria-hidden="true" /><span>研究聚焦</span>
+      <Compass :size="15" aria-hidden="true" /><span>研究聚焦</span><small>选中策略预览</small>
       <button
         type="button"
         class="preview-collapse-button"
@@ -75,7 +69,7 @@ function moveStrategy(step: number) {
     >
       <template v-if="item">
         <div class="repository-focus-heading">
-          <span class="repository-eyebrow">当前策略</span>
+          <span class="repository-eyebrow">已选中 · 与索引同步</span>
           <button type="button" aria-label="关闭策略预览" title="关闭预览" @click="emit('clear')">
             <X :size="14" aria-hidden="true" />
           </button>
@@ -119,7 +113,7 @@ function moveStrategy(step: number) {
             </div>
             <div>
               <dt>最大回撤</dt>
-              <dd>{{ maxDrawdown }}</dd>
+              <dd :class="maxDrawdown !== '—' ? 'metric-negative' : ''">{{ maxDrawdown }}</dd>
             </div>
           </dl>
         </template>
@@ -132,7 +126,11 @@ function moveStrategy(step: number) {
                 : '尚无可用结果，可先展开摘要或阅读策略档案。'
           }}
         </p>
-        <p class="repository-focus-help">J / K 切换 · 空格加入对比 · Enter 打开档案</p>
+        <p class="repository-focus-help">
+          <kbd class="ui-kbd">J</kbd> / <kbd class="ui-kbd">K</kbd> 切换 ·
+          <template v-if="showCompare"><kbd class="ui-kbd">空格</kbd> 对比 · </template>
+          <kbd class="ui-kbd">Enter</kbd> 档案
+        </p>
       </template>
       <div v-else class="repository-filter-summary">
         <span class="repository-eyebrow">当前筛选</span>
@@ -141,6 +139,7 @@ function moveStrategy(step: number) {
           <li v-for="filter in filterSummary" :key="filter">{{ filter }}</li>
         </ul>
         <p v-else>全部策略 · 未设置筛选条件</p>
+        <p class="repository-focus-instruction">点击策略名称或“预览”，在这里查看对应结果；全文摘要会在选中行展开。</p>
         <button
           v-if="strategies.length"
           class="repository-focus-start"
@@ -152,33 +151,6 @@ function moveStrategy(step: number) {
         </button>
         <p v-if="!loading && !strategies.length">调整筛选条件或关键词后再试。</p>
       </div>
-    </section>
-    <section v-if="rankedStyles.length" class="repository-taxonomy">
-      <h3>
-        <ChartBar :size="16" aria-hidden="true" />策略风格<span>{{ rankedStyles.length }} 类</span>
-      </h3>
-      <button
-        v-for="option in visibleStyles"
-        :key="option.value"
-        :class="{ active: styleFilter === option.value }"
-        :aria-pressed="styleFilter === option.value"
-        @click="emit('style', styleFilter === option.value ? 'all' : option.value)"
-      >
-        <span>{{ option.label }}</span
-        ><b>{{ option.count ?? '—' }}</b>
-        <i v-if="option.count != null" class="style-bar" aria-hidden="true"
-          ><i :style="{ width: (option.count / largestCount) * 100 + '%' }"></i
-        ></i>
-      </button>
-      <button
-        v-if="rankedStyles.length > 4"
-        type="button"
-        class="all-styles"
-        :aria-expanded="showAllStyles"
-        @click="showAllStyles = !showAllStyles"
-      >
-        {{ showAllStyles ? '收起风格' : '查看全部风格' }}<ChevronDown :size="13" aria-hidden="true" />
-      </button>
     </section>
   </aside>
 </template>

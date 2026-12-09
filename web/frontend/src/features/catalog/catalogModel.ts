@@ -109,8 +109,7 @@ export function sortCatalogItems(items: StrategyLibraryItem[], mode: CatalogSort
   if (mode === 'updated_desc') {
     return rows.sort(
       (left, right) =>
-        compareFiniteDescending(backtestTime(left.timestamp), backtestTime(right.timestamp)) ||
-        compareRiskAdjusted(left, right),
+        String(right.timestamp || '').localeCompare(String(left.timestamp || '')) || compareRiskAdjusted(left, right),
     )
   }
   return rows.sort(compareName)
@@ -187,21 +186,6 @@ export function deriveCatalogStatusCounts(items: StrategyLibraryItem[]): Catalog
     },
     { valid: 0, failed: 0, stale: 0, idle: 0 },
   )
-}
-
-function backtestTime(value: string | null | undefined): number {
-  const stamp = (value || '').trim().replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3')
-  return Date.parse(/^\d{4}-\d{2}-\d{2}$/.test(stamp) ? stamp + 'T00:00:00' : stamp)
-}
-
-export function recentValidBacktests(items: StrategyLibraryItem[], limit: number): StrategyLibraryItem[] {
-  return items
-    .filter((item) => catalogItemState(item) === 'ready')
-    .map((item) => ({ item, time: backtestTime(item.timestamp) }))
-    .filter((entry) => Number.isFinite(entry.time))
-    .sort((a, b) => b.time - a.time || a.item.name.localeCompare(b.item.name, 'en'))
-    .slice(0, limit)
-    .map((entry) => entry.item)
 }
 
 export function hasMeaningfulFilter(options?: FilterOption[] | null): boolean {

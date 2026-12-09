@@ -35,17 +35,8 @@ describe('FactorComparisonChart', () => {
       '2024-01-03',
     ])
     const a = wrapper.get('[data-factor="a"]')
-    expect(wrapper.get('[role="img"]').attributes('aria-label')).toContain('5 日各因子每日 RankIC')
-    expect(
-      wrapper
-        .get('[aria-label="因子色标"]')
-        .findAll('li')
-        .map((entry) => entry.text()),
-    ).toEqual(['A', 'B'])
-    expect(a.get('title').text()).toBe('A · 5 日')
     expect(a.find('polyline').exists()).toBe(false)
     expect(a.findAll('circle')).toHaveLength(2)
-    expect(a.get('circle title').text()).toBe('2024-01-01 · 0.000')
     const b = wrapper.get('[data-factor="b"] polyline')
     expect(b.attributes('points')!.split(' ')).toHaveLength(2)
     expect(b.attributes('points')!.split(' ')[0]).toBe(

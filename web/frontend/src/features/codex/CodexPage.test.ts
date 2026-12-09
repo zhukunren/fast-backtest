@@ -1,14 +1,9 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CodexPage from './CodexPage.vue'
-import capabilityFixture from './codexCapabilities.fixture.json'
-import {
-  cacheExportHistory,
-  cacheExportTasks,
-  currentExport,
-  stopCacheExportTracking,
-} from '../../stores/cacheExportStore'
-import { refreshWorkspaceTasks, taskNotices, trackProduction, workspaceTasks } from '../../stores/workspaceTasks'
+import { cacheExportTasks, stopCacheExportTracking } from '../../stores/cacheExportStore'
+import { clearFinishedTask, currentBacktestTask, registerTaskCompleted } from '../../stores/taskStore'
+import { trackProduction, workspaceTasks } from '../../stores/workspaceTasks'
 
 const ready = {
   available: true,
@@ -20,8 +15,15 @@ const ready = {
     { id: 'model', name: 'Test Model', default: false },
   ],
 }
-const choices = capabilityFixture.builtin
-let capabilityResponse = choices
+const choices = {
+  engines: ['slot_broker', 'slot', 'broker', 'legacy', 'fixed_rebalance', 'target_weight'].map((id) => ({
+    id,
+    label: id,
+    description: id,
+    modes: id === 'fixed_rebalance' ? ['curve'] : ['curve', 'assess'],
+  })),
+  modes: ['curve', 'assess', 'single'].map((id) => ({ id, label: id, description: id })),
+}
 let authenticated = true
 let history: any[] = []
 let wrapper: ReturnType<typeof mount> | undefined
@@ -44,7 +46,6 @@ function deleteDialogButton(selector: string): HTMLButtonElement {
 }
 
 beforeEach(() => {
-  capabilityResponse = choices
   history = []
   authenticated = true
   // happy-dom treats multiples of step=0.1 as mismatches; Chromium is checked separately.
@@ -55,7 +56,7 @@ beforeEach(() => {
       const body = options?.body ? JSON.parse(options.body as string) : {}
       let data: unknown
       if (url.endsWith('/status')) data = { ...ready, authenticated }
-      else if (url.endsWith('/capabilities')) data = capabilityResponse
+      else if (url.endsWith('/capabilities')) data = choices
       else if (url.endsWith('/config')) data = { config: '[run]\nrun_mode = assess' }
       else if (url.endsWith('/runs') && options?.method === 'POST') {
         const run = {
@@ -82,8 +83,9 @@ beforeEach(() => {
 })
 afterEach(() => {
   stopCacheExportTracking()
+  for (const task of Object.values(cacheExportTasks.value)) registerTaskCompleted(task.taskId, false, '测试清理')
   for (const id of Object.keys(cacheExportTasks.value)) delete cacheExportTasks.value[id]
-  cacheExportHistory.value = []
+  clearFinishedTask()
   wrapper?.unmount()
   wrapper = undefined
   window.sessionStorage.removeItem('strategy-production:user-token')
@@ -92,102 +94,6 @@ afterEach(() => {
 })
 
 describe('Codex production panel', () => {
-  it('keeps the newer completion in the page and task center when an older history response arrives', async () => {
-    const previousTasks = workspaceTasks.value
-    const previousNotices = taskNotices.value
-    workspaceTasks.value = []
-    taskNotices.value = []
-    const running = productionRecord('late-history', '迟到的历史回包', true)
-    const finished = { ...running, running: false, status: 'qualified' }
-    const historyResponse = (run: typeof running) => new Response(JSON.stringify({ runs: [run] }))
-    const baseFetch = globalThis.fetch
-    let reads = 0
-    let releasePageHistory!: (response: Response) => void
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (url: string, options?: RequestInit) => {
-        if (url !== '/api/codex/runs' || options?.method === 'POST') return baseFetch(url, options)
-        if (++reads === 1)
-          return new Promise<Response>((resolve) => {
-            releasePageHistory = resolve
-          })
-        return historyResponse(finished)
-      }),
-    )
-
-    try {
-      trackProduction(running)
-      wrapper = mount(CodexPage)
-      await vi.waitFor(() => expect(reads).toBe(1))
-      await refreshWorkspaceTasks()
-      expect(workspaceTasks.value[0]).toMatchObject({ status: 'qualified', running: false })
-      expect(taskNotices.value).toHaveLength(1)
-
-      releasePageHistory(historyResponse(running))
-      await flushPromises()
-      expect(workspaceTasks.value[0]).toMatchObject({ status: 'qualified', running: false })
-      expect(wrapper.get('.history-run-meta').text()).toContain('目标达成')
-      expect(taskNotices.value).toHaveLength(1)
-    } finally {
-      workspaceTasks.value = previousTasks
-      taskNotices.value = previousNotices
-    }
-  })
-
-  it.each(['preset_a', 'preset_b'])('submits a new-name preset from its advertised policy: %s', async (id) => {
-    capabilityResponse = capabilityFixture.extended
-    authenticated = id !== 'preset_a'
-    wrapper = mount(CodexPage)
-    await flushPromises()
-    expect(wrapper.find(`#codex-engine option[value="${id}"]`).exists()).toBe(true)
-    await wrapper.get('#codex-engine').setValue(id)
-    expect(wrapper.find('#codex-model').exists()).toBe(id === 'preset_b')
-    if (id === 'preset_b') {
-      await wrapper.get('#strategy-requirement').setValue('新预设策略')
-      await wrapper.get('#codex-exposure').setValue('60')
-      await wrapper.get('#codex-max-positions').setValue('4')
-      await wrapper.get('#codex-frequency').setValue('month_end')
-    }
-    expect(wrapper.get('.codex-primary').attributes('disabled')).toBeUndefined()
-    await wrapper.get('.codex-request').trigger('submit')
-    await flushPromises()
-    const call = vi
-      .mocked(fetch)
-      .mock.calls.find(([url, options]) => url === '/api/codex/runs' && options?.method === 'POST')!
-    const payload = JSON.parse(call[1]!.body as string)
-    expect(payload.portfolio_engine).toBe(id)
-    const brief = wrapper.getComponent({ name: 'CodexBriefPanel' })
-    expect(brief.text()).not.toContain('组 ×')
-    expect(brief.text()).toContain(id === 'preset_a' ? '固定股票权重' : '60% / 4 只')
-    expect(brief.text()).toContain(id === 'preset_a' ? '月初' : '月末决策')
-    expect(wrapper.getComponent({ name: 'CodexRunCard' }).text()).toContain(id === 'preset_a' ? '读取配置' : '策略生成')
-    expect(wrapper.getComponent({ name: 'PortfolioRulesDemo' }).props('demoKind')).toBe(
-      id === 'preset_a' ? 'fixed_weights' : 'target_weights',
-    )
-    expect(payload).not.toHaveProperty('portfolio_num_j')
-    expect(payload).not.toHaveProperty('portfolio_num_i')
-    if (id === 'preset_a')
-      expect(payload).toMatchObject({
-        iterations: 1,
-        target_weights: { '300001.SZ': 1 },
-        rebalance_frequency: 'month_start',
-        min_win_rate: null,
-      })
-    else expect(payload).toMatchObject({ target_exposure: 0.6, max_positions: 4, rebalance_frequency: 'month_end' })
-  })
-
-  it('blocks submission when the selected engine has no input protocol', async () => {
-    capabilityResponse = structuredClone(choices)
-    capabilityResponse.engines[0]!.profiles = {} as (typeof capabilityResponse.engines)[0]['profiles']
-    wrapper = mount(CodexPage)
-    await flushPromises()
-    await wrapper.get('#strategy-requirement').setValue('不能猜测输入协议')
-    expect(wrapper.get('.codex-primary').attributes('disabled')).toBeDefined()
-    await wrapper.get('.codex-request').trigger('submit')
-    expect(
-      vi.mocked(fetch).mock.calls.some(([url, options]) => url === '/api/codex/runs' && options?.method === 'POST'),
-    ).toBe(false)
-  })
   it('restores a production draft after navigating away and allows editing while another task runs', async () => {
     wrapper = mount(CodexPage)
     await flushPromises()
@@ -526,8 +432,8 @@ describe('Codex production panel', () => {
     await flushPromises()
     expect(wrapper.find('.codex-detail').exists()).toBe(false)
     expect(cacheExportTasks.value.producer?.taskId).toBe('independent-export')
-    expect(currentExport.value?.task.taskId).toBe('independent-export')
-    expect(currentExport.value?.status).toBe('running')
+    expect(currentBacktestTask.value?.id).toBe('independent-export')
+    expect(currentBacktestTask.value?.status).toBe('running')
   })
 
   it('disables deletion for running records and respects a server-side running conflict', async () => {
@@ -689,7 +595,7 @@ describe('Codex production panel', () => {
         .find((button) => button.text() === '缓存导出中')!
         .attributes('disabled'),
     ).toBeDefined()
-    expect(currentExport.value?.task.taskId).toBe('cache-export')
+    expect(currentBacktestTask.value?.id).toBe('cache-export')
     expect(wrapper.get('[aria-label="缓存导出任务进度"]').attributes('aria-valuenow')).toBeUndefined()
     progress = { ...progress, status: 'running', current: 'codex_producer', elapsed_sec: 12 }
     await vi.advanceTimersByTimeAsync(1000)
@@ -705,7 +611,7 @@ describe('Codex production panel', () => {
     await vi.advanceTimersByTimeAsync(1000)
     expect(wrapper.get('[aria-label="缓存导出任务进度"]').attributes('aria-valuenow')).toBe('100')
     expect(wrapper.get('[aria-label="策略执行结果"]').text()).toContain('耗时 30.0 秒')
-    expect(currentExport.value?.status).toBe('completed')
+    expect(currentBacktestTask.value?.status).toBe('completed')
     const retry = wrapper.findAll('button').find((button) => button.text() === '重新导出缓存')!
     expect(retry.attributes('disabled')).toBeUndefined()
     await retry.trigger('click')
@@ -1241,7 +1147,7 @@ describe('Codex production panel', () => {
     await wrapper.get('#codex-mode').setValue('single')
     expect(wrapper.find('[aria-label="生产配置概览"]').exists()).toBe(false)
     expect(history[0].request.portfolio_engine).toBe('target_weight')
-    expect(wrapper.get('.configuration-summary').text()).toContain('单股调试')
+    expect(wrapper.get('.configuration-summary').text()).toContain('single')
     expect(wrapper.get('.codex-request').text()).toContain('调试条件')
     expect((wrapper.get('#codex-mode').element as HTMLSelectElement).value).toBe('single')
   })

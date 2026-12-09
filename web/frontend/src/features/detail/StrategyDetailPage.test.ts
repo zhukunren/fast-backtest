@@ -1,7 +1,5 @@
 import { flushPromises, shallowMount } from '@vue/test-utils'
-import { HttpError } from '../../api/http'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { startWorkspaceTracking, stopWorkspaceTracking, workspaceTasks } from '../../stores/workspaceTasks'
 
 import type {
   DailyHoldingsPayload,
@@ -25,9 +23,7 @@ const libraryApi = vi.hoisted(() => ({
   fetchLibraryReview: vi.fn(),
   fetchLibraryTradeSummary: vi.fn(),
   fetchLibraryTradeRecords: vi.fn(),
-  libraryReportUrl: vi.fn(
-    (name: string, generation: string) => `/api/strategies/${name}/report?generation=${generation}`,
-  ),
+  libraryReportUrl: vi.fn((name: string) => `/api/strategies/${name}/report`),
 }))
 
 const backtestApi = vi.hoisted(() => ({
@@ -69,7 +65,6 @@ vi.mock('../../components/TradeDistributionPanel.vue', () => ({
 }))
 
 const detail: LibraryDetailResponse = {
-  cache_generation_id: 'version-A',
   name: 'alpha',
   title: 'Alpha 动量',
   status: 'completed',
@@ -199,14 +194,11 @@ class TestResizeObserver {
 let originalMatchMediaDescriptor: PropertyDescriptor | undefined
 
 function mountPage() {
-  startWorkspaceTracking()
   return shallowMount(StrategyDetailPage, {
     attachTo: document.body,
     props: { name: 'alpha' },
     global: {
       stubs: {
-        ResearchDossierHeader: false,
-        WorkspaceDialogHeading: false,
         StrategyAssistantPanel: {
           name: 'StrategyAssistantPanel',
           props: ['name', 'title', 'generation'],
@@ -248,7 +240,7 @@ function mountPage() {
 }
 
 async function expandStrategyRules(wrapper: ReturnType<typeof mountPage>) {
-  await wrapper.get('.research-main-tab[href="#rules"]').trigger('click')
+  await wrapper.get('.research-main-tab[href="#overview"]').trigger('click')
   await flushPromises()
   return wrapper.get('.strategy-rules-panel')
 }
@@ -256,14 +248,13 @@ async function expandStrategyRules(wrapper: ReturnType<typeof mountPage>) {
 beforeEach(() => {
   vi.clearAllMocks()
   window.sessionStorage.clear()
-  workspaceTasks.value = []
   window.history.replaceState({}, '', '/strategies/alpha')
   window.localStorage.clear()
   document.body.innerHTML = ''
   originalMatchMediaDescriptor = Object.getOwnPropertyDescriptor(window, 'matchMedia')
   Object.defineProperty(window, 'matchMedia', {
     configurable: true,
-    value: vi.fn(() => ({ matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() })),
+    value: vi.fn(() => ({ matches: false })),
   })
   vi.stubGlobal('ResizeObserver', TestResizeObserver)
   vi.spyOn(window, 'requestAnimationFrame').mockImplementation(() => 1)
@@ -281,7 +272,6 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  stopWorkspaceTracking()
   document.body.innerHTML = ''
   if (originalMatchMediaDescriptor) {
     Object.defineProperty(window, 'matchMedia', originalMatchMediaDescriptor)
@@ -293,14 +283,6 @@ afterEach(() => {
 })
 
 describe('StrategyDetailPage', () => {
-  it.each([0.103024, 0, null])('shows the full-period annual return supplied with the detail: %s', async (rate) => {
-    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({ ...detail, ann_return: rate })
-    const wrapper = mountPage()
-    await flushPromises()
-    expect(wrapper.getComponent({ name: 'DetailMetricsDashboard' }).props('annualReturn')).toBe(rate)
-    wrapper.unmount()
-  })
-
   it('loads chart holdings once on inspection and retains them if a slower summary arrives later', async () => {
     let resolveSummary!: (value: DailyHoldingsSummaryPayload) => void
     let resolveHistory!: (value: DailyHoldingsPayload) => void
@@ -438,7 +420,7 @@ describe('StrategyDetailPage', () => {
     expect(wrapper.get('.backtest-dialog-error').text()).toContain('未返回可跟踪的任务标识')
     wrapper.unmount()
   })
-  it('opens live rules for a definition-only strategy without requesting missing result artifacts', async () => {
+  it('opens live rules directly on default tab for a definition-only strategy without requesting missing result artifacts', async () => {
     libraryApi.fetchLibraryDetail.mockResolvedValueOnce({
       ...detail,
       view: 'definition',
@@ -448,12 +430,12 @@ describe('StrategyDetailPage', () => {
     })
     const wrapper = mountPage()
     await flushPromises()
-    expect(wrapper.get('#repository-tab-rules').isVisible()).toBe(true)
+    expect(wrapper.get('#repository-tab-overview').isVisible()).toBe(true)
     expect(wrapper.get('#rules').text()).toContain('LLM 买入说明')
     expect(libraryApi.fetchLibraryNetValue).not.toHaveBeenCalled()
     expect(libraryApi.fetchLibraryTradeSummary).not.toHaveBeenCalled()
     await wrapper.get('.research-main-tab[href="#details"]').trigger('click')
-    await wrapper.get('.research-main-tab[href="#review"]').trigger('click')
+    await wrapper.get('.research-main-tab[href="#holdings"]').trigger('click')
     await flushPromises()
     expect(libraryApi.fetchLibraryTradeRecords).not.toHaveBeenCalled()
     expect(libraryApi.fetchLibraryReview).not.toHaveBeenCalled()
@@ -484,7 +466,7 @@ describe('StrategyDetailPage', () => {
 
     expect(wrapper.find('.strategy-detail-state').exists()).toBe(false)
     expect(wrapper.get('#strategy-detail-title').text()).toBe('Alpha 动量')
-    expect(libraryApi.fetchLibraryNetValue).toHaveBeenCalledWith('alpha', undefined, 'version-A')
+    expect(libraryApi.fetchLibraryNetValue).toHaveBeenCalledWith('alpha')
     expect(wrapper.find('[data-test="net-value-chart-stub"]').exists()).toBe(false)
 
     resolveNetValue(netValue)
@@ -500,15 +482,15 @@ describe('StrategyDetailPage', () => {
     await flushPromises()
 
     expect(wrapper.get('#strategy-detail-title').text()).toBe('Alpha 动量')
-    expect(libraryApi.fetchLibraryTradeSummary).toHaveBeenCalledWith('alpha', undefined, 'version-A')
-    expect(libraryApi.fetchLibraryHoldingsSummary).toHaveBeenCalledWith('alpha', undefined, 'version-A')
+    expect(libraryApi.fetchLibraryTradeSummary).toHaveBeenCalledWith('alpha')
+    expect(libraryApi.fetchLibraryHoldingsSummary).toHaveBeenCalledWith('alpha')
     expect(libraryApi.fetchLibraryTradeRecords).not.toHaveBeenCalled()
     expect(libraryApi.fetchLibraryHoldingsHistory).not.toHaveBeenCalled()
 
     await wrapper.get('.research-main-tab[href="#details"]').trigger('click')
     await flushPromises()
 
-    expect(libraryApi.fetchLibraryTradeRecords).toHaveBeenCalledWith('alpha', 'version-A')
+    expect(libraryApi.fetchLibraryTradeRecords).toHaveBeenCalledWith('alpha')
     wrapper.unmount()
   })
 
@@ -529,13 +511,12 @@ describe('StrategyDetailPage', () => {
     await wrapper.get('.research-main-tab[href="#details"]').trigger('click')
     await flushPromises()
     expect(libraryApi.fetchLibraryTradeRecords).toHaveBeenCalledTimes(1)
-    expect(libraryApi.fetchLibraryTradeRecords).toHaveBeenLastCalledWith('alpha', 'version-A')
+    expect(libraryApi.fetchLibraryTradeRecords).toHaveBeenLastCalledWith('alpha')
 
-    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({ ...detail, name: 'beta', cache_generation_id: 'beta-run' })
     await wrapper.setProps({ name: 'beta' })
     await flushPromises()
     expect(libraryApi.fetchLibraryTradeRecords).toHaveBeenCalledTimes(2)
-    expect(libraryApi.fetchLibraryTradeRecords).toHaveBeenLastCalledWith('beta', 'beta-run')
+    expect(libraryApi.fetchLibraryTradeRecords).toHaveBeenLastCalledWith('beta')
 
     resolveAlpha({ columns: [], records: [{ stock_code: 'STALE' }] })
     await flushPromises()
@@ -573,8 +554,8 @@ describe('StrategyDetailPage', () => {
     expect(wrapper.get('.status-pill').text()).toContain('已完成')
     expect(wrapper.get('.rerun-command').attributes('disabled')).toBeUndefined()
     expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledWith('alpha')
-    expect(libraryApi.fetchLibraryTradeSummary).toHaveBeenCalledWith('alpha', undefined, 'version-A')
-    expect(libraryApi.fetchLibraryHoldingsSummary).toHaveBeenCalledWith('alpha', undefined, 'version-A')
+    expect(libraryApi.fetchLibraryTradeSummary).toHaveBeenCalledWith('alpha')
+    expect(libraryApi.fetchLibraryHoldingsSummary).toHaveBeenCalledWith('alpha')
     expect(libraryApi.fetchLibraryTradeRecords).not.toHaveBeenCalled()
     expect(libraryApi.fetchLibraryHoldingsHistory).not.toHaveBeenCalled()
     expect(document.title).toBe('Alpha 动量 - 策略详情')
@@ -611,43 +592,45 @@ describe('StrategyDetailPage', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(backtestApi.fetchBacktestStatus).toHaveBeenCalledExactlyOnceWith('task-finished', expect.any(AbortSignal))
-    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(1)
+    expect(backtestApi.fetchBacktestStatus).toHaveBeenCalledWith('task-finished')
+    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(2)
     expect(window.sessionStorage.getItem('jshs.strategyRunTaskId')).toBeNull()
     wrapper.unmount()
   })
 
-  it('keeps one current-state overview and defers repeated detail', async () => {
+  it('surfaces rules and latest account status in three consolidated tabs without compare clutter', async () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(wrapper.find('#overview').exists()).toBe(false)
+    expect(wrapper.find('.detail-compare-button').exists()).toBe(false)
+    expect(wrapper.findAll('#overview')).toHaveLength(1)
+    expect(wrapper.find('.overview-current-panel').exists()).toBe(true)
+    expect(wrapper.find('.overview-holdings-panel').exists()).toBe(false)
+    expect(wrapper.find('.performance-interval-panel').exists()).toBe(false)
+    expect(wrapper.get('.strategy-rules-panel').isVisible()).toBe(true)
+    expect(wrapper.findAll('.investor-condition-section')).toHaveLength(2)
+    expect(wrapper.findAll('.detail-view-mode-control')).toHaveLength(0)
+    expect(wrapper.findAll('.rule-overview-card')).toHaveLength(0)
+    expect(wrapper.find('.workbench-sidebar').exists()).toBe(false)
+    const navigationLabels = wrapper.findAll('.repository-detail-tabs .research-main-tab').map((item) => item.text())
+    expect(navigationLabels).toEqual(['绩效与规则', '持仓与复盘', '交易与诊断'])
+
     const accountToggle = wrapper
       .findAll('.collapsible-panel-trigger')
       .find((button) => button.text().includes('最新账户与仓位'))!
     await accountToggle.trigger('click')
     await flushPromises()
-    expect(wrapper.findAll('#overview')).toHaveLength(1)
-    expect(wrapper.find('.overview-current-panel').exists()).toBe(true)
-    expect(wrapper.find('.overview-holdings-panel').exists()).toBe(false)
-    expect(wrapper.find('.performance-interval-panel').exists()).toBe(false)
-    expect(wrapper.find('#rules-conditions').exists()).toBe(false)
-    expect(wrapper.findAll('.detail-view-mode-control')).toHaveLength(0)
-    expect(wrapper.findAll('.rule-overview-card')).toHaveLength(0)
-    expect(wrapper.find('.workbench-sidebar').exists()).toBe(false)
-    const navigationLabels = wrapper.findAll('.repository-detail-tabs .research-main-tab').map((item) => item.text())
-    expect(navigationLabels).toEqual(['绩效表现', '交易复盘', '持仓与仓位', '交易账本', '策略规则', '研究诊断'])
+    expect(accountToggle.attributes('aria-expanded')).toBe('false')
+    expect(wrapper.get('#overview').isVisible()).toBe(false)
 
     expect(wrapper.get('#strategy-detail-title').text()).toBe('Alpha 动量')
-    await wrapper.get('.research-main-tab[href="#rules"]').trigger('click')
-    await flushPromises()
-    expect(wrapper.get('.strategy-rules-panel').isVisible()).toBe(true)
-    expect(wrapper.findAll('.investor-condition-section')).toHaveLength(2)
-
-    await wrapper.get('.research-main-tab[href="#performance"]').trigger('click')
+    await wrapper.get('.research-main-tab[href="#details"]').trigger('click')
     await wrapper.get('select[aria-label="收益观察区间"]').setValue('3m')
     await flushPromises()
     expect(wrapper.find('.performance-interval-panel').exists()).toBe(true)
+
+    await wrapper.setProps({ workbenchMode: true })
+    expect(wrapper.find('.repository-back-link').exists()).toBe(false)
     wrapper.unmount()
   })
 
@@ -881,7 +864,7 @@ describe('StrategyDetailPage', () => {
     expect(wrapper.find('[data-test="net-value-chart-stub"]').attributes('baseline-value')).toBe('1')
     expect(wrapper.find('drawdown-chart-panel-stub').exists()).toBe(false)
 
-    await wrapper.get('.research-main-tab[href="#performance"]').trigger('click')
+    await wrapper.get('.research-main-tab[href="#details"]').trigger('click')
     await flushPromises()
 
     expect(wrapper.find('drawdown-chart-panel-stub').exists()).toBe(false)
@@ -891,15 +874,15 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
-  it('restores a deep link to its folded panel and provides a keyboard return point', async () => {
+  it('restores a legacy deep link to its folded panel and provides a keyboard return point', async () => {
     window.history.replaceState({}, '', '/strategies/alpha#performance/distribution')
     const wrapper = mountPage()
     await flushPromises()
-    expect(wrapper.get('#repository-tab-control-performance').text()).toBe('研究诊断')
+    expect(wrapper.get('#repository-tab-control-details').text()).toBe('交易与诊断')
     expect(wrapper.get('#performance-distribution .collapsible-panel-trigger').attributes('aria-expanded')).toBe('true')
-    expect(wrapper.get('#repository-tab-control-performance').attributes('tabindex')).toBe('0')
+    expect(wrapper.get('#repository-tab-control-details').attributes('tabindex')).toBe('0')
     expect(wrapper.findAll('.repository-tab-panel').filter((panel) => panel.isVisible())).toHaveLength(1)
-    await wrapper.get('#repository-tab-control-performance').trigger('keydown', { key: 'Home' })
+    await wrapper.get('#repository-tab-control-details').trigger('keydown', { key: 'Home' })
     await flushPromises()
     expect(wrapper.get('#repository-tab-control-overview').attributes('aria-selected')).toBe('true')
     expect(document.activeElement?.id).toBe('repository-tab-control-overview')
@@ -918,20 +901,6 @@ describe('StrategyDetailPage', () => {
     expect(alert.text()).not.toContain('manifest')
     await alert.get('button').trigger('click')
     expect(alert.text()).toContain(message)
-    wrapper.unmount()
-  })
-
-  it('reports a removed pinned generation without reading the latest one', async () => {
-    libraryApi.fetchLibraryHoldingsHistory.mockRejectedValueOnce(new HttpError(409, '此回测版本不可用'))
-    const wrapper = mountPage()
-    await flushPromises()
-    const chart = wrapper.getComponent({ name: 'NetValueChartPanel' })
-    chart.vm.$emit('requestHoldings', true)
-    await flushPromises()
-    expect(chart.props('holdingsError')).toContain('请刷新策略详情')
-    expect(libraryApi.fetchLibraryHoldingsHistory).toHaveBeenCalledExactlyOnceWith('alpha', undefined, 'version-A')
-    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(1)
-    expect(wrapper.get('.command-download').attributes('href')).toContain('generation=version-A')
     wrapper.unmount()
   })
 
@@ -955,7 +924,7 @@ describe('StrategyDetailPage', () => {
     wrapper.unmount()
   })
 
-  it('restores the rerun command after failure and keeps the displayed version after a successful retry', async () => {
+  it('restores the rerun command after failure and refreshes after a successful retry', async () => {
     backtestApi.startBacktestRun
       .mockResolvedValueOnce({ ok: false, status: 422, data: { error: '策略配置无效' } })
       .mockResolvedValueOnce({
@@ -986,13 +955,13 @@ describe('StrategyDetailPage', () => {
     await flushPromises()
 
     expect(backtestApi.startBacktestRun).toHaveBeenCalledTimes(2)
-    expect(wrapper.get('.backtest-action-note').text()).toContain('刷新详情可查看最新结果')
+    expect(wrapper.get('.backtest-action-note').text()).toBe('已加载最新回测结果。')
     expect(wrapper.get('.rerun-command').attributes('disabled')).toBeUndefined()
-    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(1)
+    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(2)
     wrapper.unmount()
   })
 
-  it('keeps the report and late reads on A until manual refresh selects B after a batch completes', async () => {
+  it('refreshes the current detail as soon as its result arrives in a running batch', async () => {
     vi.useFakeTimers()
     backtestApi.startBacktestRun.mockResolvedValueOnce({
       ok: true,
@@ -1029,30 +998,13 @@ describe('StrategyDetailPage', () => {
     await flushPromises()
     await wrapper.get('.backtest-dialog').trigger('submit')
     await flushPromises()
-    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(initialDetailCalls)
+    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(initialDetailCalls + 1)
     expect(wrapper.get('.rerun-command').attributes('disabled')).toBeDefined()
 
-    await vi.advanceTimersByTimeAsync(3000)
-    await flushPromises()
-    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(initialDetailCalls)
-    expect(wrapper.get('.backtest-action-note').text()).toContain('刷新详情可查看最新结果')
-    expect(wrapper.get('.command-download').attributes('href')).toContain('generation=version-A')
-    expect(libraryApi.fetchLibraryMetrics).toHaveBeenLastCalledWith('alpha', undefined, 'version-A')
-    expect(libraryApi.fetchLibraryAnalysis).toHaveBeenLastCalledWith('alpha', 'version-A')
-    await wrapper.get('.research-main-tab[href="#review"]').trigger('click')
-    await wrapper.get('.research-main-tab[href="#holdings"]').trigger('click')
-    await flushPromises()
-    expect(libraryApi.fetchLibraryReview).toHaveBeenLastCalledWith('alpha', 'version-A')
-    expect(libraryApi.fetchLibraryHoldingsHistory).toHaveBeenLastCalledWith('alpha', undefined, 'version-A')
-    expect(libraryApi.fetchLibraryTradeRecords).toHaveBeenLastCalledWith('alpha', 'version-A')
-
-    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({ ...detail, cache_generation_id: 'version-B' })
-    await wrapper.get('.command-refresh').trigger('click')
+    await vi.advanceTimersByTimeAsync(2000)
     await flushPromises()
     expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(initialDetailCalls + 1)
-    expect(wrapper.get('.command-download').attributes('href')).toContain('generation=version-B')
-    expect(libraryApi.fetchLibraryNetValue).toHaveBeenLastCalledWith('alpha', undefined, 'version-B')
-    expect(libraryApi.fetchLibraryHoldingsHistory).toHaveBeenLastCalledWith('alpha', undefined, 'version-B')
+    expect(wrapper.get('.backtest-action-note').text()).toBe('已加载最新回测结果。')
     wrapper.unmount()
     vi.useRealTimers()
   })

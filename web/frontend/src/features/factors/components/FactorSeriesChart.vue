@@ -3,19 +3,13 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { FactorDailyRecord } from '../../../types/factors'
 import { FACTOR_SERIES_COLORS, factorMetric } from '../factorPresentation'
 
-type ChartSource =
-  | { records: FactorDailyRecord[]; comparisonSeries?: never }
-  | { records?: never; comparisonSeries: Array<{ name: string; title: string; records: FactorDailyRecord[] }> }
-type ChartPoint = { date: string; value: number; x: number; y: number }
-
 const props = withDefaults(
-  defineProps<
-    ChartSource & {
-      field?: 'ic' | 'rank_ic'
-      label?: string
-      horizon?: number | null
-    }
-  >(),
+  defineProps<{
+    records: FactorDailyRecord[]
+    field?: 'ic' | 'rank_ic'
+    label?: string
+    horizon?: number | null
+  }>(),
   {
     field: 'rank_ic',
     label: 'RankIC 序列',
@@ -24,12 +18,7 @@ const props = withDefaults(
 )
 
 const chartElement = ref<HTMLElement | null>(null)
-const measuredWidth = ref(0)
-const comparing = computed(() => props.comparisonSeries !== undefined)
-const width = computed(() => {
-  if (!measuredWidth.value) return comparing.value ? 840 : 720
-  return Math.max(comparing.value ? 320 : 240, measuredWidth.value)
-})
+const width = ref(720)
 const height = 252
 const left = 58
 const right = 24
@@ -38,7 +27,7 @@ const bottom = 34
 let resizeObserver: ResizeObserver | null = null
 onMounted(() => {
   const resize = () => {
-    if (chartElement.value?.clientWidth) measuredWidth.value = chartElement.value.clientWidth
+    if (chartElement.value?.clientWidth) width.value = Math.max(240, chartElement.value.clientWidth)
   }
   resize()
   if (typeof ResizeObserver !== 'undefined' && chartElement.value) {
@@ -48,33 +37,12 @@ onMounted(() => {
 })
 onBeforeUnmount(() => resizeObserver?.disconnect())
 
-const groups = computed(() => {
-  if (props.comparisonSeries) {
-    return props.comparisonSeries.map((factor) => ({
-      factor: factor.name,
-      horizon: props.horizon,
-      title: `${factor.title} · ${props.horizon ?? ''} 日`,
-      records: factor.records.filter((record) => record.horizon === props.horizon),
-    }))
-  }
-
-  const byHorizon = new Map<number, FactorDailyRecord[]>()
-  for (const record of props.records) {
-    if (props.horizon !== null && record.horizon !== props.horizon) continue
-    const group = byHorizon.get(record.horizon)
-    if (group) group.push(record)
-    else byHorizon.set(record.horizon, [record])
-  }
-  return [...byHorizon]
-    .sort(([a], [b]) => a - b)
-    .map(([horizon, records]) => ({
-      factor: undefined,
-      horizon,
-      title: `${horizon} 日`,
-      records,
-    }))
-})
-const records = computed(() => groups.value.flatMap((group) => group.records))
+const records = computed(() =>
+  props.records
+    .filter((record) => props.horizon === null || record.horizon === props.horizon)
+    .slice()
+    .sort((left, right) => left.horizon - right.horizon || left.trade_date.localeCompare(right.trade_date)),
+)
 const dates = computed(() => [...new Set(records.value.map((record) => record.trade_date))].sort())
 const values = computed(() =>
   records.value
@@ -82,53 +50,51 @@ const values = computed(() =>
     .filter((value): value is number => typeof value === 'number' && Number.isFinite(value)),
 )
 
-const absolute = computed(() => values.value.reduce((max, value) => Math.max(max, Math.abs(value)), 0.05))
+const range = computed(() => {
+  const absolute = Math.max(0.05, ...values.value.map((value) => Math.abs(value)))
+  return { min: -absolute, max: absolute }
+})
 const x = (index: number) =>
   left +
   (dates.value.length <= 1
     ? (width.value - left - right) / 2
     : (index / (dates.value.length - 1)) * (width.value - left - right))
-const y = (value: number) => top + ((absolute.value - value) / (2 * absolute.value)) * (height - top - bottom)
-const ticks = computed(() => {
-  const last = dates.value.length - 1
-  if (last < 0) return []
-  const positions = [{ index: 0, anchor: last === 0 && comparing.value ? 'middle' : 'start' }]
-  if (last > 1 && (comparing.value || width.value >= 420))
-    positions.push({ index: Math.floor(last / 2), anchor: 'middle' })
-  if (last > 0) positions.push({ index: last, anchor: 'end' })
-  return positions
-})
+const y = (value: number) =>
+  top + ((range.value.max - value) / (range.value.max - range.value.min)) * (height - top - bottom)
+const ticks = computed(() =>
+  [...new Set([0, ...(width.value >= 420 ? [Math.floor((dates.value.length - 1) / 2)] : []), dates.value.length - 1])]
+    .filter((index) => index >= 0 && dates.value[index])
+    .map((index) => ({ index, date: dates.value[index], x: x(index) })),
+)
 
-const series = computed(() =>
-  groups.value.map((group, index) => {
-    const byDate = new Map(group.records.map((record) => [record.trade_date, record[props.field]]))
-    const segments: ChartPoint[][] = []
-    let segment: ChartPoint[] = []
-    for (const [dateIndex, date] of dates.value.entries()) {
-      const value = byDate.get(date)
+const series = computed(() => {
+  const grouped = new Map<number, Map<string, FactorDailyRecord>>()
+  for (const record of records.value) {
+    if (!grouped.has(record.horizon)) grouped.set(record.horizon, new Map())
+    grouped.get(record.horizon)!.set(record.trade_date, record)
+  }
+  return [...grouped].map(([horizon, byDate]) => {
+    const segments: Array<Array<{ x: string; y: string }>> = []
+    let segment: Array<{ x: string; y: string }> = []
+    for (const [index, date] of dates.value.entries()) {
+      const value = byDate.get(date)?.[props.field]
       if (typeof value !== 'number' || !Number.isFinite(value)) {
         if (segment.length) segments.push(segment)
         segment = []
-      } else {
-        segment.push({ date, value, x: x(dateIndex), y: y(value) })
+        continue
       }
+      segment.push({ x: x(index).toFixed(2), y: y(value).toFixed(2) })
     }
     if (segment.length) segments.push(segment)
-    return { ...group, color: FACTOR_SERIES_COLORS[index % FACTOR_SERIES_COLORS.length], segments }
-  }),
-)
+    return { horizon, segments }
+  })
+})
 </script>
 
 <template>
-  <div
-    ref="chartElement"
-    class="factor-series-chart"
-    :class="comparing ? 'factor-shared-series' : 'factor-scaled-series'"
-    role="img"
-    :aria-label="label"
-  >
+  <div ref="chartElement" class="factor-series-chart factor-scaled-series" role="img" :aria-label="label">
     <svg :viewBox="`0 0 ${width} ${height}`" aria-hidden="true">
-      <g v-for="value in [absolute, 0, -absolute]" :key="value">
+      <g v-for="value in [range.max, 0, range.min]" :key="value">
         <line
           :x1="left"
           :x2="width - right"
@@ -140,40 +106,39 @@ const series = computed(() =>
           {{ factorMetric(value) }}
         </text>
       </g>
-      <g
-        v-for="row in series"
-        :key="row.factor ?? String(row.horizon)"
-        :data-factor="row.factor"
-        :data-horizon="row.horizon"
-      >
-        <title>{{ row.title }}</title>
+      <g v-for="(row, index) in series" :key="row.horizon" :data-horizon="row.horizon">
+        <title>{{ row.horizon }} 日</title>
         <template v-for="(segment, segmentIndex) in row.segments" :key="segmentIndex">
           <polyline
             v-if="segment.length > 1"
-            :points="segment.map((point) => `${point.x.toFixed(2)},${point.y.toFixed(2)}`).join(' ')"
+            :points="segment.map((point) => `${point.x},${point.y}`).join(' ')"
             class="factor-chart-line"
-            :style="{ stroke: row.color }"
+            :style="{ stroke: FACTOR_SERIES_COLORS[index % FACTOR_SERIES_COLORS.length] }"
           />
-          <circle v-else v-for="point in segment" :key="point.date" :cx="point.x" :cy="point.y" r="3" :fill="row.color">
-            <title v-if="comparing">{{ point.date }} · {{ factorMetric(point.value) }}</title>
-          </circle>
+          <circle
+            v-else
+            v-for="point in segment"
+            :key="`${point.x}-${point.y}`"
+            :cx="point.x"
+            :cy="point.y"
+            r="3"
+            :fill="FACTOR_SERIES_COLORS[index % FACTOR_SERIES_COLORS.length]"
+          />
         </template>
       </g>
       <text
         v-for="tick in ticks"
-        :key="tick.index"
-        :x="x(tick.index)"
+        :key="tick.date"
+        :x="tick.x"
         :y="height - 10"
-        :text-anchor="tick.anchor"
+        :text-anchor="tick.index === 0 ? 'start' : tick.index === dates.length - 1 ? 'end' : 'middle'"
         class="factor-chart-axis"
         data-date-tick
       >
-        {{ dates[tick.index] }}
+        {{ tick.date }}
       </text>
     </svg>
-    <div v-if="!values.length" class="factor-chart-empty">
-      {{ comparing ? '所选周期的 RankIC 序列未生成' : '暂无有效序列' }}
-    </div>
+    <div v-if="!values.length" class="factor-chart-empty">暂无有效序列</div>
   </div>
 </template>
 

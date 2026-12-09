@@ -1,6 +1,5 @@
 export type Workspace = 'strategies' | 'factors'
 export type ResearchRoute =
-  | { workspace: 'strategies'; view: 'overview' }
   | { workspace: 'strategies'; view: 'catalog' }
   | { workspace: 'strategies'; view: 'detail'; name: string; returnTo: string | null }
   | { workspace: 'strategies'; view: 'compare'; names: string[]; returnTo: string | null }
@@ -29,23 +28,6 @@ export function uniqueNames(search: string): string[] {
 }
 
 export function resolveResearchRoute(pathname: string, search = ''): ResearchRoute {
-  if (pathname === '/') {
-    const params = new URLSearchParams(search)
-    const catalogKeys = [
-      'q',
-      'family',
-      'status',
-      'style',
-      'portfolio',
-      'evaluation_window',
-      'sort',
-      'page',
-      'size',
-      'view',
-      'favorites',
-    ]
-    return { workspace: 'strategies', view: catalogKeys.some((key) => params.has(key)) ? 'catalog' : 'overview' }
-  }
   if (/^\/(?:strategy-production|codex)\/?$/.test(pathname)) return { workspace: 'strategies', view: 'codex' }
   if (/^\/strategies\/compare\/?$/.test(pathname)) {
     return {

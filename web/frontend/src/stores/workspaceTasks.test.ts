@@ -1,10 +1,7 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { stopCacheExportTracking, trackCacheExportTask } from './cacheExportStore'
 import {
-  prepareProductionHistoryMerge,
   refreshWorkspaceTasks,
-  refreshBacktestTask,
   startWorkspaceTracking,
   stopWorkspaceTracking,
   trackBacktest,
@@ -19,14 +16,12 @@ import type { AssistantConversation } from '../api/strategyAssistant'
 const api = vi.hoisted(() => ({
   fetchBacktestStatus: vi.fn(),
   loadTrackedStrategyRunId: vi.fn(() => ''),
-  storeTrackedStrategyRunId: vi.fn(),
   getJson: vi.fn(),
   assistantConversation: vi.fn(),
 }))
 vi.mock('../api/backtest', () => ({
   fetchBacktestStatus: api.fetchBacktestStatus,
   loadTrackedStrategyRunId: api.loadTrackedStrategyRunId,
-  storeTrackedStrategyRunId: api.storeTrackedStrategyRunId,
 }))
 vi.mock('../api/strategyAssistant', () => ({ assistantConversation: api.assistantConversation }))
 vi.mock('../api/http', async (original) => ({
@@ -56,36 +51,6 @@ afterEach(() => {
   vi.useRealTimers()
 })
 describe('research task continuity', () => {
-  it('shares a status request between the task center and page and rejects a different task ID', async () => {
-    trackBacktest({ task_id: 'one', running: true })
-    const pending = deferred<{ task_id: string; running: boolean }>()
-    api.fetchBacktestStatus.mockReturnValueOnce(pending.promise)
-    const center = refreshWorkspaceTasks()
-    const page = refreshBacktestTask('one')
-    expect(api.fetchBacktestStatus).toHaveBeenCalledTimes(1)
-    pending.resolve({ task_id: 'different', running: false })
-    await Promise.all([center, page])
-
-    expect(workspaceTasks.value).toHaveLength(1)
-    expect(workspaceTasks.value[0]).toMatchObject({ id: 'one', status: 'failed' })
-    expect(workspaceTasks.value[0]?.backtestProgress?.error).toContain('任务身份已变化')
-    expect(window.sessionStorage.getItem('jshs.workspace-tasks.v1')).not.toContain('backtestProgress')
-  })
-
-  it('restores legacy export IDs only through the cache export tracker', async () => {
-    const progress = { task_id: 'export', running: true }
-    trackBacktest(progress)
-    trackCacheExportTask('saved-strategy', 'alpha', progress)
-    stopCacheExportTracking()
-    api.loadTrackedStrategyRunId.mockReturnValueOnce('export')
-    startWorkspaceTracking()
-    await flushPromises()
-
-    expect(workspaceTasks.value).toEqual([])
-    expect(api.storeTrackedStrategyRunId).toHaveBeenCalledExactlyOnceWith('')
-    expect(api.fetchBacktestStatus).not.toHaveBeenCalled()
-  })
-
   it('ignores a production response after tracking stops', async () => {
     const run = {
       task_id: 'production',
@@ -106,26 +71,6 @@ describe('research task continuity', () => {
     expect(taskNotices.value).toEqual([])
     await vi.advanceTimersByTimeAsync(6000)
     expect(api.getJson).toHaveBeenCalledTimes(1)
-  })
-
-  it('keeps a new production run across an older history response and accepts a fresh resume', () => {
-    const run = {
-      task_id: 'production',
-      running: true,
-      status: 'generating',
-      total: 3,
-      results: [],
-      request: { requirement: '动量策略' },
-    } as unknown as Run
-    const mergeOlderHistory = prepareProductionHistoryMerge()
-    trackProduction(run)
-    expect(mergeOlderHistory([])).toEqual([run])
-
-    trackProduction({ ...run, running: false, status: 'unmet' })
-    const mergeFreshHistory = prepareProductionHistoryMerge()
-    expect(mergeFreshHistory([run])).toEqual([run])
-    expect(workspaceTasks.value[0]).toMatchObject({ status: 'generating', running: true })
-    expect(window.sessionStorage.getItem('jshs.workspace-tasks.v1')).not.toContain('productionRun')
   })
 
   it('does not let an old poll overwrite completion reported by the active page', async () => {

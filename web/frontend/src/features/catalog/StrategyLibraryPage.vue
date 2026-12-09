@@ -1,6 +1,4 @@
 <script setup lang="ts">
-import WorkspaceDialogHeading from '../../components/WorkspaceDialogHeading.vue'
-import WorkspaceHeading from '../../components/WorkspaceHeading.vue'
 import SavedResearchViews from '../../components/SavedResearchViews.vue'
 import { useResearchPreferences } from '../../stores/researchPreferences'
 import UserFacingMessage from '../../components/UserFacingMessage.vue'
@@ -8,14 +6,12 @@ import {
   ArrowDown,
   ArrowUp,
   ArrowUpDown,
-  CalendarDays,
   CheckCheck,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   Download,
   List,
-  LibraryBig,
   Play,
   PanelRight,
   RefreshCw,
@@ -31,6 +27,7 @@ import type { LibraryCatalogResponse, StrategyLibraryItem } from '../../types/li
 import {
   analyzeEvaluationComparability,
   catalogItemState,
+  deriveCatalogStatusCounts,
   hasEvaluationMetadata,
   hasMeaningfulFilter,
   matchesCatalogStatus,
@@ -41,10 +38,20 @@ import CompareToolbar from './components/CompareToolbar.vue'
 import StrategyCard from './components/StrategyCard.vue'
 import StrategyIndexEntry from './components/StrategyIndexEntry.vue'
 import StrategyResearchAside from './components/StrategyResearchAside.vue'
-import { useCatalogBacktest } from './useCatalogBacktest'
+import StrategyCatalogOverview from './components/StrategyCatalogOverview.vue'
+import { useCatalogBacktestPolling } from './useCatalogBacktestPolling'
 import { useCatalogQueryState } from './useCatalogQueryState'
 import { useCompareSelection } from './useCompareSelection'
 import { useCatalogPreviewLayout } from './useCatalogPreviewLayout'
+
+const props = withDefaults(
+  defineProps<{
+    showCompare?: boolean
+  }>(),
+  {
+    showCompare: false,
+  },
+)
 
 const { favorites, feedback: preferenceFeedback } = useResearchPreferences()
 const favoritesOnly = ref(new URLSearchParams(window.location.search).get('favorites') === '1')
@@ -83,25 +90,15 @@ const inlinePreview = ref(inlinePreviewMedia.matches)
 function updateInlinePreview(event: MediaQueryListEvent) {
   inlinePreview.value = event.matches
 }
-function readDisplayState() {
-  const params = new URLSearchParams(window.location.search)
-  const size = Number(params.get('size'))
-  const number = Number(params.get('page'))
-  return {
-    size: [8, 16, 32].includes(size) ? size : 8,
-    page: Number.isSafeInteger(number) && number > 0 ? number : 1,
-    index: params.get('view') !== 'table',
-  }
-}
-const initialDisplay = readDisplayState()
-const pageSize = ref(initialDisplay.size)
-const page = ref(initialDisplay.page)
-const indexView = ref(initialDisplay.index)
-let restoringDisplay = false
+const initialQuery = new URLSearchParams(window.location.search)
+const pageSize = ref([8, 16, 32].includes(Number(initialQuery.get('size'))) ? Number(initialQuery.get('size')) : 8)
+const page = ref(Math.max(1, Math.floor(Number(initialQuery.get('page')) || 1)))
+const indexView = ref(initialQuery.get('view') !== 'table')
 const catalogLayout = ref<HTMLElement | null>(null)
 const previewLayout = useCatalogPreviewLayout(catalogLayout, inlinePreview, indexView)
 const exportMenu = ref<HTMLDetailsElement | null>(null)
 const runMenu = ref<HTMLDetailsElement | null>(null)
+const searchInput = ref<HTMLInputElement | null>(null)
 
 const runDialogOpen = ref(false)
 const runTargets = ref<StrategyLibraryItem[]>([])
@@ -134,7 +131,7 @@ const {
   statusText: backtestStatusText,
   submit: submitBacktestRun,
   syncStatus: syncBacktestStatus,
-} = useCatalogBacktest({
+} = useCatalogBacktestPolling({
   refreshCatalog: loadCatalog,
   resolveStrategyTitle: (name) => items.value.find((item) => item.name === name)?.title || name,
 })
@@ -205,20 +202,10 @@ function restoreSavedFilters(values: Record<string, string>) {
   if (catalog.value) normalizeLoadedFilters(catalog.value.filters)
   page.value = 1
 }
-function restoreCatalogLocation() {
-  if (!['/', '/strategies'].includes(window.location.pathname)) return
-  const display = readDisplayState()
-  restoringDisplay = true
+function restoreFavoriteFilter() {
   favoritesOnly.value = new URLSearchParams(window.location.search).get('favorites') === '1'
-  pageSize.value = display.size
-  indexView.value = display.index
-  page.value = Math.min(display.page, pageCount.value)
-  void nextTick(() => {
-    restoringDisplay = false
-  })
 }
 watch(favoritesOnly, (value) => {
-  if (restoringDisplay) return
   page.value = 1
   const url = new URL(window.location.href)
   if (!['/', '/strategies'].includes(url.pathname)) return
@@ -227,11 +214,6 @@ watch(favoritesOnly, (value) => {
   window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
 })
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredItems.value.length / pageSize.value)))
-const pageNumbers = computed(() => {
-  if (pageCount.value <= 5) return Array.from({ length: pageCount.value }, (_, index) => index + 1)
-  const center = Math.max(3, Math.min(page.value, pageCount.value - 2))
-  return [1, center - 1, center, center + 1, pageCount.value]
-})
 const pageItems = computed(() =>
   filteredItems.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value),
 )
@@ -239,12 +221,11 @@ watch(pageCount, (value) => {
   page.value = Math.min(page.value, value)
 })
 watch([searchQuery, familyFilter, statusFilter, styleFilter, portfolioFilter, evaluationWindowFilter, sortMode], () => {
-  if (!restoringDisplay) page.value = 1
+  page.value = 1
   splitView.value = false
   activePreviewName.value = ''
 })
 watch([page, pageSize, indexView], () => {
-  if (restoringDisplay) return
   const url = new URL(window.location.href)
   if (!['/', '/strategies'].includes(url.pathname)) return
   for (const [key, value, fallback] of [
@@ -328,6 +309,15 @@ const countText = computed(() => {
   return visible === total ? `${total} 个策略` : `显示 ${visible} / ${total} 个策略`
 })
 const latestUpdateText = computed(() => formatDate(overview.value?.latest_timestamp) || '暂无回测记录')
+const statusCounts = computed(() => {
+  const derived = deriveCatalogStatusCounts(items.value)
+  return {
+    valid: numberOr(overview.value?.valid, derived.valid),
+    failed: numberOr(overview.value?.failed, derived.failed),
+    stale: numberOr(overview.value?.stale, derived.stale),
+    idle: numberOr(overview.value?.idle ?? overview.value?.waiting, derived.idle),
+  }
+})
 const featuredStrategies = computed(() =>
   filteredItems.value.map((item) => ({ item, detailHref: buildDetailHref(item.name) })),
 )
@@ -427,6 +417,10 @@ function openComparePage() {
   })
   window.history.pushState(window.history.state, '', `/strategies/compare?${params.toString()}`)
   window.dispatchEvent(new PopStateEvent('popstate'))
+}
+
+function numberOr(value: number | null | undefined, fallback: number): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : fallback
 }
 
 function formatDate(value?: string | null): string {
@@ -568,7 +562,7 @@ function handleGlobalKeydown(event: KeyboardEvent) {
     event.preventDefault()
     navigateStrategySelection(-1)
   } else if (event.key === ' ' || key === 'space') {
-    if (activePreviewName.value) {
+    if (props.showCompare && activePreviewName.value) {
       event.preventDefault()
       toggleCompare(activePreviewName.value)
     }
@@ -580,6 +574,10 @@ function handleGlobalKeydown(event: KeyboardEvent) {
       window.history.pushState(window.history.state, '', targetHref)
       window.dispatchEvent(new PopStateEvent('popstate'))
     }
+  } else if (event.key === '/') {
+    event.preventDefault()
+    searchInput.value?.focus()
+    searchInput.value?.select()
   } else if (event.key === 'Escape') {
     if (splitView.value) {
       event.preventDefault()
@@ -642,7 +640,7 @@ watch(runDialogOpen, async (open) => {
 
 onMounted(async () => {
   window.addEventListener('keydown', handleGlobalKeydown)
-  window.addEventListener('popstate', restoreCatalogLocation)
+  window.addEventListener('popstate', restoreFavoriteFilter)
   inlinePreviewMedia.addEventListener('change', updateInlinePreview)
   await Promise.all([loadCatalog(), syncBacktestStatus()])
   await restoreCatalogScroll()
@@ -654,7 +652,7 @@ onBeforeUnmount(() => {
   catalogController = null
   document.body.style.overflow = ''
   window.removeEventListener('keydown', handleGlobalKeydown)
-  window.removeEventListener('popstate', restoreCatalogLocation)
+  window.removeEventListener('popstate', restoreFavoriteFilter)
   inlinePreviewMedia.removeEventListener('change', updateInlinePreview)
 })
 </script>
@@ -662,27 +660,28 @@ onBeforeUnmount(() => {
 <template>
   <section
     class="strategy-index repository-index"
-    :style="{ '--catalog-preview-width': `${previewLayout.effectiveWidth.value}px` }"
     :class="{
-      'has-compare-selection': selectedCompareItems.length > 0,
+      'has-compare-selection': props.showCompare && selectedCompareItems.length > 0,
       'is-compact': compactRows,
       'is-table-view': !indexView,
     }"
   >
-    <WorkspaceHeading class="strategy-hero gallery-heading" title="策略库" :icon="LibraryBig">
-      <template #meta
-        ><p class="catalog-updated">
-          <CalendarDays :size="13" aria-hidden="true" />{{
-            loading
-              ? '正在同步策略目录…'
-              : error
-                ? '目录暂不可用'
-                : overview?.latest_timestamp
-                  ? `最近回测 ${latestUpdateText}`
-                  : latestUpdateText
-          }}
-        </p></template
-      >
+    <header class="strategy-hero">
+      <div class="strategy-hero-main">
+        <p class="strategy-kicker"><span></span>STRATEGY RESEARCH</p>
+        <div class="strategy-hero-title-row">
+          <h1>策略库<span class="strategy-title-mark">.</span></h1>
+          <StrategyCatalogOverview
+            :total="items.length"
+            :valid="statusCounts.valid"
+            :idle="statusCounts.idle"
+            :attention="statusCounts.failed + statusCounts.stale"
+            :latest-update="latestUpdateText"
+            :loading="loading"
+            :unavailable="Boolean(error)"
+          />
+        </div>
+      </div>
       <div class="catalog-page-actions">
         <button
           class="catalog-icon-button"
@@ -694,16 +693,14 @@ onBeforeUnmount(() => {
           <RefreshCw :size="16" :class="{ 'is-spinning': loading }" />
         </button>
         <details ref="exportMenu" class="repository-menu">
-          <summary aria-label="导出目录" title="导出目录">
-            <Download :size="14" /><span class="catalog-export-label">导出目录</span><ChevronDown :size="12" />
-          </summary>
+          <summary><Download :size="14" />导出目录<ChevronDown :size="12" /></summary>
           <div>
             <a :href="libraryExportUrl('csv')" download @click="closeExportMenu">导出 CSV</a
             ><a :href="libraryExportUrl('json')" download @click="closeExportMenu">导出 JSON</a>
           </div>
         </details>
-        <details ref="runMenu" class="repository-menu repository-run-menu">
-          <summary><Play :size="13" />发起回测<ChevronDown :size="12" /></summary>
+        <details v-if="props.showCompare" ref="runMenu" class="repository-menu repository-run-menu">
+          <summary><Play :size="13" />回测<ChevronDown :size="12" /></summary>
           <div>
             <button :disabled="!canRunSelected" @click="openBacktestDialog(selectedCompareItems)">回测已选策略</button
             ><button class="catalog-run-all" :disabled="!canRunAll" @click="openBacktestDialog()">
@@ -711,8 +708,18 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </details>
+        <button
+          v-else
+          type="button"
+          class="catalog-run-all catalog-primary-run-btn"
+          :disabled="!canRunAll"
+          @click="openBacktestDialog()"
+        >
+          <Play :size="13" aria-hidden="true" />
+          <span>{{ backtestBusy ? '回测运行中' : '回测全部' }}</span>
+        </button>
       </div>
-    </WorkspaceHeading>
+    </header>
     <section v-if="backtestProgress.running || backtestMessage" class="catalog-run-status" aria-live="polite">
       <div class="catalog-run-status-copy">
         <span class="run-status-indicator" :class="{ 'is-running': backtestProgress.running }"></span
@@ -739,11 +746,63 @@ onBeforeUnmount(() => {
       :class="{ 'is-expanded': filtersExpanded }"
       aria-label="筛选与排序"
     >
+      <div id="catalog-filter-grid" class="catalog-filter-grid">
+        <label class="strategy-search"
+          ><span class="sr-only">搜索策略</span>
+          <div class="search-control">
+            <Search :size="16" /><input
+              ref="searchInput"
+              v-model="searchQuery"
+              type="search"
+              placeholder="搜索策略名称、标识或摘要"
+            /><kbd v-if="!searchQuery" class="ui-kbd search-shortcut" aria-hidden="true">/</kbd>
+          </div></label
+        >
+        <button
+          class="catalog-filter-toggle"
+          :aria-expanded="filtersExpanded"
+          aria-controls="repository-more-filters"
+          @click="filtersExpanded = !filtersExpanded"
+        >
+          <SlidersHorizontal :size="15" />{{ filtersExpanded ? '收起筛选' : '筛选'
+          }}<span v-if="activeFilters.length"> · {{ activeFilters.length }}</span>
+        </button>
+        <button
+          type="button"
+          class="catalog-favorites-toggle"
+          :aria-pressed="favoritesOnly"
+          @click="favoritesOnly = !favoritesOnly"
+        >
+          <Star :size="14" :fill="favoritesOnly ? 'currentColor' : 'none'" aria-hidden="true" />我的关注 ·
+          {{ favorites.length }}
+        </button>
+        <SavedResearchViews compact kind="filters" :values="savedFilterValues" @select="restoreSavedFilters" />
+      </div>
+      <div v-if="showStyleFilter" class="catalog-style-pills" role="group" aria-label="按策略风格筛选">
+        <button
+          type="button"
+          class="catalog-style-pill"
+          :class="{ active: styleFilter === 'all' }"
+          :aria-pressed="styleFilter === 'all'"
+          @click="styleFilter = 'all'"
+        >
+          全部风格
+        </button>
+        <button
+          v-for="option in styleOptions.filter((opt) => opt.value !== 'all')"
+          :key="option.value"
+          type="button"
+          class="catalog-style-pill"
+          :class="{ active: styleFilter === option.value }"
+          :aria-pressed="styleFilter === option.value"
+          @click="styleFilter = styleFilter === option.value ? 'all' : option.value"
+        >
+          <span>{{ option.label }}</span
+          ><b v-if="option.count != null">{{ option.count }}</b>
+        </button>
+      </div>
       <div class="repository-index-tools">
-        <div class="catalog-directory-heading">
-          <h2>研究策略</h2>
-          <span class="catalog-result-count">{{ countText }}</span>
-        </div>
+        <span class="catalog-result-count"><span class="catalog-section-marker"></span>{{ countText }}</span>
         <div class="catalog-display-controls">
           <label class="repository-sort-filter"
             ><span class="sr-only">策略排序</span
@@ -762,7 +821,7 @@ onBeforeUnmount(() => {
           >
           <div class="repository-view-control" role="group" aria-label="目录展示方式">
             <button :aria-pressed="indexView" @click="indexView = true">
-              <List :size="14" aria-hidden="true" />策略卡片</button
+              <List :size="14" aria-hidden="true" />策略索引</button
             ><button :aria-pressed="!indexView" @click="indexView = false">
               <Rows3 :size="14" aria-hidden="true" />指标表
             </button>
@@ -785,37 +844,6 @@ onBeforeUnmount(() => {
             </button>
           </div>
         </div>
-      </div>
-      <div id="catalog-filter-grid" class="catalog-filter-grid">
-        <label class="strategy-search"
-          ><span class="sr-only">搜索策略</span>
-          <div class="search-control">
-            <Search :size="16" /><input
-              v-model="searchQuery"
-              type="search"
-              placeholder="搜索策略名称、标识或摘要"
-            /></div
-        ></label>
-        <button
-          class="catalog-filter-toggle"
-          :aria-expanded="filtersExpanded"
-          aria-controls="repository-more-filters"
-          @click="filtersExpanded = !filtersExpanded"
-        >
-          <SlidersHorizontal :size="15" />{{ filtersExpanded ? '收起筛选' : '筛选'
-          }}<span v-if="activeFilters.length"> · {{ activeFilters.length }}</span>
-        </button>
-        <button
-          type="button"
-          class="catalog-favorites-toggle"
-          :aria-pressed="favoritesOnly"
-          @click="favoritesOnly = !favoritesOnly"
-        >
-          <Star :size="14" aria-hidden="true" />我的关注<span class="catalog-favorite-count">{{
-            favorites.length
-          }}</span>
-        </button>
-        <SavedResearchViews compact kind="filters" :values="savedFilterValues" @select="restoreSavedFilters" />
       </div>
       <p v-if="preferenceFeedback" class="catalog-preference-feedback" role="status">{{ preferenceFeedback }}</p>
       <div v-show="filtersExpanded" id="repository-more-filters" class="repository-more-filters">
@@ -882,6 +910,7 @@ onBeforeUnmount(() => {
       ref="catalogLayout"
       class="repository-catalog-layout catalog-resizable-layout"
       :class="{ 'has-preview': previewLayout.visible.value }"
+      :style="{ '--catalog-preview-width': `${previewLayout.effectiveWidth.value}px` }"
     >
       <div class="repository-catalog-content">
         <div v-if="loading" class="repository-index-loading" aria-label="正在加载策略">
@@ -902,7 +931,13 @@ onBeforeUnmount(() => {
           <p>调整关键词或筛选条件后重试。</p>
           <button @click="clearAllCatalogFilters">清除筛选</button>
         </div>
-        <section v-else-if="indexView" class="strategy-gallery" aria-label="策略卡片">
+        <section v-else-if="indexView" class="repository-index-list" aria-label="策略研究索引">
+          <div class="repository-index-head">
+            <span>策略研究索引</span
+            ><span>{{
+              props.showCompare ? '点击名称预览 · J / K 切换 · 空格对比' : '点击名称预览 · J / K 切换 · Enter 档案'
+            }}</span>
+          </div>
           <StrategyIndexEntry
             v-for="(item, index) in pageItems"
             :key="item.name"
@@ -912,6 +947,7 @@ onBeforeUnmount(() => {
             :inline-preview="inlinePreview"
             :running="backtestProgress.running && backtestProgress.current === item.name"
             :run-disabled="backtestBusy"
+            :show-compare="props.showCompare"
             :selected-for-compare="selectedCompareNames.includes(item.name)"
             :compare-disabled="selectedCompareNames.length >= MAX_COMPARE_ITEMS"
             :detail-href="buildDetailHref(item.name)"
@@ -958,6 +994,7 @@ onBeforeUnmount(() => {
               :display-rank="(page - 1) * pageSize + index + 1"
               :running="backtestProgress.running && backtestProgress.current === item.name"
               :run-disabled="backtestBusy"
+              :show-compare="props.showCompare"
               :selected-for-compare="selectedCompareNames.includes(item.name)"
               :compare-disabled="selectedCompareNames.length >= MAX_COMPARE_ITEMS"
               :detail-href="buildDetailHref(item.name)"
@@ -981,15 +1018,14 @@ onBeforeUnmount(() => {
               <option :value="16">16 条 / 页</option>
               <option :value="32">32 条 / 页</option></select
             ><button :disabled="page <= 1" aria-label="上一页" @click="page--"><ChevronLeft :size="15" /></button
-            ><template v-for="(number, index) in pageNumbers" :key="number">
-              <span v-if="index && number - pageNumbers[index - 1]! > 1" aria-hidden="true">…</span>
-              <button
-                :aria-current="number === page ? 'page' : undefined"
-                :aria-label="'第 ' + number + ' 页'"
-                @click="page = number"
-              >
-                {{ number }}
-              </button> </template
+            ><button
+              v-for="number in pageCount"
+              :key="number"
+              :aria-current="number === page ? 'page' : undefined"
+              :aria-label="'第 ' + number + ' 页'"
+              @click="page = number"
+            >
+              {{ number }}</button
             ><button :disabled="page >= pageCount" aria-label="下一页" @click="page++">
               <ChevronRight :size="15" />
             </button>
@@ -1028,6 +1064,7 @@ onBeforeUnmount(() => {
         :styles="styleOptions"
         :style-filter="styleFilter"
         :loading="loading"
+        :show-compare="props.showCompare"
         @style="styleFilter = $event"
         @select="selectPreview"
         @clear="clearPreview"
@@ -1035,7 +1072,7 @@ onBeforeUnmount(() => {
       />
     </div>
     <CompareToolbar
-      v-if="selectedCompareItems.length"
+      v-if="props.showCompare && selectedCompareItems.length"
       :items="selectedCompareItems"
       :status-text="compareStatusText"
       :backtest-status-text="compareBacktestStatusText"
@@ -1056,14 +1093,12 @@ onBeforeUnmount(() => {
           aria-labelledby="backtest-dialog-title"
           :aria-describedby="runDialogError ? 'backtest-dialog-error' : 'backtest-dialog-description'"
         >
-          <WorkspaceDialogHeading
-            caption="回测区间"
-            :title="runDialogTitle"
-            title-id="backtest-dialog-title"
-            :icon="CalendarDays"
-            :description="runDialogTargetText"
-            description-id="backtest-dialog-description"
-          >
+          <header class="backtest-dialog-head">
+            <div>
+              <p>回测区间</p>
+              <h2 id="backtest-dialog-title">{{ runDialogTitle }}</h2>
+              <span id="backtest-dialog-description">{{ runDialogTargetText }}</span>
+            </div>
             <button
               type="button"
               title="关闭"
@@ -1073,7 +1108,7 @@ onBeforeUnmount(() => {
             >
               <X :size="18" aria-hidden="true" />
             </button>
-          </WorkspaceDialogHeading>
+          </header>
 
           <div class="backtest-dialog-fields">
             <label>
@@ -1107,6 +1142,13 @@ onBeforeUnmount(() => {
 <style src="./strategy-index.css"></style>
 
 <style scoped>
+.research-saved-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0;
+}
 .catalog-favorites-toggle {
   display: inline-flex;
   align-items: center;
@@ -1130,7 +1172,13 @@ onBeforeUnmount(() => {
     min-height: 44px;
   }
 }
+.research-saved-toolbar > button {
+  margin-top: 10px;
+}
+.research-saved-toolbar .saved-research {
+  flex: 1;
+  min-width: min(280px, 100%);
+}
 </style>
 
 <style src="./catalog-workspace.css"></style>
-<style src="./strategy-gallery.css"></style>

@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import WorkspaceDialogHeading from './WorkspaceDialogHeading.vue'
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import {
   workspaceTasks,
@@ -11,18 +10,17 @@ import {
 import UserFacingMessage from './UserFacingMessage.vue'
 import CacheExportTaskPanel from './CacheExportTaskPanel.vue'
 import { workspaceTaskState } from '../utils/workspaceTaskPresentation'
+import { refreshCacheExportTaskById } from '../stores/cacheExportStore'
+import { CheckCircle2, Clock, Loader2, PlayCircle, X, XCircle } from '@lucide/vue'
 import {
-  cacheExportHistory,
-  clearFinishedExport,
-  currentExport,
-  refreshCacheExportTaskById,
-} from '../stores/cacheExportStore'
-import { cacheExportTaskMessage, cacheExportTaskPercent } from '../utils/cacheExportTask'
-import { Clock, Loader2, PlayCircle, X } from '@lucide/vue'
-
-const isTaskDrawerOpen = ref(false)
-const exportRunning = computed(() => currentExport.value?.status === 'running')
-const exportPercent = computed(() => (currentExport.value ? cacheExportTaskPercent(currentExport.value.task) : null))
+  clearFinishedTask,
+  currentBacktestTask,
+  isBacktestRunning,
+  isTaskDrawerOpen,
+  setTaskDrawerOpen,
+  taskHistoryList,
+  toggleTaskDrawer,
+} from '../stores/taskStore'
 
 function formatTime(timestamp?: number): string {
   if (typeof timestamp !== 'number' || !Number.isFinite(timestamp) || timestamp <= 0) return ''
@@ -66,7 +64,7 @@ function focusableElements() {
 function keydown(event: KeyboardEvent) {
   if (event.key === 'Escape') {
     event.preventDefault()
-    isTaskDrawerOpen.value = false
+    setTaskDrawerOpen(false)
   } else if (event.key === 'Tab') {
     const elements = focusableElements()
     const first = elements[0],
@@ -117,6 +115,7 @@ watch(
 onBeforeUnmount(() => {
   document.removeEventListener('focusin', keepFocus)
   restoreBackground()
+  setTaskDrawerOpen(false)
 })
 </script>
 
@@ -125,24 +124,24 @@ onBeforeUnmount(() => {
     <button
       ref="trigger"
       class="task-center-trigger"
-      :class="{ 'is-running': exportRunning || workspaceRunningCount }"
+      :class="{ 'is-running': isBacktestRunning || workspaceRunningCount }"
       type="button"
       :aria-expanded="isTaskDrawerOpen"
       aria-label="研究任务中心"
       title="研究任务中心"
-      @click="isTaskDrawerOpen = !isTaskDrawerOpen"
+      @click="toggleTaskDrawer"
     >
-      <Loader2 v-if="exportRunning || workspaceRunningCount" class="task-spinner" :size="15" aria-hidden="true" />
+      <Loader2 v-if="isBacktestRunning || workspaceRunningCount" class="task-spinner" :size="15" aria-hidden="true" />
       <Clock v-else :size="15" aria-hidden="true" />
       <span class="task-trigger-text">
-        <template v-if="exportRunning">
-          导出中
-          <span v-if="exportPercent != null">{{ exportPercent }}%</span>
+        <template v-if="isBacktestRunning">
+          {{ currentBacktestTask?.cacheExport ? '导出中' : '回测中' }}
+          <span v-if="currentBacktestTask?.percent != null">{{ currentBacktestTask.percent }}%</span>
         </template>
         <template v-else-if="workspaceRunningCount">{{ workspaceRunningCount }} 项进行中</template>
-        <template v-else>任务中心</template>
+        <template v-else>任务</template>
       </span>
-      <span v-if="exportRunning || workspaceRunningCount" class="task-status-dot" aria-hidden="true"></span>
+      <span v-if="isBacktestRunning || workspaceRunningCount" class="task-status-dot" aria-hidden="true"></span>
     </button>
 
     <Teleport to="body">
@@ -160,7 +159,7 @@ onBeforeUnmount(() => {
     <Teleport to="body">
       <div v-if="isTaskDrawerOpen" class="task-drawer-layer">
         <!-- 任务抽屉浮层 -->
-        <div class="task-drawer-backdrop" @click="isTaskDrawerOpen = false"></div>
+        <div class="task-drawer-backdrop" @click="setTaskDrawerOpen(false)"></div>
         <aside
           ref="panel"
           class="task-drawer-panel"
@@ -171,22 +170,21 @@ onBeforeUnmount(() => {
           tabindex="-1"
           @keydown.stop="keydown"
         >
-          <WorkspaceDialogHeading
-            title="研究任务中心"
-            title-id="task-drawer-title"
-            :icon="Clock"
-            :description="workspaceTasks.length ? '本标签页跟踪了 ' + workspaceTasks.length + ' 项研究任务' : ''"
-          >
+          <header class="task-drawer-header">
+            <div class="task-drawer-title">
+              <Clock :size="16" aria-hidden="true" />
+              <strong id="task-drawer-title">研究任务中心</strong>
+            </div>
             <button
               ref="closeButton"
               class="task-close-btn"
               type="button"
               aria-label="关闭任务中心"
-              @click="isTaskDrawerOpen = false"
+              @click="setTaskDrawerOpen(false)"
             >
               <X :size="16" aria-hidden="true" />
             </button>
-          </WorkspaceDialogHeading>
+          </header>
 
           <div class="task-drawer-body">
             <section v-if="workspaceTasks.length" class="workspace-task-list" aria-label="全部研究任务">
@@ -197,7 +195,7 @@ onBeforeUnmount(() => {
                   }}</strong
                   ><span class="workspace-task-badge" :class="`is-${state.tone}`">{{ state.label }}</span>
                 </div>
-                <a :href="task.href" target="_self" @click="isTaskDrawerOpen = false">{{ task.title }}</a>
+                <a :href="task.href" target="_self" @click="setTaskDrawerOpen(false)">{{ task.title }}</a>
                 <p>{{ task.message }}</p>
                 <div class="workspace-task-timing">
                   <small
@@ -213,19 +211,54 @@ onBeforeUnmount(() => {
                 </div>
                 <p v-if="task.syncError" class="workspace-task-sync-error" role="status">{{ task.syncError }}</p>
                 <div class="workspace-task-actions">
-                  <a :href="task.href" target="_self" @click="isTaskDrawerOpen = false">查看任务</a
+                  <a :href="task.href" target="_self" @click="setTaskDrawerOpen(false)">查看任务</a
                   ><button v-if="!task.running" type="button" @click="forgetWorkspaceTask(task.key)">移除记录</button>
                 </div>
               </article>
             </section>
-            <div v-if="currentExport" class="task-current-card" :class="`status-${currentExport.status}`">
+            <!-- 当前运行任务 -->
+            <div v-if="currentBacktestTask" class="task-current-card" :class="`status-${currentBacktestTask.status}`">
               <CacheExportTaskPanel
-                :task="currentExport.task"
+                v-if="currentBacktestTask.cacheExport"
+                :task="currentBacktestTask.cacheExport"
                 compact
-                @refresh="refreshCacheExportTaskById(currentExport.task.taskId)"
+                @refresh="refreshCacheExportTaskById(currentBacktestTask.id)"
               />
-              <div v-if="currentExport.status !== 'running'" class="task-card-actions">
-                <button class="task-clear-btn" type="button" @click="clearFinishedExport">清除已完成</button>
+              <template v-else>
+                <div class="task-card-head">
+                  <div class="task-card-title">
+                    <Loader2 v-if="currentBacktestTask.status === 'running'" class="task-spinner" :size="16" />
+                    <CheckCircle2
+                      v-else-if="currentBacktestTask.status === 'completed'"
+                      class="icon-success"
+                      :size="16"
+                    />
+                    <XCircle v-else class="icon-danger" :size="16" />
+                    <strong>{{ currentBacktestTask.title }}</strong>
+                  </div>
+                  <span class="task-time">{{ formatTime(currentBacktestTask.startedAt) }}</span>
+                </div>
+
+                <div v-if="currentBacktestTask.percent != null" class="task-progress-track">
+                  <div class="task-progress-fill" :style="{ width: `${currentBacktestTask.percent}%` }"></div>
+                </div>
+
+                <p class="task-card-msg">
+                  <UserFacingMessage
+                    :message="currentBacktestTask.message || '运行中...'"
+                    :fallback="
+                      currentBacktestTask.status === 'running'
+                        ? '回测正在运行，可稍后查看结果。'
+                        : currentBacktestTask.status === 'completed'
+                          ? '任务已完成。'
+                          : '任务未能完成，请重试；若仍失败，请联系维护人员。'
+                    "
+                  />
+                </p>
+              </template>
+
+              <div v-if="currentBacktestTask.status !== 'running'" class="task-card-actions">
+                <button class="task-clear-btn" type="button" @click="clearFinishedTask">清除已完成</button>
               </div>
             </div>
 
@@ -236,41 +269,50 @@ onBeforeUnmount(() => {
             </div>
 
             <!-- 历史任务记录 -->
-            <div v-if="cacheExportHistory.length" class="task-history-section">
+            <div v-if="taskHistoryList.length" class="task-history-section">
               <h4 class="task-history-title">最近任务记录</h4>
               <ul class="task-history-list">
                 <li
-                  v-for="{ task, status, startedAt } in cacheExportHistory"
-                  :key="task.taskId"
+                  v-for="task in taskHistoryList"
+                  :key="task.id"
                   class="task-history-item"
-                  :class="`status-${status}`"
+                  :class="`status-${task.status}`"
                 >
                   <div class="history-item-top">
-                    <span class="history-title">{{ task.strategyName }} · 缓存导出</span>
-                    <span class="history-badge" :class="status">
+                    <span class="history-title">{{ task.title }}</span>
+                    <span class="history-badge" :class="task.status">
                       {{
-                        status === 'running'
+                        task.status === 'running'
                           ? '运行中'
-                          : status === 'completed'
+                          : task.status === 'completed'
                             ? '成功'
-                            : status === 'cancelled'
+                            : task.status === 'cancelled'
                               ? '已取消'
                               : '失败'
                       }}
                     </span>
                   </div>
-                  <details v-if="task.taskId !== currentExport?.task.taskId" class="history-task-details">
+                  <details v-if="task.cacheExport && task.id !== currentBacktestTask?.id" class="history-task-details">
                     <summary>查看导出详情</summary>
-                    <CacheExportTaskPanel :task="task" compact @refresh="refreshCacheExportTaskById(task.taskId)" />
+                    <CacheExportTaskPanel
+                      :task="task.cacheExport"
+                      compact
+                      @refresh="refreshCacheExportTaskById(task.id)"
+                    />
                   </details>
                   <div class="history-item-bottom">
-                    <span class="history-msg">
-                      <UserFacingMessage
-                        :message="cacheExportTaskMessage(task)"
-                        fallback="回测正在运行，可稍后查看结果。"
-                      />
-                    </span>
-                    <span class="history-time">{{ formatTime(startedAt) }}</span>
+                    <span class="history-msg"
+                      ><UserFacingMessage
+                        :message="task.message || ''"
+                        :fallback="
+                          task.status === 'running'
+                            ? '回测正在运行，可稍后查看结果。'
+                            : task.status === 'completed'
+                              ? '任务已完成。'
+                              : '任务未能完成，请重试；若仍失败，请联系维护人员。'
+                        "
+                    /></span>
+                    <span class="history-time">{{ formatTime(task.startedAt) }}</span>
                   </div>
                 </li>
               </ul>
@@ -351,8 +393,20 @@ onBeforeUnmount(() => {
 .task-drawer-backdrop {
   position: fixed;
   inset: 0;
-  background: rgba(0, 0, 0, 0.3);
+  background: rgba(11, 22, 38, 0.38);
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
   z-index: 1000;
+  animation: task-backdrop-in 180ms ease;
+}
+
+@keyframes task-backdrop-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
 }
 
 .task-drawer-panel {
@@ -360,14 +414,26 @@ onBeforeUnmount(() => {
   top: 0;
   right: 0;
   bottom: 0;
-  width: 360px;
-  max-width: 90vw;
+  width: 390px;
+  max-width: 92vw;
   background: var(--ui-surface);
   border-left: 1px solid var(--ui-border);
   box-shadow: var(--ui-shadow-overlay);
   z-index: 1001;
   display: flex;
   flex-direction: column;
+  animation: task-drawer-in 210ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes task-drawer-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0.7;
+  }
+  to {
+    transform: translateX(0);
+    opacity: 1;
+  }
 }
 
 .task-drawer-header {
@@ -421,6 +487,46 @@ onBeforeUnmount(() => {
 .task-current-card.status-running {
   border-color: var(--ui-primary-border);
   background: var(--ui-primary-soft);
+}
+
+.task-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.task-card-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ui-text);
+}
+
+.task-time {
+  font-size: 11px;
+  color: var(--ui-text-muted);
+}
+
+.task-progress-track {
+  height: 6px;
+  background: var(--ui-border);
+  border-radius: 999px;
+  overflow: hidden;
+  margin: 8px 0;
+}
+
+.task-progress-fill {
+  height: 100%;
+  background: var(--ui-primary);
+  transition: width 300ms ease;
+}
+
+.task-card-msg {
+  font-size: 12px;
+  color: var(--ui-text-muted);
+  margin: 4px 0 0;
 }
 
 .task-card-actions {
@@ -537,16 +643,33 @@ onBeforeUnmount(() => {
   color: var(--ui-text-faint);
 }
 
+.icon-success {
+  color: var(--ui-success);
+}
+
+.icon-danger {
+  color: var(--ui-danger);
+}
+</style>
+
+<style scoped>
 .workspace-task-list {
   display: grid;
   gap: 12px;
   margin-bottom: 16px;
 }
 .workspace-task-card {
-  padding: 14px;
+  padding: 14px 16px;
   border: 1px solid var(--ui-border);
-  border-radius: 8px;
+  border-radius: var(--ui-radius-md);
+  background: var(--ui-surface-subtle);
   overflow-wrap: anywhere;
+  transition:
+    border-color var(--ui-transition),
+    background-color var(--ui-transition);
+}
+.workspace-task-card:hover {
+  border-color: var(--ui-border-strong);
 }
 .workspace-task-heading,
 .workspace-task-actions {
@@ -565,9 +688,11 @@ onBeforeUnmount(() => {
 }
 .workspace-task-heading .workspace-task-badge {
   flex-shrink: 0;
-  border-radius: 5px;
-  padding: 3px 7px;
-  background: var(--ui-surface-subtle);
+  border-radius: var(--ui-radius-pill);
+  padding: 2px 9px;
+  font-size: 11.5px;
+  font-weight: 550;
+  background: var(--ui-surface);
   color: var(--ui-text-muted);
 }
 .workspace-task-heading .is-running {
@@ -644,12 +769,13 @@ onBeforeUnmount(() => {
 }
 .workspace-task-notices article {
   position: relative;
-  padding: 16px 40px 16px 16px;
+  padding: 16px 40px 16px 18px;
   background: var(--ui-surface);
   color: var(--ui-text);
   border: 1px solid var(--ui-border);
-  border-radius: 10px;
-  box-shadow: 0 4px 20px #0002;
+  border-left: 3px solid var(--ui-primary);
+  border-radius: var(--ui-radius-md);
+  box-shadow: var(--ui-shadow-raised);
   overflow-wrap: anywhere;
 }
 .workspace-task-notices p {
