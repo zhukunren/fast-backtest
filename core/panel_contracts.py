@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_left
-from collections.abc import Iterable, Mapping
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
@@ -220,11 +220,26 @@ class QuoteStore:
     def position(self, stock_code: str, trade_date: object) -> int:
         stock_slice = self.stock_slice(stock_code)
         date = np.datetime64(pd.Timestamp(trade_date).normalize(), "ns")
+        return self._position_on_day(stock_slice, date)
+
+    def _position_on_day(self, stock_slice: slice, date: np.datetime64) -> int:
         dates = self.index.trade_dates[stock_slice]
         local = int(np.searchsorted(dates, date, side="left"))
         if local >= len(dates) or dates[local] != date:
             return -1
         return int(stock_slice.start or 0) + local
+
+    def positions_on_date(self, stock_codes: Iterable[str], trade_date: pd.Timestamp) -> Iterator[tuple[str, int]]:
+        """Yield existing quotes for a shared trading date, in request order."""
+        date = np.datetime64(trade_date.normalize(), "ns")
+        for code in stock_codes:
+            try:
+                stock_slice = self.stock_slice(code)
+            except KeyError:
+                continue
+            row = self._position_on_day(stock_slice, date)
+            if row >= 0:
+                yield code, row
 
     def next_rows(self, rows: Iterable[int]) -> np.ndarray:
         positions = np.asarray(list(rows) if not isinstance(rows, np.ndarray) else rows, dtype=np.int64)

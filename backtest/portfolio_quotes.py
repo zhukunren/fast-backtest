@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
@@ -152,15 +152,28 @@ def _positive_quote_value(quotes: QuoteStore, column: str, row: int) -> float | 
 
 
 def quote_bar_for_date(quotes: QuoteStore, *, code: str, date: pd.Timestamp, constraints: object = None) -> dict | None:
-    row = quotes.position(code, date)
+    return quote_bar_at_row(quotes, code=code, row=quotes.position(code, date), constraints=constraints)
+
+
+def positive_prices_at_rows(quotes: QuoteStore, rows: Iterable[tuple[str, int]], *, column: str) -> dict[str, float]:
+    if column not in quotes.columns:
+        return {}
+    values = quotes.column(column)
+    prices: dict[str, float] = {}
+    for code, row in rows:
+        if (price := finite_positive_price(values[row])) is not None:
+            prices[code] = price
+    return prices
+
+
+def quote_bar_at_row(quotes: QuoteStore, *, code: str, row: int, constraints: object = None) -> dict | None:
     if row < 0:
         return None
-    stock_slice = quotes.stock_slice(code)
     previous_close = _positive_quote_value(quotes, "pre_close", row)
     if (
         previous_close is None
         and not bool(getattr(constraints, "require_pre_close", False))
-        and row > int(stock_slice.start or 0)
+        and row > int(quotes.stock_slice(code).start or 0)
     ):
         previous_close = _positive_quote_value(quotes, "close", row - 1)
     stock_name = None

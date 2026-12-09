@@ -17,9 +17,7 @@ from .broker.engine import BrokerConfig, SimpleBroker
 from .constraints import check_execution_quote, volume_limited_qty
 from .execution_state_machine import AccountDay, AccountPhases, run_account_days
 from .panel_native import QuoteStore
-from .portfolio_quotes import mark_account_prices, snapshot_account
-from .portfolio_quotes import price_map_for_date as _price_map_for_date
-from .portfolio_quotes import quote_bar_for_date as _quote_bar_for_date
+from .portfolio_quotes import mark_account_prices, positive_prices_at_rows, quote_bar_at_row, snapshot_account
 from .static_allocation_contracts import (
     StaticAllocationConfig,
     StaticAllocationCostConfig,
@@ -51,6 +49,7 @@ class RebalanceDayState:
     date: pd.Timestamp
     scheduled: bool
     plan: RebalancePlan | None
+    quote_rows: Mapping[str, int]
 
 
 def _validate_quote_store(
@@ -232,12 +231,12 @@ def _plan_rebalance(
     *,
     date: pd.Timestamp,
     quotes: QuoteStore,
-    output_codes: tuple[str, ...],
+    quote_rows: Mapping[str, int],
     target_weights: Mapping[str, float],
     config: StaticAllocationConfig,
 ) -> RebalancePlan | None:
     # Closing execution prices cannot feed back into opening target quantities.
-    sizing_prices = _price_map_for_date(quotes, codes=output_codes, date=date, column=_REBALANCE_SIZING_PRICE_COLUMN)
+    sizing_prices = positive_prices_at_rows(quotes, quote_rows.items(), column=_REBALANCE_SIZING_PRICE_COLUMN)
     equity_before = mark_account_prices(broker, sizing_prices, date, log_missing=True).equity
     if equity_before <= 0:
         return None
@@ -273,17 +272,20 @@ def _plan_rebalance(
 
 
 def _execute_rebalance_sells(
-    broker: SimpleBroker, plan: RebalancePlan, *, quotes: QuoteStore, config: StaticAllocationConfig, price_column: str
+    broker: SimpleBroker,
+    plan: RebalancePlan,
+    *,
+    quotes: QuoteStore,
+    quote_rows: Mapping[str, int],
+    config: StaticAllocationConfig,
+    price_column: str,
 ) -> None:
     date = plan.date
-    sell_prices = _price_map_for_date(
-        quotes, codes=tuple(code for code, _ in plan.sells), date=date, column=price_column
-    )
     for code, planned_qty in plan.sells:
-        price = sell_prices.get(code)
+        bar = quote_bar_at_row(quotes, code=code, row=quote_rows.get(code, -1), constraints=config.trade_constraints)
+        price = bar[price_column] if bar is not None else None
         if price is None or price <= 0:
             continue
-        bar = _quote_bar_for_date(quotes, code=code, date=date, constraints=config.trade_constraints)
         if _trade_rejection(bar=bar, code=code, side="sell", config=config) is not None:
             continue
         qty = _constrained_qty(
@@ -294,17 +296,20 @@ def _execute_rebalance_sells(
 
 
 def _execute_rebalance_buys(
-    broker: SimpleBroker, plan: RebalancePlan, *, quotes: QuoteStore, config: StaticAllocationConfig, price_column: str
+    broker: SimpleBroker,
+    plan: RebalancePlan,
+    *,
+    quotes: QuoteStore,
+    quote_rows: Mapping[str, int],
+    config: StaticAllocationConfig,
+    price_column: str,
 ) -> None:
     date = plan.date
-    buy_prices = _price_map_for_date(
-        quotes, codes=tuple(code for code, _, _ in plan.buys), date=date, column=price_column
-    )
     for code, planned_qty, _gap_value in sorted(plan.buys, key=lambda item: (-item[2], item[0].casefold())):
-        price = buy_prices.get(code)
+        bar = quote_bar_at_row(quotes, code=code, row=quote_rows.get(code, -1), constraints=config.trade_constraints)
+        price = bar[price_column] if bar is not None else None
         if price is None or price <= 0:
             continue
-        bar = _quote_bar_for_date(quotes, code=code, date=date, constraints=config.trade_constraints)
         if _trade_rejection(bar=bar, code=code, side="buy", config=config) is not None:
             continue
         available_cash = max(float(broker.cash) - plan.cash_reserve, 0.0)
@@ -324,12 +329,13 @@ def _build_daily_row(
     *,
     date: pd.Timestamp,
     quotes: QuoteStore,
+    quote_rows: Mapping[str, int],
     output_codes: tuple[str, ...],
     mark_price_col: str,
     initial_capital: float,
     rebalance: bool,
 ) -> dict[str, object]:
-    close_map = _price_map_for_date(quotes, codes=output_codes, date=date, column=mark_price_col)
+    close_map = positive_prices_at_rows(quotes, quote_rows.items(), column=mark_price_col)
     mark = mark_account_prices(broker, close_map, date, log_missing=True)
     equity = mark.equity
     snapshot = snapshot_account(broker, mark, date, initial_capital=initial_capital, clamp_position_value=True)
@@ -414,21 +420,21 @@ def run_static_allocation_backtest(
     def _prepare_open(day: AccountDay) -> None:
         nonlocal active
         date = day.date
-        active_weights = _target_weights_for_date(target_weights, target_weight_schedule, date)
+        quote_rows = dict(quotes.positions_on_date(output_codes, date))
         rebalance = date in rebalance_days
         plan = (
             _plan_rebalance(
                 broker,
                 date=date,
                 quotes=quotes,
-                output_codes=output_codes,
-                target_weights=active_weights,
+                quote_rows=quote_rows,
+                target_weights=_target_weights_for_date(target_weights, target_weight_schedule, date),
                 config=config,
             )
             if rebalance
             else None
         )
-        active = RebalanceDayState(date, rebalance, plan)
+        active = RebalanceDayState(date, rebalance, plan, quote_rows)
 
     def _current(day: AccountDay) -> RebalanceDayState:
         if active is None or active.date != day.date:
@@ -436,25 +442,41 @@ def run_static_allocation_backtest(
         return active
 
     def _execute_sells(day: AccountDay) -> None:
-        plan = _current(day).plan
-        if plan is not None:
-            _execute_rebalance_sells(broker, plan, quotes=quotes, config=config, price_column=sell_price_col)
+        state = _current(day)
+        if state.plan is not None:
+            _execute_rebalance_sells(
+                broker,
+                state.plan,
+                quotes=quotes,
+                quote_rows=state.quote_rows,
+                config=config,
+                price_column=sell_price_col,
+            )
 
     def _execute_buys(day: AccountDay) -> None:
-        plan = _current(day).plan
-        if plan is not None:
-            _execute_rebalance_buys(broker, plan, quotes=quotes, config=config, price_column=buy_price_col)
+        state = _current(day)
+        if state.plan is not None:
+            _execute_rebalance_buys(
+                broker,
+                state.plan,
+                quotes=quotes,
+                quote_rows=state.quote_rows,
+                config=config,
+                price_column=buy_price_col,
+            )
 
     def _snapshot_phase(day: AccountDay) -> None:
+        state = _current(day)
         rows.append(
             _build_daily_row(
                 broker,
                 date=day.date,
                 quotes=quotes,
+                quote_rows=state.quote_rows,
                 output_codes=output_codes,
                 mark_price_col=config.mark_price_col,
                 initial_capital=float(config.initial_capital),
-                rebalance=_current(day).scheduled,
+                rebalance=state.scheduled,
             )
         )
 
