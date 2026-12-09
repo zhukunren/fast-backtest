@@ -270,5 +270,5 @@ flowchart TD
 ## 维护与验证
 
 - 代码入口、模块职责或模式路由变化时，先更新 [`CURRENT_ARCHITECTURE.md`](./CURRENT_ARCHITECTURE.md)，再同步本图中受影响的节点和边。
-- 本图不替代依赖环审计；活动 Python import graph 使用 `python tools/audit_dependency_graph.py` 检查。
+- `python tools/audit_dependency_graph.py` 从同一静态导入图检查模块级和顶层包级循环。两层检查均包含类型专用导入。
 - 文档索引入口：[`docs/README.md`](../README.md)、[`docs/architecture/README.md`](./README.md)。

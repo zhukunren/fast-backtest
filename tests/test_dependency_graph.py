@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
+from tools import audit_dependency_graph as dependency_audit
 from tools.audit_dependency_graph import (
     audit_dependency_graph,
     build_dependency_graph,
@@ -16,13 +18,37 @@ ROOT = Path(__file__).resolve().parents[1]
 pytestmark = pytest.mark.unit
 
 
-def test_active_product_dependency_graph_is_acyclic() -> None:
+def test_active_product_module_and_package_graphs_are_acyclic() -> None:
     report = audit_dependency_graph(ROOT)
 
     assert report["ok"] is True
     assert report["cycle_count"] == 0
+    assert report["package_cycle_count"] == 0
     assert report["module_count"] > 500
     assert report["edge_count"] > report["module_count"]
+
+
+def test_audit_rejects_package_cycle_without_module_cycle(tmp_path: Path, monkeypatch, capsys) -> None:
+    sources = {
+        "app/entry.py": "from core.layout import layout\n",
+        "app/settings.py": "ready = True\n",
+        "core/layout.py": "layout = 1\n",
+        "core/schema.py": "from app.settings import ready\n",
+    }
+    for relative, source in sources.items():
+        path = tmp_path / relative
+        path.parent.mkdir(exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+    monkeypatch.setattr(dependency_audit, "ROOT", tmp_path)
+
+    report = tmp_path / "audit.json"
+    assert dependency_audit.main(["--json-out", str(report)]) == 1
+    payload = json.loads(report.read_bytes())
+    assert payload["ok"] is False
+    assert payload["cycle_count"] == 0
+    assert payload["package_cycle_count"] == 1
+    assert payload["package_cycles"] == [["app", "core"]]
+    assert "package dependency cycle among app, core" in capsys.readouterr().out
 
 
 def test_find_cycles_returns_strongly_connected_components() -> None:

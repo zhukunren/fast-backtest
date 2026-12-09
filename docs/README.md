@@ -36,7 +36,7 @@ python -m web
 - [产品边界](PRODUCT_BOUNDARY.md)（`docs/PRODUCT_BOUNDARY.md`）：保留能力、排除能力与执行信任边界。
 - [当前架构](architecture/CURRENT_ARCHITECTURE.md)（`docs/architecture/CURRENT_ARCHITECTURE.md`）：会话、准备、执行、发布、冻结引擎目录与执行值传递、按模式声明的操作能力、隔离角色计划、新预设完整会话验收、Web 输入协议及数据所有权。
 - [六引擎装配扩展收尾记录](validation/ENGINE_COMPOSITION_CLOSEOUT_2026-11-17.md)：前端能力协议、提交后概览/结果卡/规则演示同步、测试合同修正、完整验收结果及 Windows 符号链接九项、四文件和完整作者门禁本地复验。
-- 从 `docs/architecture/DIAGRAMS.md` 追踪 CLI 配置加载、会话和回测执行。自动生成的包级图以虚线标示纯类型引用。 [架构图与调用图](architecture/DIAGRAMS.md) · [生成的依赖图](architecture/generated_dependency_graph.mmd)
+- 从 `docs/architecture/DIAGRAMS.md` 追踪 CLI 配置加载、会话和回测执行。自动生成的包级图以虚线标示纯类型引用。依赖门禁检查模块级和顶层包级循环。 [架构图与调用图](architecture/DIAGRAMS.md) · [生成的依赖图](architecture/generated_dependency_graph.mmd)
 - [模块所有权](architecture/MODULE_OWNERSHIP.md)说明现金成交、净值、共享风控账本、Codex 回测服务，以及 Web 策略目录、结果读取、报告和任务租约的职责。机器清单见 `config/module_inventory.json`。
 - [变更验证路由](CHANGE_RECIPES.md)（`docs/CHANGE_RECIPES.md`）：以 `config/change-impact.json` 和规划器输出为准；覆盖槽位报价、任务归属与行情采集的具名专项，以及执行与批量热路径和公共作者性能诊断。
 - [工具说明](../tools/README.md)（`tools/README.md`）与[工具索引](../tools/INDEX.md)：常用 CLI、真实内部调用与研究复算入口；一次性及无消费者工具按 Git 历史取回。
