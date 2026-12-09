@@ -31,6 +31,8 @@ OPTIONAL_MODULES = {
     "backtest.slot_broker",
     "backtest.slot_broker_risk_fills",
     "backtest.static_allocation",
+    "core.native_positions_and_returns",
+    "core.windows_native_kernel",
 }
 # Canonical descriptor loading keeps authoring-only tools lazy.  The 2026-08-31
 # owner split adds panel-contract, allocation-transition, result-projection, and

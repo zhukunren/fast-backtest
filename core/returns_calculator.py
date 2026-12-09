@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-import numpy as np
+import sys
 
-from core.native_positions_and_returns import try_windows_positions_and_returns
+import numpy as np
 
 _NUMBA_JIT_RESOLVED = False
 _par_jit = None
@@ -225,7 +225,9 @@ def compute_positions_and_returns(
     buy_timing = str(buy_timing).strip().lower() or "next_open"
     sell_timing = str(sell_timing).strip().lower()
 
-    if prefer_jit:
+    if prefer_jit and sys.platform == "win32":
+        from core.native_positions_and_returns import try_windows_positions_and_returns
+
         precompiled = try_windows_positions_and_returns(
             open_arr,
             close_arr,

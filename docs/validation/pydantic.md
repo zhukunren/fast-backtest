@@ -1177,7 +1177,7 @@ artifact contract 或外部验证的既有要求。
 
 `tests/test_native_stock_rolling_mean.py` 对照原 Numba 内核的逐位输出，覆盖只读列、两种股票 ID、短组、空列、非有限值、补偿累加和不同的窗口与最少观测数。回归还检查 DLL 缺失或禁用、数组布局不兼容和其他滚动模式的分派。真实行情配对在两个进程组都启用预编译滞后，只切换滚动均值后端。对照算子、决策与账户结果，记录是否调用 Numba 后端和是否实际载入 Numba 模块，分别测量已有与空磁盘编译缓存下的新进程耗时。
 
-逐股收益 DLL 对照参考实现和 Numba 输出，覆盖开盘或信号日收盘的成交时点、日内往返、T+1 和零分母。真实行情完整产物配对固定已有的滞后与均值 DLL，只切换逐股收益 DLL，并比较决策、账户和逐股明细。 [回归用例](../../tests/test_native_positions_and_returns.py)
+逐股收益 DLL 在 Windows JIT 路径按需加载。Legacy 冷启动回归检查它的可选依赖与原有的 139 模块预算。逐股收益 DLL 对照参考实现和 Numba 输出，覆盖开盘或信号日收盘的成交时点、日内往返、T+1 和零分母。真实行情完整产物配对固定已有的滞后与均值 DLL，只切换逐股收益 DLL，并比较决策、账户和逐股明细。 [冷启动回归](../../tests/test_runtime_import_footprint.py) · [收益回归](../../tests/test_native_positions_and_returns.py)
 
 ## 单策略行情快照回归
 
