@@ -236,7 +236,7 @@ def run_backtest_worker(
     output: Path,
     request: dict,
     lease,
-    settings: WebWorkerSettings,
+    settings: CodexWorkerSettings,
     *,
     checkpoint: Callable[[], None],
 ) -> dict:
