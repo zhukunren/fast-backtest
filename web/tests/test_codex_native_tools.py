@@ -261,7 +261,7 @@ for line in sys.stdin.buffer:
 """
 
     def launch(args, **kwargs):
-        assert "-I" in args and "codex_sdk_native" in args[-1]
+        assert "-I" in args and "from web.domains.codex.execution.sdk_native import main" in args[-1]
         assert "OPENAI_API_KEY" not in kwargs["env"]
         return original([sys.executable, "-u", "-I", "-c", script], **kwargs)
 
