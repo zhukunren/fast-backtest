@@ -6,6 +6,11 @@ Last verified: 2026-10-13
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
 
+独立 RowSpace 候选的数组所有权边界见 [当前架构](architecture/CURRENT_ARCHITECTURE.md)，
+公开复制、封存数组复用、映射生命周期和独立 Web27 复验要求见 [验证合同](validation/pydantic.md)。
+节点缓存探测对普通 Parquet 避免重复身份计算、对快照保留完整校验的边界和专项回归，也由上述两份文档记录。
+同一候选的多输出批次源缓冲释放及作者映射隔离回归，见上述验证合同中的 `test_feature_batch_lifetime.py`。
+
 当前公共发行面只有完整 V1 工作区；独立 alpha 公共包已退役。每个 Web catalog 目录独立拥有
 `config.ini`、`strategy.py` 和与源码哈希绑定的 LLM 描述；同名策略文件只可作为对照，不能自动同步、
 互相导入或抽取跨策略公共公式。
@@ -45,9 +50,19 @@ Last verified: 2026-10-13
 - Codex 隔离改造第七轮本地 full/all **33 步骤通过**（3981 个 Python 测试、281 个前端测试、全部 coverage/type/默认性能基线）；资源与平台 skip、当前源码模型及正式上线专项仍待验。页面闭环、依赖修复、同策略版本与真实 Docker 证据见执行计划第 15 节及 `docs/validation/pydantic.md`。
 - 进程 version 1 类型合同、公共租约 binding 和配对阶段性能的 BLOCK/DEFER/ACCEPT 决策规则见
   `docs/architecture/CURRENT_ARCHITECTURE.md`；协议与证据验证入口见 `docs/validation/pydantic.md`。
+- 真实 Web 配对的指数冻结、网络回退拒绝、共同金融 oracle、计时/峰值结束握手与逐样本留存，见
+  `docs/validation/pydantic.md` 的 Web 配对采集合同及 `tests/test_rewrite_acceptance_capture.py`。
+- Windows 个人策略并发首次保存的目录身份核对与部署目录/链接越界拒绝，见同一 validation 合同
+  和 `web/tests/test_strategy_artifact_store.py`。
 - 节点缓存的 128-entry / 64 MiB 双重边界、缓存数组所有权复用和输出边界下的保守融合见
   `docs/architecture/CURRENT_ARCHITECTURE.md`“会话状态”；专项验证与诊断/正式性能证据的区分见
   `docs/validation/pydantic.md`。
+- 宿主计划解析、隔离会话缓存、串行查询/关闭及资源清理与计费边界见
+  `docs/architecture/CURRENT_ARCHITECTURE.md`“会话状态”；计划和并发回归在 `tests/test_runtime_plan_resolution.py`，
+  资源清理回归在 `tests/test_runtime_reset.py`。
+- 会话身份、加载、终态与通知合同见同一架构文档的主调用链说明；bootstrap 包装器、日志退出和
+  离线 CLI 与次生报告错误的验证入口见 `docs/validation/pydantic.md` 及对应会话专项。
+- Windows 原生依赖的中文路径问题及隔离验证环境边界见 `README.md` 安装说明和 `docs/validation/pydantic.md`。
 - `strategies/templates/native_feature_graph_template.py` - 可运行的 native FeatureGraph 参考模板：股票内节点、barrier、输出契约和 signal 消费边界。
 - `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 已完成的单次回测多核加速记录（`DONE`）：节点级 Feature DAG、并行 wave、交易状态串行和既有验收证据。
 - `docs/architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md` - 常驻增量运行时的 GPT 5.6 Luna 执行入口（L21 本地 full/all gate 已完成；Web27 `_004` 仅部分完成，正式 exact/performance 仍为 `DEFERRED_RESOURCE`/`NOT_MEASURED`）：文件级任务、启动指令与交接表；27 个 Web 策略结果 exact、逐项真实性能不下降，最后集中全量验收；取代旧 R0/R3 倍数收益闸门，不代表外部正式验收已完成。
@@ -200,7 +215,7 @@ python tools/check_topn_slice.py --date 2025-05-16 --top 10
 
 ### Web 与前端
 - `web/README.md` - Web 策略库、服务器策略管理、数据更新和 GitHub 更新运维。
-- **`web/frontend/ARCHITECTURE.md`** - 前端架构：Vue 3 组件、状态管理、路由
+- **`web/frontend/ARCHITECTURE.md`** - 当前前端入口与职责：研究工作区 shell、History API 路由、Vue 响应式 store、fetch API 和修改落点。
 - **`web/SECURITY.md`** - Web 安全模型：部署模式、认证、CORS、安全头
 - `web/docs/README.md` - Web 子系统规则和发布证据索引。
 

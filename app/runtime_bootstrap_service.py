@@ -112,6 +112,7 @@ class RuntimeBootstrapService:
         run_id: str | None = None,
         output_root: str | Path | None = None,
     ) -> RuntimeContext:
+        """Build the context using the caller's explicit run and output ownership."""
         resolved_run_id = str(run_id or create_run_id())
         resolved_output_root, run_meta_dir, log_path = _build_runtime_layout(
             cfg, run_id=resolved_run_id, output_root=output_root
@@ -203,6 +204,7 @@ class RuntimeBootstrapService:
             clear_output_files(ctx.cfg)
 
     def load_strategy_or_fail(self, ctx: RuntimeContext, *, reload_module: bool = True):
+        """Load a descriptor; resident sessions explicitly disable module reload."""
         try:
             descriptor = load_strategy_descriptor(
                 ctx.cfg.strategy.module, engine="v1", reload_module=bool(reload_module)

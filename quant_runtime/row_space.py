@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
-from typing import Iterable, Mapping
+from typing import TYPE_CHECKING, Iterable, Mapping
 
 import numpy as np
 import pandas as pd
@@ -14,12 +14,32 @@ from core.research_identity import stable_hash
 
 from .exceptions import ContractError
 
+if TYPE_CHECKING:
+    from core.panel_storage import PricePanel
+
 
 def _readonly(values: object, *, dtype: object | None = None) -> np.ndarray:
     array = np.asarray(values, dtype=dtype)
     owned = np.array(array, copy=True)
     owned.setflags(write=False)
     return owned
+
+
+def _borrow_sealed(values: object, *, dtype: object | None = None) -> np.ndarray:
+    if not isinstance(values, np.ndarray) or values.ndim != 1:
+        raise ContractError("sealed panel arrays must be one-dimensional NumPy arrays")
+    if values.flags.writeable or not values.flags.c_contiguous:
+        raise ContractError("sealed panel arrays must be read-only and contiguous")
+    if dtype is not None and values.dtype != np.dtype(dtype):
+        raise ContractError(f"sealed panel array must use {np.dtype(dtype)} dtype")
+    # A bare PricePanel does not own an explicit hot-snapshot lease. Keep the
+    # existing detached-copy lifetime for mappings, including ndarray views.
+    owner = values
+    while owner is not None:
+        if isinstance(owner, np.memmap):
+            return _readonly(values, dtype=dtype)
+        owner = getattr(owner, "base", None)
+    return values
 
 
 def _normalize_dates(values: Iterable[object]) -> pd.DatetimeIndex:
@@ -47,8 +67,13 @@ class RowSpace:
     eligibility_mask: np.ndarray | None = None
     calendar_dates: tuple[str, ...] = ()
     row_by_asset_date: Mapping[tuple[int, int], int] = field(default_factory=dict, repr=False)
+    _panel_owner: object | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
+        self._seal_arrays()
+
+    def _seal_arrays(self, *, borrow: bool = False) -> None:
+        seal = _borrow_sealed if borrow else _readonly
         n_rows = len(self.asset_id_by_row)
         if len(self.date_id_by_row) != n_rows:
             raise ContractError("asset and date row identities must have equal length")
@@ -66,20 +91,20 @@ class RowSpace:
             ("rows_by_date", self.rows_by_date),
             ("universe_mask", self.universe_mask),
         ):
-            array = _readonly(value)
+            array = seal(value)
             if array.ndim != 1:
                 raise ContractError(f"{name} must be one-dimensional")
             if name == "universe_mask" and len(array) != n_rows:
                 raise ContractError("universe_mask length is inconsistent with row space")
             object.__setattr__(self, name, array)
         if self.eligibility_mask is not None:
-            mask = _readonly(self.eligibility_mask, dtype=bool)
+            mask = seal(self.eligibility_mask, dtype=bool)
             if len(mask) != n_rows:
                 raise ContractError("eligibility_mask length is inconsistent with row space")
             object.__setattr__(self, "eligibility_mask", mask)
         masks = {}
         for name, values in self.availability_masks.items():
-            mask = _readonly(values, dtype=bool)
+            mask = seal(values, dtype=bool)
             if len(mask) != n_rows:
                 raise ContractError(f"availability mask {name!r} length is inconsistent with row space")
             masks[str(name)] = mask
@@ -89,7 +114,7 @@ class RowSpace:
             horizon_int = int(horizon)
             if horizon_int <= 0:
                 raise ContractError("target horizon must be positive")
-            target = _readonly(values, dtype=np.int64)
+            target = seal(values, dtype=np.int64)
             if len(target) != n_rows:
                 raise ContractError(f"target map {horizon_int} length is inconsistent with row space")
             target_maps[horizon_int] = target
@@ -98,6 +123,53 @@ class RowSpace:
             self, "calendar_dates", tuple(str(value) for value in (self.calendar_dates or self.trade_dates))
         )
         object.__setattr__(self, "row_by_asset_date", MappingProxyType(dict(self.row_by_asset_date)))
+
+    @classmethod
+    def _from_sealed_panel(cls, panel: PricePanel) -> RowSpace:
+        """Internal adapter; public construction keeps caller-owned arrays isolated."""
+        from core.panel_storage import PricePanel
+
+        if not isinstance(panel, PricePanel):
+            raise ContractError("runtime row space requires a sealed PricePanel")
+        trade_dates = tuple(str(value) for value in np.datetime_as_string(panel.index.unique_trade_dates, unit="D"))
+        eligible = panel.universe_eligible
+        if eligible is None:
+            eligible = np.ones(panel.row_count, dtype=bool)
+            eligible.setflags(write=False)
+        arrays = {
+            "asset_id_by_row": panel.index.stock_id_by_row,
+            "date_id_by_row": panel.index.date_id_by_row,
+            "asset_offsets": panel.index.stock_offsets,
+            "date_offsets": panel.index.date_offsets,
+            "rows_by_date": panel.index.rows_by_date,
+            "universe_mask": eligible,
+            "eligibility_mask": eligible,
+        }
+        values = {
+            "stock_codes": tuple(panel.index.stock_codes),
+            "trade_dates": trade_dates,
+            **arrays,
+            "target_rows_by_horizon": {},
+            "availability_masks": {},
+            "calendar_dates": trade_dates,
+            "row_by_asset_date": {},
+        }
+        for name, dtype in (
+            ("asset_id_by_row", np.int32),
+            ("date_id_by_row", np.int32),
+            ("asset_offsets", np.int64),
+            ("date_offsets", np.int64),
+            ("rows_by_date", np.int64),
+            ("universe_mask", np.bool_),
+        ):
+            if arrays[name].dtype != np.dtype(dtype):
+                raise ContractError(f"sealed panel {name} must use {np.dtype(dtype)} dtype")
+        result = object.__new__(cls)
+        for name, value in values.items():
+            object.__setattr__(result, name, value)
+        object.__setattr__(result, "_panel_owner", panel)
+        result._seal_arrays(borrow=True)
+        return result
 
     @property
     def n_rows(self) -> int:

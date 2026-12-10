@@ -122,14 +122,18 @@ def build_node_cache_identity(
     if cache is None or not callable(getattr(cache, "get_or_compute_node", None)):
         return None
 
-    from core.panel_identity import panel_data_identity
+    from core.panel_identity import immutable_panel_data_identity
     from core.research_identity import stable_hash
 
     try:
-        identity = panel_data_identity(ctx.cfg, verify_content=False)
+        identity = immutable_panel_data_identity(ctx.cfg)
     except Exception:
         return None
-    if identity.get("manifest_consistent") is not True or identity.get("immutable_snapshot") is not True:
+    if (
+        identity is None
+        or identity.get("manifest_consistent") is not True
+        or identity.get("immutable_snapshot") is not True
+    ):
         return None
     sidecar_hash = stable_hash(
         {

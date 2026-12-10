@@ -426,6 +426,22 @@ def panel_data_identity(cfg: Any, *, verify_content: bool) -> dict[str, Any]:
     return _finalize_panel_identity(identity, configured_path, raw_path)
 
 
+def immutable_panel_data_identity(cfg: Any) -> dict[str, Any] | None:
+    """Resolve a full cache identity only for a configured versioned snapshot.
+
+    Plain panel files cannot enter the node cache. Rejecting that probe before
+    manifest hashing avoids duplicating the normal session identity work.
+    Snapshot eligibility alone never admits a cache entry: the complete
+    identity and consistency checks still run on every eligible request.
+    """
+    source, raw_path, configured_path, _ = _panel_identity_context(cfg)
+    if source != "parquet" or not raw_path:
+        return None
+    if not configured_path.is_dir() or not (configured_path / "current.json").is_file():
+        return None
+    return panel_data_identity(cfg, verify_content=False)
+
+
 __all__ = [
     "PANEL_MANIFEST_SCHEMA_VERSION",
     "DataIdentityError",
@@ -433,6 +449,7 @@ __all__ = [
     "canonical_manifest_payload",
     "canonical_source_config",
     "dataset_id_for_manifest",
+    "immutable_panel_data_identity",
     "panel_data_identity",
     "semantic_fingerprint",
     "source_config_hash",

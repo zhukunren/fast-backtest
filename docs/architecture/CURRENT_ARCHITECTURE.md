@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-10-13
+**更新日期**: 2026-10-16
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -89,6 +89,10 @@ Web 两段导出在同一个 `RunResult` 内复用净值、交易和持仓的纯
 不替代 backtest/wall/WSET/USS 的非回退门槛；所选子集的 ACCEPT 不代表 Web27 全量通过。
 架构决策入口可加 `--require-architecture-evidence`：BLOCK 返回 1，DEFER 返回 2，ACCEPT 返回 0。
 历史缺测报告只能重新分析已有样本，不能反推缺失阶段或改写为通过。
+
+真实 Web 配对采集支持股票目录内登记 SHA 的指数冻结输入，worker 禁止远端回退。两侧使用相同
+金融 oracle；产品调用结束后与资源观察器握手，冻结计时和峰值后再计算摘要。独立 Web 导出和
+逐样本证据写入实验目录，不写冻结源码树。协议与回归入口见 `docs/validation/pydantic.md`。
 
 2026-08-28 Web namespace cutover 已收口：前端与后端只注册 `/api/strategies*` 和带 task id 的
 `/api/strategy-runs*`；`/api/library*`、`/api/compare/enhanced` 与全局 `/api/backtest/*` 均已退役。
@@ -202,6 +206,10 @@ main.py
 - `quant_runtime/`：共享 RowSpace、typed stores、Feature/Label graph、plan lowering 和节点执行合同；
   panel 策略生产计划通过 descriptor-owned `SharedStrategyPlan` 消费其中的 feature nodes。因子研究仍可
   复用 typed stores，但不拥有策略交易执行链。
+  独立 RowSpace 候选的运行时适配器复用已封存的只读连续堆内存索引与布尔掩码，并保留 panel 引用。
+  公开构造器仍隔离复制调用方数组；未持有独立租约的映射数组及其视图继续复制，不延长或绕过映射租约。
+  后续独立候选在节点缓存身份探测前筛除非版本化快照，避免对无法进入缓存的普通 Parquet 重复计算 manifest 身份。
+  合格快照仍完整校验 manifest 与稳定身份；普通输入的正常身份和内容验证入口保持原有行为。
 - `factor_runtime/`、`factor_library/`：因子定义、评价、配置合同和结构化结果；当前 Web 只读入口不开放
   evaluate 或交易组合实验。
 - `tools/`：验证、性能、数据维护和 CLI；应用层不依赖工具入口。数据更新的 MySQL schema、upsert、
@@ -238,6 +246,17 @@ main.py
 
 `run_backtest_session_with_overrides()` 是 Web 和测试复用的同一 V1 session facade。旧
 `backtest/portfolio_runner.py`、`backtest/results.py` 及其兼容 accessors 已删除。
+
+会话工作流直接调用 bootstrap 的既有关键字合同：`build_runtime` 接收 `run_id/output_root`，
+`load_strategy_or_fail` 接收 `reload_module`。常驻请求显式携带请求身份与输出根，并禁止模块重载；
+无请求的独立工作流保留自动身份和默认重载。注入实现与装饰器必须接受并转发这些参数，
+不通过签名探测或异常回退省略参数；策略加载归准备阶段直接编排。
+
+执行适配器只构造执行请求，执行异常由会话工作流统一发布失败状态；日志、控制台、事件、
+失败元数据和警告汇总分别尝试，次生错误附加到原异常，不替换原始执行异常。阶段事件的
+`stage_error` 写入同样保留操作异常。已失败的元数据不再重复发布。
+完成元数据和 generation 提交成功后，完成日志/通知的异常不回写失败状态；generation 发布
+本身仍严格失败并执行原有 abort 协议，发布失败的报告错误也不覆盖发布异常。
 
 manifest 产品的 Web curve 调用链为：
 
@@ -278,14 +297,14 @@ panel 中的单股结果对照独立单股输入；`cross_section` 可以读取�
 等价断言。两种 scope 都必须通过完整 panel 流水线、输入顺序不变和 prefix causality 验证，并保持
 输入键、行序与 OHLCV 不变。
 
-当前活动 V1 清单包含 78 个可加载源码所有者：76 个 panel、1 个 single 和 1 个
-fixed-rebalance。73 个信号型 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
+当前活动 V1 清单包含 81 个可加载源码所有者：79 个 panel、1 个 single 和 1 个
+fixed-rebalance。76 个信号型 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
 三个动态目标仓位程序使用共享 feature 与专用 close-decision/next-open 账本合同。只有 `feature_scope=stock`
-额外执行单股特征隔离测试。能力实例计数为：77 个 time-series rules、76 个 panel features、
-73 个 panel signals、40 个 extra price columns、30 个 market features、
-30 个 market breadth、23 个 index timing、13 个 market rank、1 个 board membership、2 个
+额外执行单股特征隔离测试。能力实例计数为：80 个 time-series rules、79 个 panel features、
+76 个 panel signals、43 个 extra price columns、32 个 market features、
+32 个 market breadth、23 个 index timing、15 个 market rank、1 个 board membership、3 个
 drawdown risk、3 个 portfolio construction、3 个 target-weight decision 和 1 个 single signal。该计数包含
-27 个由 Web 目录独立拥有的信号策略和 1 个独立的动态目标仓位策略。它统计可加载
+28 个由 Web 目录独立拥有的信号策略和 1 个独立的动态目标仓位策略。它统计可加载
 所有者与测试面，不把目录所有者解释成新的算法种类。Web 与 `strategy_library/` 的同名实现只能作为
 独立参考对照：不得自动同步、互相导入或抽取跨策略公共公式；差异也不等于金融语义等价或不等价，仍须由
 各 owner 的 fixture、因果性和真实数据验收判断。
@@ -300,6 +319,19 @@ helper 做静态阻断。
 
 ### 3.1 会话状态
 
+- `RuntimeHost.run()` 与 `get_or_compile_plan()` 共用一个计划解析入口。绑定隔离会话的
+  descriptor plan 优先返回，不读取或写入跨请求计划缓存；普通计划依次使用已有缓存、显式
+  factory、请求自带 compiled plan、请求 factory 和 descriptor plan。factory 抛错直接传播，
+  返回空值时不改用另一来源。宿主按不透明对象持有计划和快照，具体语义由消费者拥有；显式 runner
+  的返回类型贯通 `run()`，不将所有业务结果统一擦除为 `Any`。
+- `RuntimeHost` 的运行、公开计划查询与关闭清理共用可重入串行锁：同 identity 并发查询只编译
+  一次；runner 可以查询计划，同宿主嵌套账户运行则立即拒绝。关闭先设置状态并取消活跃运行，
+  空闲宿主的清理等待已开始的查询退出；关闭期间返回的编译结果不再缓存。重复关闭不再次释放租约，
+  清理回调在状态锁外执行，状态读取和取消不等待清理回调。
+- `runtime_lifecycle.reset.reset_runtime_resources()` 唯一拥有缓存与租约的关闭顺序，逐项尝试后
+  返回成功操作；重复租约按对象身份只关闭一次。独立调用默认在收尾后抛出原异常或多异常组，
+  宿主关闭则记录错误并继续收尾，避免清理错误覆盖回测错误。宿主只在执行缓存成功清空后解绑
+  计费；失败缓存保留原计费 owner 和 resident hold，后续真正清空时才释放预算。
 - `config.session_config_scope()` 与 `core.runtime_flags` 通过 `ContextVar` 分别绑定当前 session
   配置和 quiet/tag-log flags，不默认回写进程环境。
 - `BacktestContext` 为每个 session 独立持有 timing/board/trade-calendar cache、
@@ -319,6 +351,8 @@ helper 做静态阻断。
   合成特征诊断和离线结果对照不替代 Web27 的真实窗口验收，正式重试仍受 4.5 GiB 启动内存保护。
 - `quant_runtime.planning.node_execution` 统一拥有节点缓存身份与批次寿命，`parallel_execution` 按节点 scope
   调度完整股票历史块或安全日期批次。混合 stock/date 策略不再因全局 feature_scope 而把全部特征留在串行区。
+  独立性能候选在每个批次输出最后一次消费后释放其私有源映射引用，避免原始整批结果与已登记副本持续重叠。
+  作者持有的结果映射和数组不被修改，公开登记仍隔离复制。
   股票任务直接填充预分配的独立输出区间；日期统计通过共享 `core.date_reduction` 一次建立
   分组与广播索引，只打包需要的派生列。原生归约释放 GIL，日期历史补偿状态仍在 barrier 后顺序推进。
   原始作者登记继续复制输入，未知/不安全 kernel 保持串行，失败不转入其他执行链重试，资源预算不绕过。

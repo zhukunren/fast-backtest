@@ -136,6 +136,18 @@ def _protocol_data_paths(protocol: Mapping[str, Any], protocol_path: Path, candi
     missing = sorted(required_roles - set(paths), key=str.casefold)
     if missing:
         raise ValueError(f"frozen Web input roles are missing: {missing}")
+    input_root = paths["price_panel"].parent
+    for item in protocol.get("additional_frozen_indices", ()):
+        code = str(item["code"])
+        path = _resolve_protocol_relative_path(item["path"], protocol_path=protocol_path, candidate_root=candidate_root)
+        if not path.is_relative_to(input_root) or not path.is_file():
+            raise ValueError(f"frozen Web index is outside the bound data root or missing: {code}")
+        if not item.get("sha256") or _sha256_file(path) != item["sha256"]:
+            raise ValueError(f"frozen Web index hash mismatch: {code}")
+        role = f"index:{code}"
+        if role in paths:
+            raise ValueError(f"duplicate frozen Web index: {code}")
+        paths[role] = path
     return paths
 
 

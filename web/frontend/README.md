@@ -2,6 +2,8 @@
 
 该目录用于承载 `web/` 子系统的 Vue 3 + TypeScript + Vite 前端工程。
 
+当前入口、目录职责、路由、状态和请求数据流见 [`ARCHITECTURE.md`](./ARCHITECTURE.md)。
+
 当前定位：
 
 - 作为 `web` 策略库的默认 Vue 3 前端

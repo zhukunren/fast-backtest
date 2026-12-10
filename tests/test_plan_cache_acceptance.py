@@ -47,6 +47,7 @@ def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -
         [
             {
                 "stock_code": code,
+                "stock_name": f"Test {code}",
                 "trade_date": date,
                 "open": 10.0,
                 "high": 10.2,
@@ -66,8 +67,8 @@ def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -
 
     monkeypatch.setattr("data.market_panel.read_price_panel", fake_read_price_panel)
     monkeypatch.setattr(
-        "core.panel_identity.panel_data_identity",
-        lambda _cfg, verify_content: {
+        "core.panel_identity.immutable_panel_data_identity",
+        lambda _cfg: {
             "manifest_consistent": True,
             "dataset_id": "dataset-cache-test",
             "content_sha256": "content-cache-test",

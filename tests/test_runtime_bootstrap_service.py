@@ -11,6 +11,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import app.runtime_bootstrap_service as bootstrap_module
+from app import backtest_session_workflow as workflow
+from app.runtime_request import RuntimeRequest
+from core.caching.plan_cache import ExecutionCache
+from core.logging import close_run_logger
 
 pytestmark = pytest.mark.unit
 
@@ -33,6 +37,98 @@ class _LoggerStub:
 
     def exception(self, msg: str, *args) -> None:
         self.exceptions.append((msg, args))
+
+
+@pytest.mark.parametrize("resident", [False, True])
+def test_session_builder_preserves_request_identity_through_kwargs_wrapper(tmp_path: Path, resident: bool) -> None:
+    cfg = SimpleNamespace(
+        paths=SimpleNamespace(signal_data=tmp_path / "default" / "signal_data"),
+        strategy=SimpleNamespace(module="strategy_library.builtin.offline_smoke"),
+    )
+    request = RuntimeRequest(run_id="explicit-session", output_root=tmp_path / "requested") if resident else None
+    service = bootstrap_module.RuntimeBootstrapService()
+    cache = ExecutionCache()
+
+    def build_runtime(*args, **kwargs):
+        return service.build_runtime(*args, **kwargs)
+
+    ctx = workflow._build_session_context(
+        cfg,
+        raw_print=lambda *args: None,
+        bootstrap=SimpleNamespace(build_runtime=build_runtime),
+        runtime_request=request,
+        runtime_resources=None,
+        execution_cache=cache,
+    )
+    try:
+        if request is not None:
+            assert ctx.run_id == request.run_id
+            assert ctx.output_root == request.output_root
+        else:
+            assert ctx.run_id
+            assert ctx.output_root == cfg.paths.signal_data.parent
+        assert ctx.run_meta_dir == ctx.output_root / "run_meta"
+        assert ctx.runtime_request is request
+        assert ctx.execution_cache is cache
+    finally:
+        close_run_logger(ctx.logger)
+
+
+def test_session_identity_is_not_silently_dropped_for_an_incompatible_bootstrap(tmp_path: Path) -> None:
+    calls: list[str] = []
+
+    def build_runtime(cfg, *, raw_print, warn_collector):
+        calls.append("built")
+        return SimpleNamespace()
+
+    with pytest.raises(TypeError, match="run_id"):
+        workflow._build_session_context(
+            SimpleNamespace(),
+            raw_print=lambda *args: None,
+            bootstrap=SimpleNamespace(build_runtime=build_runtime),
+            runtime_request=RuntimeRequest(output_root=tmp_path),
+            runtime_resources=None,
+            execution_cache=None,
+        )
+    assert calls == []
+
+
+@pytest.mark.parametrize("resident", [False, True])
+def test_session_load_policy_survives_kwargs_wrappers(resident: bool, monkeypatch, tmp_path: Path) -> None:
+    ctx = _make_ctx()
+    strategy, spec, risk = object(), object(), object()
+    loads: list[bool] = []
+
+    def load_descriptor(module_name, *, engine, reload_module):
+        loads.append(reload_module)
+        return SimpleNamespace(strategy=strategy)
+
+    monkeypatch.setattr(bootstrap_module, "load_strategy_descriptor", load_descriptor)
+    service = bootstrap_module.RuntimeBootstrapService()
+
+    def load_strategy(*args, **kwargs):
+        return service.load_strategy_or_fail(*args, **kwargs)
+
+    bootstrap = SimpleNamespace(
+        load_strategy_or_fail=load_strategy,
+        clear_outputs_if_needed=lambda ctx: None,
+        log_strategy_contract=lambda ctx, strategy: (spec, risk),
+    )
+    stage = workflow._FailureStage()
+    preparation = workflow._prepare_session_strategy(
+        ctx,
+        ctx.cfg,
+        bootstrap=bootstrap,
+        event_logger=None,
+        prepared_strategy=None,
+        prepared_strategy_descriptor=None,
+        runtime_request=RuntimeRequest(output_root=tmp_path) if resident else None,
+        stage=stage,
+        hooks=SimpleNamespace(),
+    )
+    assert preparation.ready and preparation.strategy is strategy
+    assert preparation.spec is spec and preparation.risk_cfg is risk
+    assert loads == [not resident]
 
 
 def _make_ctx(*, quiet: bool = True, universe_prefixes: tuple[str, ...] = ("300", "688")) -> SimpleNamespace:
