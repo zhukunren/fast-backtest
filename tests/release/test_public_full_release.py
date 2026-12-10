@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import runpy
 import subprocess
 import tomllib
 from pathlib import Path
@@ -129,6 +130,11 @@ def test_full_public_export_is_redacted_and_manifested(tmp_path: Path) -> None:
 
     assert failures == []
     assert public_audit.audit(target) == []
+    assert not (target / "research").exists()
+    for family in ("generated", "validated"):
+        package = target / "strategy_library" / family
+        exports = runpy.run_path(str(package / "__init__.py"))["__all__"]
+        assert all((package / f"{name}.py").is_file() for name in exports)
     assert (target / "README_CN.md").read_text(encoding="utf-8").startswith("# JSHS V1\n")
     assert not (target / "config" / "config.local.ini").exists()
     assert not (target / "libreoffice1.cab").exists()

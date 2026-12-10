@@ -9,6 +9,20 @@ from pathlib import Path
 import pytest
 
 
+@pytest.mark.parametrize("package", ["core", "web"])
+def test_each_historical_name_resolves_to_one_domain_source(package):
+    root = Path(importlib.import_module(package).__file__).resolve().parent
+    moves = importlib.import_module(f"{package}._module_moves").MOVED_MODULES
+    assert moves
+    for previous, current in moves.items():
+        canonical = importlib.util.find_spec(current)
+        alias = importlib.util.find_spec(f"{package}.{previous}")
+        assert canonical is not None and alias is not None, previous
+        assert Path(canonical.origin) == Path(alias.origin)
+        assert Path(canonical.origin).resolve().is_relative_to(root)
+        assert not (root / f"{previous}.py").exists()
+
+
 @pytest.mark.parametrize(
     ("previous", "current"),
     [

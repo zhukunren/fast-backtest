@@ -229,6 +229,14 @@ def export_full_repo(*, target: Path, clean: bool = False) -> list[str]:
 
     for relative, destination in release_texts.items():
         _copy_release_text(relative, destination, committed_contents, failures)
+    for family in ("generated", "validated"):
+        initializer = target / "strategy_library" / family / "__init__.py"
+        if initializer.is_file():
+            initializer.write_text(
+                f'"""{family.capitalize()} strategies in this public workspace."""\n\n__all__: list[str] = []\n',
+                encoding="utf-8",
+                newline="\n",
+            )
     _write_public_config(target, failures)
     _write_public_web_strategy(target, failures)
     _write_manifest(target, copied, failures, untracked_release_inputs=untracked_release_inputs)

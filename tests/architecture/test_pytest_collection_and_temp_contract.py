@@ -237,6 +237,7 @@ def test_pytest_ini_defines_the_single_full_collection_scope() -> None:
 
     testpaths = pytest_config.get("testpaths", "").split()
     assert sorted(testpaths, key=str.casefold) == ["tests"]
+    assert not any((ROOT / "web" / "tests").rglob("test_*.py"))
 
     addopts = shlex.split(pytest_config.get("addopts", ""), posix=True)
     assert "--basetemp" not in addopts

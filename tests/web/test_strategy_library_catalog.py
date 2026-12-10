@@ -637,7 +637,7 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "WEB_SERVE_MODE" in server_runtime_source
     assert "DEFAULT_WEB_THREADS = 4" in server_runtime_source
     assert "threads=web_threads" in server_runtime_source
-    assert "WEB_TASK_STATE_DB" in (root / "task_coordinator.py").read_text(encoding="utf-8")
+    assert "WEB_TASK_STATE_DB" in (root / "tasks" / "coordinator.py").read_text(encoding="utf-8")
     assert "WEB_CORS_ORIGINS" in server_source
     assert "create_operations_blueprint" in server_source
     assert "/api/logs/tail" in operations_routes_source

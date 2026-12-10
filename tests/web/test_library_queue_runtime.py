@@ -458,6 +458,7 @@ def test_resident_workers_reuse_slots_and_emit_input_order(owner, monkeypatch, c
             self.closed = True
 
     monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: 32 * 1024**3)
+    monkeypatch.setattr(library_queue_runtime, "available_commit_bytes", lambda: 32 * 1024**3)
     lease = owner.enqueue(["alpha", "beta", "gamma"], WebWorkerSettings())
     lease.stop_heartbeat()
     mutate = owner.store.mutate
