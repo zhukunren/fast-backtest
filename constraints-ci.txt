@@ -20,6 +20,7 @@ pyarrow==23.0.1
 pydantic==2.11.7
 pytest==9.0.3
 pytest-cov==7.1.0
+PyYAML==6.0.3
 requests==2.33.0
 ruff==0.12.7
 tqdm==4.67.3

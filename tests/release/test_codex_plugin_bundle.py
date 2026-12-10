@@ -9,6 +9,7 @@ from xml.etree import ElementTree
 
 import pandas as pd
 import pytest
+import yaml
 
 from tools.build_codex_plugin import COLLECTOR_FILES, COLLECTOR_TOOL, runtime_member, write_zip
 
@@ -77,18 +78,32 @@ def test_desktop_setup_updates_and_audits_tushare_data() -> None:
 
 
 def test_skill_bundle_is_self_contained_and_documented() -> None:
-    skill_roots = sorted(path for path in (PLUGIN_ROOT / "skills").iterdir() if path.is_dir())
-    assert [path.name for path in skill_roots] == ["jshs-workspace-setup", "strategy-research"]
-
-    for skill_root in skill_roots:
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    skills_dir = PLUGIN_ROOT / manifest["skills"]
+    names = set()
+    for skill_root in sorted(skills_dir.iterdir(), key=lambda p: p.name.casefold()):
+        if not skill_root.is_dir():
+            continue
         skill_path = skill_root / "SKILL.md"
-        agent_path = skill_root / "agents" / "openai.yaml"
         contents = skill_path.read_text(encoding="utf-8")
-        assert contents.startswith("---\n")
-        assert "name:" in contents.split("---", 2)[1]
-        assert "description:" in contents.split("---", 2)[1]
-        assert agent_path.is_file()
-        assert "$jshs" in contents or "$strategy-research" in contents
+        frontmatter = re.match(r"\A---\n(.+?)\n---(?:\n|$)", contents, re.DOTALL)
+        assert frontmatter, skill_path
+        metadata = yaml.safe_load(frontmatter.group(1))
+        name = metadata["name"]
+        assert name == skill_root.name and re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", name), skill_path
+        assert name not in names, skill_path
+        names.add(name)
+        assert isinstance(metadata["description"], str) and metadata["description"].strip(), skill_path
+        interface = yaml.safe_load((skill_root / "agents/openai.yaml").read_text(encoding="utf-8"))["interface"]
+        assert interface["display_name"].strip() and interface["short_description"].strip(), skill_root
+        for target in re.findall(r"\[[^\]]*\]\(([^)\s]+)\)", contents):
+            if not target.startswith(("#", "http://", "https://")):
+                path = (skill_root / target.split("#")[0]).resolve()
+                assert path.is_relative_to(PLUGIN_ROOT) and path.is_file(), (skill_path, target)
+
+    assert {"jshs-workspace-setup", "strategy-research"} <= names
+    onboarding = PLUGIN_ROOT / manifest["extensions"]["com.openai"]["onboardingSkill"]
+    assert onboarding.parent.parent == skills_dir and onboarding.parent.name in names
 
 
 def test_reference_skeleton_explains_the_interface_without_shipping_a_strategy() -> None:
@@ -99,6 +114,65 @@ def test_reference_skeleton_explains_the_interface_without_shipping_a_strategy()
     assert "compute_signal_batch" in source
     assert "strategy_library.generated" not in source
     assert "benchmark result" in source
+
+
+def test_screen_uses_only_complete_prior_bars_for_each_stock() -> None:
+    script = PLUGIN_ROOT / "skills/jshs-market-research/scripts/screening.py"
+    breakout = runpy.run_path(str(script))["volume_breakouts"]
+    rows = []
+    for code, highs, closes, volumes in (
+        ("000001.SZ", [10, 12, 15, 30], [10, 11, 13, 29], [100, 200, 300, 900]),
+        ("000002.SZ", [8, 12, 16, 20], [8, 11, 12, 20], [50, 50, 500, 900]),
+        ("000003.SZ", [7, 8, 10, 20], [7, 8, 9, 20], [200, 200, 300, 900]),
+    ):
+        for date, high, close, volume in zip(("20250102", "20250103", "20250106", "20250107"), highs, closes, volumes):
+            rows.append(dict(stock_code=code, trade_date=date, high=high, close=close, volume=volume))
+    frame = pd.DataFrame(rows[::-1])
+    matches = breakout(frame, "2025-01-06", price_days=2, volume_days=2, volume_multiple=2)
+    assert matches["stock_code"].tolist() == ["000001.SZ"]
+    assert matches.iloc[0][["prior_high", "prior_mean_volume", "volume_ratio"]].tolist() == [12, 150, 2]
+    assert breakout(frame, "2025-01-03", price_days=2, volume_days=2, volume_multiple=2).empty
+
+
+@pytest.mark.parametrize(
+    ("valid", "metrics", "status", "expected_rate"),
+    [
+        (True, {"actual_segment_trade_count": 3, "actual_segment_win_rate": 2 / 3}, "available", 2 / 3),
+        (True, {"actual_segment_trade_count": 3, "actual_segment_win_rate": 0}, "available", 0),
+        (True, {"actual_segment_trade_count": 0, "actual_segment_win_rate": 0}, "no_sample", None),
+        (True, {}, "unavailable", None),
+        (False, {"actual_segment_trade_count": 1, "actual_segment_win_rate": 1}, "invalid_run", None),
+    ],
+)
+def test_win_rate_reports_only_a_valid_run_and_a_matching_denominator(tmp_path, valid, metrics, status, expected_rate):
+    script = PLUGIN_ROOT / "skills/jshs-market-research/scripts/win_rate.py"
+    read_rate = runpy.run_path(str(script))["read_win_rate"]
+    record = {
+        "module": "strategy_library.generated.sample",
+        "run_id": "test-run",
+        "request": {"start_time": "20250102", "end_time": "20250110"},
+        "run_valid": valid,
+        "metrics": metrics,
+    }
+    (tmp_path / "summary.json").write_text(json.dumps(record), encoding="utf-8")
+    result = read_rate(tmp_path)
+    assert (result["status"], result["win_rate"]) == (status, expected_rate)
+    assert (result["module"], result["run_id"]) == ("strategy_library.generated.sample", "test-run")
+    if status == "available":
+        assert result["trade_count"] == 3
+
+
+def test_win_rate_uses_sibling_artifacts_for_a_valid_summary_with_separate_metrics(tmp_path):
+    read_rate = runpy.run_path(str(PLUGIN_ROOT / "skills/jshs-market-research/scripts/win_rate.py"))["read_win_rate"]
+    for name, content in (
+        ("summary", {"run_valid": True, "run_id": "older-run", "metrics": {}}),
+        ("request", {"module": "sample", "start_time": "20250102", "end_time": "20250110"}),
+        ("metrics", {"actual_segment_trade_count": 4, "actual_segment_win_rate": 0.25}),
+    ):
+        (tmp_path / f"{name}.json").write_text(json.dumps(content), encoding="utf-8")
+    result = read_rate(tmp_path)
+    assert (result["module"], result["start_time"], result["end_time"]) == ("sample", "20250102", "20250110")
+    assert (result["trade_count"], result["win_rate"]) == (4, 0.25)
 
 
 def test_reference_skeleton_emits_no_signals_or_indicator_preferences() -> None:

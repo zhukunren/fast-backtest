@@ -680,8 +680,9 @@ Linux 每天北京时间 04:30 的定时任务安装与查看命令见 [存储�
 ## Codex 伴侣插件
 
 `jshs-strategy-research` 在 Codex 桌面端的本地会话中调用 JSHS V1 引擎。打开 V1 公开源码包
-或开发检出后，在本机配置自己的 TuShare Token。运行 `$jshs-workspace-setup` 从 TuShare
-首次构建或增量更新 A 股日线行情，校验实际交易日覆盖后用 `$strategy-research` 回测。
+或开发检出后，可以直接用中文提问，例如“上周五哪些股票突破了前 20 日高点？”或“这个策略上次回测有几笔交易，胜率多少？”
+插件使用本地行情及已有结果，给出日期、命中条件或胜率分母。需要在线建库或更新时，
+在本机配置 TuShare Token 并使用 `$jshs-workspace-setup`。编写与改进策略使用 `$strategy-research`。
 安装及送审见 [Codex 插件指南](docs/agent/CODEX_PLUGIN.md)，源码发布范围见
 [开源发布指南](docs/OPEN_SOURCE_RELEASE.md)。
 

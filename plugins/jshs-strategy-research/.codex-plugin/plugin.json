@@ -1,7 +1,7 @@
 {
   "name": "jshs-strategy-research",
-  "version": "0.3.0",
-  "description": "Update local daily A-share data from TuShare and backtest deterministic strategies in JSHS.",
+  "version": "0.4.0",
+  "description": "用中文按量价条件筛选 A 股、查询策略历史胜率，使用本地日线和 TuShare 数据编写与回测规则策略。",
   "author": {
     "name": "JSHS contributors"
   },
@@ -9,6 +9,8 @@
   "keywords": [
     "backtesting",
     "A-share",
+    "选股",
+    "策略胜率",
     "strategy research",
     "Codex"
   ],
@@ -21,20 +23,22 @@
   },
   "interface": {
     "displayName": "JSHS Strategy Research",
-    "shortDescription": "Backtest A-share strategies",
-    "longDescription": "Build or refresh local daily A-share data from TuShare using your locally configured account access. Write and check deterministic strategies, run historical backtests on the saved data, and explain their results. Requires the Codex desktop app, a local JSHS V1 workspace, Python 3.11 or newer, and TuShare access to the data used by the collector.",
+    "shortDescription": "A 股选股、策略胜率与日线回测",
+    "longDescription": "在本地 JSHS V1 工作区按日线或更高周期的量价条件选股，查询已有回测的胜率和交易笔数，编写、回测并改进规则策略。需要 Codex 桌面端和 Python 3.11 或更高版本。在线更新行情时使用本机配置的 TuShare 账户。",
     "developerName": "JSHS contributors",
     "category": "Finance",
     "capabilities": [
+      "Screen A-shares by price and volume",
+      "Query historical strategy win rates",
       "Update TuShare daily data",
       "Author daily strategies",
       "Run local backtests",
       "Explain historical results"
     ],
     "defaultPrompt": [
-      "Update my local A-share data from TuShare.",
-      "Author and backtest one daily TopN strategy using my local data.",
-      "Explain why this backtest result is invalid or unmet."
+      "用最近一个完整交易日的行情，找出收盘突破前 20 日最高价且量比至少为 1.5 的 A 股，量比按此前 5 日均量计算。",
+      "我上一次回测的策略胜率是多少？请给出统计区间、交易笔数和口径。",
+      "更新本地 A 股日线，编写并回测一个每天选择前 10 只股票的策略。"
     ],
     "brandColor": "#1769DB",
     "composerIcon": "./assets/icon.svg",

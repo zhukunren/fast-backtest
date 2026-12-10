@@ -7,6 +7,7 @@ description: Author or improve one deterministic daily rule strategy, using TopN
 
 Use `$strategy-research` from the root of a local JSHS V1 workspace. Use
 `$jshs-workspace-setup` if the task needs to build or refresh its TuShare panel.
+Use `$jshs-market-research` for a stock shortlist or a question about an existing run's win rate.
 Keep the verified panel fixed across the task's backtest iterations. The bundled
 `references/panel_strategy_skeleton.py` is an interface example, not a strategy.
 

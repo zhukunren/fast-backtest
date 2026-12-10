@@ -1,0 +1,4 @@
+interface:
+  display_name: "A 股选股与策略胜率"
+  short_description: "按日线或更高周期的量价条件选股，查询已有策略的历史胜率和样本数"
+  default_prompt: "使用 $jshs-market-research 按我的量价条件筛选 A 股，或查询指定策略的历史胜率。"
