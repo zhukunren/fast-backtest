@@ -3,8 +3,8 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
+from backtest.broker.slot_risk_fills import build_slot_broker_risk_fill_result
 from backtest.slot_broker import build_slot_broker_orders_and_fills, build_slot_broker_risk_fills
-from backtest.slot_broker_risk_fills import build_slot_broker_risk_fill_result
 from tests_support.slot_broker import RISK_FILL_COLUMNS
 from tests_support.slot_broker import cost_config as _cost_config
 from tests_support.slot_broker import raw_frame as _raw_frame

@@ -199,7 +199,7 @@ def test_dynamic_compile_validates_shared_contract_without_executing_or_reloweri
 
 def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(monkeypatch, tmp_path):
     import data.market_panel as market_panel
-    from backtest.engine_batch import run_backtest_all_stocks, run_target_weight_features
+    from backtest.runners.batch import run_backtest_all_stocks, run_target_weight_features
     from config import apply_config_overrides, get_config
     from core.contracts.execution import get_execution_policy
     from core.exceptions import ConfigurationError

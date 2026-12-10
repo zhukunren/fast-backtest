@@ -3,7 +3,7 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from backtest.engine_one_stock_signals import _build_signal_payload
+from backtest.runners.one_stock_signals import _build_signal_payload
 from strategies.spec import StrategySpec
 
 pytestmark = pytest.mark.unit

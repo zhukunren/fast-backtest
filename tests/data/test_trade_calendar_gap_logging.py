@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.engine_one_stock_data import _check_trade_calendar, _resolve_trade_calendar_warn_ratio
+from backtest.runners.one_stock_data import _check_trade_calendar, _resolve_trade_calendar_warn_ratio
 from core.constants import DEFAULT_TRADE_CALENDAR_MISSING_WARN_RATIO
 from core.exceptions import DataSourceError
 

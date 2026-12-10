@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from backtest.broker.risk_fill_primitives import RiskLedger
-from backtest.risk_execution import RiskOrderRules, reconcile_risk_positions, strategy_buy_guard, strategy_buy_rejection
+from backtest.risk.execution import RiskOrderRules, reconcile_risk_positions, strategy_buy_guard, strategy_buy_rejection
 from tests_support.slot_broker import cost_config, primitive_day
 
 
@@ -93,7 +93,7 @@ def test_risk_reconciliation_funds_buy_with_later_sorting_sell():
 def test_risk_restoration_projects_fees_and_lot_tolerance_without_fill_history(
     cash, minimum_fee, qty, lot_size, cap, expected
 ):
-    from backtest import risk_execution
+    from backtest.risk import execution as risk_execution
 
     ledger = SimpleNamespace(cash=cash, qty={})
     assert (
@@ -114,7 +114,7 @@ def test_risk_restoration_projects_fees_and_lot_tolerance_without_fill_history(
 
 
 def test_risk_restoration_rejects_unprojectable_execution():
-    from backtest import risk_execution
+    from backtest.risk import execution as risk_execution
 
     assert not risk_execution.risk_buy_preserves_constraints(
         SimpleNamespace(cash=1000, qty={}),

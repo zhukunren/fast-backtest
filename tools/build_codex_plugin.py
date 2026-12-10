@@ -51,6 +51,7 @@ COLLECTOR_FILES = {
             "panel_build_outputs",
             "panel_build_sources",
             "panel_build_stats",
+            "panel_daily_anomalies",
             "panel_daily_catalog",
             "panel_daily_checkpoint",
             "panel_daily_sink",

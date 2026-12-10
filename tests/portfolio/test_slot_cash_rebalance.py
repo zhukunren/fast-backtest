@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
+from backtest.broker.slot_risk_fills import build_slot_broker_risk_fill_result
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
-from backtest.slot_broker_risk_fills import build_slot_broker_risk_fill_result
 from core.contracts.execution import ExecutionPolicy
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
 from tests_support.panel_native_fixtures import build_trade_segments_from_frames

@@ -57,7 +57,7 @@ def _resolve_output_dir(raw: str | None) -> Path:
 def _load_quote_store(
     codes: list[str], *, cfg, symbol_type: str, start_date: str | None = None, end_date: str | None = None
 ) -> Any:
-    from backtest.fixed_rebalance_runner import load_fixed_rebalance_quote_store
+    from backtest.runners.fixed_rebalance import load_fixed_rebalance_quote_store
 
     return load_fixed_rebalance_quote_store(
         [str(code).strip().upper() for code in codes],
@@ -79,13 +79,13 @@ def _write_metadata(path: Path, payload: dict[str, Any]) -> None:
 
 
 def run(args: argparse.Namespace) -> dict[str, Any]:
-    from backtest.fixed_rebalance_runner import parse_fixed_rebalance_dates
-    from backtest.signal.inputs import get_trade_days
-    from backtest.static_allocation import (
+    from backtest.allocation.static import (
         StaticAllocationConfig,
         StaticAllocationCostConfig,
         run_static_allocation_backtest,
     )
+    from backtest.runners.fixed_rebalance import parse_fixed_rebalance_dates
+    from backtest.signal.inputs import get_trade_days
     from config import get_config
 
     weights = _load_weights(args.weights)

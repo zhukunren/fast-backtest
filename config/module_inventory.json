@@ -203,14 +203,13 @@
       "status": "core",
       "owner": "runtime_lifecycle",
       "consumers": [
-        "tests",
-        "batch tools"
+        "callers of the historical process reset API"
       ],
       "tests": [
         "tests/runtime/test_runtime_reset.py",
         "tests/architecture/test_import_boundaries.py"
       ],
-      "notes": "Explicit process reset boundaries only; no import-time registration."
+      "notes": "The legacy import exposes app.runtime_reset.reset_runtime_state. The application supplies ordered callbacks to core.runtime.reset."
     },
     {
       "id": "v1.strategy_contract",
@@ -659,6 +658,10 @@
         "category": "internal",
         "change_rule": "governance"
       },
+      "tools/_support/data/panel_daily_anomalies.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
       "tools/_support/data/panel_daily_catalog.py": {
         "category": "internal",
         "change_rule": "framework_runtime"
@@ -688,6 +691,10 @@
         "change_rule": "governance"
       },
       "tools/_support/performance/build_web27_protocol_support.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/_support/performance/smoke_measurements.py": {
         "category": "internal",
         "change_rule": "governance"
       },
@@ -724,6 +731,10 @@
       "tools/_support/strategies/strategy_publish_package.py": {
         "category": "internal",
         "change_rule": "authoring_surface"
+      },
+      "tools/_support/validation/changed_paths.py": {
+        "category": "internal",
+        "change_rule": "governance"
       },
       "tools/_support/validation/coverage_grouping.py": {
         "category": "internal",

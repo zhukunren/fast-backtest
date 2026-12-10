@@ -5,14 +5,14 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from backtest.decisions import DecisionIdentity, TargetWeightDecision, TargetWeightDecisionArtifacts
-from backtest.engines.contracts import SHARED_REBALANCE, EngineServices
-from backtest.engines.rebalance import FixedRebalancePreset
-from backtest.static_allocation import (
+from backtest.allocation.static import (
     StaticAllocationConfig,
     StaticAllocationCostConfig,
     run_static_allocation_backtest,
 )
+from backtest.decisions import DecisionIdentity, TargetWeightDecision, TargetWeightDecisionArtifacts
+from backtest.engines.contracts import SHARED_REBALANCE, EngineServices
+from backtest.engines.rebalance import FixedRebalancePreset
 from tests_support.panel_native_fixtures import make_quote_store
 
 

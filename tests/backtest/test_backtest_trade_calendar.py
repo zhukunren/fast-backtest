@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.static_allocation_contracts import validate_explicit_trade_days
+from backtest.allocation.static_contracts import validate_explicit_trade_days
 from backtest.trade_calendar import (
     clip_trade_days_to_range,
     extract_frame_date_range,

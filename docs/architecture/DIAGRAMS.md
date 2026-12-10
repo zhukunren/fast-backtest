@@ -38,7 +38,7 @@ flowchart LR
         engines["backtest/engines/\n冻结 EngineCatalog + 六个内置 preset"]
         allocation["backtest/allocation/\ntrade segments"]
         broker["backtest/broker/\norders / fills / ledger"]
-        static_alloc["backtest/static_allocation.py\n目标权重执行"]
+        static_alloc["backtest/allocation/static.py\n目标权重执行"]
         netvalue["backtest/netvalue/\n现金 / 持仓 / NAV"]
         evaluation["backtest/evaluation/ + reporting/\n评估与结果投影"]
         result["backtest/result/\nschema-v2 RunResult"]
@@ -172,7 +172,7 @@ flowchart TD
 
     subgraph MODES["模式分支"]
         f_mode -->|single| f_single["mode_runners::run_single()"]
-        f_single --> f_single_runner["backtest.single_runner::run_single_stock()"]
+        f_single --> f_single_runner["backtest.runners.single::run_single_stock()"]
         f_single_runner --> f_single_result["SinglePayload"]
 
         f_mode -->|配置目标权重| f_fixed["mode_runners::run_fixed_rebalance()"]

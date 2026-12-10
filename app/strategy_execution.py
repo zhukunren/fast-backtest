@@ -42,6 +42,22 @@ def strategy_execution_profiles(
     return profiles, engine_catalog.resolve(None, "single")
 
 
+def prepare_fixed_strategy(*, source_path: Path, expected_source: str) -> LoadedStrategyDescriptor:
+    """Bind a server-generated fixed configuration without importing or executing its source."""
+    import ast
+
+    from strategies.isolation.adapter import fixed_configuration_descriptor
+
+    source = source_path.read_bytes().decode("utf-8")
+    if source != expected_source:
+        raise ValueError("fixed_configuration_source_changed")
+    module = ast.parse(expected_source)
+    metadata = next(ast.literal_eval(node.value) for node in module.body if isinstance(node, ast.Assign))
+    return fixed_configuration_descriptor(
+        meta=metadata, source=source, source_path=source_path, owner="strategy_library.generated." + source_path.stem
+    )
+
+
 @contextmanager
 def prepare_isolated_strategy(
     *,

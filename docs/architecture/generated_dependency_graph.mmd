@@ -23,7 +23,6 @@ flowchart LR
     n_app --> n_config
     n_app --> n_core
     n_app --> n_data
-    n_app --> n_runtime_lifecycle
     n_app --> n_strategies
     n_backtest --> n_config
     n_backtest --> n_core
@@ -39,10 +38,8 @@ flowchart LR
     n_factor_runtime --> n_quant_runtime
     n_projects --> n_factor_runtime
     n_quant_runtime --> n_core
-    n_runtime_lifecycle --> n_backtest
+    n_runtime_lifecycle --> n_app
     n_runtime_lifecycle --> n_core
-    n_runtime_lifecycle --> n_data
-    n_runtime_lifecycle --> n_strategies
     n_strategies --> n_config
     n_strategies --> n_core
     n_strategies --> n_data
@@ -60,7 +57,6 @@ flowchart LR
     n_tools --> n_data
     n_tools --> n_factor_runtime
     n_tools --> n_quant_runtime
-    n_tools --> n_runtime_lifecycle
     n_tools --> n_strategies
     n_tools --> n_web
     n_trading --> n_core

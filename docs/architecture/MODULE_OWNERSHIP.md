@@ -1,7 +1,7 @@
 # 模块所有权
 
 Status: active
-Last verified: 2026-11-10
+Last verified: 2026-12-10
 
 按实际入口和消费者划分产品主体与三个业务子系统。目录名不等于服务边界：
 `app/__init__.py::run_application` 是日线 CLI 入口，而 `app/backtest_session_service.py`
@@ -13,10 +13,22 @@ Last verified: 2026-11-10
 Web 的 Codex、分析助手、任务、缓存和 HTTP 接口分别位于 `web.domains.codex`、`web.assistant`、`web.tasks`、`web.cache` 和 `web.http`。
 `web.domains.library` 提供已发布结果、目录查询与报告的只读接口，`web.library` 管理目录服务、队列与发布。旧模块名通过包内的 `_module_moves.py` 映射到同一个模块对象。
 
+单股、批量和定期再平衡的执行入口归 `backtest.runners`，共享风控与账本回放归 `backtest.risk`，静态资金分配归 `backtest.allocation.static`。slot-broker 专用风险成交归 `backtest.broker.slot_risk_fills`。原来位于 `backtest` 根层的导入由 `backtest/_module_moves.py` 提供兼容。
+
+Web 通过 `data.read_stock_price_history` 读取单股行情和同一份清单中的来源字段。维护台轮询通过 `data.read_published_panel_metadata` 读取本地清单。Web 批量进程通过 `core.numerics.jit_dispatch.enable_shared_jit_dispatchers` 启用进程内核共享，缓存和编译由内核所有者管理。
+
 - **交易日历**。本地文件、交易所、缓存和交易日偏移归 `data.trade_calendar`。回测输入的日期归一化、显式日期轴校验和窗口裁剪归 `backtest.trade_calendar`。
 - **股票池**。策略请求的 `UniverseSpec` 和解析结果归 `core.universe`，股票主数据与历史 ST 字段归 `data.universe_utils`，截面研究使用的静态快照掩码归 `quant_runtime.universe`。
 - **因子**。共享配置合同归 `core.factor_config`。计算与评估在 `projects/factor_research/src/factor_runtime/`，模板在同一子项目。Web 读取和展示归 `web.domains.factors`。
 - **运行模式与引擎**。配置和引擎注册共用 `core.enums` 的值。公开的 `config.enums` 兼容旧调用方的类型、字符串形式及额外的 `RunMode.FIXED_REBALANCE` 值。
+
+## 历史导入的退役周期
+
+- **本版**。框架、CLI、Web 和新策略使用实际归属模块。历史 `core` 和 `web` 名称到新名称的清单分别在 `core/_module_moves.py` 和 `web/_module_moves.py`。维护者迁移可修改的调用方，冻结的策略源码和发行收据按原哈希保留。旧名与新名必须指向同一模块对象，使缓存、类型和运行时替换继续共享。
+- **下一次对外发布**。在发布说明列出准备退役的旧名、替代路径和受影响的调用方式，保留旧名一个完整的对外发布周期。文件路径形式的 CLI 是独立合同，内部实现搬迁后仍从原命令启动。
+- **允许破坏兼容的后续版本**。逐项检查源码调用、动态加载字符串、可编辑安装、wheel、公开源码导出和已发布策略。仍被支持的已发布策略依赖某个旧名时，该名称继续有效。删除一个别名前，用发行包验证替代导入和依赖它的调用方。
+- **因子包**。`factor_runtime` 是公开包名，wheel 从 `projects/factor_research/src/factor_runtime/` 打包。根层 `factor_runtime/__init__.py` 负责源码检出的查找路径。源码检出、可编辑安装和 wheel 具备相同的独立导入及作者 API 后，才可撤下这段路径桥接。
+- **论文证据**。`tools.paper_q2_study` 的历史来源名还写入冻结协议和收据。研究实现位于 `research/paper_q2_study/`。通过 `recorded_source_name`、`recorded_source_path` 保持名称与源码的对应关系。旧收据须在开发检出和独立复算包中解析到相同内容，随后才可退役执行入口。
 
 ## 子系统所有权
 
@@ -34,9 +46,9 @@ Web 的 Codex、分析助手、任务、缓存和 HTTP 接口分别位于 `web.d
 | 主体计算计划 | `quant_runtime/` | 共享 RowSpace、typed stores、图计划与节点执行；策略与因子消费，独立于因子业务实现 |
 | 主体策略执行合同 | `strategies.api`、`strategies.native_feature_runtime` | BaseStrategy、FeatureGraph、批量信号、通用 native kernel 构建与计算；不含具体业务公式 |
 | 主体执行 | `backtest.engines.registry`、`backtest.orchestration` | 冻结的六种内置 preset，EngineRequest / EngineResult；无运行期注册平台 |
-| 主体费用与风险执行 | `backtest.costs`、`backtest.risk_execution` | 规范费用、可负担数量、风险成交行及费用汇总；broker 与 slot ledger 消费 |
+| 主体费用与风险执行 | `backtest.costs`、`backtest.risk.execution` | 规范费用、可负担数量、风险成交行及费用汇总；broker 与 slot ledger 消费 |
 | 主体结果 | `backtest.result`、`backtest.evaluation`、`backtest.artifacts` | RunResult、金融账本投影、generation 与只读产物目录；CLI / Web 使用 |
-| 主体运行服务 | `app.backtest_session_service`、`app.session_metadata`、`runtime_lifecycle` | 会话初始化/清理、结果/失败状态、缓存和 CoW 生命周期；CLI / Web 使用 |
+| 主体运行服务 | `app.backtest_session_service`、`app.session_metadata`、`app.runtime_reset` | CLI 和 Web 共用会话与结果服务。批次和 worker 的显式进程重置由应用装配，回调按序运行。 |
 | Codex 单候选回测 | `app.agent_backtest_service`、`app.authoring_worker` | CLI / Web 复用草稿检查、回测与摘要。可信路径由共享 worker 校验参数、启动隔离子进程并补齐失败产物 |
 | Web 策略执行装配 | `app.strategy_execution` | 解析执行预设与可用模式，供 Codex 和策略库复用的隔离会话装配与清理。来源准入、资源预留和租约仍归 Web |
 | 主体因子读合同 | `core.factor_config` | 配置解析、规范哈希、结果可比较字段；因子与 Web 因子目录共同使用，公式和评估对象仍在因子业务 |
@@ -57,9 +69,9 @@ Web 的 Codex、分析助手、任务、缓存和 HTTP 接口分别位于 `web.d
 | fixed_rebalance | 目标权重、开盘冻结目标数量与执行阶段；仅 curve，无普通信号选股链 |
 | target_weight | 策略目标权重、实际账户反馈与下一开盘执行；标准 session/CLI 支持受限 `curve/assess`，Web reference 仅 curve |
 
-前三种共用 `VectorizedPreset`。broker 和 slot 的影子账本共用 `backtest.risk_execution` 的目标数量、
+前三种共用 `VectorizedPreset`。broker 和 slot 的影子账本共用 `backtest.risk.execution` 的目标数量、
 先卖后买、可负担数量、成交量限制、成交提交与买入仓位校验。资金试算直接读取成交费用与现金变动，
-`backtest.risk_fill_metadata` 负责成交记录和风险事件。`backtest.risk_ledger` 准备输入并统一推进状态变化、
+`backtest.risk.fill_metadata` 负责成交记录和风险事件。`backtest.risk.ledger` 准备输入并统一推进状态变化、
 策略成交回放、风控调仓、收盘估值及费用归集。各账户提供报价和标记价格，组合负责持仓快照，
 槽位负责现金划转与日收益投影。槽位成交记录包含槽位标识、证券名称和成交阶段。
 broker/分段评估共用加权统计。broker 与现金槽位使用 `ExecutionCost` 的成交价、费用和现金变动。
@@ -67,7 +79,7 @@ broker/分段评估共用加权统计。broker 与现金槽位使用 `ExecutionC
 `backtest.netvalue.positions` 拥有收益率计算及 `NetValueRuntime`，`backtest.netvalue.cash_accounting` 拥有现金槽位的结果投影。
 两者共用按日期准备的行情和交易请求。旧式收益率的费用以实际成交价格列确定扣费时点，费率归 `backtest.costs`。
 风控重建持仓、成交标记和缺失日收益时调用 `core.market.returns`。槽位与 Broker 的风控状态机、
-动态目标账户和评估补算均从 `backtest.risk_limits` 取得净值和回撤对应的仓位上限。
+动态目标账户和评估补算均从 `backtest.risk.limits` 取得净值和回撤对应的仓位上限。
 净值合并在风控启用时加载状态机，Broker 执行和评估补算在入口解析四档比例。
 
 ## 保留的独立语义

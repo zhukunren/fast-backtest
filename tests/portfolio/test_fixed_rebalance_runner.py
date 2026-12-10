@@ -11,10 +11,10 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import backtest.fixed_rebalance_runner as fixed_runner
+import backtest.runners.fixed_rebalance as fixed_runner
 import data.market_data as market_data
 import data.market_panel as market_panel
-from backtest.fixed_rebalance_runner import (
+from backtest.runners.fixed_rebalance import (
     build_target_weight_decision,
     parse_fixed_rebalance_dates,
     parse_fixed_rebalance_weights,

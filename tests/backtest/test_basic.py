@@ -79,9 +79,9 @@ def _get_local_test_cfg():
 def test_imports() -> None:
     """测试模块导入"""
     print("1. Testing imports...")
-    from backtest.engine_batch import run_backtest_all_stocks  # noqa: F401
     from backtest.orchestration import run_prepared_backtest  # noqa: F401
     from backtest.panel_native import PricePanel, SelectionBatch  # noqa: F401
+    from backtest.runners.batch import run_backtest_all_stocks  # noqa: F401
     from config import get_config  # noqa: F401
     from data import get_all_stocks, read_ohlcv, select_time  # noqa: F401
     from strategies.api import BaseStrategy, load_strategy  # noqa: F401

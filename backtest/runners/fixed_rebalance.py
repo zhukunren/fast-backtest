@@ -11,12 +11,11 @@ from typing import Any
 
 import pandas as pd
 
+from backtest.allocation.static_contracts import normalize_target_weights, validate_explicit_trade_days
+from backtest.decisions import DecisionIdentity, TargetWeightDecision, TargetWeightDecisionArtifacts
 from backtest.panel_native import PricePanel, QuoteStore
-from backtest.static_allocation_contracts import normalize_target_weights, validate_explicit_trade_days
 from core.exceptions import DataValidationError
 from strategies.portfolio import TargetWeightPlan, validate_target_weights
-
-from .decisions import DecisionIdentity, TargetWeightDecision, TargetWeightDecisionArtifacts
 
 
 def _coerce_weight_mapping(payload: Mapping[object, object]) -> dict[str, float]:

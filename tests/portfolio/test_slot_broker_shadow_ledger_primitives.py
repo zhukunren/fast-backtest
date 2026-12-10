@@ -3,15 +3,15 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from backtest.risk_execution import append_risk_fill
-from backtest.risk_fill_metadata import new_risk_row
-from backtest.slot_broker_risk_primitives import (
+from backtest.broker.slot_risk_primitives import (
     build_risk_day_context,
     build_slot_snapshot_by_date,
     normalize_strategy_slot_fills,
     trade_price,
     valuation_price,
 )
+from backtest.risk.execution import append_risk_fill
+from backtest.risk.fill_metadata import new_risk_row
 from core.exceptions import DataValidationError
 from tests_support.slot_broker import cost_config as _cost_config
 from tests_support.slot_broker import primitive_day as _primitive_day

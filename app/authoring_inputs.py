@@ -48,7 +48,7 @@ def inspect_task_inputs(*, cfg, request: dict, stock_codes=None, price_columns=(
         payload["reason"] = "input_path_not_inspected"
         return payload
     try:
-        from backtest.engine_batch_support import resolve_backtest_universe
+        from backtest.runners.batch_support import resolve_backtest_universe
         from data.market_panel import resolve_panel_path
         from data.panel_contract import PANEL_CONTRACT
 

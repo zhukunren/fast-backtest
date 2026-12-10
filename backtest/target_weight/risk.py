@@ -8,7 +8,7 @@ from collections.abc import Mapping
 import pandas as pd
 
 from backtest.ledger_contracts import RiskEvent
-from backtest.risk_limits import evaluate_risk_limits
+from backtest.risk.limits import evaluate_risk_limits
 from core.exceptions import DataValidationError
 from strategies.spec import RiskControlSpec
 

@@ -12,8 +12,8 @@ import pandas as pd
 import pytest
 
 from app.offline_smoke_service import build_offline_smoke_panel
-from backtest.engine_batch import run_backtest_all_stocks
-from backtest.engine_batch_parallel_support import (
+from backtest.runners.batch import run_backtest_all_stocks
+from backtest.runners.batch_parallel_support import (
     _execute_stock_feature_partition,
     _merge_stock_feature_partition_results,
     _partition_panel_by_stock_ranges,

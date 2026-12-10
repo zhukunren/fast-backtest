@@ -5,18 +5,18 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from backtest.risk_execution import (
-    RiskOrderRules,
-    affordable_risk_buy_qty,
-    risk_buy_preserves_constraints,
-    strategy_buy_guard,
-)
-from backtest.slot_broker_risk_fills import build_slot_broker_risk_fill_result
-from backtest.slot_broker_risk_primitives import (
+from backtest.broker.slot_risk_fills import build_slot_broker_risk_fill_result
+from backtest.broker.slot_risk_primitives import (
     constrained_risk_qty,
     overlay_snapshot_execution_quote,
     risk_trade_rejection,
     valuation_price,
+)
+from backtest.risk.execution import (
+    RiskOrderRules,
+    affordable_risk_buy_qty,
+    risk_buy_preserves_constraints,
+    strategy_buy_guard,
 )
 from tests_support.slot_broker import cost_config as _cost_config
 from tests_support.slot_broker import primitive_day as _primitive_day

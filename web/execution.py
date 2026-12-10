@@ -16,10 +16,10 @@ from app.runtime_request import SessionRequest
 from app.session_metadata import read_session_meta_reason, read_session_meta_status
 from backtest.result import CurvePayload, RunResult
 from config import apply_config_overrides
+from core.numerics.jit_dispatch import enable_shared_jit_dispatchers
 from web.operations.logs import log_event
 
 from .exporter import WebPayloadProjection, export_run, use_web_payload_projection
-from .runtime_jit import install_shared_jit_dispatchers
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,7 +47,7 @@ def execute_web_backtest(
     *, base_cfg, overrides: Mapping[str, Any], stock_code_list: tuple[str, ...] | None = None, runtime_host=None
 ) -> WebExecutionResult:
     try:
-        install_shared_jit_dispatchers()
+        enable_shared_jit_dispatchers()
         cfg = apply_config_overrides(base_cfg, overrides)
         with _execution_port(cfg) as descriptor:
             request = SessionRequest.from_config(cfg, descriptor=descriptor, stock_code_list=stock_code_list)

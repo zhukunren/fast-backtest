@@ -155,7 +155,7 @@ def build_slot_broker_orders_and_fills(
 
 
 def _build_slot_snapshot_by_date(df: pd.DataFrame) -> dict[pd.Timestamp, dict[str, dict[str, float | int]]]:
-    from .slot_broker_risk_fills import _build_slot_snapshot_by_date as _impl
+    from backtest.broker.slot_risk_fills import _build_slot_snapshot_by_date as _impl
 
     return _impl(df)
 
@@ -173,7 +173,7 @@ def build_slot_broker_risk_fills(
     trade_constraints=None,
     quote_resolver=None,
 ) -> pd.DataFrame:
-    from .slot_broker_risk_fills import build_slot_broker_risk_fills as _impl
+    from backtest.broker.slot_risk_fills import build_slot_broker_risk_fills as _impl
 
     return _impl(
         raw_processed_dfs=raw_processed_dfs,

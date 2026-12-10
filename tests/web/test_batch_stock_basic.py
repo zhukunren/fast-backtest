@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from backtest import engine_batch_support
+from backtest.runners import batch_support as engine_batch_support
 from core.exceptions import DataSourceError
 from web.library import cache_publication as library_cache_publication
 from web.library import metadata as library_metadata

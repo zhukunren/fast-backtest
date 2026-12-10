@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import csv
 import json
 import os
 import sys
@@ -12,7 +11,7 @@ import threading
 import time
 from concurrent.futures import FIRST_COMPLETED, CancelledError, ThreadPoolExecutor, wait
 from contextlib import ExitStack
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +28,7 @@ from core.runtime.output_lock import output_run_lock
 from data.tushare_client import create_tushare_client, redact_tushare_error, resolve_required_tushare_token
 from tools._support.data.panel_build_outputs import normalize_panel_frame
 from tools._support.data.panel_build_stats import DEFAULT_OUTPUT
+from tools._support.data.panel_daily_anomalies import PanelDataWarnings
 from tools._support.data.panel_daily_catalog import fetch_trade_calendar, refresh_security_catalog
 from tools._support.data.panel_daily_checkpoint import QueryCheckpoint, write_json
 from tools._support.data.panel_daily_sink import DailyBucketSink
@@ -39,7 +39,6 @@ from tools._support.data.panel_daily_sources import (
     RAW_FIELDS,
     STOCK_PRICE_FIRST_DATE,
     fetch_endpoint,
-    inconsistent_ohlc_mask,
     normalize_response,
 )
 from tools._support.data.panel_name_history import HistoricalNames, normalize_name_history
@@ -51,60 +50,6 @@ from tools._support.data.panel_online_io import (
     write_manifest,
 )
 from tools._support.data.panel_online_stream import load_existing_metadata, verify_streamed_panel
-
-
-class PanelDataWarnings:
-    """Persist observed supplier anomalies without retaining all price rows."""
-
-    columns = ("stock_code", "trade_date", "open", "high", "low", "close", "volume_lots", "issue")
-
-    def __init__(self, output: Path):
-        self.summary_path = output.with_suffix(".anomalies.json")
-        self.csv_path = output.with_suffix(".anomalies.csv")
-        self.lock = threading.Lock()
-        self.seen_dates = set()
-        self.summary = {
-            "report_id": f"{os.getpid()}_{time.time_ns()}",
-            "count": 0,
-            "status": "running",
-            "started_at": datetime.now(timezone.utc).isoformat(),
-        }
-        self._publish()
-        with self.csv_path.open("w", encoding="utf-8-sig", newline="") as stream:
-            csv.DictWriter(stream, fieldnames=self.columns).writeheader()
-
-    def _publish(self):
-        self.summary["updated_at"] = datetime.now(timezone.utc).isoformat()
-        write_json(self.summary_path, self.summary)
-
-    def record(self, date, frame):
-        if frame.empty:
-            return
-        with self.lock:
-            if date in self.seen_dates:
-                return
-            bad = frame.loc[inconsistent_ohlc_mask(frame)].sort_values(["trade_date", "ts_code"], kind="mergesort")
-            if not bad.empty:
-                with self.csv_path.open("a", encoding="utf-8", newline="") as stream:
-                    writer = csv.DictWriter(stream, fieldnames=self.columns)
-                    for row in bad.itertuples(index=False):
-                        writer.writerow(
-                            {
-                                "stock_code": str(row.ts_code),
-                                "trade_date": pd.Timestamp(str(row.trade_date)).strftime("%Y-%m-%d"),
-                                **{name: float(getattr(row, name)) for name in ("open", "high", "low", "close")},
-                                "volume_lots": float(row.vol),
-                                "issue": "开盘或收盘价超出高低价范围" if row.high >= row.low else "最高价低于最低价",
-                            }
-                        )
-                self.summary["count"] += len(bad)
-                self._publish()
-            self.seen_dates.add(date)
-
-    def finish(self, status):
-        with self.lock:
-            self.summary["status"] = status
-            self._publish()
 
 
 def report_progress(args, stage: str, **details) -> None:

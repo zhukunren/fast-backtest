@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 
-@pytest.mark.parametrize("package", ["core", "web"])
+@pytest.mark.parametrize("package", ["backtest", "core", "web"])
 def test_each_historical_name_resolves_to_one_domain_source(package):
     root = Path(importlib.import_module(package).__file__).resolve().parent
     moves = importlib.import_module(f"{package}._module_moves").MOVED_MODULES
@@ -26,6 +26,10 @@ def test_each_historical_name_resolves_to_one_domain_source(package):
 @pytest.mark.parametrize(
     ("previous", "current"),
     [
+        ("backtest.engine_batch", "backtest.runners.batch"),
+        ("backtest.risk_control", "backtest.risk.control"),
+        ("backtest.static_allocation", "backtest.allocation.static"),
+        ("backtest.slot_broker_risk_fills", "backtest.broker.slot_risk_fills"),
         ("core.panel_contracts", "core.panel.contracts"),
         ("core.local_artifact_paths", "core.runtime.artifact_paths"),
         ("web.codex_request_contract", "web.domains.codex.requests.request_contract"),

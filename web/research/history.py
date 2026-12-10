@@ -139,20 +139,9 @@ def stock_executions(snapshot: WebCacheSnapshot, symbol: str, start: str, end: s
 
 def load_stock_prices(symbol: str, start: str, end: str) -> dict[str, Any]:
     from config import get_config
-    from data.market_panel import read_price_panel_from_parquet, resolve_panel_path
-    from data.panel_contract import PANEL_CONTRACT
+    from data import read_stock_price_history
 
-    cfg = get_config()
-    path = resolve_panel_path(None, cfg=cfg)
-    manifest = PANEL_CONTRACT.load_manifest(path) or {}
-    panel = read_price_panel_from_parquet(
-        [symbol],
-        start_date=start.replace("-", ""),
-        end_date=end.replace("-", ""),
-        columns=["stock_code", "trade_date", "open", "high", "low", "close", "volume"],
-        path=path,
-        cfg=cfg,
-    )
+    panel, source = read_stock_price_history(symbol, start, end, cfg=get_config())
     bars = []
     for row in panel.sort_values("trade_date").itertuples(index=False):
         values = [float(getattr(row, key)) for key in ("open", "close", "low", "high", "volume")]
@@ -161,7 +150,7 @@ def load_stock_prices(symbol: str, start: str, end: str) -> dict[str, Any]:
         bars.append({"date": row.trade_date.strftime("%Y-%m-%d"), "ohlc": values[:4], "volume": values[4]})
     return {
         "bars": bars,
-        "price_adjustment": str(manifest.get("price_adjustment") or "unknown"),
-        "data_as_of": str(manifest.get("max_trade_date") or ""),
-        "data_hash": str(manifest.get("canonical_manifest_sha256") or ""),
+        "price_adjustment": source.price_adjustment,
+        "data_as_of": source.max_trade_date,
+        "data_hash": source.manifest_sha256,
     }

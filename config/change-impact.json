@@ -191,6 +191,8 @@
       "id": "hotpath_runtime",
       "label": "hot path, panel, cache, state, NAV, or batch runtime",
       "patterns": [
+        "backtest/risk/**",
+        "backtest/runners/batch*.py",
         "backtest/panel_native/**",
         "backtest/allocation/**",
         "backtest/broker/**",
@@ -209,6 +211,9 @@
         "backtest/orchestration/**",
         "core/caching/**",
         "core/numerics/array_ops.py",
+        "core/numerics/jit_dispatch.py",
+        "core/market/returns.py",
+        "backtest/trade_state_machine.py",
         "core/panel_native.py",
         "core/panel/contracts.py",
         "core/panel/storage*.py",
@@ -273,7 +278,9 @@
     {
       "id": "slot_quote_contracts",
       "label": "slot quote projection and risk replay",
-      "patterns": ["backtest/slot_broker.py", "backtest/slot_broker_risk_fills.py", "backtest/slot_broker_risk_primitives.py"],
+      "patterns": [
+        "backtest/broker/slot_risk_fills.py",
+        "backtest/broker/slot_risk_primitives.py","backtest/slot_broker.py", "backtest/slot_broker_risk_fills.py", "backtest/slot_broker_risk_primitives.py"],
       "local_gates": ["changed_tests"],
       "test_files": ["tests/backtest/test_execution_reference_prices.py", "tests/portfolio/test_slot_broker_engine.py", "tests/portfolio/test_slot_broker_shadow_ledger_primitives.py", "tests/portfolio/test_slot_broker_shadow_ledger_tradability.py"]
     },
@@ -302,6 +309,8 @@
       "id": "execution_rules",
       "label": "engine entry, quotes, and trading rules",
       "patterns": [
+        "backtest/risk/**",
+        "backtest/runners/**",
         "backtest/allocation/**",
         "backtest/broker/**",
         "backtest/constraints.py",
@@ -430,6 +439,7 @@
       "label": "documentation or documentation index",
       "patterns": [
         "README.md",
+        "quant_workbench_prototype.png",
         "docs/**",
         "research/README.md",
         "research/papers/**",
@@ -516,6 +526,8 @@
         "tools/_support/storage/__init__.py",
         "tools/_support/strategies/__init__.py",
         "tools/_support/validation/__init__.py",
+        "tools/_support/validation/changed_paths.py",
+        "tools/_support/performance/smoke_measurements.py",
         ".github/workflows/**",
         ".githooks/**",
         "tools/git_path_guard.py",

@@ -157,7 +157,7 @@ def _cancellation_owner(engine):
 
         return runner, "_run_broker_day"
     if engine == "fixed_rebalance":
-        from backtest import static_allocation
+        from backtest.allocation import static as static_allocation
 
         return static_allocation, "_build_daily_row"
     from backtest.target_weight.runner import TargetWeightRunner

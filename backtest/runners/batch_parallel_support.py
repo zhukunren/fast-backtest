@@ -5,10 +5,9 @@ from __future__ import annotations
 import numpy as np
 
 from backtest.panel_native import ColumnStore, PricePanel
+from backtest.runners.batch_parallel_common import _LARGE_PANEL_ROW_THRESHOLD, _MAX_PARTITIONS
 from core import resolve_worker_count
 from core.exceptions import ConfigurationError, DataValidationError
-
-from .engine_batch_parallel_common import _LARGE_PANEL_ROW_THRESHOLD, _MAX_PARTITIONS
 
 
 def _check_partition_safety(descriptor, spec) -> tuple[bool, str | None]:

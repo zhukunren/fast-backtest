@@ -6,10 +6,9 @@ from typing import Mapping
 import numpy as np
 import pandas as pd
 
+from backtest.trade_calendar import normalize_trade_date_bound as _normalize_bound
+from backtest.trade_calendar import validate_explicit_trade_days
 from core.exceptions import DataValidationError
-
-from .trade_calendar import normalize_trade_date_bound as _normalize_bound
-from .trade_calendar import validate_explicit_trade_days
 
 _WEIGHT_SUM_TOL = 1e-8
 

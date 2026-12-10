@@ -22,16 +22,16 @@ OPTIONAL_MODULES = {
     "backtest.engines.rebalance",
     "backtest.evaluation.assess",
     "backtest.evaluation.topn_signal_segments",
-    "backtest.fixed_rebalance_runner",
+    "backtest.runners.fixed_rebalance",
     "backtest.netvalue.cash_execution",
     "backtest.netvalue.cash_lifecycle",
     "backtest.netvalue.cash_quotes",
-    "backtest.risk_control",
-    "backtest.risk_limits",
-    "backtest.single_runner",
+    "backtest.risk.control",
+    "backtest.risk.limits",
+    "backtest.runners.single",
     "backtest.slot_broker",
-    "backtest.slot_broker_risk_fills",
-    "backtest.static_allocation",
+    "backtest.broker.slot_risk_fills",
+    "backtest.allocation.static",
     "core.market.positions",
     "core.numerics.windows_kernel",
 }
@@ -123,6 +123,8 @@ def test_legacy_curve_runtime_does_not_load_optional_modes_or_engines() -> None:
     # These filesystem owners replaced a flat directory. Only docstring-only
     # initializers are discounted; every executable implementation still counts.
     owners = {
+        "backtest.risk",
+        "backtest.runners",
         "core.contracts",
         "core.frames",
         "core.market",
@@ -136,5 +138,5 @@ def test_legacy_curve_runtime_does_not_load_optional_modes_or_engines() -> None:
         body = ast.parse(initializer.read_text(encoding="utf-8")).body
         assert len(body) == 1 and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
         assert isinstance(body[0].value.value, str)
-    assert not loaded.intersection({"core._module_aliases", "core._module_moves"})
+    assert not loaded.intersection({"backtest._module_moves", "core._module_aliases", "core._module_moves"})
     assert len(loaded - owners) <= LEGACY_RUNTIME_MODULE_BUDGET, sorted(loaded)

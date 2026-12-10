@@ -275,13 +275,13 @@ def execute_panel_plan(
     if requested_threads <= 1:
         return execute()
 
-    from .engine_batch_parallel_common import (
+    from backtest.runners.batch_parallel_common import (
         _LARGE_PANEL_ROW_THRESHOLD,
         _MAX_PARTITIONS,
         _reserve_parallel_execution_plan,
         _resolve_parallel_execution_plan,
     )
-    from .engine_batch_parallel_support import _check_partition_safety, _execute_stock_feature_partitions
+    from backtest.runners.batch_parallel_support import _check_partition_safety, _execute_stock_feature_partitions
 
     stock_count = len(panel.index.stock_codes)
     date_count = len(panel.index.date_offsets) - 1

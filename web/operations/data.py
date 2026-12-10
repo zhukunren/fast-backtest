@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any
 
 from config import get_config
-from data.market_panel import panel_path_from_env
+from data import panel_path_from_env
 from web.operations.common import (
     PROJECT_ROOT,
     MaintenanceRequestError,

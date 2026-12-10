@@ -26,6 +26,7 @@
 | 查看与清理输出空间 | `python tools/output_gc.py --help` |
 
 `tools/` 根层保留命令入口；`_support/` 集中内部实现，不直接执行。
+改动清单的 Git 路径解析位于 `_support/validation/changed_paths.py`，采集异常的落盘记录位于 `_support/data/panel_daily_anomalies.py`，性能报告的比较字段解析位于 `_support/performance/smoke_measurements.py`。
 `paper_q2_study/` 与 `eswa_experiments/` 为独立研究工作线；已完成的一次性准备与特定诊断脚本按 Git 历史取回。
 它们仍由原入口调用，源码、协议和验证边界保持原有要求。
 
@@ -175,6 +176,7 @@ python tools/update_panel_online.py --mode full --start-date 20240101 --end-date
 ### 断点、低内存与发布
 
 接口响应及其哈希、字段、行数记录位于行情文件旁 `.<panel filename>.daily-staging/<protocol-id>/`。
+该目录保存采集断点。需要腾出磁盘时，可在采集停止后将对应协议目录冷归档，恢复到原位置即可重用通过校验的响应。删除断点会让下一次全量更新重新请求缺少的历史响应。现有回测读取已发布的 Parquet 和 manifest。
 full 重跑复用通过校验的历史响应；incremental 和 repair 会重新请求选中日期。
 当日、未完成、损坏或日期不匹配的响应不能作为有效缓存复用。
 历史日线空响应重试后失败，当日尚未就绪的行情保持待获取；接口权限错误直接报错。

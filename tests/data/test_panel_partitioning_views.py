@@ -8,12 +8,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.engine_batch_parallel_support import (
+from backtest.panel_native import PanelView, PricePanel
+from backtest.runners.batch_parallel_support import (
     _merge_stock_feature_partition_results,
     _partition_panel_by_stock_ranges,
     _resolve_partition_count,
 )
-from backtest.panel_native import PanelView, PricePanel
 from core.exceptions import ConfigurationError, DataValidationError
 from core.panel.contracts import FeatureBatch
 from core.panel.storage import PanelIndex, _prepare_mapped_index_arrays, _readonly, _readonly_int
@@ -118,7 +118,7 @@ def test_stock_range_feature_tasks_receive_panel_views_without_dataframes():
             )
         )
 
-    from backtest.engine_batch_parallel_support import _execute_stock_feature_partition
+    from backtest.runners.batch_parallel_support import _execute_stock_feature_partition
 
     start, stop, stock_start, stock_stop = (0, 4, 0, 1)
     result_start, result_stop, columns = _execute_stock_feature_partition(

@@ -67,7 +67,7 @@ def test_invalid_reference_is_data_failure_not_a_failed_order(reference):
 
 
 def test_strict_risk_snapshot_never_replaces_missing_reference_with_raw_close():
-    from backtest.slot_broker_risk_primitives import build_slot_snapshot_by_date
+    from backtest.broker.slot_risk_primitives import build_slot_snapshot_by_date
 
     frame = pd.DataFrame(
         dict(

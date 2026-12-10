@@ -9,8 +9,8 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.engine_batch_cache import _cache_payload, build_node_cache_identity
-from backtest.engine_batch_support import execute_panel_plan
+from backtest.runners.batch_cache import _cache_payload, build_node_cache_identity
+from backtest.runners.batch_support import execute_panel_plan
 from core.caching.plan_cache import ExecutionCache, NodeCacheKey
 from core.panel.contracts import FeatureBatch, SignalBatch
 from core.panel.storage import frame_memory_bytes

@@ -207,7 +207,7 @@ def get_maintenance_progress() -> dict[str, Any]:
 
 def _data_anomaly_paths() -> tuple[Path, Path]:
     from config import get_config
-    from data.market_panel import resolve_panel_path
+    from data import resolve_panel_path
 
     panel = resolve_panel_path(None, cfg=get_config())
     return panel.with_suffix(".anomalies.json"), panel.with_suffix(".anomalies.csv")
@@ -272,15 +272,13 @@ def get_data_anomalies(*, offset=0, limit=20) -> dict[str, Any]:
 def _latest_market_trade_date() -> str | None:
     """Read only local metadata; polling must not load the price panel."""
     from config import get_config
-    from data.market_panel import resolve_panel_path
-    from data.panel_contract import PANEL_CONTRACT
+    from data import read_published_panel_metadata
 
     try:
-        panel_path = resolve_panel_path(None, cfg=get_config())
-        if not panel_path.is_file():
+        metadata = read_published_panel_metadata(cfg=get_config())
+        if metadata is None:
             return None
-        manifest = PANEL_CONTRACT.load_manifest(panel_path) or {}
-        raw = str(manifest.get("max_trade_date") or "").strip()
+        raw = metadata.max_trade_date.strip()
         for fmt in ("%Y%m%d", "%Y-%m-%d"):
             try:
                 return datetime.strptime(raw, fmt).strftime("%Y-%m-%d")

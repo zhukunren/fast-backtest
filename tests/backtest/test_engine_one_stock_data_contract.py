@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.engine_one_stock_data import (
+from backtest.runners.one_stock_data import (
     _candidate_symbol_types,
     _coerce_runtime_trade_dates,
     _is_expected_missing_data_error,

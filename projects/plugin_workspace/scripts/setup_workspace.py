@@ -70,7 +70,7 @@ def main() -> int:
     os.environ.pop("TUSHARE_TOKEN", None)
     os.environ.pop("TS_TOKEN", None)
     sys.path.insert(0, str(BUNDLE))
-    from core.output_lock import output_run_lock
+    from core.runtime.output_lock import output_run_lock
 
     with output_run_lock(destination, purpose="jshs_plugin_setup"):
         print("[SETUP] Installing the bundled V1 workspace", flush=True)

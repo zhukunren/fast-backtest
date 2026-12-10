@@ -6,12 +6,9 @@ import os
 
 import pandas as pd
 
-from core.exceptions import ConfigurationError, DataValidationError
-from core.universe import UniverseResolution, build_config_universe_spec
-from data.trade_calendar import compute_trade_date_offset
-
-from .context import validate_panel_context
-from .engine_batch_support import (
+from backtest.context import validate_panel_context
+from backtest.pipeline_result import BatchBacktestResult
+from backtest.runners.batch_support import (
     _backtest_stock_code_list,
     _load_stock_industry_map,
     _should_attach_industry_to_signals,
@@ -19,9 +16,11 @@ from .engine_batch_support import (
     resolve_backtest_stock_codes,
     resolve_backtest_universe,
 )
-from .engine_batch_support import execute_panel_plan as _execute_panel_plan
-from .engine_batch_support import load_and_seal_panel as _load_and_seal_panel
-from .pipeline_result import BatchBacktestResult
+from backtest.runners.batch_support import execute_panel_plan as _execute_panel_plan
+from backtest.runners.batch_support import load_and_seal_panel as _load_and_seal_panel
+from core.exceptions import ConfigurationError, DataValidationError
+from core.universe import UniverseResolution, build_config_universe_spec
+from data.trade_calendar import compute_trade_date_offset
 
 _PANEL_SOURCES = frozenset({"parquet"})
 
@@ -129,7 +128,7 @@ def _prepare_panel_batch(start_time: str, end_time: str, *, requires_signals: bo
     # the compatibility cache module on that path while preserving the
     # production identity builder whenever the capability is present.
     if execution_cache is not None and callable(getattr(execution_cache, "get_or_compute_node", None)):
-        from .engine_batch_cache import build_node_cache_identity
+        from backtest.runners.batch_cache import build_node_cache_identity
 
         node_cache_identity = build_node_cache_identity(
             ctx, panel=panel, start_date=start_read, end_date=end_read, sidecar_payload=stock_industry_map
@@ -174,7 +173,7 @@ def run_backtest_all_stocks(
 
 def run_target_weight_features(start_time: str, end_time: str, *, ctx):
     """Compute shared features without signals, selection, or account decisions."""
-    from .engines.decision_program_executor import DecisionProgramExecutor
+    from backtest.engines.decision_program_executor import DecisionProgramExecutor
 
     inputs, resolved_window = _prepare_panel_batch(start_time, end_time, ctx=ctx, requires_signals=False)
     executor = DecisionProgramExecutor(

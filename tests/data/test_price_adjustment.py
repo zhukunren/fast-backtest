@@ -170,7 +170,7 @@ def test_hfq_is_applied_once_and_does_not_mutate_caller_frame():
 
 
 def test_single_stock_explicit_price_cache_uses_adjustment_and_remains_raw(tmp_path):
-    from backtest.engine_one_stock_data import _read_price_df
+    from backtest.runners.one_stock_data import _read_price_df
 
     frame = _frame().iloc[:3].copy()
     cfg = _cfg(tmp_path / "unused.parquet")
@@ -255,7 +255,7 @@ def test_preparation_rejects_adjusted_prices_before_creating_cash_account():
 
 
 def test_feature_cache_identity_distinguishes_adjustment_even_for_same_snapshot(tmp_path, monkeypatch):
-    from backtest.engine_batch_cache import build_node_cache_identity
+    from backtest.runners.batch_cache import build_node_cache_identity
     from core.panel_native import PricePanel
 
     path = _write_panel(tmp_path)

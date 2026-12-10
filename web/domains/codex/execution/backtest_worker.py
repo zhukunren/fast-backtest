@@ -174,11 +174,10 @@ def run_isolated(command: dict, *, engine_catalog=None) -> int:
 
 
 def run_fixed_configuration(configuration: dict, *, execution_plan, engine_catalog=None) -> int:
-    import ast
     from pathlib import Path
 
     from app.agent_backtest_service import run_agent_strategy_backtest
-    from strategies.isolation.adapter import fixed_configuration_descriptor
+    from app.strategy_execution import prepare_fixed_strategy
     from web.domains.codex.requests.contract import execution_overrides, fixed_candidate, request_execution
     from web.strategies.execution_plan import StrategyExecutionPlan
 
@@ -187,19 +186,11 @@ def run_fixed_configuration(configuration: dict, *, execution_plan, engine_catal
     plan = StrategyExecutionPlan.verify_transfer(execution_plan, execution=execution, isolated=True)
     if plan.session_roles or not execution.uses_config_weights:
         raise ValueError("fixed configuration requires a configuration-owned execution plan")
-    source_path = Path(configuration["source_path"])
-    source = source_path.read_bytes().decode("utf-8")
-    expected = fixed_candidate(request)["source"]
-    if source != expected:
-        raise ValueError("fixed_configuration_source_changed")
-    # Parse only the server-generated literal; no import/exec or candidate class
-    # constructor occurs on this declaration-only execution path.
-    module = ast.parse(expected)
-    metadata = next(ast.literal_eval(node.value) for node in module.body if isinstance(node, ast.Assign))
-    owner = "strategy_library.generated." + source_path.stem
-    descriptor = fixed_configuration_descriptor(meta=metadata, source=source, source_path=source_path, owner=owner)
+    descriptor = prepare_fixed_strategy(
+        source_path=Path(configuration["source_path"]), expected_source=fixed_candidate(request)["source"]
+    )
     summary = run_agent_strategy_backtest(
-        module_or_path=owner,
+        module_or_path=descriptor.module_path,
         start_time=request["start_date"],
         end_time=request["end_date"],
         output_dir=Path(configuration["output"]),

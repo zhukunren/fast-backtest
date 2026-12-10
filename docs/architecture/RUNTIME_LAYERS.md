@@ -76,9 +76,9 @@ main.py
   固定调仓与执行状态机严格拒绝乱序或重复日期；`static_allocation_contracts` 保留已有导入入口。
 - `backtest/ledger_contracts.py`：统一拥有 `OrderIntent`、`FillEvent`、`RejectEvent`、`DailySnapshot`、
   `RiskEvent` 及 order/fill/snapshot 账本不变量；P2/P3 的 broker、slot 和风险入口只通过该合同交换事件。
-- `backtest/risk_ledger.py` 为 broker 和 slot-broker 准备日期及成交输入，并按状态变化、策略成交回放、
+- `backtest/risk/ledger.py` 为 broker 和 slot-broker 准备日期及成交输入，并按状态变化、策略成交回放、
   风控调仓和日终估值的顺序推进账本。组合提供持仓快照投影，槽位提供跨槽资金划转和独立日收益投影。
-- `backtest/risk_limits.py` 读取同一风控配置合同，判定净值、回撤状态及仓位上限。
+- `backtest/risk/limits.py` 读取同一风控配置合同，判定净值、回撤状态及仓位上限。
   风控状态机、动态目标账户和 Broker 评估共用该判定，各自负责观察与执行时点。
   风控重建缺失持仓、执行标记或日收益时使用共享收益内核。
 - `backtest/reporting/`：`diagnostic_projection.py` 单一拥有权益/交易/成交摘要、集中度和多起始点窗口
@@ -113,7 +113,7 @@ main.py
   Broker 按证券排队。实际未成交或仍有剩余股数时继续跟踪原持仓，各账户模型拥有自己的记账。
   TopN 不再预检下一交易行，`SelectionBatch` 不含 `tradable_rows`。
   PIT provider 在加载时生成 `__universe_eligible` 和历史名称列，筛选/截面复用该掩码，行情行不删除。
-- `runtime_lifecycle/`：显式进程状态 reset 边界；不参与普通 session 结果传递，也没有动态 registry。
+- `app.runtime_reset` 在显式重置时组装 V1 引擎、行情与策略清理函数，CLI 和 worker 共用。`core.runtime.reset` 按顺序执行传入的回调并汇总异常。`runtime_lifecycle.reset` 保留原有公开调用方式。
 - `web/`：策略库 UI/API。
 - `quant_runtime/`：共享 RowSpace、typed stores、Feature/Label graph、plan lowering 和节点执行合同；
   panel 策略生产计划通过 descriptor-owned `SharedStrategyPlan` 消费其中的 feature nodes。因子研究仍可
@@ -136,7 +136,7 @@ main.py
 
 实际主体/日线入口/Web/因子归属以 `MODULE_OWNERSHIP.md` 的入口和消费者表为准。
 `core.numerics.array_ops` 收敛两侧相同语义的分组、参考 rolling、排名与拓扑排序；不同 EMA、列存储所有权、
-标签日历与信号阶段保持独立。`backtest.risk_execution` 和 `backtest.costs.fill_totals` 供组合与
+标签日历与信号阶段保持独立。`backtest.risk.execution` 和 `backtest.costs.fill_totals` 供组合与
 slot 风险账本共同使用，各账本继续维护自己的估值与仓位约束。
 
 Web 公式与 CLI 共用 `strategy_library/`，公开目录只枚举带发布配置的条目。

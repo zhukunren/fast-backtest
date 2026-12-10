@@ -82,7 +82,7 @@ def bind_runtime_universe(
 
     if stock_code_list is None and not _can_resolve_config_universe(ctx.cfg):
         return None
-    from backtest.engine_batch_support import resolve_backtest_universe
+    from backtest.runners.batch_support import resolve_backtest_universe
 
     resolution = resolve_backtest_universe(
         cfg=ctx.cfg, stock_code_list=stock_code_list, strategy_spec=ctx.strategy_spec

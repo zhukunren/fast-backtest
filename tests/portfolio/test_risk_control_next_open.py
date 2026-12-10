@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.risk_control import apply_risk_control
+from backtest.risk.control import apply_risk_control
 from core.contracts.execution import ExecutionPolicy
 
 

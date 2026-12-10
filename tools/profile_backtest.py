@@ -41,7 +41,7 @@ def _warm_offline_smoke_imports() -> None:
         # Keep profiling usable with pandas-supported Parquet backends.
         pass
 
-    from backtest.engine_batch import run_backtest_all_stocks  # noqa: F401
+    from backtest.runners.batch import run_backtest_all_stocks  # noqa: F401
 
     compose_engine("legacy")
 

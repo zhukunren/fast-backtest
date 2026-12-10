@@ -84,7 +84,7 @@ Status: active
 </details>
 
 <details>
-<summary>内部实现与 worker（49 个模块）</summary>
+<summary>内部实现与 worker（52 个模块）</summary>
 
 | 模块 | 类别 | 用途 |
 | --- | --- | --- |
@@ -93,6 +93,7 @@ Status: active
 | [_support/data/panel_build_outputs.py](_support/data/panel_build_outputs.py) | internal | Validation, manifest and sidecar output for Panel builds. |
 | [_support/data/panel_build_sources.py](_support/data/panel_build_sources.py) | internal | Filesystem paths shared by Parquet panel maintenance tools. |
 | [_support/data/panel_build_stats.py](_support/data/panel_build_stats.py) | internal | Stable contracts and aggregation state for Panel builds. |
+| [_support/data/panel_daily_anomalies.py](_support/data/panel_daily_anomalies.py) | internal | Persist per-date market data anomalies during collection. |
 | [_support/data/panel_daily_catalog.py](_support/data/panel_daily_catalog.py) | internal | Latest security catalog maintenance; it never defines historical eligibility. |
 | [_support/data/panel_daily_checkpoint.py](_support/data/panel_daily_checkpoint.py) | internal | Per-interface, per-query checkpoints scoped to a parent bundle and protocol. |
 | [_support/data/panel_daily_sink.py](_support/data/panel_daily_sink.py) | internal | Bounded bucket segments and streaming stock/date merges for the daily updater. |
@@ -115,6 +116,7 @@ Status: active
 | [_support/performance/rewrite_acceptance_freeze.py](_support/performance/rewrite_acceptance_freeze.py) | internal | Freeze the independent pre-isolation oracle and full current Web workload. |
 | [_support/performance/rewrite_acceptance_projection.py](_support/performance/rewrite_acceptance_projection.py) | internal | Stable financial result projection for rewrite acceptance reports. |
 | [_support/performance/rewrite_acceptance_stage_observer.py](_support/performance/rewrite_acceptance_stage_observer.py) | internal | Opt-in, closed feature-phase observation for serial frozen Web replay. |
+| [_support/performance/smoke_measurements.py](_support/performance/smoke_measurements.py) | internal | Read comparable timing and peak RSS fields from current and historical smoke reports. |
 | [_support/storage/__init__.py](_support/storage/__init__.py) | internal | Internal output and research artifact housekeeping. |
 | [_support/storage/output_gc_artifacts.py](_support/storage/output_gc_artifacts.py) | internal | Expire tool artifacts and orphan Web runs without touching retained results. |
 | [_support/storage/output_gc_logs.py](_support/storage/output_gc_logs.py) | internal | Consolidate legacy operational logs and enforce bounded retention. |
@@ -129,6 +131,7 @@ Status: active
 | [_support/strategies/strategy_publish_client.py](_support/strategies/strategy_publish_client.py) | internal | Authenticated upload and task polling for an existing JSHS Web service. |
 | [_support/strategies/strategy_publish_package.py](_support/strategies/strategy_publish_package.py) | internal | Build a frozen strategy upload using the server's installation contracts. |
 | [_support/validation/__init__.py](_support/validation/__init__.py) | internal | Internal coverage, inventory metrics and quality-gate execution. |
+| [_support/validation/changed_paths.py](_support/validation/changed_paths.py) | internal | Normalize and decode Git paths for change-impact planning. |
 | [_support/validation/coverage_grouping.py](_support/validation/coverage_grouping.py) | internal | — |
 | [_support/validation/maintainability_scope.py](_support/validation/maintainability_scope.py) | internal | — |
 | [_support/validation/public_surface_metrics.py](_support/validation/public_surface_metrics.py) | internal | Build deterministic counts for the supported public surface. |

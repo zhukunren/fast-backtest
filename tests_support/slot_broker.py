@@ -4,7 +4,7 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from backtest.slot_broker_risk_primitives import RiskDayContext, SlotShadowState
+from backtest.broker.slot_risk_primitives import RiskDayContext, SlotShadowState
 
 RISK_FILL_COLUMNS = [
     "order_id",

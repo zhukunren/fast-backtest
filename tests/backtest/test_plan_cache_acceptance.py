@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.engine_batch import run_backtest_all_stocks
+from backtest.runners.batch import run_backtest_all_stocks
 from config import apply_config_overrides, get_config
 from core.caching.plan_cache import ExecutionCache
 from core.caching.plan_cache_keys import (

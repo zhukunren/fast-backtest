@@ -10,11 +10,11 @@ import pytest
 
 from backtest.allocation.allocator import build_trade_segments
 from backtest.broker.runner import run_broker_portfolio
-from backtest.engine_batch_support import load_and_seal_panel
 from backtest.netvalue.cash_quotes import build_cash_quote_resolver
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.panel_native import ColumnStore, PanelView, PricePanel
 from backtest.panel_native.selection import build_selection
+from backtest.runners.batch_support import load_and_seal_panel
 from config import get_config
 from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.contracts.execution import ExecutionPolicy
@@ -292,9 +292,9 @@ def test_daily_eligibility_blocks_entries_and_keeps_held_quotes_and_exits(engine
 def test_risk_accounts_recheck_daily_eligibility_for_buys_only():
     from backtest.broker.execution_contracts import build_price_meta
     from backtest.broker.risk_fill_primitives import risk_trade_rejection as broker_rejection
+    from backtest.broker.slot_risk_primitives import overlay_snapshot_execution_quote
+    from backtest.broker.slot_risk_primitives import risk_trade_rejection as slot_rejection
     from backtest.broker.snapshots import build_execution_state
-    from backtest.slot_broker_risk_primitives import overlay_snapshot_execution_quote
-    from backtest.slot_broker_risk_primitives import risk_trade_rejection as slot_rejection
 
     code = "600001.SH"
     day = pd.Timestamp("2024-02-02")

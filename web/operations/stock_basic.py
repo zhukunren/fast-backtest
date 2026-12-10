@@ -103,7 +103,7 @@ def _dispatch_get_all_stocks(*args: Any, **kwargs: Any) -> pd.DataFrame:
 @contextmanager
 def batch_stock_basic_scope() -> Iterator[BatchStockBasicCache]:
     """Reuse one raw stock list only for the current Web batch worker."""
-    from backtest import engine_batch_support
+    from backtest.runners import batch_support as engine_batch_support
 
     global _ORIGINAL_GET_ALL_STOCKS, _PATCH_DEPTH, _PATCHED_MODULE
     with _PATCH_LOCK:

@@ -119,7 +119,7 @@ def test_one_calculation_supports_cli_and_web_projections(offline_inputs, monkey
 
 
 def test_single_computation_returns_reusable_frames_without_writing_or_plotting(tmp_path, monkeypatch):
-    from backtest.single_runner import compute_single_stock
+    from backtest.runners.single import compute_single_stock
 
     dates = pd.to_datetime(["2024-01-02", "2024-01-03"])
     signal = pd.DataFrame({"trade_date": dates, "direction": ["buy", "sell"]})
@@ -178,9 +178,9 @@ def test_single_csv_projection_uses_result_frames_and_never_stale_files(tmp_path
 
 
 def test_single_result_frames_match_the_existing_single_stock_exports(tmp_path):
-    from backtest.engine_one_stock import backtest_one_stock
     from backtest.reporting.artifact_outputs import write_run_result_outputs
-    from backtest.single_runner import compute_single_stock
+    from backtest.runners.one_stock import backtest_one_stock
+    from backtest.runners.single import compute_single_stock
     from config import get_config
     from strategies.protocol import StrategyPlan
     from tests.backtest.test_e2e_smoke_single_mode import _prepare_sample_data, _with_env

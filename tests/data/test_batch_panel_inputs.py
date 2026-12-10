@@ -456,7 +456,7 @@ def _daily_st_load_request(cfg, codes):
 
 
 def test_daily_st_uses_historical_names_and_reuses_mask_across_projections(batch_inputs_config, tmp_path):
-    from backtest.engine_batch_support import load_and_seal_panel, resolve_backtest_universe
+    from backtest.runners.batch_support import load_and_seal_panel, resolve_backtest_universe
 
     cfg = apply_config_overrides(batch_inputs_config, {"backtest.exclude_st": True})
     path = Path(cfg.panel.path)
@@ -501,7 +501,7 @@ def test_daily_st_uses_historical_names_and_reuses_mask_across_projections(batch
 
 @pytest.mark.parametrize("resident", [False, True])
 def test_daily_st_requires_historical_column_on_legacy_bundles(batch_inputs_config, tmp_path, resident):
-    from backtest.engine_batch_support import load_and_seal_panel
+    from backtest.runners.batch_support import load_and_seal_panel
 
     cfg = apply_config_overrides(batch_inputs_config, {"backtest.exclude_st": True})
     path = Path(cfg.panel.path)
@@ -523,7 +523,7 @@ def test_daily_st_requires_historical_column_on_legacy_bundles(batch_inputs_conf
 
 @pytest.mark.parametrize("source", ["panel", "batch", "pit"])
 def test_filtered_market_input_cannot_drop_buy_eligibility(batch_inputs_config, tmp_path, monkeypatch, source):
-    from backtest.engine_batch_support import load_and_seal_panel
+    from backtest.runners.batch_support import load_and_seal_panel
 
     cfg = apply_config_overrides(batch_inputs_config, {"backtest.exclude_st": source != "pit"})
     request = _daily_st_load_request(cfg, ["300001.SZ"])
@@ -552,7 +552,7 @@ def test_filtered_market_input_cannot_drop_buy_eligibility(batch_inputs_config, 
 
 @pytest.mark.parametrize("kind", ["auxiliary", "pit"])
 def test_per_strategy_data_alignment_detaches_mapped_inputs(batch_inputs_config, tmp_path, monkeypatch, kind):
-    from backtest.engine_batch_support import load_and_seal_panel
+    from backtest.runners.batch_support import load_and_seal_panel
 
     cfg = batch_inputs_config
     advanced = SimpleNamespace(auxiliary_data=("fixture",) if kind == "auxiliary" else (), reference_series=())

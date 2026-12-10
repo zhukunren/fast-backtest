@@ -780,7 +780,7 @@ native v3 用 `generate-module --variants-per-assembly K` 分别统计装配与�
 - 会话、准备/执行、输出提交与取消：见[会话执行合同](docs/architecture/CURRENT_ARCHITECTURE.md#session-execution-contract)。
 - 各 preset 的账户模型、支持模式、静态装配与新增同类引擎的接入步骤：见[执行政策](docs/architecture/CURRENT_ARCHITECTURE.md#execution-policies)。会话入口解析并传递同一执行值；程序化宿主可向 `SessionRequest.from_config(..., execution=...)` 提供已解析政策，并向 `run_backtest_session(..., engine_catalog=...)` 提供冻结目录。作者预检显式接收 execution，Web 资源与隔离会话共用执行计划；产品开放范围仍单独登记。
 - 面板、行空间和只读数组的所有权：见[数据与缓存合同](docs/architecture/CURRENT_ARCHITECTURE.md#panel-ownership)。
-- 模块分工见[模块所有权](docs/architecture/MODULE_OWNERSHIP.md)；可选因子 host 的 `authoring=` 注入方式见[手册](docs/handbook.md#主体服务与业务所有权)。
+- 模块分工及旧导入的迁移节点见[模块所有权](docs/architecture/MODULE_OWNERSHIP.md)。可选因子 host 的 `authoring=` 注入方式见[手册](docs/handbook.md#主体服务与业务所有权)。
 
 本地验证与长任务进度说明统一维护在[手册“验证”](docs/handbook.md#11-验证)。
 Web 使用与报告导出见 [Web 文档](web/README.md)。

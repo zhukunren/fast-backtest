@@ -103,7 +103,7 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
   调用方行情和作者输出在边界隔离；内部只借用已封存存储。缓存只保留纯节点结果，账户状态归本轮执行。
 - 账户阶段、缺价政策与取消边界见[会话执行合同](architecture/CURRENT_ARCHITECTURE.md#session-execution-contract)。
   使用并行执行时保留实际内存估计、宿主预算和资源准入检查。
-- `runtime_lifecycle.reset` 用于显式清理测试进程状态；它不提供同进程多会话并发保证。
+- `app.runtime_reset.reset_runtime_state` 用于显式清理进程内的测试或批次状态，原有 `runtime_lifecycle.reset` 导入继续可用。同进程多会话并发仍遵循运行宿主的隔离合同。
 
 并发运行应依赖相互隔离的完整进程和独立 `BacktestContext`，而不是共享可变策略、panel 或组合状态。
 

@@ -7,8 +7,9 @@ import pandas as pd
 import pytest
 
 from backtest.context import validate_panel_context
-from backtest.engine_batch import run_backtest_all_stocks
-from backtest.engine_batch_support import (
+from backtest.orchestration.signal_pipeline import validate_panel_signal_context
+from backtest.runners.batch import run_backtest_all_stocks
+from backtest.runners.batch_support import (
     _backtest_stock_code_list,
     _build_stock_industry_map_from_df,
     _load_stock_industry_map,
@@ -19,7 +20,6 @@ from backtest.engine_batch_support import (
     execute_panel_plan,
     resolve_backtest_universe,
 )
-from backtest.orchestration.signal_pipeline import validate_panel_signal_context
 from core.exceptions import ConfigurationError, DataValidationError
 
 pytestmark = pytest.mark.unit

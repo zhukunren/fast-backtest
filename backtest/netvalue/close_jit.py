@@ -43,7 +43,7 @@ def _close_trade_return(sell_exec, last_entry, sell_price):
     return 0.0
 
 
-def compile_close_return_jit():
+def compile_close_return_jit(disk_cache: bool = True):
     try:
         from numba import njit
     except Exception:
@@ -53,7 +53,7 @@ def compile_close_return_jit():
     close_daily_return = njit(inline="always")(_close_daily_return)
     close_trade_return = njit(inline="always")(_close_trade_return)
 
-    @njit(cache=True)
+    @njit(cache=disk_cache)
     def _compiled_with_helpers(open_arr, close_arr, entry_arr, exit_arr, allow_intraday):
         n = len(open_arr)
         positions = np.zeros(n, dtype=np.int8)

@@ -6,8 +6,8 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from backtest.engine_one_stock import backtest_one_stock
-from backtest.engine_one_stock_signals import _apply_single_signal_builder
+from backtest.runners.one_stock import backtest_one_stock
+from backtest.runners.one_stock_signals import _apply_single_signal_builder
 from core.constants import DIRECTION_BUY
 from core.exceptions import DataValidationError
 from strategies.protocol import StrategyPlan

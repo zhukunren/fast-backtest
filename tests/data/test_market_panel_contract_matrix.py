@@ -94,6 +94,19 @@ def test_latest_panel_trade_date_reads_manifest_max_trade_date(tmp_path: Path) -
     assert market_panel.latest_panel_trade_date(cfg=_cfg(tmp_path), path=panel_path) == "20240118"
 
 
+def test_stock_history_keeps_manifest_identity_for_an_empty_symbol_window(tmp_path: Path):
+    from data import read_stock_price_history
+
+    path = tmp_path / "panel.parquet"
+    _raw_panel().to_parquet(path)
+    _manifest(path, price_adjustment="none", canonical_manifest_sha256="a" * 64)
+    prices, source = read_stock_price_history("MISSING.SZ", "2024-01-02", "2024-01-03", cfg=_cfg(tmp_path))
+    assert prices.empty
+    assert source.price_adjustment == "none"
+    assert source.max_trade_date == "2024-01-03"
+    assert source.manifest_sha256 == "a" * 64
+
+
 def test_latest_panel_trade_date_rejects_missing_or_invalid_max_trade_date(tmp_path: Path):
     panel_path = tmp_path / "panel.parquet"
     panel_path.touch()

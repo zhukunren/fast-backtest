@@ -86,7 +86,7 @@ def validate_target_weight_context(ctx):
 
 
 def build_target_weight_program(ctx, *, start_time: str, end_time: str) -> TargetWeightProgramDecision:
-    from backtest.engine_batch import run_target_weight_features
+    from backtest.runners.batch import run_target_weight_features
     from backtest.signal.inputs import get_trade_days
 
     descriptor = validate_target_weight_context(ctx)

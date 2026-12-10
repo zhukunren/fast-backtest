@@ -10,10 +10,10 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from backtest.engine_batch_cache import build_node_cache_identity
-from backtest.engine_batch_parallel_common import _resolve_parallel_execution_plan
-from backtest.engine_batch_support import load_and_seal_panel
 from backtest.engines.decision_program_executor import DecisionProgramExecutor
+from backtest.runners.batch_cache import build_node_cache_identity
+from backtest.runners.batch_parallel_common import _resolve_parallel_execution_plan
+from backtest.runners.batch_support import load_and_seal_panel
 from core.caching.plan_cache import ExecutionCache, NodeCacheKey
 from core.exceptions import DataValidationError, StrategyError
 from core.panel.contracts import SignalBatch
@@ -372,7 +372,7 @@ def test_parallel_planning_uses_the_same_memory_guard_with_a_sealed_byte_count(m
 
 @pytest.mark.parametrize("invalid", [None, True, "100", 1.5, -1])
 def test_scheduler_rejects_unknown_or_invalid_bytes_even_for_serial_work(invalid):
-    from backtest.engine_batch_parallel_common import _resolve_parallel_execution_plan
+    from backtest.runners.batch_parallel_common import _resolve_parallel_execution_plan
 
     with pytest.raises(ValueError, match="non-negative integer"):
         _resolve_parallel_execution_plan(1, panel_row_count=10, units=1, panel_memory_bytes=invalid, max_partitions=4)

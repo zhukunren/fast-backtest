@@ -7,11 +7,10 @@ from __future__ import annotations
 import pandas as pd
 
 from backtest.result import SinglePayload
+from backtest.runners.one_stock import backtest_one_stock
 from core.exceptions import DataValidationError
 from core.frames.invariants import ensure_trade_date_normalized
 from strategies.protocol import SingleSignalStrategyLike, StrategyPlan
-
-from .engine_one_stock import backtest_one_stock
 
 
 def compute_single_stock(
@@ -67,7 +66,7 @@ def compute_single_stock(
     if include_artifact_details and isinstance(price_df, pd.DataFrame):
         # Preserve the explicit-symbol trade export, separately from the metrics
         # evaluator's stock_code=None convention. Publication reuses this frame.
-        from .metrics.engine_metrics_trade_ops import build_trades_from_signals
+        from backtest.metrics.engine_metrics_trade_ops import build_trades_from_signals
 
         trades_df = build_trades_from_signals(
             price_df, stock_code=stock_code, execution_policy=execution_policy, cfg=cfg

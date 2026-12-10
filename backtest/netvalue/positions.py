@@ -65,8 +65,8 @@ class NetValueRuntime:
     def get_close_return_jit(self):
         if self.close_jit_resolved:
             return self.calc_position_returns_close_jit
-        self.close_jit_resolved = True
         self.calc_position_returns_close_jit = _compile_close_return_jit()
+        self.close_jit_resolved = True
         return self.calc_position_returns_close_jit
 
 
@@ -87,7 +87,9 @@ def _use_net_value_jit(cfg=None) -> bool:
 
 
 def _compile_close_return_jit():
-    return compile_close_return_jit()
+    from core.numerics.jit_dispatch import resolve_jit_dispatcher
+
+    return resolve_jit_dispatcher(compile_close_return_jit)
 
 
 def _get_close_return_jit(*, runtime: NetValueRuntime | None = None):

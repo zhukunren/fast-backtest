@@ -38,7 +38,7 @@ def process_trading_frames(
         raise DataValidationError(f"unsupported net-value accounting mode: {accounting_mode!r}")
     risk_enabled = bool(risk_cfg.enabled)
     if risk_enabled:
-        from ..risk_control import apply_risk_control
+        from backtest.risk.control import apply_risk_control
 
     cash_accounting = accounting_mode == "cash"
     rebalance = bool(getattr(cfg.portfolio, "rebalance_on_reentry", False))

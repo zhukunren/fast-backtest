@@ -3,14 +3,14 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-from backtest.risk_execution import (
+from backtest.broker.slot_risk_fills import build_slot_broker_risk_fill_result
+from backtest.broker.slot_risk_primitives import trade_price, valuation_price
+from backtest.risk.execution import (
     adjust_targets_for_sell_costs,
     desired_risk_quantities,
     position_ratio_tolerance,
     project_post_sell_account,
 )
-from backtest.slot_broker_risk_fills import build_slot_broker_risk_fill_result
-from backtest.slot_broker_risk_primitives import trade_price, valuation_price
 from core.exceptions import DataValidationError
 from tests_support.slot_broker import cost_config as _cost_config
 from tests_support.slot_broker import primitive_day as _primitive_day

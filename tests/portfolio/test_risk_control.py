@@ -14,8 +14,8 @@ from types import SimpleNamespace
 
 import pandas as pd
 
-from backtest.risk_control import apply_risk_control, apply_risk_fsm
-from backtest.risk_limits import DrawdownState, RiskState, evaluate_risk_limits
+from backtest.risk.control import apply_risk_control, apply_risk_fsm
+from backtest.risk.limits import DrawdownState, RiskState, evaluate_risk_limits
 from core.exceptions import DataValidationError
 from strategies.spec import RiskControlSpec
 

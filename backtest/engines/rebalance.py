@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-from backtest.decisions import TargetWeightDecision
-from backtest.result import RebalanceExecutionArtifacts
-from backtest.static_allocation import (
+from backtest.allocation.static import (
     StaticAllocationConfig,
     StaticAllocationCostConfig,
     run_static_allocation_backtest,
 )
+from backtest.decisions import TargetWeightDecision
+from backtest.result import RebalanceExecutionArtifacts
 from core.exceptions import DataValidationError
 
 from .contracts import EngineRequest, EngineResult

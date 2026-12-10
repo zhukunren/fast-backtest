@@ -126,7 +126,7 @@ class SignalDecisionPipeline:
 
     def run(self, *, no_signal_warning: str, topn_empty_warning: str, log_empty_info: bool) -> SignalPipelineResult:
         self.ctx.check_cancelled()
-        from backtest.engine_batch import run_backtest_all_stocks
+        from backtest.runners.batch import run_backtest_all_stocks
 
         with self.timer.measure("backtest_all_stocks"):
             batch = run_backtest_all_stocks(

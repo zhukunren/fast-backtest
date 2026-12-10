@@ -9,14 +9,14 @@ from typing import Literal
 
 import pandas as pd
 
+from backtest.risk.control import apply_risk_control
+from backtest.risk.limits import evaluate_risk_limits, risk_spec_from_config
 from core.exceptions import DataValidationError
 from core.frames.invariants import ensure_trade_date_normalized
 
 from ..context import BacktestContext
 from ..netvalue.cash_accounting import add_position_and_returns_cash
 from ..netvalue.positions import add_position_and_returns_close_auto
-from ..risk_control import apply_risk_control
-from ..risk_limits import evaluate_risk_limits, risk_spec_from_config
 from . import assess_broker_projection as _assess_broker_projection
 from .trade_segment_summary import (
     build_trade_segments_from_processed_df,

@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from backtest.static_allocation import (
+from backtest.allocation.static import (
     StaticAllocationConfig,
     StaticAllocationCostConfig,
     run_static_allocation_backtest,

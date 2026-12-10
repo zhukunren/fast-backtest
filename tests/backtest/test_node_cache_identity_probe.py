@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from backtest.engine_batch_cache import build_node_cache_identity
+from backtest.runners.batch_cache import build_node_cache_identity
 from core.caching.plan_cache import ExecutionCache
 from core.caching.source_node_cache import BoundSourceNodeCache, SourceNodeCache
 from core.panel.identity import DataIdentityError, immutable_panel_data_identity, panel_data_identity

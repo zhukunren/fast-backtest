@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from backtest.engine_batch_support import resolve_backtest_universe
+from backtest.runners.batch_support import resolve_backtest_universe
 from core.universe import build_config_universe_spec, universe_code_hash
 
 pytestmark = pytest.mark.unit

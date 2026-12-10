@@ -48,65 +48,68 @@ class TradeStateRuntime:
         return _should_use_state_machine_jit(cfg=cfg)
 
     def get_state_machine_jit(self):
-        if self._state_machine_jit_resolved:
-            return self._apply_trade_state_machine_jit
-        self._state_machine_jit_resolved = True
+        if not self._state_machine_jit_resolved:
+            from core.numerics.jit_dispatch import resolve_jit_dispatcher
 
-        try:
-            from numba import njit
-        except Exception:  # pragma: no cover
-            self._apply_trade_state_machine_jit = None
-            return None
-
-        @njit(cache=True)
-        def _compiled_trade_state_machine(
-            buy_raw: np.ndarray, sell_raw: np.ndarray, shift_t1_sell: bool, allow_terminal_buy: bool
-        ) -> tuple[np.ndarray, np.ndarray, int, int]:
-            n = len(buy_raw)
-            buy_trade = np.zeros(n, dtype=np.bool_)
-            sell_trade = np.zeros(n, dtype=np.bool_)
-
-            in_trade = False
-            buy_pos = -1
-            blocked_buy_pos = -1
-            shift_cnt = 0
-            shift_fail = 0
-            for i in range(n):
-                if i == blocked_buy_pos:
-                    blocked_buy_pos = -1
-                    if buy_raw[i]:
-                        continue
-
-                if not in_trade:
-                    if buy_raw[i] and ((i < n - 1) or allow_terminal_buy):
-                        buy_trade[i] = True
-                        in_trade = True
-                        buy_pos = i
-                    continue
-
-                if buy_pos < 0:
-                    in_trade = False
-                    continue
-
-                if sell_raw[i] and (i > buy_pos):
-                    if shift_t1_sell and i == buy_pos + 1:
-                        shift_pos = i + 1
-                        if shift_pos < n:
-                            sell_trade[shift_pos] = True
-                            blocked_buy_pos = shift_pos
-                            shift_cnt += 1
-                        else:
-                            shift_fail += 1
-                    else:
-                        sell_trade[i] = True
-                    in_trade = False
-                    buy_pos = -1
-                    continue
-
-            return buy_trade, sell_trade, shift_cnt, shift_fail
-
-        self._apply_trade_state_machine_jit = _compiled_trade_state_machine
+            self._apply_trade_state_machine_jit = resolve_jit_dispatcher(_compile_trade_state_jit)
+            self._state_machine_jit_resolved = True
         return self._apply_trade_state_machine_jit
+
+
+def _compile_trade_state_jit(disk_cache: bool):
+    try:
+        from numba import njit
+    except Exception:  # pragma: no cover
+        return None
+
+    @njit(cache=disk_cache)
+    def _compiled_trade_state_machine(
+        buy_raw: np.ndarray, sell_raw: np.ndarray, shift_t1_sell: bool, allow_terminal_buy: bool
+    ) -> tuple[np.ndarray, np.ndarray, int, int]:
+        n = len(buy_raw)
+        buy_trade = np.zeros(n, dtype=np.bool_)
+        sell_trade = np.zeros(n, dtype=np.bool_)
+
+        in_trade = False
+        buy_pos = -1
+        blocked_buy_pos = -1
+        shift_cnt = 0
+        shift_fail = 0
+        for i in range(n):
+            if i == blocked_buy_pos:
+                blocked_buy_pos = -1
+                if buy_raw[i]:
+                    continue
+
+            if not in_trade:
+                if buy_raw[i] and ((i < n - 1) or allow_terminal_buy):
+                    buy_trade[i] = True
+                    in_trade = True
+                    buy_pos = i
+                continue
+
+            if buy_pos < 0:
+                in_trade = False
+                continue
+
+            if sell_raw[i] and (i > buy_pos):
+                if shift_t1_sell and i == buy_pos + 1:
+                    shift_pos = i + 1
+                    if shift_pos < n:
+                        sell_trade[shift_pos] = True
+                        blocked_buy_pos = shift_pos
+                        shift_cnt += 1
+                    else:
+                        shift_fail += 1
+                else:
+                    sell_trade[i] = True
+                in_trade = False
+                buy_pos = -1
+                continue
+
+        return buy_trade, sell_trade, shift_cnt, shift_fail
+
+    return _compiled_trade_state_machine
 
 
 _TRADE_STATE_RUNTIME = TradeStateRuntime()

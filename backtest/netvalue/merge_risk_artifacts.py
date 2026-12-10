@@ -37,8 +37,9 @@ def build_slot_broker_artifacts(
 ]:
     if not collect_ledger_artifacts and not build_risk_accounting:
         return None, None, None, None, None, pd.DataFrame(), {}, {}, ()
+    from backtest.broker.slot_risk_fills import build_slot_broker_risk_fill_result
+
     from ..slot_broker import build_slot_broker_orders_and_fills, build_slot_broker_risk_orders
-    from ..slot_broker_risk_fills import build_slot_broker_risk_fill_result
     from .cash_quotes import build_cash_quote_resolver
 
     slot_orders = {

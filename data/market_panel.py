@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import time
 from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
 
@@ -29,6 +30,23 @@ ConfigLoader = Callable[[], object]
 DEFAULT_PANEL_PARQUET_PATH = "data/panel_cache/stock_daily.parquet"
 PANEL_SOURCE_PARQUET = "parquet"
 PANEL_SOURCE_HOT = "hot"
+
+
+@dataclass(frozen=True, slots=True)
+class PanelSourceMetadata:
+    """Public provenance fields from the manifest used to read a panel."""
+
+    price_adjustment: str
+    max_trade_date: str
+    manifest_sha256: str
+
+    @classmethod
+    def from_manifest(cls, manifest: dict[str, object]) -> "PanelSourceMetadata":
+        return cls(
+            str(manifest.get("price_adjustment") or "unknown"),
+            str(manifest.get("max_trade_date") or ""),
+            str(manifest.get("canonical_manifest_sha256") or ""),
+        )
 
 
 def _cfg_panel(cfg=None):
@@ -102,6 +120,27 @@ def latest_panel_trade_date(*, cfg, path: str | os.PathLike[str] | None = None) 
     return max_ts.strftime("%Y%m%d")
 
 
+def read_published_panel_metadata(*, cfg) -> PanelSourceMetadata | None:
+    """Read local publication metadata for polling, without opening price rows."""
+    path = resolve_panel_path(None, cfg=cfg)
+    if not path.is_file():
+        return None
+    manifest = PANEL_CONTRACT.load_manifest(path)
+    return PanelSourceMetadata.from_manifest(manifest) if manifest is not None else None
+
+
+def read_stock_price_history(symbol: str, start: str, end: str, *, cfg) -> tuple[pd.DataFrame, PanelSourceMetadata]:
+    """Read one OHLCV window and the provenance used for that same read."""
+    prices, manifest = _read_parquet_window(
+        [symbol],
+        start_date=start.replace("-", ""),
+        end_date=end.replace("-", ""),
+        columns=("stock_code", "trade_date", "open", "high", "low", "close", "volume"),
+        cfg=cfg,
+    )
+    return prices, PanelSourceMetadata.from_manifest(manifest)
+
+
 def read_price_panel_from_parquet(
     stock_codes: Iterable[str],
     *,
@@ -112,10 +151,32 @@ def read_price_panel_from_parquet(
     cfg,
     config_loader: ConfigLoader | None = None,
 ) -> pd.DataFrame:
+    frame, _ = _read_parquet_window(
+        stock_codes,
+        start_date=start_date,
+        end_date=end_date,
+        columns=columns,
+        path=path,
+        cfg=cfg,
+        config_loader=config_loader,
+    )
+    return frame
+
+
+def _read_parquet_window(
+    stock_codes: Iterable[str],
+    *,
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    columns: Iterable[str] | None = None,
+    path: str | os.PathLike[str] | None = None,
+    cfg,
+    config_loader: ConfigLoader | None = None,
+) -> tuple[pd.DataFrame, dict[str, object]]:
     cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
     codes = PANEL_CONTRACT.clean_stock_codes(stock_codes)
     if not codes:
-        return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
+        return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS)), {}
 
     panel_path = resolve_panel_path(path, cfg=cfg)
     if not panel_path.exists():
@@ -150,7 +211,7 @@ def read_price_panel_from_parquet(
             raise DataSourceError(f"读取 Parquet panel 失败: {panel_path}; {fallback_exc}") from fallback_exc
 
     if raw.empty:
-        return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS))
+        return pd.DataFrame(columns=list(_BASE_PANEL_COLUMNS)), manifest
     panel = PANEL_CONTRACT.normalize_frame(
         raw, copy_frame=False, incomplete_ohlcv_policy=panel_incomplete_ohlcv_policy_from_env(cfg=cfg)
     )
@@ -161,7 +222,7 @@ def read_price_panel_from_parquet(
     )
     if filtered is not panel or not isinstance(filtered.index, pd.RangeIndex):
         filtered = filtered.reset_index(drop=True)
-    return apply_price_adjustment(filtered, cfg=cfg, copy_frame=False)
+    return apply_price_adjustment(filtered, cfg=cfg, copy_frame=False), manifest
 
 
 def read_price_panel_from_hot(
@@ -341,6 +402,7 @@ __all__ = [
     "PANEL_SOURCE_PARQUET",
     "PANEL_SOURCE_HOT",
     "PanelPreloadResult",
+    "PanelSourceMetadata",
     "latest_panel_trade_date",
     "panel_path_from_env",
     "panel_source_from_env",
@@ -348,6 +410,8 @@ __all__ = [
     "preload_panel_ohlcv_result",
     "read_price_panel",
     "read_price_panel_from_parquet",
+    "read_published_panel_metadata",
+    "read_stock_price_history",
     "read_price_panel_from_hot",
     "resolve_panel_path",
     "split_panel_by_stock",

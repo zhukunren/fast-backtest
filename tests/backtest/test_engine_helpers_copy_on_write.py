@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from backtest.engine_one_stock_signals import _apply_single_signal_builder, _build_signal_payload
+from backtest.runners.one_stock_signals import _apply_single_signal_builder, _build_signal_payload
 from config import get_session_config
 from core.constants import (
     COL_STOCK_CODE,

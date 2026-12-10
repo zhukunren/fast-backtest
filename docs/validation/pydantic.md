@@ -2,6 +2,10 @@
 
 ## 研究源码与产品发布边界
 
+旧名与实际模块的来源和对象一致性由 `tests/architecture/test_module_relocations.py` 检查。发布配置的实际源码、论文旧来源名以及可携复算包由 `tests/release/test_research_partition.py` 检查。退役条件见[模块所有权](../architecture/MODULE_OWNERSHIP.md#历史导入的退役周期)。
+
+进程清理的回调次序、失败后的后续清理、可保留策略缓存和原公开导入由 `tests/runtime/test_runtime_reset.py` 验证。CLI 和批量 worker 调用 `app.runtime_reset` 时共用同一装配。
+
 `scaffold --draft` 采用独立的本地目录、模块名与覆盖保护，检查、编译和显式草稿回测见[作者工作流](../../strategies/templates/README.md#本地工作区草稿)。
 
 节点缓存先判断当前模式的输入资格。普通缓存只接受经复核的不可变快照，显式绑定源的缓存继续按实际输入指纹隔离。清单哈希校验覆盖全部声明字段，收盘价 RSI 与历史表达式逐位对照。特征批次在最后一次消费后释放私有引用。无租约文件映射的行索引和资格掩码使用受控副本，普通密封堆数组继续复用。

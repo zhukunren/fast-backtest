@@ -194,7 +194,7 @@ helper 做静态阻断。
 - curve/assess 的 panel 执行只为 `feature_scope=stock` 创建完整股票历史分区线程任务；线程任务只执行
   `StrategyPlan` 的 `compute_features()`，所有 `compute_signals()` 都在主进程完整 panel 上执行，不创建逐股信号 kernel。
   第三方策略模块全局状态仍不承诺线程安全。
-- `backtest.engine_batch_parallel_common` 唯一拥有 worker 规划、panel/scratch 内存估算、
+- `backtest.runners.batch_parallel_common` 唯一拥有 worker 规划、panel/scratch 内存估算、
   `ParallelExecutionPlan` 和资源预留；`engine_batch_parallel_support` 只负责分区资格、股票范围、任务执行和位置合并。
   `engine_batch_support` 在并行路径按需导入两者，分区任务直接提交实现函数，不经 `engine_batch` 私有转发。
   panel source/path/preload 的读取入口由 `data.market_panel` 唯一拥有，`engine_batch` 不再保留未使用的行情转发 facade。

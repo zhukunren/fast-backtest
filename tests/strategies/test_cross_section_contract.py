@@ -231,7 +231,7 @@ def test_method_specific_fields_are_rejected_and_graph_resolves_dependencies():
 def test_main_panel_scheduler_uses_the_shared_date_graph(monkeypatch):
     from types import ModuleType, SimpleNamespace
 
-    from backtest.engine_batch_support import execute_panel_plan
+    from backtest.runners.batch_support import execute_panel_plan
     from strategies import cross_section
     from strategies.descriptor import LoadedStrategyDescriptor
 

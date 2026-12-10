@@ -8,12 +8,12 @@ from typing import Any
 
 import pandas as pd
 
+from backtest.risk.control import _resolve_effective_position_ratio, run_risk_fsm
+from backtest.risk.limits import risk_spec_from_config
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
 from core.frames.invariants import ensure_trade_date_normalized
 
-from ..risk_control import _resolve_effective_position_ratio, run_risk_fsm
-from ..risk_limits import risk_spec_from_config
 from .risk_fills import build_risk_execution_result as _build_risk_execution_result
 from .risk_overlay import daily_return_from_net_value as _daily_return_from_net_value
 from .risk_overlay import risk_execution_flags as _risk_execution_flags

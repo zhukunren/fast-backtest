@@ -1,10 +1,12 @@
 from __future__ import annotations
 
 import sys
+from threading import Lock
 
 import numpy as np
 
 _NUMBA_JIT_RESOLVED = False
+_PAR_JIT_LOCK = Lock()
 _par_jit = None
 
 
@@ -53,22 +55,26 @@ def defer_entry_day_signal_close_exits(
 
 
 def _get_par_jit():
-    global _NUMBA_JIT_RESOLVED
-    global _par_jit
+    global _NUMBA_JIT_RESOLVED, _par_jit
+    if not _NUMBA_JIT_RESOLVED:
+        with _PAR_JIT_LOCK:
+            if not _NUMBA_JIT_RESOLVED:
+                from core.numerics.jit_dispatch import jit_disk_cache_enabled
 
-    if _NUMBA_JIT_RESOLVED:
-        return _par_jit
-    _NUMBA_JIT_RESOLVED = True
+                _par_jit = _compile_par_jit(jit_disk_cache_enabled())
+                _NUMBA_JIT_RESOLVED = True
+    return _par_jit
 
+
+def _compile_par_jit(disk_cache: bool):
     try:
         from numba import njit as _njit
     except Exception:
-        _par_jit = None
         return None
 
     # buy_timing flag: 0=next_open(default), 1=signal_close
     # sell_timing flag: 0=close(default), 1=next_open
-    @_njit(cache=True)
+    @_njit(cache=disk_cache)
     def _compiled_positions_and_returns(
         open_arr: np.ndarray,
         close_arr: np.ndarray,
@@ -116,8 +122,7 @@ def _get_par_jit():
             prev_pos = curr_pos
         return positions, buy_exec, sell_exec, daily_returns
 
-    _par_jit = _compiled_positions_and_returns
-    return _par_jit
+    return _compiled_positions_and_returns
 
 
 def compute_positions(entry: np.ndarray, exit_: np.ndarray, *, allow_intraday: bool) -> np.ndarray:

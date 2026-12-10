@@ -6,8 +6,8 @@ import pandas as pd
 import pytest
 
 from backtest.broker.risk_fills import build_synthetic_risk_fill_result
+from backtest.broker.slot_risk_fills import build_slot_broker_risk_fill_result
 from backtest.reporting.stage_outputs import _merge_ledger_frames
-from backtest.slot_broker_risk_fills import build_slot_broker_risk_fill_result
 
 pytestmark = pytest.mark.unit
 

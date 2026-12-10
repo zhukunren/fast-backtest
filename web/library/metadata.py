@@ -238,7 +238,7 @@ def _latest_trade_calendar_day(start_date: str, end_date: str) -> str:
 def _probe_latest_panel_data_date(start_date: str, end_date: str) -> str:
     try:
         from config import get_config
-        from data.market_panel import latest_panel_trade_date
+        from data import latest_panel_trade_date
     except ImportError as exc:
         raise BacktestWindowError(f"无法读取 panel manifest: {exc}") from exc
 

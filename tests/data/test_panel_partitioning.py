@@ -10,7 +10,8 @@ import pytest
 
 from app.runtime_host import ResourceBudget
 from app.runtime_request import ResourceRequest, RuntimeRequest
-from backtest.engine_batch_parallel_common import (
+from backtest.panel_native import PricePanel
+from backtest.runners.batch_parallel_common import (
     ParallelExecutionPlan,
     _memory_safe_kernel_threads,
     _parallel_worker_scratch_bytes,
@@ -19,8 +20,7 @@ from backtest.engine_batch_parallel_common import (
     _runtime_resource_handles,
     resolve_parallel_execution_plan,
 )
-from backtest.engine_batch_parallel_support import _check_partition_safety, _should_use_parallel_partitioning
-from backtest.panel_native import PricePanel
+from backtest.runners.batch_parallel_support import _check_partition_safety, _should_use_parallel_partitioning
 from core.panel.storage import frame_memory_bytes
 from strategies.base import BaseStrategy
 from tests_support.panel_native_fixtures import make_partition_config as _make_mock_cfg

@@ -112,7 +112,7 @@ def build_assess_stock_scope(selection: Any, quote_store: Any) -> tuple[set[str]
 
 def run_single(runtime: ModeRuntime) -> RunResult:
     """Run the single-stock mode without composing a portfolio engine."""
-    from backtest.single_runner import compute_single_stock
+    from backtest.runners.single import compute_single_stock
 
     spec = runtime.ctx.spec
     if spec is None:
@@ -142,7 +142,7 @@ def run_single(runtime: ModeRuntime) -> RunResult:
 
 def run_fixed_rebalance(runtime: ModeRuntime) -> RunResult:
     """Build and execute the target-weight decision for fixed rebalancing."""
-    from backtest.fixed_rebalance_runner import build_target_weight_decision
+    from backtest.runners.fixed_rebalance import build_target_weight_decision
     from backtest.signal.inputs import get_trade_days
 
     with runtime.timer.measure("decision_build"):
