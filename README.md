@@ -664,7 +664,7 @@ MIT。详见 `LICENSE`
 1. 运行变更感知验证：`python tools\verify_changed.py --execute`
 2. 确保测试通过：`python -m pytest tests web/tests -q`
 3. 对于策略模板/能力变更：`python tools\llm_authoring_gate.py`
-4. 保持覆盖率：statement >= 84.70%, branch >= 70.30%
+4. 覆盖率按 `config/coverage-groups-v1.json` 的总量与分组门槛执行。
 5. 遵循 `.editorconfig` 和 `pyproject.toml` 的 Python 规则：4 空格、snake_case、双引号、
    Ruff 导入排序与格式检查；前端使用 `npm --prefix web/frontend run format:check`。
    修复命令和检查范围见 [项目手册“验证”](docs/handbook.md#11-验证)。
@@ -696,68 +696,15 @@ MIT。详见 `LICENSE`
 
 ## 业务与共享服务
 
-日线回测入口、Web、因子保留各自的公式和业务逻辑，共用同进程数据、计算、执行及结果服务。
-入口与依赖边界见 [模块所有权](docs/architecture/MODULE_OWNERSHIP.md)。
+日线 CLI、Web 和因子各自拥有业务公式，共用数据、计算、执行和结果服务。
+程序化会话先应用配置覆盖，再构造 `SessionRequest.from_config(cfg, ...)`，交给
+`run_backtest_session(request, print_summary=True)` 执行。
 
-注入自定义 bootstrap 时，`build_runtime` 必须接受 `run_id/output_root`，
-`load_strategy_or_fail` 必须接受 `reload_module`；包装器应转发这些关键字参数。
-常驻会话显式使用请求身份与输出根，并禁用模块重载；完整合同见
-[当前架构](docs/architecture/CURRENT_ARCHITECTURE.md)。
+- 会话、准备/执行、输出提交与取消：见[会话执行合同](docs/architecture/CURRENT_ARCHITECTURE.md#session-execution-contract)。
+- 各 preset 的账户模型和支持模式：见[执行政策](docs/architecture/CURRENT_ARCHITECTURE.md#execution-policies)。
+- 面板、行空间和只读数组的所有权：见[数据与缓存合同](docs/architecture/CURRENT_ARCHITECTURE.md#panel-ownership)。
+- 模块分工见[模块所有权](docs/architecture/MODULE_OWNERSHIP.md)；可选因子 host 的 `authoring=` 注入方式见[手册](docs/handbook.md#主体服务与业务所有权)。
 
-程序化会话先应用配置覆盖，再通过 `SessionRequest.from_config(cfg, ...)` 构造请求，
-然后调用 `run_backtest_session(request, print_summary=True)`。股票范围、产物政策、
-预加载 `descriptor` 和资源要求在构造请求时确定；会话入口只接收这一份业务输入。
-需要指定 run id 或输出根时，先构造含配置与 `ArtifactPolicy` 的 `RuntimeRequest`，
-再用 `SessionRequest(runtime)` 包装。缺失字段会直接报错，不从另一份配置补齐。
-内部执行使用请求的配置快照，不依赖调用方配置对象的身份。
-
-准备阶段通过 `RunPreparation` 解析政策、策略和股票池，完成后封存为应用与计算共用的
-`PreparedBacktest`；每次执行独立创建账户与时序缓存。自定义 bootstrap 应返回 `RuntimeContext`，
-准备字段通过 `ctx.preparation` 写入；准备完成后这些字段只读。建议复用
-`RuntimeBootstrapService.build_runtime` 创建上下文。阶段与迁移边界见
-[主执行链计划](docs/architecture/V1_EXECUTION_CORE_REFACTOR_PLAN_2026-10-20.md)。
-
-嵌入式调用 `run_prepared_backtest(prepared, ...)` 只计算并返回 `RunResult`，即使准备时选择
-`ArtifactPolicy.FULL` 也不写文件或绘图；该政策在计算阶段控制报告明细。CLI/Web 会话随后显式暂存
-产物，在诊断和协议元数据齐备后发布。纯计算工具显式调用 `prepare_backtest()` 和
-`run_prepared_backtest()`，需要写出时再调用 `project_run_result_artifacts()`，并传入同一
-`RunControl` 与明确的 `defer_publish`。旧 `run_backtest()` 和
-`run_backtest_session_with_overrides()` 已移除。运行会话仍写日志和元数据。
-
-broker、固定调仓与动态目标仓位共用账户阶段顺序和日末估值边界。固定调仓先按开盘信息冻结数量，
-再在配置指定的开/收盘时点执行，收盘卖出资金不能反向支持当日开盘买入；动态目标仍在收盘决策、
-下一交易日开盘执行。各引擎原有 T+1、缺价与受阻重试政策保持。
-
-准备结果还固定数据范围、决策来源、账户模型、计算任务和报告用途；旧 `engine/run_mode` 配置由
-内置注册表转换一次。`legacy/slot/slot_broker` 的 `assess` 保持信号交易段评估，
-`broker/target_weight` 的 `assess` 保持实际账本评估；`fixed_rebalance` 仍只支持 `curve`。
-引擎请求使用显式计算政策，报告投影不再通过 `run_mode` 改变计算分支。
-程序化结果的 `diagnostics.values["execution_profile"]` 可查看本轮已解析的口径。
-
-面板输入在 `PricePanel.from_frame()` 边界复制并封存，后续修改调用方 DataFrame 不会改变运行输入。
-内部共享特征计划通过 `RowSpace.from_panel(panel)` 复用同一行索引及只读数组；作者登记的特征与信号
-仍复制输入。封存后的批量执行仅传递面板和内存估计字节数，不再为并行调度保留原始 DataFrame。
-
-执行失败按阶段和异常类型统一报告；报告通道故障保留原始异常。完成产物提交后，
-日志或通知故障不会将成功回测改记为失败，产物发布本身仍须通过完整性校验。
-`RuntimeHost.cancel(run_id)` 在结果提交开始前接受取消并返回 `True`，进入最终提交后返回 `False`。
-取消在信号、交易阶段和净值处理边界协作生效；正在运行的单个计算内核会执行到边界。
-取消会话记录 `cancelled` 元数据和 `run_cancelled` 事件，CLI 返回 130；本轮暂存 generation 会中止，
-既有已发布结果保留。结果提交开始后，关闭宿主会禁止新请求，并在当前调用收尾后释放资源，
-不将提交改记为取消。
-Web 特征公式的旧公共导入迁移见 [策略 API](strategies/API.md#具体-web-特征公式的所有权)。
-
-可选因子模板 host 的两个 Python 工厂现在要求显式传入 `authoring=`；HTTP 路径与默认主站
-只读行为保持现有合同。例如，外部 host 可这样接入因子服务：
-
-```python
-from factor_runtime import authoring_tools
-from web.domains.factors import create_combined_factor_blueprint, create_template_blueprint
-
-app.register_blueprint(create_template_blueprint(repo_root, authoring=authoring_tools))
-```
-
-组合工厂同样使用 `create_combined_factor_blueprint(web_root, authoring=authoring_tools)`。
-模板写入授权继续由 host 的 `authorize_write` 回调提供；完整合同见 [项目手册](docs/handbook.md#主体服务与业务所有权)。
-
-Web 策略详情的“策略报告”导出正式 Markdown 研究报告，包含回测记录中策略模块声明的训练、测试样本区间；未提供声明时显示“未披露”。
+本地验证与长任务进度说明统一维护在[手册“验证”](docs/handbook.md#11-验证)。
+Web 使用与报告导出见 [Web 文档](web/README.md)。
+策略详情可导出 Markdown 研究报告；训练、测试区间来自策略声明，缺失时显示“未披露”。

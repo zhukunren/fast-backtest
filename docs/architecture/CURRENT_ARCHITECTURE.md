@@ -1,6 +1,6 @@
 # 当前架构
 
-**更新日期**: 2026-10-20
+**更新日期**: 2026-10-27
 
 本文是主项目当前结构的事实源。历史计划不覆盖本文。
 
@@ -224,6 +224,8 @@ main.py
   跨模块 globals；WP-44 已关闭。论文 workflow comparison 由
   论文 workflow 的历史结果已随发布归档保存；当前 `tools/` 不再包含论文实验编排或重放入口。
 
+<a id="session-execution-contract"></a>
+
 ## 3. 主调用链
 
 ```text
@@ -341,17 +343,12 @@ panel 中的单股结果对照独立单股输入；`cross_section` 可以读取�
 等价断言。两种 scope 都必须通过完整 panel 流水线、输入顺序不变和 prefix causality 验证，并保持
 输入键、行序与 OHLCV 不变。
 
-当前活动 V1 清单包含 81 个可加载源码所有者：79 个 panel、1 个 single 和 1 个
-fixed-rebalance。76 个信号型 panel 模块全部通过完整 panel 流水线、输入顺序不变和 prefix causality 测试；
-三个动态目标仓位程序使用共享 feature 与专用 close-decision/next-open 账本合同。只有 `feature_scope=stock`
-额外执行单股特征隔离测试。能力实例计数为：80 个 time-series rules、79 个 panel features、
-76 个 panel signals、43 个 extra price columns、32 个 market features、
-32 个 market breadth、23 个 index timing、15 个 market rank、1 个 board membership、3 个
-drawdown risk、3 个 portfolio construction、3 个 target-weight decision 和 1 个 single signal。该计数包含
-28 个由 Web 目录独立拥有的信号策略和 1 个独立的动态目标仓位策略。它统计可加载
-所有者与测试面，不把目录所有者解释成新的算法种类。Web 与 `strategy_library/` 的同名实现只能作为
-独立参考对照：不得自动同步、互相导入或抽取跨策略公共公式；差异也不等于金融语义等价或不等价，仍须由
-各 owner 的 fixture、因果性和真实数据验收判断。
+活动策略、执行模式和能力实例数由 `tools/audit_module_inventory.py` 从实际 descriptor 生成，
+当前数量读取其 JSON 报告的 `counts.strategies`；不在架构文档保存总数副本。
+`tests/test_web_strategy_panel_migration_runtime.py` 独立扫描可加载策略并与该清单核对。
+信号型 panel 执行完整流水线、输入顺序不变和 prefix causality 验证；`feature_scope=stock`
+另外检查单股特征隔离，动态目标程序使用专用的 close-decision/next-open 账本合同。
+Web 与 `strategy_library/` 的同名实现保持独立所有权；差异的金融含义须由各自验证判断。
 
 列所有权固定为三段：`feature_scope=stock` 的 `compute_features` 只生成股票内派生列，
 `feature_scope=cross_section` 可以生成完整 panel 横截面状态；声明式市场源和框架根据
@@ -438,6 +435,8 @@ helper 做静态阻断。
 - `runtime_lifecycle.reset.reset_runtime_state()` 只用于测试、批任务和显式生命周期边界；调用点持有固定函数清单并延迟导入目标，领域模块没有导入期自注册副作用。
 - adapter 可以按自身部署约束串行请求；同进程并发仍要求策略实现不修改模块级可变状态。
 
+<a id="execution-policies"></a>
+
 ## 4. 决策与 Engine 合同
 
 真实账户在每个交易日开始先推进 `SimpleBroker` 的结算日期，释放前日买入库存；当日买入是否可卖
@@ -509,6 +508,8 @@ registry import 不加载可选 engine。preset 通过 `SegmentAssessmentSource`
 
 读侧按 payload/execution 类型收窄后读取字段。运行结果不再使用可选容器、反射 accessor 或
 `DataFrame.attrs` 传递账本事实。
+
+<a id="panel-ownership"></a>
 
 ## 6. 热路径与缓存
 

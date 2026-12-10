@@ -184,6 +184,36 @@ def test_manifest_file_is_valid_json() -> None:
     assert payload["default_rule"] == "unknown"
 
 
+def test_execute_plan_streams_ordered_steps_and_stops_at_failure(monkeypatch, capsys):
+    from tools import verify_changed
+
+    plan = verify_changed.build_plan(("tests/test_verify_changed.py",))
+    calls = []
+    monkeypatch.setattr(verify_changed, "_runnable_gate", lambda name, paths: ([name], verify_changed.ROOT))
+
+    def run(command, **kwargs):
+        calls.append((command, kwargs))
+        return SimpleNamespace(returncode=7)
+
+    monkeypatch.setattr(verify_changed, "run_live_command", run)
+    assert verify_changed.execute_plan(plan, heartbeat_seconds=0.1) == 7
+    assert len(calls) == 1
+    assert calls[0][1]["label"].startswith("1/")
+    assert calls[0][1]["heartbeat_seconds"] == 0.1
+    assert calls[0][1]["capture_output"] is False
+    assert "returncode=7" in capsys.readouterr().out
+
+
+def test_execute_plan_preserves_manual_validation_exit_code(monkeypatch, capsys):
+    from tools import verify_changed
+
+    plan = verify_changed.build_plan(("strategy_library/generated/example.py",))
+    monkeypatch.setattr(verify_changed, "_runnable_gate", lambda name, paths: None)
+    monkeypatch.setattr(verify_changed, "run_live_command", lambda *args, **kwargs: pytest.fail("manual step executed"))
+    assert verify_changed.execute_plan(plan) == 2
+    assert "[MANUAL]" in capsys.readouterr().out
+
+
 def test_ruff_only_batches_large_staged_path_sets(monkeypatch) -> None:
     from tools import verify_changed
 

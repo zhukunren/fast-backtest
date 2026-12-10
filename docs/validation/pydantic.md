@@ -2,6 +2,15 @@
 
 Pydantic 行级校验用于数据审计和问题排查，不属于默认热路径。
 
+会话、执行政策与数据所有权的当前实现统一见 `docs/architecture/CURRENT_ARCHITECTURE.md`；
+本文维护必须验证的不变量和证据要求，运行方法与进度显示见 `docs/handbook.md` 的“验证”。
+
+门禁进度由 `tools/quality_gate_process.py` 同时读取 stdout/stderr 并即时转发；无输出阶段仍有耗时心跳。
+心跳、阶段编号和耗时排行不写入子进程捕获内容，不参与 pytest、coverage 或 performance 摘要解析。
+原返回码、失败中止规则、手工验证项、canonical 命令、源码身份检查与 schema-v2 报告保持。
+专项测试验证未换行内容在子进程退出前可见、UTF-8 分块与换行兼容、大量双流输出、静默心跳、
+非零退出及取消时的子进程清理；进度反馈不能将未结束、跳过或失败的任务记为通过。
+
 主执行链 E01 的会话输入合同由 `tests/test_session_request.py` 覆盖：默认配置快照、显式请求的
 配置/run id/输出根/产物政策、冻结股票范围，以及预加载 descriptor 在宿主与执行中的一致归属。
 E07 后会话只接受完整 `SessionRequest`；原始配置、缺失配置/政策及请求外的重复业务参数必须在宿主

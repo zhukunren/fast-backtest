@@ -1,7 +1,7 @@
 # Docs Index
 
 Status: active
-Last verified: 2026-10-13
+Last verified: 2026-10-27
 
 本页是主项目文档的唯一总入口。子系统细节由各自索引维护；已完成计划、旧审计和评分
 快照不留在活动文档树中，需要时从 Git 历史取回。
@@ -26,53 +26,20 @@ Last verified: 2026-10-13
 - **`CONTRIBUTING.md`** - 贡献指南：工作流程、PR 规范、验证要求
 
 ### 核心文档
-- `docs/agent/CODEX_PLUGIN.md` - JSHS companion plugin 的安装形态、完整 checkout 依赖和公开发布边界。
-- `OPEN_SOURCE_RELEASE.md` - 开源边界、完整公共源码导出、数据授权和发布前检查。
-- `docs/full/public_release.md` - V1 完整功能公共发行版的范围、安装、数据、Web 安全和导出候选 CI 验证。
-- 公开候选的包声明须全部落盘，包含共享量化/因子运行包和通用模板；生成的私有因子继续排除。
-- 验证提速的相似度阈值等价、清单单次扫描、Git 原始内容批量读取及无本地数据的因果性夹具，
-  见 `docs/validation/pydantic.md`；完整 required CI 和覆盖率门槛继续执行。
-- `docs/full/public_readme_zh.md` - 公共仓库根目录 `README_CN.md` 的中文安装、运行和边界说明。
-- `docs/handbook.md` - V1 运行合同：信号时点 TopN、统一成交约束、按日 PIT/ST 资格列，以及配置、缓存、Web 有限任务队列、Ruff / Prettier 风格规则、格式修复命令和验证。
-- `docs/parallelization.md` - 多核并行化指南：股票特征分区、稳定 rolling、日期分组、按需特征、Pandas 并发隔离、缓存阶段边界和实际 owner 性能验收。
-- 共享计划的 stock/date 分阶段调度、日期块打包与广播索引复用、补偿 rolling 的状态边界、实际 worker
-  计数及兼容 NumPy/Numba 后端见 `docs/parallelization.md`；exact 专项覆盖见 `docs/validation/pydantic.md`。
-- 原生依赖已升级为 Numba 0.68.0 / llvmlite 0.50.0；CI 保留支持 Python 3.11 的 NumPy 2.4.6，
-  Python 3.12 的 NumPy 2.5.3 验证边界见 `docs/validation/pydantic.md`，安装命令见根目录 `README.md`。
-- Web 策略批量回测使用有限任务队列和受内存预算限制的独立 worker 进程；同一请求内复用 RuntimeHost，
-  保留两段导出。配置项与取消/租约边界见 `web/README.md`，owner 分工见 `docs/architecture/CURRENT_ARCHITECTURE.md`。
-- 两段导出间的同结果纯产物投影复用与释放边界见 `docs/architecture/CURRENT_ARCHITECTURE.md`；
-  请求/参数隔离和完整输出链计时的验证口径见 `docs/validation/pydantic.md`。策略公式保持各自所有权。
-- 通用 JSON 整块投影的 dtype/行行为兼容、generation 校验对象生命周期及股票/指数共同冻结的配对
-  验证边界见 `docs/validation/pydantic.md`；阶段回放不能替代全回测性能验收。
-- Codex 隔离改造第七轮本地 full/all **33 步骤通过**（3981 个 Python 测试、281 个前端测试、全部 coverage/type/默认性能基线）；资源与平台 skip、当前源码模型及正式上线专项仍待验。页面闭环、依赖修复、同策略版本与真实 Docker 证据见执行计划第 15 节及 `docs/validation/pydantic.md`。
-- 进程 version 1 类型合同、公共租约 binding 和配对阶段性能的 BLOCK/DEFER/ACCEPT 决策规则见
-  `docs/architecture/CURRENT_ARCHITECTURE.md`；协议与证据验证入口见 `docs/validation/pydantic.md`。
-- 真实 Web 配对的指数冻结、网络回退拒绝、共同金融 oracle、计时/峰值结束握手与逐样本留存，见
-  `docs/validation/pydantic.md` 的 Web 配对采集合同及 `tests/test_rewrite_acceptance_capture.py`。
-- Windows 个人策略并发首次保存的目录身份核对与部署目录/链接越界拒绝，见同一 validation 合同
-  和 `web/tests/test_strategy_artifact_store.py`。
-- 节点缓存的 128-entry / 64 MiB 双重边界、缓存数组所有权复用和输出边界下的保守融合见
-  `docs/architecture/CURRENT_ARCHITECTURE.md`“会话状态”；专项验证与诊断/正式性能证据的区分见
-  `docs/validation/pydantic.md`。
-- 宿主计划解析、隔离会话缓存、串行查询/关闭及资源清理与计费边界见
-  `docs/architecture/CURRENT_ARCHITECTURE.md`“会话状态”；计划和并发回归在 `tests/test_runtime_plan_resolution.py`，
-  资源清理回归在 `tests/test_runtime_reset.py`。
-- 初始化阶段之间的取消、资源拒绝后保留既有计划，以及故障收尾保留原异常并继续后续清理，见
-  `tests/test_runtime_host.py`；进程状态逐项重置和清理日志失效回归见 `tests/test_runtime_reset.py`。
-- 回测框架统一交易日历合同见 `backtest/trade_calendar.py` 与架构文档；输入容器一致性、异常日期
-  拒绝、执行顺序及窗口边界分别由 `tests/test_backtest_trade_calendar.py`、`tests/test_execution_state_machine.py`
-  和固定调仓/账本专项验证，详细协议见 `docs/validation/pydantic.md`。
-- 回测取消的阶段检查、六引擎中断后账户隔离、结果提交截止点和 cancelled 终态见
-  `tests/test_backtest_cancellation.py` 与 `docs/validation/pydantic.md`；调用与 CLI 语义见 `README.md`。
-- 会话身份、加载、终态与通知合同见同一架构文档的主调用链说明；bootstrap 包装器、日志退出和
-  离线 CLI 与次生报告错误的验证入口见 `docs/validation/pydantic.md` 及对应会话专项。
-- Windows MiniRacer 中文路径修复、0.14.1 依赖约束及真实原生子进程回归见 `README.md` 安装说明、
-  `tests/test_miniracer_windows_path.py` 和 `docs/validation/pydantic.md`。
-- `strategies/templates/native_feature_graph_template.py` - 可运行的 native FeatureGraph 参考模板：股票内节点、barrier、输出契约和 signal 消费边界。
-- `docs/architecture/SINGLE_BACKTEST_PARALLEL_DAG_REFACTOR_PLAN_2026-09-05.md` - 已完成的单次回测多核加速记录（`DONE`）：节点级 Feature DAG、并行 wave、交易状态串行和既有验收证据。
-- `docs/architecture/V1_RESIDENT_RUNTIME_LUNA_EXECUTION_PLAN_2026-09-09.md` - 常驻增量运行时的 GPT 5.6 Luna 执行入口（L21 本地 full/all gate 已完成；Web27 `_004` 仅部分完成，正式 exact/performance 仍为 `DEFERRED_RESOURCE`/`NOT_MEASURED`）：文件级任务、启动指令与交接表；27 个 Web 策略结果 exact、逐项真实性能不下降，最后集中全量验收；取代旧 R0/R3 倍数收益闸门，不代表外部正式验收已完成。
-- [动态目标仓位重构计划](architecture/DYNAMIC_TARGET_WEIGHT_REFACTOR_PLAN_2026-09-15.md) - `IMPLEMENTING / CLI CURVE + ASSESS, WEB CURVE`：已实施绝对权重、无槽位编译、逐日 runner、共享 broker 的 T+1/买入预算与实际账本 `assess`；执行日 PIT 资格变化、受阻卖出恢复、方向性涨跌停和现金缩量均有账本回归。标准 CLI 支持 `curve/assess`，checked-in Web reference 仍仅 `curve`，风险覆盖和其他未适配组合能力仍明确拒绝。
+
+- `docs/handbook.md` - 日常操作、数据准备、交易语义、验证命令与长任务进度。
+- `docs/architecture/CURRENT_ARCHITECTURE.md` - 会话/准备/执行/发布合同、账户政策、数据所有权和依赖边界。
+- `docs/architecture/MODULE_OWNERSHIP.md` - 模块职责与消费者；数量从实际 inventory 审计读取。
+- `docs/validation/pydantic.md` - 必须保留的验证合同、证据边界与相关专项测试。
+- `docs/parallelization.md` - 并行调度、状态边界与真实性能验收。
+- `strategies/API.md` - 策略 API 与能力合同；模板选择见 `strategies/templates/README.md`。
+- `web/README.md` - Web 的使用、维护、鉴权与运行边界。
+- `docs/agent/CODEX_PLUGIN.md` - JSHS companion plugin 的安装与完整 checkout 依赖。
+- `OPEN_SOURCE_RELEASE.md`、`docs/full/public_release.md` - 数据授权、完整公共源码导出与发布验证。
+- `docs/full/public_readme_zh.md` - 公共仓库的中文安装与运行说明。
+
+本索引只负责定位：当前规则在上述文档维护，历史测量与阶段结果在对应执行记录维护。
+不在索引重复测试数量、覆盖率、依赖版本和运行合同。
 
 ### 开发指南
 

@@ -42,30 +42,16 @@ tests/                   # 回归与 smoke
 
 ## 3. 主调用链
 
-```text
-main.py
--> app.run_application()
--> app.backtest_session_service.run_backtest_session()
--> app.runtime_bootstrap_service.RuntimeBootstrapService
--> strategies.api.load_strategy()
--> strategy_library.<family>.<module>.Strategy
--> LoadedStrategyDescriptor.plan
--> SessionRequest -> prepare_backtest() -> run_prepared_backtest()
--> BacktestOrchestrator
--> Decision -> compose_engine().run(EngineRequest)
--> backtest.result.RunResult
-```
+CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准备 → 计算 → 结果投影 → 发布”运行。
+程序化入口、bootstrap 注入、资源与取消的完整合同统一维护在
+[当前架构](architecture/CURRENT_ARCHITECTURE.md#session-execution-contract)。
 
-`run_mode` 支持：
+- `curve` 生成组合净值。
+- `assess` 按 preset 选择信号交易段或实际账本评估。
+- `single` 处理单股信号与净值。
 
-- `curve`：完整 panel 决策 -> TopN 信号组合或动态目标权重 -> 组合净值。
-- `assess`：完整 panel 决策 -> 显式评估政策；`legacy/slot/slot_broker` 评估信号交易段，
-  `broker/target_weight` 评估实际成交账本。
-- `single`：`build_single_signals` -> 单票净值和可选图表。
-
-结果统一返回 schema-v2 `backtest.result.RunResult`。读侧先按 `CurvePayload`、`AssessPayload`
-或 `SinglePayload` 收窄，再读取显式 decision/execution 字段；orders、fills、risk fills、daily
-state 和 position snapshots 不再通过可选容器、反射 accessor 或 `DataFrame.attrs` 传递。
+合法组合及金融口径见[执行政策](architecture/CURRENT_ARCHITECTURE.md#execution-policies)，
+结果字段以 `backtest.result` 的类型合同为准。
 
 ## 4. 策略契约
 
@@ -179,43 +165,19 @@ validation 时进入任务；coverage、性能、回测可复现性和研究治�
   调度独立进程；worker 在同一请求内复用股票列表和有界 RuntimeHost，每策略有独立 session/context。
   `web.library_metadata`、`web.library_runtime` 保留目录/单策略 facade、日期预检与发布合同，
   不复制 catalog/detail/health 或 schema-v2 缓存语义。
-- `PricePanel` 在读取边界一次规范化并 seal 行情；`PanelIndex` 固定 stock/date offset、日期排列和同股
-  next-row 关系。
-- `PricePanel.from_frame()` 将调用方的 key 与行情数组复制到独立存储，不修改调用方数组的可写性。
-  已映射的只读 snapshot 继续按原租约借用。批量入口封存后只返回面板、内存字节数和 sidecar；
-  原始 DataFrame 不再随执行参数留存。内存估计包含原输入深度估计及位置索引，worker 门槛保持。
-- `RowSpace.from_panel()` 在面板寿命内复用同一行空间，直接借用 `PanelIndex` 的资产/日期索引；
-  因子 `RowSpace.from_frame()` 也使用同一索引构造器，并保持原 int64 行 id。策略面板保留 int32 行 id。
-  horizon 视图复用基础索引，按官方日历与实际资产/日期键定位目标，不用缺行情后的下一条记录代替目标日。
-- 布局身份包含实际行排列和 dtype，按封存数组字节计算并缓存；同样股票、日期集合与分组长度下的
-  不同缺行情位置不能碰撞。RowSpace 身份另外包含 universe、eligibility、availability、日历与目标映射。
-  NodeCacheKey 仍校验并冻结完整依赖，仅将 digest 从重复访问时计算改为构造时计算一次。
-- `ColumnStore` 只登记与 panel 等长的只读派生数组；`QuoteStore` 在组合执行中复用相同索引，不再拆出
-  逐股 DataFrame 或维护第二份价格 cache。
-- 作者特征/信号登记复制数组，即使作者已标为只读；已封存的内部 FeatureStore 输出通过专用借用入口
-  进入 ColumnStore。BaseColumnStore 拒绝底层仍可写的只读视图，借用切片的 memory_bytes 计入完整底层
-  数组或 bytes 缓冲区并去重。缓存淘汰、清空失败和 snapshot 租约释放仍沿用既有资源所有者。
-- `backtest.execution_state_machine.ExecutionStateMachine` 统一提交日期/阶段顺序；
-  `AccountPhases` / `run_account_days()` 为 broker、fixed-rebalance 和 target-weight 固定真实账户阶段：
-  先结算库存，再按开盘/收盘卖买、同日退出、日末快照和收盘决策执行。固定调仓在开盘冻结数量，
-  收盘卖出不能给当日开盘买入提供现金；动态目标在卖出阶段完成后执行买入，执行途中不能替换目标。
-  `portfolio_quotes` 共用账户估值与快照，保留各路径的缺价政策；资金和成交仍由唯一 `SimpleBroker` 拥有。
-  `ExecutionCache` 只能由
-  调用方显式注入，按 immutable snapshot、PIT、schema、sidecar、universe、窗口、plan hash 和参数 hash
-  命中只读纯节点结果；旧 feature/signal 整批缓存已删除，信号阶段始终按本次请求重新执行。
-- `core.caching.price_frame` 与 `core.caching.price_l2` 只服务读取/规范化工具，不是 curve/assess 的
-  runtime facade 或执行路径选择器。
-- `runtime_lifecycle.reset` 以固定、延迟导入的函数清单清理测试进程状态；没有动态 registry、模块导入期
-  callback 注册或同进程多 run 并发保证。
+- 输入、派生列与借用数组的规则统一维护在[数据与缓存合同](architecture/CURRENT_ARCHITECTURE.md#panel-ownership)。
+  调用方行情和作者输出在边界隔离；内部只借用已封存存储。缓存只保留纯节点结果，账户状态归本轮执行。
+- 账户阶段、缺价政策与取消边界见[会话执行合同](architecture/CURRENT_ARCHITECTURE.md#session-execution-contract)。
+  使用并行执行时保留实际内存估计、宿主预算和资源准入检查。
+- `runtime_lifecycle.reset` 用于显式清理测试进程状态；它不提供同进程多会话并发保证。
 
 并发运行应依赖相互隔离的完整进程和独立 `BacktestContext`，而不是共享可变策略、panel 或组合状态。
 
 ## 6. 性能原则
 
 - 热路径优先局部变量、显式参数、结构化结果对象，不为抽象牺牲日线批量速度。
-- `ArtifactPolicy.NONE` 是纯计算模式，不物化 daily/selected/candidate/backtest-summary 报告 DataFrame，
-  也不写 result generation；`ArtifactPolicy.FULL` 只在组合执行完成后投影并发布完整产物。
-- 两种 ArtifactPolicy 使用同一个 `SelectionBatch`、`QuoteStore` 和组合引擎，财务结果必须完全一致。
+- `ArtifactPolicy` 控制报告明细，准备后的计算入口始终不发布文件；写出由会话或调用工具显式负责。
+  NONE/FULL 的财务结果必须一致，详细边界见[会话执行合同](architecture/CURRENT_ARCHITECTURE.md#session-execution-contract)。
 - Pydantic 行级校验默认关闭，仅在审计和排查中开启。
 - 本地 Parquet panel 用于减少 MySQL 维护和读取成本。
 - `panel.source` 只支持 `parquet`；批量执行始终从完整 Parquet panel 读取。
@@ -590,6 +552,15 @@ python tools/verify_changed.py --execute
 自动化的本地 gate，策略目标回测等手工项会明确列出。未映射路径 fail closed，要求本地
 `python tools/full_quality_gate.py --profile quick --gate-set required`。
 
+`verify_changed.py --execute` 与 `full_quality_gate.py` 实时转发子进程输出；Python 子进程采用
+无缓冲输出。每个阶段显示编号、名称、退出码和耗时，默认每 30 秒输出 `[WAIT]` 心跳，包含当前阶段
+耗时、总耗时及距上次输出的时间。阶段数量表示调度位置，不是总耗时百分比；不推测剩余完成时间。
+完整门禁结束后列出最耗时的三个阶段，JSON 中的既有 `duration_sec` 继续保留。
+
+需要更频繁的反馈时，在原命令后加 `--heartbeat-seconds 10`。该参数只控制显示频率，
+不会超时杀掉正常阶段或跳过检查。Ctrl+C 会清理本次启动的命令及其进程树；未完成运行不能当作通过证据。
+心跳不进入子进程的原始 stdout/stderr，测试计数、覆盖率和性能摘要仍从实际输出解析。
+
 代码风格由根目录 `.editorconfig`、`pyproject.toml` 和前端 `.prettierrc.json` 固定；
 `.gitattributes` 固定 Python 与前端文本源码的 LF，避免 Windows checkout 改回 CRLF。
 Python 使用 UTF-8、LF、4 空格、双引号和 120 字符目标行宽，Ruff 检查导入分组/排序、类名和
@@ -778,13 +749,9 @@ session 失败。
 CI/full 模式对主 V1 执行不低于 75% 的全局语句/分支联合覆盖率门槛，并复用同一 coverage JSON
 执行 `config/coverage-groups-v1.json` 的六组精确 floor。tracked 产品 Python 文件必须唯一归组或
 具名排除；缺报告、缺文件、重复归组、陈旧 pattern、未跟踪产品文件或 floor 回退都会 fail closed。
-已记录的非外部套件结果见 `config/module_inventory.json`，当前测试数量由 inventory 审计报告自动生成；覆盖率门槛由
-`config/coverage-groups-v1.json` 维护，当前 floor 为
-`84.70 / 70.30 / 81.05`。2026-08-07 的历史覆盖率证据为 overall
-statement/branch/combined `85.48 / 70.52 / 81.68`；六组 floor 依次为 contracts `84.91 / 72.50 / 81.90`、data/cache
-`86.30 / 76.10 / 83.65`、execution `87.80 / 70.70 / 83.50`、orchestration
-`87.50 / 70.90 / 83.30`、strategies `83.80 / 65.10 / 79.10`、Web
-`81.90 / 69.10 / 78.50`。类型门禁依次执行 14 文件渐进 Mypy和 15 文件严格 V1 contract Mypy。
+当前策略、工具与测试文件数由 inventory 审计报告生成；覆盖率的总量和分组门槛统一读取
+`config/coverage-groups-v1.json`，实测数值读取本次报告。类型检查范围统一读取
+`config/mypy-v1-progressive.ini` 与 `config/mypy-v1-contracts.ini`，不在手册保存数量副本。
 所有 profile 都直接校验 Web 配置、描述与目录内 source 绑定；CI/full 报告把分组 coverage 和
 渐进 Mypy 作为 required steps。
 
@@ -805,7 +772,7 @@ campaign 尚未冻结依赖闭包和完整运行身份，统计检验也未做�
 主体提供共享数据、数值、回测执行、结果和运行基础服务。日线 CLI、Web、因子各自拥有
 策略/因子公式及业务展示。`app.run_application` 是 CLI 入口，
 `app.backtest_session_service` 与 `app.session_metadata` 是 CLI/Web 共同使用的公开会话合同。
-模块边界与五种 preset 的行为差异见 `docs/architecture/MODULE_OWNERSHIP.md`。
+模块边界与内置 preset 的行为差异见 `docs/architecture/MODULE_OWNERSHIP.md`。
 
 Web 家族特征公式由 `web/strategy_features/` 维护；不再从 `strategies.api` 导出这些具体公式。
 旧导入迁移清单见 `strategies/API.md`。Web owner 仍拥有各自源码、配置和绑定描述，不共享 owner 配置。
@@ -815,6 +782,13 @@ Web 家族特征公式由 `web/strategy_features/` 维护；不再从 `strategie
 外部 host 调用 `create_template_blueprint(repo_root, authoring=services)` 或
 `create_combined_factor_blueprint(web_root, authoring=services)` 时显式传入实现；
 可使用因子拥有的 `factor_runtime.authoring_tools` 模块。默认主站不挂载模板写入口。
+
+```python
+from factor_runtime import authoring_tools
+from web.domains.factors import create_template_blueprint
+
+app.register_blueprint(create_template_blueprint(repo_root, authoring=authoring_tools))
+```
 两个工厂的 HTTP 路径、校验和鉴权保持现有行为，旧 Python 调用方需补充 `authoring=`。
 Web 与主体合同不导入因子业务实现，也不提供运行期服务发现。
 
