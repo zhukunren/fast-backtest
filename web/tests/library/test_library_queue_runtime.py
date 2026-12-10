@@ -21,6 +21,13 @@ def owner(tmp_path):
     return WebBacktestQueue(SQLiteTaskStore(tmp_path / "tasks.sqlite3", lease_timeout_sec=30))
 
 
+@pytest.fixture
+def simulated_worker_capacity(monkeypatch):
+    """Provide both memory measurements for tests using in-process worker doubles."""
+    monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: 32 * 1024**3)
+    monkeypatch.setattr(library_queue_runtime, "available_commit_bytes", lambda: 32 * 1024**3)
+
+
 def test_submission_filters_names_and_preserves_each_preflight_window(owner, monkeypatch):
     submitted = []
     preflight_calls = []
@@ -431,7 +438,9 @@ def test_heartbeat_start_failure_releases_admission(owner, monkeypatch):
 
 
 @pytest.mark.parametrize("cancel_at_finish", [False, True])
-def test_resident_workers_reuse_slots_and_emit_input_order(owner, monkeypatch, cancel_at_finish):
+def test_resident_workers_reuse_slots_and_emit_input_order(
+    owner, monkeypatch, simulated_worker_capacity, cancel_at_finish
+):
     created = []
 
     class Worker:
@@ -456,7 +465,6 @@ def test_resident_workers_reuse_slots_and_emit_input_order(owner, monkeypatch, c
         def close(self, *, force=False):
             self.closed = True
 
-    monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: 32 * 1024**3)
     lease = owner.enqueue(["alpha", "beta", "gamma"], WebWorkerSettings())
     lease.stop_heartbeat()
     mutate = owner.store.mutate
@@ -494,7 +502,9 @@ def test_resident_workers_reuse_slots_and_emit_input_order(owner, monkeypatch, c
 
 
 @pytest.mark.parametrize("max_jobs", [1, 2])
-def test_worker_recycling_releases_process_before_readmission_and_keeps_all_results(owner, monkeypatch, max_jobs):
+def test_worker_recycling_releases_process_before_readmission_and_keeps_all_results(
+    owner, simulated_worker_capacity, max_jobs
+):
     created = []
     settings = WebWorkerSettings(workers=1, max_jobs_per_worker=max_jobs)
 
@@ -517,7 +527,6 @@ def test_worker_recycling_releases_process_before_readmission_and_keeps_all_resu
         def close(self, *, force=False):
             self.closed = True
 
-    monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: 32 * 1024**3)
     names = ["alpha", "beta", "gamma", "delta", "epsilon"]
     lease = owner.enqueue(names, settings)
     library_queue_runtime.run_queued_library_task(
@@ -531,7 +540,7 @@ def test_worker_recycling_releases_process_before_readmission_and_keeps_all_resu
     assert owner.slot_count() == 0
 
 
-def test_cancellation_stops_owned_workers_before_releasing_exclusion(owner, monkeypatch):
+def test_cancellation_stops_owned_workers_before_releasing_exclusion(owner, simulated_worker_capacity):
     entered = threading.Event()
     resume_submit = threading.Event()
     cleaned = threading.Event()
@@ -556,7 +565,6 @@ def test_cancellation_stops_owned_workers_before_releasing_exclusion(owner, monk
             assert maintenance.start_task(total=1) is None
             cleaned.set()
 
-    monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: 32 * 1024**3)
     lease = owner.enqueue(["alpha"], WebWorkerSettings())
     thread = threading.Thread(
         target=library_queue_runtime.run_queued_library_task,
@@ -587,7 +595,7 @@ def test_cancellation_stops_owned_workers_before_releasing_exclusion(owner, monk
 
 
 @pytest.mark.parametrize("failure", ["memory", "startup", "timeout"])
-def test_failed_admission_or_process_does_not_leave_a_live_task(owner, monkeypatch, failure):
+def test_failed_admission_or_process_does_not_leave_a_live_task(owner, monkeypatch, simulated_worker_capacity, failure):
     class Worker:
         def __init__(self, *, slot, **kwargs):
             if failure == "startup":
@@ -605,9 +613,8 @@ def test_failed_admission_or_process_does_not_leave_a_live_task(owner, monkeypat
             pass
 
     published = []
-    monkeypatch.setattr(
-        library_queue_runtime, "available_memory_bytes", lambda: None if failure == "memory" else 32 * 1024**3
-    )
+    if failure == "memory":
+        monkeypatch.setattr(library_queue_runtime, "available_memory_bytes", lambda: None)
     monkeypatch.setattr(
         library_runtime,
         "publish_library_failure",
