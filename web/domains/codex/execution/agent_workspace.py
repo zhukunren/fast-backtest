@@ -10,8 +10,13 @@ import stat
 import subprocess
 from pathlib import Path
 from pprint import pformat
+from typing import TYPE_CHECKING
 
 from web.domains.codex.requests.contract import PROFILE_FIELDS, authoring_template, request_execution, single_template
+
+if TYPE_CHECKING:
+    from backtest.engines.contracts import ResolvedExecution
+    from web.strategies.execution_plan import StrategyExecutionPlan
 
 
 def read_task_file(path: Path, workspace: Path, limit: int = 500000) -> str:
@@ -65,9 +70,12 @@ def initialize_repository(workspace: Path) -> None:
     )
 
 
-def initial_strategy_source(root: Path, source_name: str, request: dict) -> str:
+def initial_strategy_source(
+    root: Path, source_name: str, request: dict, *, execution: ResolvedExecution | None = None
+) -> str:
     """Use the maintained interface and bind only server-owned task settings."""
-    template = authoring_template(request)
+    execution = request_execution(request) if execution is None else execution
+    template = authoring_template(request, execution=execution)
     source = (root / template).read_text(encoding="utf-8") if template else single_template()
     node = next(
         node
@@ -77,7 +85,7 @@ def initial_strategy_source(root: Path, source_name: str, request: dict) -> str:
     )
     meta = ast.literal_eval(node.value)
     meta["name"] = Path(source_name).stem
-    if request_execution(request).uses_strategy_weights:
+    if execution.uses_strategy_weights:
         meta["feature_scope"] = "stock"
         meta.pop("validation", None)
         meta["hypothesis"] = "待实现用户要求；当前仅为接口骨架。"
@@ -102,7 +110,9 @@ def initial_strategy_source(root: Path, source_name: str, request: dict) -> str:
     return "".join(lines)
 
 
-def seed_task_files(workspace: Path, source_name: str, request: dict) -> None:
+def seed_task_files(
+    workspace: Path, source_name: str, request: dict, *, execution: ResolvedExecution | None = None
+) -> None:
     """Pre-fill file structure; blank descriptions must still fail validation."""
     if Path(source_name).name != source_name or not source_name.endswith(".py"):
         raise ValueError("策略文件名必须是当前 generated 目录内的 Python 文件")
@@ -110,7 +120,7 @@ def seed_task_files(workspace: Path, source_name: str, request: dict) -> None:
     if source.exists():
         read_task_file(source, workspace)
     else:
-        content = initial_strategy_source(workspace, source_name, request)
+        content = initial_strategy_source(workspace, source_name, request, execution=execution)
         with source.open("x", encoding="utf-8", newline="\n") as stream:
             stream.write(content)
     description = workspace / ".codex-task/strategy_description.json"
@@ -132,7 +142,15 @@ def seed_task_files(workspace: Path, source_name: str, request: dict) -> None:
             json.dump(payload, stream, ensure_ascii=False, indent=2)
 
 
-def prepare_workspace(root: Path, run_root: Path, source_name: str, request: dict, timeout: int) -> Path:
+def prepare_workspace(
+    root: Path,
+    run_root: Path,
+    source_name: str,
+    request: dict,
+    timeout: int,
+    *,
+    execution_plan: StrategyExecutionPlan | None = None,
+) -> Path:
     workspace = run_root / "workspace"
     marker = workspace / ".codex-task" / "task.json"
     if marker.is_file():
@@ -145,6 +163,11 @@ def prepare_workspace(root: Path, run_root: Path, source_name: str, request: dic
             stream.write((root / "web/domains/codex/execution/agent_cli.py").read_text(encoding="utf-8"))
         initialize_repository(workspace)
         return workspace
+    if execution_plan is None:
+        execution = request_execution(request)
+    else:
+        execution_plan.require_request(request)
+        execution = execution_plan.execution
     workspace.mkdir(parents=True, exist_ok=True)
     paths = (
         subprocess.check_output(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=root)
@@ -171,13 +194,13 @@ def prepare_workspace(root: Path, run_root: Path, source_name: str, request: dic
         (control / directory).mkdir(parents=True, exist_ok=True)
     shutil.copyfile(root / "web/domains/codex/execution/agent_cli.py", control / "backtest.py")
     (workspace / "strategy_library/generated").mkdir(parents=True, exist_ok=True)
-    seed_task_files(workspace, source_name, request)
+    seed_task_files(workspace, source_name, request, execution=execution)
     write_task_json(
         marker,
         {
             "source": "strategy_library/generated/" + source_name,
             "description": ".codex-task/strategy_description.json",
-            "template": authoring_template(request),
+            "template": authoring_template(request, execution=execution),
             "backtest_command": ".venv/bin/python .codex-task/backtest.py",
             "request": request,
             "command_timeout_sec": timeout,

@@ -9,6 +9,7 @@
 
 - [产品边界 `docs/PRODUCT_BOUNDARY.md`](PRODUCT_BOUNDARY.md)说明日线 V1 的支持范围。
 - [当前架构 `docs/architecture/CURRENT_ARCHITECTURE.md`](architecture/CURRENT_ARCHITECTURE.md)与[架构图 `docs/architecture/DIAGRAMS.md`](architecture/DIAGRAMS.md)说明一次请求怎样进入引擎并产出结果。
+- [引擎与账户政策](architecture/SESSION_AND_ENGINES.md#引擎与账户政策)说明新增预设时如何绑定工厂，以及如何在独立会话中验证同名预设。
 - [模块所有权](architecture/MODULE_OWNERSHIP.md)定位交易日历、股票池、枚举及因子的维护位置，并说明[历史导入的退役周期](architecture/MODULE_OWNERSHIP.md#历史导入的退役周期)。[工具说明 `tools/README.md`](../tools/README.md)与[命令索引](../tools/INDEX.md)列出维护入口。
 
 ## 策略与因子研究

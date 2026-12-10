@@ -354,6 +354,8 @@ _DEFINITIONS = (
 ENGINE_DEFINITIONS: Mapping[str, EngineDefinition] = MappingProxyType(
     {definition.engine_id: definition for definition in _DEFINITIONS}
 )
+if len(ENGINE_DEFINITIONS) != len(_DEFINITIONS):
+    raise ValueError("duplicate built-in engine definition")
 
 
 def engine_definition(

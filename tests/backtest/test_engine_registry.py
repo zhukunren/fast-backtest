@@ -11,6 +11,7 @@ import pytest
 from backtest.engines import ENGINE_IDS, ENGINE_REGISTRY, compose_engine
 from backtest.engines.contracts import ENGINE_DEFINITIONS
 from backtest.engines.registry import EngineCatalog, EngineRegistration, build_engine_registry, default_engine_catalog
+from core.enums import EngineId
 from core.exceptions import DataValidationError
 
 pytestmark = pytest.mark.unit
@@ -21,7 +22,7 @@ def test_builtin_engine_registry_is_frozen_complete_and_deterministic() -> None:
     catalog = default_engine_catalog()
     assert catalog is default_engine_catalog()
     assert catalog.registrations is ENGINE_REGISTRY
-    assert ENGINE_IDS == ("legacy", "slot", "slot_broker", "broker", "fixed_rebalance", "target_weight")
+    assert set(ENGINE_IDS) == {engine_id.value for engine_id in EngineId}
     assert tuple(ENGINE_REGISTRY) == ENGINE_IDS
     assert tuple(ENGINE_DEFINITIONS) == ENGINE_IDS
     assert [registration.definition.engine_id for registration in ENGINE_REGISTRY.values()] == list(ENGINE_IDS)
@@ -76,8 +77,41 @@ def test_builtin_engine_capabilities_and_factory_identities_are_explicit() -> No
             registration.factory.__name__,
         )
         for engine_id, registration in ENGINE_REGISTRY.items()
+        if engine_id in expected
     }
     assert actual == expected
+    assert tuple(actual) == tuple(expected)
+
+
+def test_factory_bindings_follow_definition_order_even_if_supplied_in_reverse() -> None:
+    slot, legacy = ENGINE_REGISTRY["slot"], ENGINE_REGISTRY["legacy"]
+    catalog = EngineCatalog.from_factories(
+        (slot.definition, legacy.definition), (("legacy", legacy.factory), ("slot", slot.factory))
+    )
+    assert tuple(catalog.registrations) == ("slot", "legacy")
+    assert catalog.resolve("slot", "curve").profile == slot.definition.profiles["curve"]
+    assert [catalog.compose(key).engine_id for key in catalog.registrations] == ["slot", "legacy"]
+
+
+@pytest.mark.parametrize(
+    ("factory_ids", "message"),
+    [
+        ((), "missing.*legacy"),
+        (("legacy", "broker"), "unexpected.*broker"),
+        (("legacy", "legacy"), "duplicate.*legacy"),
+    ],
+)
+def test_factory_bindings_reject_missing_extra_and_duplicate_ids(factory_ids, message) -> None:
+    with pytest.raises(ValueError, match=message):
+        EngineCatalog.from_factories(
+            (ENGINE_DEFINITIONS["legacy"],), ((key, ENGINE_REGISTRY[key].factory) for key in factory_ids)
+        )
+
+
+def test_factory_bindings_reject_duplicate_definitions() -> None:
+    legacy = ENGINE_REGISTRY["legacy"]
+    with pytest.raises(ValueError, match="duplicate.*legacy"):
+        EngineCatalog.from_factories((legacy.definition, legacy.definition), (("legacy", legacy.factory),))
 
 
 def test_builtin_engine_factories_match_registration() -> None:

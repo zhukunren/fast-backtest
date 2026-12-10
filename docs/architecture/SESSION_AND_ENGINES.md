@@ -253,8 +253,11 @@ execution kinds 都从政策派生。registry 及 profile 映射构建为
 把同一冻结 registry 元数据传给 `core.contracts.config_validation`，发布验证与编排层不维护第二份 ID 白名单。
 
 内置 `EngineCatalog` 在模块加载时冻结一次，供配置检查、作者预检、执行器选择和诊断子会话复用。
-`EngineRegistration` 将 definition 和延迟工厂配对，能力字段直接从 definition 读取。
-`run_backtest_session(..., engine_catalog=catalog)` 支持显式传入静态目录。
+`EngineCatalog.from_factories(ENGINE_DEFINITIONS.values(), factories)` 接收有序定义和
+`(engine_id, factory)` 配对，按定义顺序构建目录，工厂在实际装配时调用。
+遗漏、多余或重复的工厂，以及重复的定义 ID，会在构建时报告。
+能力字段直接来自定义。独立的同进程会话可通过 `run_backtest_session(..., engine_catalog=catalog)`
+传入各自的目录；后续准备、执行和诊断沿用本次解析的执行政策。
 
 账户类别只说明金融模型。`ExecutionProfile.supports_reentry_rebalance` 默认关闭，当前只在两个现金
 槽位预设的 curve 模式显式开启。准备阶段检查用户请求；装配阶段将声明与执行器公开的实现能力校验，

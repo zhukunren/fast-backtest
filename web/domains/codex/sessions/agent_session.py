@@ -68,7 +68,14 @@ class AgentSession:
                 if self.pending_request_id is not None:
                     raise RuntimeError("任务存在多个待执行回测请求")
                 self.pending_request_id = journal.stem
-        self.workspace = prepare_workspace(runs.ROOT, self.run_root, self.source_path.name, request, self.timeout)
+        self.workspace = prepare_workspace(
+            runs.ROOT,
+            self.run_root,
+            self.source_path.name,
+            request,
+            self.timeout,
+            execution_plan=self.settings.execution_plan,
+        )
         self.control = self.workspace / ".codex-task"
         task_file = self.control / "task.json"
         task = json.loads(read_task_file(task_file, self.workspace))

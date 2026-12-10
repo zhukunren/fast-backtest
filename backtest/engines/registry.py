@@ -101,6 +101,25 @@ class EngineCatalog:
             self, "definitions", MappingProxyType({key: value.definition for key, value in entries.items()})
         )
 
+    @classmethod
+    def from_factories(
+        cls, definitions: Iterable[EngineDefinition], factories: Iterable[tuple[str, EngineFactory]]
+    ) -> EngineCatalog:
+        """Bind one lazy factory per definition, preserving definition order."""
+        by_id: dict[str, EngineFactory] = {}
+        for engine_id, factory in factories:
+            if engine_id in by_id:
+                raise ValueError(f"duplicate engine factory: {engine_id!r}")
+            by_id[engine_id] = factory
+
+        ordered = tuple(definitions)
+        expected = {definition.engine_id for definition in ordered}
+        missing = sorted(expected - by_id.keys(), key=str.casefold)
+        unexpected = sorted(by_id.keys() - expected, key=str.casefold)
+        if missing or unexpected:
+            raise ValueError(f"engine factory mismatch: missing={missing}, unexpected={unexpected}")
+        return cls(EngineRegistration(definition, by_id[definition.engine_id]) for definition in ordered)
+
     def resolve(self, engine_id: object, run_mode: object) -> ResolvedExecution:
         return resolve_execution(engine_id, run_mode, definitions=self.definitions)
 
@@ -138,20 +157,19 @@ class EngineCatalog:
             raise DataValidationError("prepared execution does not match the composition catalog")
 
 
-_REGISTRATIONS = (
-    EngineRegistration(ENGINE_DEFINITIONS[EngineId.LEGACY.value], compose_legacy_preset),
-    EngineRegistration(ENGINE_DEFINITIONS[EngineId.SLOT.value], compose_slot_preset),
-    EngineRegistration(ENGINE_DEFINITIONS[EngineId.SLOT_BROKER.value], compose_slot_broker_preset),
-    EngineRegistration(ENGINE_DEFINITIONS[EngineId.BROKER.value], compose_broker_preset),
-    EngineRegistration(ENGINE_DEFINITIONS[EngineId.FIXED_REBALANCE.value], compose_fixed_rebalance_preset),
-    EngineRegistration(ENGINE_DEFINITIONS[EngineId.TARGET_WEIGHT.value], compose_target_weight_preset),
+_DEFAULT_ENGINE_CATALOG = EngineCatalog.from_factories(
+    ENGINE_DEFINITIONS.values(),
+    (
+        (EngineId.LEGACY.value, compose_legacy_preset),
+        (EngineId.SLOT.value, compose_slot_preset),
+        (EngineId.SLOT_BROKER.value, compose_slot_broker_preset),
+        (EngineId.BROKER.value, compose_broker_preset),
+        (EngineId.FIXED_REBALANCE.value, compose_fixed_rebalance_preset),
+        (EngineId.TARGET_WEIGHT.value, compose_target_weight_preset),
+    ),
 )
-
-_DEFAULT_ENGINE_CATALOG = EngineCatalog(_REGISTRATIONS)
 ENGINE_REGISTRY = _DEFAULT_ENGINE_CATALOG.registrations
 ENGINE_IDS = tuple(ENGINE_REGISTRY)
-if ENGINE_IDS != tuple(ENGINE_DEFINITIONS):
-    raise ValueError("engine factories must cover every execution definition in declaration order")
 
 
 def engine_registration(engine_id: object) -> EngineRegistration:

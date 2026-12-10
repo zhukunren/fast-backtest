@@ -239,10 +239,11 @@ def installation_config(request: dict) -> str:
     )
 
 
-def authoring_template(request: dict) -> str | None:
+def authoring_template(request: dict, *, execution: ResolvedExecution | None = None) -> str | None:
     if request.get("run_mode") == "single":
         return None
-    if request_execution(request).uses_strategy_weights:
+    execution = request_execution(request) if execution is None else execution
+    if execution.uses_strategy_weights:
         return "strategy_library/generated/target_weight_reference.py"
     return "strategies/templates/iterative_template.py"
 

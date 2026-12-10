@@ -47,7 +47,8 @@ def task(monkeypatch, tmp_path, request_data):
 
     monkeypatch.setenv("WEB_CODEX_MAX_REPAIRS", "3")
 
-    def prepare(root, run_root, source_name, request, timeout):
+    def prepare(root, run_root, source_name, request, timeout, *, execution_plan):
+        execution_plan.require_request(request)
         workspace = run_root / "workspace"
         control = workspace / ".codex-task"
         for directory in ("requests", "responses", "runs"):

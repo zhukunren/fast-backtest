@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import sys
 from dataclasses import replace
-from types import MappingProxyType, SimpleNamespace
+from types import SimpleNamespace
 
 import pytest
 
@@ -17,7 +17,6 @@ from core.contracts.config_validation import validate_config
 from core.exceptions import DataValidationError
 from tests.backtest import test_prepared_backtest as preparation_fixtures
 from tests.backtest.test_execution_profiles import _assert_exact
-from tests_support.authoring_execution import execution_for_request, execution_for_summary
 from tests_support.run_protocol_artifacts import build_run_protocol_context
 from web.domains.codex.requests import contract as codex_contract
 
@@ -25,24 +24,25 @@ pytestmark = pytest.mark.unit
 offline_inputs = preparation_fixtures.offline_inputs
 
 
-@pytest.fixture(params=tuple(contracts.ENGINE_DEFINITIONS))
-def renamed_preset(request, monkeypatch):
-    original = registry.ENGINE_REGISTRY[request.param]
-    definition = replace(original.definition, engine_id="research_" + request.param)
+def _preset_catalog(original_id, preset_id):
+    original = registry.ENGINE_REGISTRY[original_id]
+    definition = replace(original.definition, engine_id=preset_id)
 
     def factory():
         engine = original.factory()
         engine.engine_id = definition.engine_id
         return engine
 
-    definitions = {**contracts.ENGINE_DEFINITIONS, definition.engine_id: definition}
-    catalog = registry.EngineCatalog(
+    return registry.EngineCatalog(
         (*registry.ENGINE_REGISTRY.values(), registry.EngineRegistration(definition, factory))
     )
-    monkeypatch.setattr(contracts, "ENGINE_DEFINITIONS", MappingProxyType(definitions))
-    monkeypatch.setattr(registry, "_DEFAULT_ENGINE_CATALOG", catalog)
-    monkeypatch.setattr(registry, "ENGINE_REGISTRY", catalog.registrations)
-    return original.definition, definition
+
+
+@pytest.fixture(params=tuple(contracts.ENGINE_DEFINITIONS))
+def renamed_preset(request):
+    preset_id = "research_" + request.param
+    catalog = _preset_catalog(request.param, preset_id)
+    return catalog, catalog.definitions[request.param], catalog.definitions[preset_id]
 
 
 def _web_request(definition):
@@ -63,24 +63,24 @@ def _web_request(definition):
 
 
 def test_new_preset_keeps_resolution_and_factory_identity(renamed_preset):
-    original, renamed = renamed_preset
-    assert registry.compose_engine(renamed.engine_id).engine_id == renamed.engine_id
+    catalog, original, renamed = renamed_preset
+    assert registry.compose_engine(renamed.engine_id, catalog=catalog).engine_id == renamed.engine_id
     for mode in original.supported_modes:
         before = contracts.resolve_execution(original.engine_id, mode)
-        after = contracts.resolve_execution(renamed.engine_id, mode)
+        after = catalog.resolve(renamed.engine_id, mode)
         assert replace(after, engine_id=original.engine_id) == before
         assert after.uses_config_weights == original.uses_config_weights
         assert after.uses_strategy_weights == original.uses_strategy_weights
     if original.uses_strategy_weights:
         with pytest.raises(DataValidationError, match="does not support single"):
-            contracts.resolve_execution(renamed.engine_id, "single")
+            catalog.resolve(renamed.engine_id, "single")
     else:
-        assert contracts.resolve_execution(renamed.engine_id, "single").calculation.account_model == "single_stock"
+        assert catalog.resolve(renamed.engine_id, "single").calculation.account_model == "single_stock"
 
 
 @pytest.mark.parametrize("mode", ["curve", "assess", "single"])
 def test_new_preset_inherits_config_safety_checks(renamed_preset, mode):
-    original, renamed = renamed_preset
+    catalog, original, renamed = renamed_preset
     cfg = apply_config_overrides(
         get_config(),
         {
@@ -95,8 +95,7 @@ def test_new_preset_inherits_config_safety_checks(renamed_preset, mode):
     )
     baseline = validate_config(cfg, engine_catalog=registry.ENGINE_REGISTRY)
     candidate = validate_config(
-        replace(cfg, portfolio=replace(cfg.portfolio, engine=renamed.engine_id)),
-        engine_catalog=registry.ENGINE_REGISTRY,
+        replace(cfg, portfolio=replace(cfg.portfolio, engine=renamed.engine_id)), engine_catalog=catalog.registrations
     )
     assert candidate == baseline
     errors, warnings = candidate
@@ -112,12 +111,12 @@ def test_new_preset_inherits_config_safety_checks(renamed_preset, mode):
 
 
 def test_new_preset_inherits_required_artifact_contract(renamed_preset, tmp_path):
-    original, renamed = renamed_preset
+    catalog, original, renamed = renamed_preset
     ctx = build_run_protocol_context(tmp_path)
     results = []
     for definition in (original, renamed):
         ctx.cfg = replace(ctx.cfg, portfolio=replace(ctx.cfg.portfolio, engine=definition.engine_id))
-        ctx.execution = contracts.resolve_execution(definition.engine_id, "curve")
+        ctx.execution = catalog.resolve(definition.engine_id, "curve")
         manifest_path = tmp_path / (definition.engine_id + "_manifest.json")
         write_artifact_manifest(ctx, paths={"artifact_manifest": manifest_path})
         results.append(json.loads(manifest_path.read_text(encoding="utf-8")))
@@ -127,26 +126,29 @@ def test_new_preset_inherits_required_artifact_contract(renamed_preset, tmp_path
 
 
 def test_new_preset_needs_explicit_web_product_opt_in(renamed_preset):
-    _original, renamed = renamed_preset
+    catalog, _original, renamed = renamed_preset
     with pytest.raises(ValueError, match="不支持的组合方式"):
-        codex_contract.normalize_request(_web_request(renamed))
+        codex_contract.normalize_request(_web_request(renamed), engine_catalog=catalog)
 
 
-def test_new_preset_inherits_web_parameters_and_preserves_selected_identity(renamed_preset, monkeypatch):
+def test_new_preset_inherits_web_parameters_and_preserves_selected_identity(renamed_preset):
     from strategies.authoring.public_contract import public_authoring_contract
 
-    original, renamed = renamed_preset
-    monkeypatch.setitem(codex_contract.ENGINE_LABELS, renamed.engine_id, ("研究预设", "同一能力的新装配"))
+    catalog, original, renamed = renamed_preset
+    labels = {**codex_contract.ENGINE_LABELS, renamed.engine_id: ("研究预设", "同一能力的新装配")}
     baseline = codex_contract.normalize_request(_web_request(original))
-    candidate = codex_contract.normalize_request(_web_request(renamed))
+    candidate = codex_contract.normalize_request(_web_request(renamed), engine_catalog=catalog, engine_labels=labels)
+    execution = codex_contract.request_execution(candidate, engine_catalog=catalog)
     assert candidate == {**baseline, "portfolio_engine": renamed.engine_id}
-    assert codex_contract.execution_overrides(candidate) == {
+    assert codex_contract.execution_overrides(candidate, execution=execution) == {
         **codex_contract.execution_overrides(baseline),
         "portfolio.engine": renamed.engine_id,
     }
-    assert codex_contract.authoring_template(candidate) == codex_contract.authoring_template(baseline)
-    before = public_authoring_contract(baseline, execution=execution_for_request(baseline))
-    after = public_authoring_contract(candidate, execution=execution_for_request(candidate))
+    assert codex_contract.authoring_template(candidate, execution=execution) == codex_contract.authoring_template(
+        baseline
+    )
+    before = public_authoring_contract(baseline, execution=codex_contract.request_execution(baseline))
+    after = public_authoring_contract(candidate, execution=execution)
     for field in ("capabilities", "composition", "example", "panel_api", "panel_debug"):
         assert after[field] == before[field]
     assert after["task_brief"]["required_hooks"] == before["task_brief"]["required_hooks"]
@@ -169,7 +171,7 @@ def test_new_preset_keeps_real_offline_financial_outputs(renamed_preset, offline
     from core.contracts.execution import get_execution_policy
     from strategies.api import load_strategy_descriptor
 
-    original, renamed = renamed_preset
+    catalog, original, renamed = renamed_preset
     module = (
         "strategy_library.builtin.target_weight_smoke"
         if original.uses_strategy_weights
@@ -177,7 +179,7 @@ def test_new_preset_keeps_real_offline_financial_outputs(renamed_preset, offline
     )
     for mode in sorted(original.supported_modes):
         outputs = []
-        for definition in (original, renamed):
+        for active_catalog, definition in ((registry.default_engine_catalog(), original), (catalog, renamed)):
             cfg = apply_config_overrides(
                 offline_inputs,
                 {"portfolio.engine": definition.engine_id, "run.run_mode": mode, "strategy.module": module},
@@ -189,18 +191,51 @@ def test_new_preset_keeps_real_offline_financial_outputs(renamed_preset, offline
                 strategy=descriptor.strategy if definition.requires_strategy else None,
                 strategy_descriptor=descriptor if definition.requires_strategy else None,
                 execution_policy=get_execution_policy(cfg),
+                execution=active_catalog.resolve(definition.engine_id, mode),
                 risk_cfg=descriptor.risk_control,
                 artifact_policy="full",
             )
-            result = run_prepared_backtest(prepared, run_id="same-policy-new-preset")
+            result = run_prepared_backtest(prepared, run_id="same-policy-new-preset", engine_catalog=active_catalog)
             outputs.append(replace(result.payload, engine_id=original.engine_id))
         _assert_exact(outputs[1], outputs[0])
+
+
+def test_sessions_scope_the_same_preset_name_to_each_catalog(offline_inputs):
+    from app.backtest_session_service import run_backtest_session
+    from app.runtime_host import RuntimeHost
+    from app.runtime_request import SessionRequest
+    from backtest.result import LedgerExecutionArtifacts, VectorizedExecutionArtifacts
+
+    name = "research_account"
+    cfg = apply_config_overrides(offline_inputs, {"portfolio.engine": name, "run.run_mode": "curve"})
+    slots = _preset_catalog("slot", name)
+    broker = _preset_catalog("broker", name)
+    host = RuntimeHost(memory_budget_bytes=64 * 1024**2)
+    try:
+        for catalog, artifacts in (
+            (slots, VectorizedExecutionArtifacts),
+            (broker, LedgerExecutionArtifacts),
+            (slots, VectorizedExecutionArtifacts),
+        ):
+            outcome = run_backtest_session(
+                SessionRequest.from_config(cfg, artifact_policy="full"),
+                runtime_host=host,
+                engine_catalog=catalog,
+                print_summary=False,
+                raw_print=lambda *_: None,
+            )
+            assert outcome.result.payload.engine_id == name
+            assert isinstance(outcome.result.payload.execution, artifacts)
+        with pytest.raises(DataValidationError, match="unsupported portfolio engine"):
+            run_backtest_session(SessionRequest.from_config(cfg), runtime_host=host, print_summary=False)
+    finally:
+        host.close()
 
 
 def test_new_preset_keeps_target_weight_validity_checks(renamed_preset):
     from strategies.authoring.run_validity import assess_run
 
-    original, renamed = renamed_preset
+    catalog, original, renamed = renamed_preset
     summary = {
         "ok": True,
         "status": "completed",
@@ -212,10 +247,10 @@ def test_new_preset_keeps_target_weight_validity_checks(renamed_preset):
     baseline = assess_run(
         summary,
         request=_web_request(original),
-        resolved_execution=execution_for_summary(summary, _web_request(original)),
+        resolved_execution=contracts.resolve_execution(original.engine_id, "curve"),
     )
     candidate = assess_run(
-        summary, request=_web_request(renamed), resolved_execution=execution_for_summary(summary, _web_request(renamed))
+        summary, request=_web_request(renamed), resolved_execution=catalog.resolve(renamed.engine_id, "curve")
     )
     assert candidate == baseline
     assert ("portfolio_mismatch" in candidate["invalid_reasons"]) is original.uses_strategy_weights
@@ -224,7 +259,7 @@ def test_new_preset_keeps_target_weight_validity_checks(renamed_preset):
 def test_new_preset_keeps_web_worker_and_sandbox_memory_reservations(renamed_preset, monkeypatch):
     from web.domains.codex import service as codex_service
 
-    original, renamed = renamed_preset
+    catalog, original, renamed = renamed_preset
     settings = codex_service.WebWorkerSettings(memory_bytes=100, parent_reserve_bytes=20)
     monkeypatch.setattr(codex_service.WebWorkerSettings, "from_environment", staticmethod(lambda: settings))
     monkeypatch.setattr(codex_service, "available_memory_bytes", lambda: 10_000)
@@ -233,7 +268,9 @@ def test_new_preset_keeps_web_worker_and_sandbox_memory_reservations(renamed_pre
     for definition in (original, renamed):
         recorded = {}
         lease = SimpleNamespace(task_id="capability-test", update_metadata=lambda **values: recorded.update(values))
-        _settings, fixed, configured = codex_service._execution_settings(lease, _web_request(definition), None)
+        _settings, fixed, configured = codex_service._execution_settings(
+            lease, _web_request(definition), None, engine_catalog=catalog
+        )
         reservations.append((recorded["memory_admission"], fixed, configured))
     assert reservations[0] == reservations[1]
     expected = 120 if original.uses_config_weights else 420 if original.uses_strategy_weights else 320

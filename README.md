@@ -32,7 +32,7 @@ python -m web
 ## 核心特性
 
 - **编写策略**。使用确定性规则生成 TopN 信号或目标仓位。策略模板、检查命令与回测反馈见[策略作者入口](strategies/templates/README.md)。
-- **选择引擎**。支持 `legacy`、`slot`、`slot_broker`、`broker`、`fixed_rebalance` 和 `target_weight`。成交、费用、槽位分配和胜率需按所选引擎解释。见[引擎配置](docs/configuration/README.md)与[交易评估统计口径](docs/handbook.md#交易评估统计口径)。
+- **选择引擎**。支持 `legacy`、`slot`、`slot_broker`、`broker`、`fixed_rebalance` 和 `target_weight`。成交、费用、槽位分配和胜率需按所选引擎解释。见[引擎配置](docs/configuration/README.md)、[交易评估统计口径](docs/handbook.md#交易评估统计口径)与[扩展执行预设](docs/architecture/SESSION_AND_ENGINES.md#引擎与账户政策)。
 - **批量运行**。`python tools/multi_strategy_backtest.py` 新建批次并打印目录。`--output-dir <批次目录> --resume` 从账本续跑，`--worker-memory-mb` 指定每个常驻 worker 的内存预算，默认 6144 MiB。见[多策略并行](docs/parallelization.md#多策略并行)。
 - **复用行情与进程**。反复使用同一行情窗口时可配置[单策略行情快照](docs/parallelization.md#单策略行情快照)。Web 隔离回测支持[一次性待命进程](web/README.md#回测待命进程)。
 - **预编译算子**。Windows x64 可以构建滞后、滚动均值和逐股持仓收益算子，兼容输入自动走预编译路径。 [构建说明](docs/parallelization.md#windows-原生滞后算子)

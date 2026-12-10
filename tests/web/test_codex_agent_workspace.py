@@ -137,9 +137,52 @@ def test_seeding_keeps_existing_source_and_description(tmp_path):
     description = tmp_path / ".codex-task/strategy_description.json"
     source.write_text("existing strategy")
     description.write_text('{"existing":true}')
-    seed_task_files(tmp_path, "existing.py", {})
+    seed_task_files(tmp_path, "existing.py", {"portfolio_engine": "saved_custom_preset"})
     assert source.read_text() == "existing strategy"
     assert description.read_text() == '{"existing":true}'
+
+
+def test_workspace_uses_the_admitted_custom_preset_for_source_and_task(tmp_path, workspace_repo, monkeypatch):
+    from core.exceptions import DataValidationError
+    from strategies.api import load_strategy_descriptor
+    from tests_support.codex_input_contract import extended_catalog
+    from web.strategies.execution_plan import StrategyExecutionPlan
+
+    catalog, labels = extended_catalog()
+    engine = "preset_b"
+    raw = dict(
+        requirement="固定目标权重",
+        start_date="20240101",
+        end_date="20250101",
+        portfolio_engine=engine,
+        run_mode="curve",
+        min_return=0.1,
+        target_exposure=0.7,
+        max_positions=4,
+        rebalance_frequency="week_end",
+    )
+    request = normalize_request(raw, engine_catalog=catalog, engine_labels=labels)
+    plan = StrategyExecutionPlan(catalog.resolve(engine, "curve"), isolated=False)
+    run_root = tmp_path / "runs"
+    workspace = prepare_workspace(workspace_repo, run_root, "custom_weights.py", request, 60, execution_plan=plan)
+    task = json.loads((workspace / ".codex-task/task.json").read_text(encoding="utf-8"))
+    assert task["template"] == "strategy_library/generated/target_weight_reference.py"
+    assert task["request"]["portfolio_engine"] == engine
+    monkeypatch.syspath_prepend(str((workspace / task["source"]).parent))
+    strategy = load_strategy_descriptor("custom_weights", reload_module=True).strategy
+    construction = strategy.STRATEGY_META["portfolio_construction"]
+    assert (construction["target_exposure"], construction["max_positions"], construction["rebalance_frequency"]) == (
+        0.7,
+        4,
+        "week_end",
+    )
+    assert construction["mode"] == "target_weight"
+    # Resume can refresh the command using the saved workspace without loading a catalog.
+    assert prepare_workspace(workspace_repo, run_root, "custom_weights.py", request, 60) == workspace
+    with pytest.raises(DataValidationError, match="differs from the admitted execution plan"):
+        prepare_workspace(
+            workspace_repo, tmp_path / "other", "other.py", {**request, "run_mode": "assess"}, 60, execution_plan=plan
+        )
 
 
 @pytest.mark.parametrize("source_name", ["../outside.py", "/tmp/outside.py", "description.json"])
