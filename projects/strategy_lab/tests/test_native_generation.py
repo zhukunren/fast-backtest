@@ -21,7 +21,7 @@ def test_cli_finds_a_relocated_workload_and_prefers_an_existing_source(tmp_path)
     from strategy_lab.cli import parser
 
     name = "native_account_demo/module.py"
-    before = tmp_path / "research/strategy_lab/workloads" / name
+    before = tmp_path / "projects" / "strategy_lab" / "workloads" / name
     after = tmp_path / "research/strategy_lab/workloads" / name
     after.parent.mkdir(parents=True)
     after.write_bytes(b"example")
