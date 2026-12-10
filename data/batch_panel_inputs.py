@@ -22,6 +22,7 @@ import pandas as pd
 from core.caching.price_frame import normalize_price_cache_code
 from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.exceptions import DataValidationError
+from core.panel.storage import has_mapped_storage
 from core.panel_native import PricePanel
 from core.research_identity import stable_hash
 from core.runtime.output_lock import OutputRunLockTimeout, output_run_lock
@@ -79,6 +80,11 @@ class _RetainedWindow:
     extra_columns: dict[str, np.ndarray] = field(default_factory=dict)
     daily_st_mask: np.ndarray | None = None
     projection_uses_daily_st: bool = False
+
+
+def _mapped_mask_copy_bytes(panel: PricePanel) -> int:
+    mask = panel.universe_eligible
+    return mask.nbytes if mask is not None and has_mapped_storage(mask) else 0
 
 
 def _supplemental_column_bytes(array: np.ndarray) -> int:
@@ -306,7 +312,10 @@ class BatchPanelInputs:
         except BaseException:
             lease.close()
             raise
-        size = lease.snapshot.mapped_size_bytes
+        # RowSpace can outlive a lease. Reserve its detached index once per window,
+        # and a detached eligibility mask for each panel the window keeps alive.
+        layout_bytes = sum(array.nbytes for array in lease.panel.index.mapped_arrays().values())
+        size = lease.snapshot.mapped_size_bytes + layout_bytes + _mapped_mask_copy_bytes(lease.panel)
         window = _RetainedWindow(lease, size, lease.panel)
         if size > self.max_bytes:
             self._temporary.append(lease)
@@ -367,6 +376,9 @@ class BatchPanelInputs:
         )
         previous = self._annotations.get(id(window.projection))
         released = previous[2] if previous is not None else 0
+        if window.projection is not base:
+            released += _mapped_mask_copy_bytes(window.projection)
+        extra_bytes += _mapped_mask_copy_bytes(projected)
         if self._leases.get(key) is window and self._retained_bytes() + extra_bytes - released <= self.max_bytes:
             if self._before_retention_change is not None:
                 self._before_retention_change()
@@ -422,6 +434,7 @@ class BatchPanelInputs:
         annotation_bytes = sum(
             int(pd.Series(columns[name]).memory_usage(deep=True)) for name in set(columns).difference(panel.columns)
         )
+        annotation_bytes += _mapped_mask_copy_bytes(panel)
         self.annotation_size_sec += time.perf_counter() - started
         self.annotation_bytes = annotation_bytes
         started = time.perf_counter()

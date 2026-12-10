@@ -247,6 +247,85 @@ def test_additional_columns_share_the_verified_market_rows(batch_inputs_config, 
         inputs.close()
 
 
+def test_row_space_copy_is_reserved_before_retaining_hot_window(batch_inputs_config, tmp_path):
+    from quant_runtime.row_space import RowSpace
+
+    cfg = batch_inputs_config
+    request = dict(cfg=cfg, stock_codes=["300001.SZ"], start_date=None, end_date=None, columns=None)
+    root = tmp_path / "mapped"
+    inputs = BatchPanelInputs(root, cfg=cfg)
+    try:
+        with inputs.run_scope():
+            panel = inputs.load(**request)
+            window = next(iter(inputs._leases.values()))
+            row_space = RowSpace.from_panel(panel)
+            local_layout = row_space._layout
+            copied = sum(
+                getattr(local_layout, name).nbytes
+                for name in (
+                    "stock_id_by_row",
+                    "stock_offsets",
+                    "trade_dates",
+                    "date_id_by_row",
+                    "rows_by_date",
+                    "date_offsets",
+                    "next_row_by_row",
+                )
+                if getattr(local_layout, name) is not getattr(panel.index, name)
+            )
+            required = window.lease.snapshot.mapped_size_bytes + copied
+            assert copied > 0
+            assert inputs.stats()["mapped_bytes"] >= required
+            assert inputs.retention_headroom(panel) <= inputs.max_bytes - required
+            identity = row_space.identity()
+    finally:
+        inputs.close()
+    limited = BatchPanelInputs(root, cfg=cfg, max_bytes=required - 1)
+    try:
+        with limited.run_scope():
+            temporary = limited.load(**request)
+            assert limited.stats()["views"] == 0
+            assert limited.retention_headroom(temporary) == 0
+            assert RowSpace.from_panel(temporary).identity() == identity
+    finally:
+        limited.close()
+    assert row_space.identity() == identity
+
+
+def test_replacing_projections_releases_their_mapped_mask_reservations(batch_inputs_config, tmp_path, monkeypatch):
+    cfg = batch_inputs_config
+    inputs = BatchPanelInputs(tmp_path / "mapped", cfg=cfg)
+    open_view = inputs.store.open
+    mask_path = tmp_path / "eligible.npy"
+
+    def open_with_mapped_eligibility(*args, **kwargs):
+        lease = open_view(*args, **kwargs)
+        panel = lease.panel
+        np.save(mask_path, np.ones(panel.row_count, dtype=bool))
+        mask = np.load(mask_path, mmap_mode="r")
+        lease._mapped.panel = replace(panel, columns={**panel.columns, COL_UNIVERSE_ELIGIBLE: mask})
+        return lease
+
+    monkeypatch.setattr(inputs.store, "open", open_with_mapped_eligibility)
+    try:
+        with inputs.run_scope():
+            request = (cfg, ["300001.SZ"], None, None)
+            key, window = inputs._get_window(*request, ["open", "close"])
+            base_size = window.size
+            mask_bytes = window.projection.universe_eligible.nbytes
+            projected = inputs._project_window(key, window, *request, ["open", COL_UNIVERSE_ELIGIBLE], False)
+            assert window.size == base_size + mask_bytes
+            annotated = inputs.annotate(projected, cfg=cfg, industry_map=None)
+            assert annotated.universe_eligible is projected.universe_eligible
+            assert inputs.stats()["annotation_retained_bytes"] >= mask_bytes
+            assert window.size == base_size + mask_bytes + inputs.stats()["annotation_retained_bytes"]
+            inputs._project_window(key, window, *request, ["close"], False)
+            assert window.size == base_size
+            assert inputs.stats()["annotation_retained_bytes"] == 0
+    finally:
+        inputs.close()
+
+
 def test_annotation_budget_hits_rejections_and_industry_identity(batch_inputs_config, tmp_path):
     cfg = batch_inputs_config
     retention_changes = []

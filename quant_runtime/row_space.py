@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import mmap
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
@@ -12,7 +11,14 @@ import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from core.panel.storage import PanelIndex, PricePanel, _has_readonly_storage, _readonly_input, array_identity_hash
+from core.panel.storage import (
+    PanelIndex,
+    PricePanel,
+    _has_readonly_storage,
+    _readonly_input,
+    array_identity_hash,
+    has_mapped_storage,
+)
 from core.research_identity import stable_hash
 
 from .exceptions import ContractError
@@ -25,38 +31,17 @@ def _readonly(values: object, *, dtype: object | None = None) -> np.ndarray:
     return owned
 
 
-def _without_external_mapping(values: np.ndarray) -> np.ndarray:
-    """Detach storage that can be unmapped independently of the RowSpace."""
-    backing: object = values
-    while isinstance(backing, (np.ndarray, memoryview)):
-        if isinstance(backing, np.memmap):
-            break
-        backing = backing.base if isinstance(backing, np.ndarray) else backing.obj
-    if isinstance(backing, (np.memmap, mmap.mmap)):
-        if not _has_readonly_storage(values) or values.ndim != 1 or not values.flags.c_contiguous:
-            raise ContractError("mapped row-space storage must be sealed and contiguous")
-        return _readonly(values)
-    return values
+def _copy_mapped_vector(values: np.ndarray) -> np.ndarray:
+    if not _has_readonly_storage(values) or values.ndim != 1 or not values.flags.c_contiguous:
+        raise ContractError("mapped row-space storage must be sealed and contiguous")
+    return _readonly(values)
 
 
 def _unleased_row_layout(index: PanelIndex) -> PanelIndex:
     cached = index._memo.get("unleased_row_space_layout")
     if cached is not None:
         return cast(PanelIndex, cached)
-    copies = {}
-    for name in (
-        "stock_id_by_row",
-        "stock_offsets",
-        "trade_dates",
-        "date_id_by_row",
-        "rows_by_date",
-        "date_offsets",
-        "next_row_by_row",
-    ):
-        column = getattr(index, name)
-        owned = _without_external_mapping(column)
-        if owned is not column:
-            copies[name] = owned
+    copies = {name: _copy_mapped_vector(values) for name, values in index.mapped_arrays().items()}
     if not copies:
         return index
     return cast(PanelIndex, index._memo.setdefault("unleased_row_space_layout", replace(index, **copies)))
@@ -259,8 +244,8 @@ class RowSpace:
             available = np.array(True, dtype=bool)
             available.setflags(write=False)
             eligible = np.broadcast_to(available, (panel.row_count,))
-        else:
-            eligible = _without_external_mapping(eligible)
+        elif has_mapped_storage(eligible):
+            eligible = _copy_mapped_vector(eligible)
         result = cls._from_layout(
             _unleased_row_layout(panel.index), universe=eligible, availability={}, eligibility=eligible
         )

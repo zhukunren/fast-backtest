@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import mmap
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from sys import getsizeof
@@ -21,6 +22,15 @@ from core.panel.contracts import QuoteStore
 _KEY_COLUMNS = frozenset({COL_STOCK_CODE, COL_TRADE_DATE})
 _OHLCV_COLUMNS = frozenset({"open", "high", "low", "close", "volume", "vol"})
 _FRAMEWORK_COLUMNS = frozenset((*SIGNAL_COLS_ALL, COL_UNIVERSE_ELIGIBLE))
+_INDEX_ARRAY_FIELDS = (
+    "stock_id_by_row",
+    "stock_offsets",
+    "trade_dates",
+    "date_id_by_row",
+    "rows_by_date",
+    "date_offsets",
+    "next_row_by_row",
+)
 
 
 def _readonly(array: np.ndarray) -> np.ndarray:
@@ -54,6 +64,16 @@ def _has_readonly_storage(array: np.ndarray) -> bool:
             )
         current = parent
     return False
+
+
+def has_mapped_storage(values: np.ndarray) -> bool:
+    """Recognize views backed by a mapping that can be closed independently."""
+    backing: object = values
+    while isinstance(backing, (np.ndarray, memoryview)):
+        if isinstance(backing, np.memmap):
+            return True
+        backing = backing.base if isinstance(backing, np.ndarray) else backing.obj
+    return isinstance(backing, mmap.mmap)
 
 
 def _readonly_input(values: np.ndarray) -> np.ndarray:
@@ -143,6 +163,11 @@ class PanelIndex:
     date_offsets: np.ndarray
     next_row_by_row: np.ndarray
     _memo: dict[str, object] = field(default_factory=dict, init=False, repr=False, compare=False)
+
+    def mapped_arrays(self) -> dict[str, np.ndarray]:
+        """Array copies needed by a row space that may outlive this mapping."""
+        arrays = {name: getattr(self, name) for name in _INDEX_ARRAY_FIELDS}
+        return {name: array for name, array in arrays.items() if has_mapped_storage(array)}
 
     @classmethod
     def build(
