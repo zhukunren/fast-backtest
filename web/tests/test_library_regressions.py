@@ -18,7 +18,7 @@ from backtest.artifacts import ArtifactGenerationError
 from tests_support.library_owners import library, patch_library
 from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from tests_support.web_cache import publish_web_cache_fixture
-from web import library_catalog as library_catalog_module
+from web.domains.library import catalog as library_catalog_module
 from web.export_common import _clean_float, _clean_int
 from web.exporter import build_daily_holdings_payload, build_net_value_payload
 from web.holdings import broker

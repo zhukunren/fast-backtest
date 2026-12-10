@@ -125,11 +125,13 @@ def test_web_uses_shared_session_services_without_importing_cli_entry() -> None:
 
 def test_web_library_read_domain_keeps_publication_and_task_ownership_separate() -> None:
     graph = build_dependency_graph(collect_source_files(ROOT), root=ROOT)
-    assert "web.domains.library.catalog_entry" in graph["web.library_catalog"]
-    assert "web.domains.library.catalog_views" in graph["web.library_catalog"]
+    catalog = "web.domains.library.catalog"
+    reports = "web.domains.library.reports"
+    assert {catalog, reports}.issubset(graph["web.server"])
+    assert {"web.domains.library.catalog_entry", "web.domains.library.catalog_views"}.issubset(graph[catalog])
     assert "web.domains.library.results" in graph["web.server"]
     assert "web.domains.library.summary_views" in graph["web.server"]
-    assert "web.domains.library.report_views" in graph["web.library_reports"]
+    assert {catalog, "web.domains.library.report_views"}.issubset(graph[reports])
     forbidden = {
         "web.backtest_queue",
         "web.library_cache_publication",
@@ -144,7 +146,7 @@ def test_web_library_read_domain_keeps_publication_and_task_ownership_separate()
         for module, dependencies in graph.items()
         if module == "web.domains.library" or module.startswith("web.domains.library.")
         for dependency in dependencies
-        if dependency in forbidden
+        if dependency in forbidden or (dependency == catalog and module != reports)
     ]
     assert violations == []
 

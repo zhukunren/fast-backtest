@@ -478,7 +478,7 @@
       "data/__init__.py",
       "data/market_data.py",
       "data/pit_contract.py",
-      "web/library_catalog.py",
+      "web/domains/library/catalog.py",
       "web/library_metadata.py",
       "web/library_runtime.py"
     ],
@@ -487,9 +487,11 @@
       "config/sections_trading.py",
       "core/config_validator.py",
       "web/cache_compatibility.py",
+      "web/library_catalog.py",
       "web/library_catalog_entry.py",
       "web/library_catalog_views.py",
       "web/library_curves.py",
+      "web/library_reports.py",
       "web/library_summary_views.py"
     ]
   },

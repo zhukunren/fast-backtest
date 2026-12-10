@@ -7,6 +7,7 @@ from typing import Any
 from backtest.reporting.market_state import compute_market_state_from_net_value_payload
 from web.api_request_support import normalize_compare_curve
 from web.cache_generation import WebCacheSnapshot
+from web.domains.library.catalog import get_library_catalog
 from web.domains.library.results import (
     get_library_daily_holdings,
     get_library_market_state,
@@ -28,7 +29,6 @@ from web.library_analysis import (
     _extract_net_value_points,
 )
 from web.library_cache import _resolve_library_cache_snapshot
-from web.library_catalog import get_library_catalog
 
 
 def compute_library_strategy_analysis(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:

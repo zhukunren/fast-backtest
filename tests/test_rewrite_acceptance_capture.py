@@ -743,7 +743,7 @@ def test_worker_measures_export_and_publication_boundaries_excluding_warmup(
     return 'digest', {}
 """,
         "web/library_cache.py": "",
-        "web/library_catalog.py": "",
+        "web/domains/library/catalog.py": "",
         "web/library_metadata.py": "def _parse_strategy_config(path): return {}\n",
         "web/run_config.py": "def build_library_run_overrides(config, **kwargs): return {}\n",
         "web/library_cache_publication.py": "calls = 0\ndef _publish_cache(*args):\n    global calls\n    calls += 1\n",

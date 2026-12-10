@@ -67,7 +67,7 @@ def test_web_description_readers_have_no_source_semantic_compiler() -> None:
     paths = (
         ROOT / "web" / "domains" / "library" / "catalog_entry.py",
         ROOT / "web" / "library_metadata.py",
-        ROOT / "web" / "library_catalog.py",
+        ROOT / "web" / "domains" / "library" / "catalog.py",
         ROOT / "web" / "frontend" / "src" / "features" / "detail" / "StrategyDetailPage.vue",
     )
     forbidden = ("import ast", "ast.parse", "_StrategyExecutionAnalyzer", "humanizeRuleText", "execution_rules")

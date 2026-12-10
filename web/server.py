@@ -26,6 +26,12 @@ from web.admin_routes import admin_api
 from web.cache_generation import resolve_web_cache_generation
 from web.codex_routes import codex_api
 from web.domains.factors.routes import create_factor_library_blueprint
+from web.domains.library.catalog import get_library_catalog, get_library_catalog_summary, get_library_detail
+from web.domains.library.reports import (
+    build_library_catalog_csv,
+    build_library_export_payload,
+    build_strategy_markdown_report,
+)
 from web.domains.library.results import get_library_daily_holdings, get_library_net_value, get_library_trades
 from web.domains.library.summary_views import get_library_daily_holdings_summary, get_library_trades_summary
 from web.frontend_entry import resolve_vue_entry
@@ -37,11 +43,9 @@ from web.insights.strategy_analysis import (
     compute_library_market_state_analysis,
     compute_library_strategy_analysis,
 )
-from web.library_catalog import get_library_catalog, get_library_catalog_summary, get_library_detail
 from web.library_metadata import LIBRARY_ROOT, _parse_strategy_config
 from web.library_queue_runtime import cancel_library_run, get_library_run_progress
 from web.library_queue_runtime import submit_library_backtest as start_library_backtest
-from web.library_reports import build_library_catalog_csv, build_library_export_payload, build_strategy_markdown_report
 from web.library_runtime import clear_library_cache
 from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
 from web.operations_routes import OperationsRouteServices, create_operations_blueprint

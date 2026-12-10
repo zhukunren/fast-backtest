@@ -4,9 +4,9 @@ import hashlib
 from pathlib import Path
 from types import SimpleNamespace
 
+import web.domains.library.catalog as library_catalog
 import web.library_cache as library_cache
 import web.library_cache_identity as library_cache_identity
-import web.library_catalog as library_catalog
 import web.library_metadata as library_metadata
 import web.library_runtime as library_runtime
 from web.tools import check_strategy_library_health as health_tool

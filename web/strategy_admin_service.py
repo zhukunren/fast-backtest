@@ -93,7 +93,7 @@ def _current_strategy_display_title(directory: Path, config_text: str) -> str:
     try:
         # Import lazily so the maintenance service does not become part of the
         # catalog module's import path.
-        from web.library_catalog import _build_library_entry
+        from web.domains.library.catalog import _build_library_entry
 
         title = str(_build_library_entry(directory).get("title") or "").strip()
     except Exception:

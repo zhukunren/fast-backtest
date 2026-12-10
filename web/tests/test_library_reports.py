@@ -6,8 +6,8 @@ import pytest
 
 from tests_support.library_owners import patch_library
 from tests_support.web_cache import publish_web_cache_fixture
-from web import library_reports as reports
 from web.cache_management import prune_web_cache_generations
+from web.domains.library import reports
 from web.server import app
 
 

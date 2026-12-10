@@ -845,7 +845,7 @@ float32/负零/非有限值、nullable 字段、时区及 NumPy 日期、空表�
 策略目录与结果摘要的实现归 `web.domains.library`。回归核对旧导入与域内函数的身份、摘要字段裁剪、
 详情读取的一致版本和任务租约对结果发布的约束。
 `web.domains.library.results` 从已选择的快照读取结果和基准，发布流程通过 `web.library_curves` 准备基准。
-报告入口使用同一快照收集详情、指标和分析，再交由 `web.domains.library.report_views` 渲染。
+`web.domains.library.reports` 从 `web.domains.library.catalog` 取得详情和对应快照，收集同一版本的指标和分析，再交由 `report_views` 渲染。旧的查询和报告导入均复用域内函数。
 `web/tests/test_library_reports.py` 在读取详情和生成报告之间发布第二份结果，核对固定版本的净值、持仓、交易、复盘和报告，并检查旧版本清理后的 409 响应。前端 `StrategyDetailPage.test.ts` 覆盖批量回测完成后的提示、延迟读取和手动刷新切换。
 `web/tests/test_cache_generation.py` 以弱引用验证进入 staging 前非 meta source 校验对象已释放，
 同时覆盖激活/非激活发布及 source/staging 失败时的 current/latest 指针不变；不得删除任何后续校验。

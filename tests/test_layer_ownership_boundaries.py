@@ -32,9 +32,11 @@ def test_web_authoring_worker_does_not_depend_on_tool_entrypoints() -> None:
 
 def test_library_projection_imports_share_the_domain_implementation() -> None:
     for legacy_module, domain_module in (
+        ("catalog", "catalog"),
         ("catalog_entry", "catalog_entry"),
         ("catalog_views", "catalog_views"),
         ("curves", "results"),
+        ("reports", "reports"),
         ("summary_views", "summary_views"),
     ):
         compatibility = import_module(f"web.library_{legacy_module}")

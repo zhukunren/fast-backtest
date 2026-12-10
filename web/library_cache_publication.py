@@ -35,6 +35,7 @@ from web.cache_generation import (
     invalidate_current_web_cache_if_expected,
     prepare_web_cache_generation,
 )
+from web.domains.library.catalog import invalidate_library_catalog_cache
 from web.exporter import (
     build_daily_holdings_payload,
     build_net_value_payload,
@@ -42,7 +43,6 @@ from web.exporter import (
     build_positions_cache_payload,
     build_trades_payload,
 )
-from web.library_catalog import invalidate_library_catalog_cache
 from web.library_curves import _build_benchmark_curves
 from web.library_metadata import LIBRARY_ROOT, _local_source_file_name
 from web.task_lease import current_task_lease

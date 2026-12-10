@@ -343,7 +343,7 @@ python -m pytest tests/test_pit_universe_causality.py tests/test_panel_native_ma
 - [web/codex_service.py](../../web/codex_service.py)（规划基线约第 345 行；实施时以函数名定位）
 - [web/strategy_admin_service.py](../../web/strategy_admin_service.py)
 - [web/library_metadata.py](../../web/library_metadata.py)
-- [web/library_catalog.py](../../web/library_catalog.py)
+- [web/domains/library/catalog.py](../../web/domains/library/catalog.py)
 - [web/library_runtime.py](../../web/library_runtime.py)
 - [web/library_worker_process.py](../../web/library_worker_process.py)
 - [web/library_cache_identity.py](../../web/library_cache_identity.py)

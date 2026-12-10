@@ -10,10 +10,10 @@ from backtest.result import RunResult
 from config import get_config
 from web import library_cache_publication, library_evaluation_identity
 from web.cache_generation import WebCachePointerIdentity, clear_web_cache_generations, read_web_cache_pointer_identity
+from web.domains.library.catalog import invalidate_library_catalog_cache
 from web.execution import execute_web_backtest
 from web.exporter import use_web_payload_projection
 from web.library_cache_identity import _build_cache_config_signature
-from web.library_catalog import invalidate_library_catalog_cache
 from web.library_metadata import (
     LIBRARY_ROOT,
     BacktestWindowError,

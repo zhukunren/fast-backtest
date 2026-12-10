@@ -7,8 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from web import library_catalog, library_queue_runtime, library_runtime, task_states
+from web import library_queue_runtime, library_runtime, task_states
 from web.backtest_queue import RUN_PREFIX, BacktestQueueError, WebBacktestQueue, WebWorkerSettings
+from web.domains.library import catalog as library_catalog
 from web.task_coordinator import DEFAULT_EXCLUSIVE_GROUP, SharedProgressState, SQLiteTaskStore, TaskOwnershipError
 
 pytestmark = pytest.mark.integration

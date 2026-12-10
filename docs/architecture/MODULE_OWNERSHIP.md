@@ -13,7 +13,7 @@ Last verified: 2026-11-10
 | Web 业务 | `python -m web → web.server`；`web/frontend` | 目录、详情、比较、任务、导出、管理 API；消费会话结果、配置和 generation 合同 |
 | Web 策略发布 | `strategy_library/published/*/config.ini` | Web 发布名称绑定共享源码、独立运行参数和已校验描述；CLI 策略数量与 Web 发布数量分别统计 |
 | 策略迁移预备 | `tools.stage_strategy_migration` | 复用发布校验生成便携候选目录、源指纹清单和回退绑定，供独立候选工作树验收 |
-| Web 策略目录与结果读取 | `web.domains.library`、`web.library_catalog`、`web.library_reports` | 目录域负责条目、已发布结果读取、摘要与报告渲染。查询入口管理短时目录缓存并选择快照，报告入口从同一快照收集结果 |
+| Web 策略目录与结果读取 | `web.domains.library`、`web.domains.library.catalog`、`web.domains.library.reports` | 目录域负责条目、已发布结果读取、摘要与报告渲染。查询入口管理短时目录缓存并选择快照，报告入口从同一快照收集结果 |
 | 因子业务 | `projects/factor_research/src/`；候选位于 `factor_library/generated/` 和 `web/factor_library/` | 子项目提供模板、因果性检查、评估和报告，公开模块名为 `factor_runtime` 和 `factor_library.templates` |
 | 因子独立发行原型 | `tools.build_factor_research` | 以同一源码快照构建因子、模板及必要的共享运行时，按主仓版本登记包内文件指纹 |
 | 主体数据 | `data.market_panel`、`data.market_data`；`core.panel_native` | 显式 cfg、PricePanel / PanelView / QuoteStore、键与 OHLCV 合同；供回测和因子使用 |

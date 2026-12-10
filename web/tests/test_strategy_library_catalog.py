@@ -12,7 +12,7 @@ import web.server as server_module
 from tests_support.library_owners import library, patch_library
 from tests_support.web_cache import publish_web_cache_fixture
 from web.cache_generation import invalidate_web_cache_snapshot_cache
-from web.library_catalog import invalidate_library_catalog_cache
+from web.domains.library.catalog import invalidate_library_catalog_cache
 from web.server import app
 
 ROOT = Path(__file__).resolve().parents[2]

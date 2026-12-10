@@ -16,7 +16,6 @@ from web import (
     cache_management,
     library_cache,
     library_cache_publication,
-    library_catalog,
     library_curves,
     library_metadata,
     library_runtime,
@@ -34,6 +33,7 @@ from web.cache_generation import (
 )
 from web.cache_management import inspect_current_web_cache, plan_web_cache_prune, prune_web_cache_generations
 from web.cache_payload_contracts import meta_error, meta_status
+from web.domains.library import catalog as library_catalog
 from web.insights import metrics as library_metrics
 from web.tools import rebuild_cache_generations as rebuild_tool
 from web.tools.manage_cache_generations import activate_cache_generation, list_cache_generations

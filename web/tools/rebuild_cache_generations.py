@@ -20,8 +20,9 @@ if str(ROOT) not in sys.path:
 
 from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
 from core.strategy_catalog import PUBLISHED_STRATEGIES as DEFAULT_LIBRARY_ROOT
-from web import library_cache, library_cache_publication, library_catalog, library_metadata, library_runtime
+from web import library_cache, library_cache_publication, library_metadata, library_runtime
 from web.cache_management import inspect_current_web_cache
+from web.domains.library import catalog as library_catalog
 
 
 def _utc_now() -> str:

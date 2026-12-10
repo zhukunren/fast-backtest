@@ -8,8 +8,8 @@ import zipfile
 import pytest
 from werkzeug.datastructures import FileStorage
 
+import web.domains.library.catalog as library_catalog
 import web.library_cache as library_cache
-import web.library_catalog as library_catalog
 import web.strategy_admin_service as strategy_admin_service
 from web.maintenance_common import MaintenanceRequestError
 

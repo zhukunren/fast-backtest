@@ -13,12 +13,12 @@ from web import (
     library_cache,
     library_cache_identity,
     library_cache_publication,
-    library_catalog,
     library_curves,
     library_metadata,
-    library_reports,
     library_runtime,
 )
+from web.domains.library import catalog as library_catalog
+from web.domains.library import reports as library_reports
 from web.domains.library import results
 from web.insights import health, holding_review, metrics, strategy_analysis
 

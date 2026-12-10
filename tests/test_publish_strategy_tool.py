@@ -11,8 +11,9 @@ from werkzeug.serving import make_server
 from tests.test_publish_strategy_package import make_strategy_directory
 from tools import publish_strategy as cli
 from tools._support.strategy_publish_client import WaitTimeout
-from web import library_cache, library_catalog, strategy_admin_service
+from web import library_cache, strategy_admin_service
 from web.admin_routes import admin_api
+from web.domains.library import catalog as library_catalog
 from web.request_security import authorize_sensitive_request
 
 pytestmark = pytest.mark.unit
