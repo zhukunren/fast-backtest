@@ -56,6 +56,7 @@ def _finalize_web_side_report(side_report: dict[str, Any], *, financial_only: bo
             elif statuses and all(item in {"completed", "no_signal"} for item in statuses):
                 status = "completed"
             case_record["status"] = status
+            case_record["error"] = next((item["error"] for item in samples if item.get("error")), None)
             case_record["financial_digest"] = non_empty_digests[0] if non_empty_digests else ""
             case_record["financial_digest_samples"] = non_empty_digests
             case_record["digest_stable"] = bool(non_empty_digests) and len(set(non_empty_digests)) == 1
@@ -227,6 +228,10 @@ def capture_web_protocol_pair(
                         financial_only=financial_only,
                     )
                     _append_web_sample(side_reports[side], sample)
+                    _write_json(
+                        experiment_root / case / str(owner["name"]) / f"pair_{pair_index:03d}" / side / "sample.json",
+                        sample,
+                    )
     for side_report in side_reports.values():
         _finalize_web_side_report(side_report, financial_only=financial_only)
 

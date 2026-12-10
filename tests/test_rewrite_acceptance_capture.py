@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -228,20 +229,48 @@ def test_stage_aggregation_preserves_missing_pair_positions() -> None:
     assert stages == {"engine_run": [1.0, None, None], "web_export": [None, 2.0, None]}
 
 
-def test_worker_measures_export_and_publication_boundaries_excluding_warmup(tmp_path: Path) -> None:
+@pytest.mark.parametrize("attempt_network", [False, True])
+@pytest.mark.parametrize("deployment_trusted", [False, True])
+def test_worker_measures_export_and_publication_boundaries_excluding_warmup(
+    tmp_path: Path, attempt_network: bool, deployment_trusted: bool
+) -> None:
     source_root = tmp_path / "source"
     files = {
         "web/__init__.py": "",
         "tools/__init__.py": "",
-        "tools/rewrite_acceptance_projection.py": "def financial_digest_from_result(result):\n    return 'digest', {}\n",
+        "tools/rewrite_acceptance_projection.py": """def financial_digest_from_result(result):
+    import time
+    from web import library_cache_publication
+    assert library_cache_publication.calls == 2
+    for _ in range(100):
+        time.perf_counter()
+    return 'digest', {}
+""",
         "web/library_cache.py": "",
         "web/library_catalog.py": "",
         "web/library_metadata.py": "",
-        "web/library_cache_publication.py": "def _publish_cache(*args):\n    pass\n",
+        "web/library_cache_publication.py": "calls = 0\ndef _publish_cache(*args):\n    global calls\n    calls += 1\n",
+        "web/exporter.py": "",
+        "web/strategy_execution_trust.py": (
+            Path(__file__).resolve().parents[1] / "web/strategy_execution_trust.py"
+        ).read_text(encoding="utf-8"),
+        "strategies/__init__.py": "",
+        "strategies/isolation/__init__.py": "",
+        "strategies/isolation/adapter.py": "isolated_descriptor = None\n",
+        "strategies/isolation/client.py": (
+            "DockerStrategySession = SandboxLimits = None\nclass IsolationExecutionError(Exception): pass\n"
+        ),
+        "web/strategy_library/alpha/strategy.py": "raise AssertionError('admission must not execute source')\n",
         "web/execution.py": """from types import SimpleNamespace
 def export_run():
     pass
 def execute_web_backtest():
+    import os, socket
+    if os.environ.get('ACCEPTANCE_TEST_NETWORK') == '1':
+        try:
+            socket.create_connection(('example.invalid', 80))
+        except RuntimeError:
+            pass
     export_run()
     return SimpleNamespace(status='completed', error=None, run_result=SimpleNamespace(timings_sec={'engine_run': 0.5}))
 """,
@@ -262,6 +291,28 @@ def _run_single(*args, **kwargs):
         path = source_root / relative
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(source, encoding="utf-8")
+    original_source = source_root / "web/strategy_library/alpha/strategy.py"
+    staged_source = tmp_path / "stage/web/strategy_library/alpha/strategy.py"
+    staged_source.parent.mkdir(parents=True)
+    staged_source.write_bytes(original_source.read_bytes())
+    deployment = source_root / "config/strategy-deployment.json"
+    deployment.parent.mkdir()
+    deployment.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "trusted_sources": [
+                    {
+                        "path": str(original_source),
+                        "sha256": hashlib.sha256(original_source.read_bytes()).hexdigest()
+                        if deployment_trusted
+                        else "0" * 64,
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
     capture_path = tmp_path / "capture.json"
     spec_path = tmp_path / "spec.json"
     spec_path.write_text(
@@ -274,6 +325,7 @@ def _run_single(*args, **kwargs):
                 "capture_path": str(capture_path),
                 "payload_path": str(tmp_path / "payload.json"),
                 "owner_name": "alpha",
+                "original_source_path": str(original_source),
                 "window": {},
                 "warmup": True,
             }
@@ -286,11 +338,23 @@ def _run_single(*args, **kwargs):
         capture_output=True,
         text=True,
         timeout=20,
+        env={**os.environ, "ACCEPTANCE_TEST_NETWORK": "1" if attempt_network else "0"},
     )
-    assert process.returncode == 0, process.stderr
     sample = json.loads(capture_path.read_text(encoding="utf-8"))
+    if not deployment_trusted:
+        assert process.returncode != 0
+        assert sample["status"] == "failed"
+        assert "not registered in the selected deployment" in sample["error"]
+        return
+    assert process.returncode == 0, process.stderr
+    admitted = json.loads((tmp_path / "stage/deployment.json").read_text(encoding="utf-8"))
+    assert admitted["trusted_sources"] == [
+        {"path": str(staged_source), "sha256": hashlib.sha256(staged_source.read_bytes()).hexdigest()}
+    ]
     assert sample["source_identity"]["import_isolation_ok"], sample["source_identity"]["foreign_product_imports"]
-    assert sample["status"] == "completed", sample
+    assert sample["status"] == ("failed" if attempt_network else "completed"), sample
+    assert bool(sample["network_fallback_attempts"]) is attempt_network
+    assert sample["core_wall_sec"] == 7.0
     assert sample["stage_timings_sec"] == {
         "engine_run": 0.5,
         "web_export": 1.0,
@@ -298,3 +362,73 @@ def _run_single(*args, **kwargs):
         "library_publication": 1.0,
     }
     assert sample["source_identity"]["import_isolation_ok"] is True
+
+
+def test_frozen_indices_are_verified_in_the_bound_stock_data_root(tmp_path: Path) -> None:
+    from tools.rewrite_acceptance_capture_web_protocol import _protocol_data_paths
+
+    protocol_path, _, candidate_root = _protocol(tmp_path)
+    protocol = capture.load_web_protocol(protocol_path)
+    data_root = Path(protocol["inputs"]["files"][0]["frozen_path"]).parent
+    index = data_root / "prices" / "399006.SZ.csv"
+    index.parent.mkdir()
+    index.write_text("trade_date,close\n20240101,1000\n", encoding="utf-8")
+    protocol["additional_frozen_indices"] = [
+        {"code": "399006.SZ", "path": str(index), "sha256": hashlib.sha256(index.read_bytes()).hexdigest()}
+    ]
+    paths = _protocol_data_paths(protocol, protocol_path, candidate_root)
+    assert paths["index:399006.SZ"] == index.resolve()
+    index.write_text("changed", encoding="utf-8")
+    with pytest.raises(ValueError, match="index hash mismatch"):
+        _protocol_data_paths(protocol, protocol_path, candidate_root)
+    protocol["additional_frozen_indices"][0]["path"] = str(tmp_path / "escaped.csv")
+    with pytest.raises(ValueError, match="outside the bound data root"):
+        _protocol_data_paths(protocol, protocol_path, candidate_root)
+
+
+def test_resource_observer_freezes_product_peaks_before_oracle(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from types import SimpleNamespace
+
+    marker = tmp_path / "finished.json"
+    marker.write_text(json.dumps({"finished_at": 11.0}), encoding="utf-8")
+    states = iter([None, None, 0, 0])
+    process = SimpleNamespace(poll=lambda: next(states))
+    peaks_observed = []
+
+    def peaks(*args):
+        peaks_observed.append(True)
+        return (10, 20, 30)
+
+    monkeypatch.setattr(web_runner, "_update_worker_peaks", peaks)
+    monkeypatch.setattr(web_runner.time, "perf_counter", lambda: 11.0)
+    thread = SimpleNamespace(join=lambda **kwargs: None)
+    result = web_runner._monitor_web_worker(
+        process=process,
+        root_process=object(),
+        known_processes={},
+        resource_state=web_runner._WebResourceState(None, 0, 100, 0, 0),
+        started=10.0,
+        stdout_thread=thread,
+        stderr_thread=thread,
+        errors=[],
+        measurement_path=marker,
+    )
+    assert len(peaks_observed) == 1
+    assert marker.with_suffix(".ack").exists()
+    assert result["wall_sec"] == 1.0
+    assert result["peak_uss_bytes"] == 30
+
+
+@pytest.mark.parametrize("available", [0, 1024])
+def test_unavailable_or_insufficient_resource_measurement_never_admits_a_sample(available: int) -> None:
+    sample = web_runner._deferred_start_sample(
+        state=web_runner._WebResourceState(None, available, 60, 2048, 1024),
+        owner_id="web:alpha",
+        case="cold",
+        side="baseline",
+        pair_index=0,
+        source_identity={},
+        started=web_runner.time.perf_counter(),
+    )
+    assert sample["status"] == "deferred_resource"
+    assert sample["minimum_available_bytes"] == available

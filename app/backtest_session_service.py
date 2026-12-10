@@ -115,18 +115,25 @@ def _complete_successful_session(
     ctx: RuntimeContext, *, strategy: object | None, result: RunResult
 ) -> BacktestSessionOutcome:
     meta = write_completed_metadata(ctx, result=result, strategy_meta=ctx.strategy_spec, risk_cfg=ctx.risk_cfg)
-    ctx.logger.info("run_complete run_id=%s duration=%.2f", ctx.run_id, meta["duration_sec"])
+    # Completion is committed; notification failures cannot change that outcome.
+    try:
+        ctx.logger.info("run_complete run_id=%s duration=%.2f", ctx.run_id, meta["duration_sec"])
+    except Exception:
+        pass
     event_logger = getattr(ctx, "event_logger", None)
     if event_logger is not None:
         payload = result.payload if isinstance(result, RunResult) else None
         metrics = payload.metrics if isinstance(payload, CurvePayload) else None
-        event_logger.emit(
-            "run_complete",
-            status="completed",
-            duration_sec=round(float(meta["duration_sec"]), 6),
-            final_net_value=metrics.final_net_value if metrics is not None else None,
-            max_drawdown=metrics.max_drawdown if metrics is not None else None,
-        )
+        try:
+            event_logger.emit(
+                "run_complete",
+                status="completed",
+                duration_sec=round(float(meta["duration_sec"]), 6),
+                final_net_value=metrics.final_net_value if metrics is not None else None,
+                max_drawdown=metrics.max_drawdown if metrics is not None else None,
+            )
+        except Exception:
+            pass
     return _outcome(ctx, strategy=strategy, result=result)
 
 
@@ -141,41 +148,25 @@ def _run_backtest_execution(
     stock_code_list: Sequence[str] | None = None,
     pit_snapshot=None,
 ) -> RunResult:
-    failure_stage = "run_backtest"
-    try:
-        return run_backtest(
-            ctx.cfg.backtest.start_time,
-            ctx.cfg.backtest.end_time,
-            logger=ctx.logger,
-            run_id=ctx.run_id,
-            cfg=ctx.cfg,
-            spec=spec,
-            execution_policy=execution_policy,
-            risk_cfg=risk_cfg,
-            artifact_policy=artifact_policy,
-            stock_code_list=stock_code_list,
-            universe_resolution=getattr(ctx, "universe_resolution", None),
-            strategy=strategy,
-            strategy_descriptor=ctx.strategy_descriptor,
-            execution_cache=getattr(ctx, "execution_cache", None),
-            runtime_resources=getattr(ctx, "runtime_resources", None),
-            defer_artifact_publish=True,
-            pit_snapshot=pit_snapshot,
-        )
-    except Exception as exc:
-        ctx.logger.exception("portfolio_backtest_failed run_id=%s", ctx.run_id)
-        ctx.raw_print(f"[ERROR] 回测失败: {exc}")
-        ctx.raw_print(f"详情见日志: {ctx.tag_log_path}")
-        event_logger = getattr(ctx, "event_logger", None)
-        if event_logger is not None:
-            event_logger.emit(
-                "run_failed", stage=failure_stage, status="failed", error_type=type(exc).__name__, error=str(exc)
-            )
-        ctx.meta = write_failed_metadata(
-            ctx, reason=f"{failure_stage}: {exc}", strategy_meta=ctx.strategy_spec, risk_cfg=ctx.risk_cfg
-        )
-        ctx.warn_collector.emit_summary(ctx.raw_print)
-        raise
+    return run_backtest(
+        ctx.cfg.backtest.start_time,
+        ctx.cfg.backtest.end_time,
+        logger=ctx.logger,
+        run_id=ctx.run_id,
+        cfg=ctx.cfg,
+        spec=spec,
+        execution_policy=execution_policy,
+        risk_cfg=risk_cfg,
+        artifact_policy=artifact_policy,
+        stock_code_list=stock_code_list,
+        universe_resolution=getattr(ctx, "universe_resolution", None),
+        strategy=strategy,
+        strategy_descriptor=ctx.strategy_descriptor,
+        execution_cache=getattr(ctx, "execution_cache", None),
+        runtime_resources=getattr(ctx, "runtime_resources", None),
+        defer_artifact_publish=True,
+        pit_snapshot=pit_snapshot,
+    )
 
 
 def _run_backtest_session_impl(

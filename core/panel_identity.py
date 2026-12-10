@@ -83,8 +83,8 @@ def canonical_source_config(payload: Mapping[str, Any] | None) -> dict[str, Any]
     return normalized
 
 
-def validate_manifest_identity_contract(payload: Mapping[str, Any]) -> dict[str, Any]:
-    """Return the current source config or reject an obsolete manifest schema."""
+def _validated_manifest_identity(payload: Mapping[str, Any]) -> tuple[dict[str, Any], dict[str, str]]:
+    """Derive all identity fields from one canonical payload, then validate every declaration."""
 
     _validate_manifest_schema(payload)
     for key in ("file_sha256", "source_config_hash", "semantic_fingerprint", "dataset_id", "canonical_manifest_sha256"):
@@ -98,9 +98,14 @@ def validate_manifest_identity_contract(payload: Mapping[str, Any]) -> dict[str,
     if not config:
         raise DataIdentityError("panel manifest source_config must not be empty")
     expected_source_config = stable_hash(config)
-    expected_semantic = semantic_fingerprint(payload)
-    expected_dataset_id = dataset_id_for_manifest(payload)
-    expected_canonical = canonical_manifest_hash(payload)
+    canonical = canonical_manifest_payload(payload)
+    expected_canonical = stable_hash(canonical)
+    semantic_payload = dict(canonical)
+    semantic_payload.pop("file_sha256", None)
+    semantic_payload.pop("content_sha256", None)
+    expected_semantic = stable_hash(semantic_payload)
+    content = str(payload.get("file_sha256") or payload.get("content_sha256") or "").strip().casefold()
+    expected_dataset_id = stable_hash({"semantic_fingerprint": expected_semantic, "content_sha256": content})
     declared_values = {
         "source_config_hash": expected_source_config,
         "semantic_fingerprint": expected_semantic,
@@ -115,6 +120,12 @@ def validate_manifest_identity_contract(payload: Mapping[str, Any]) -> dict[str,
             "panel manifest stable identity fields disagree with canonical values: "
             + ", ".join(sorted(mismatches, key=str.casefold))
         )
+    return config, declared_values
+
+
+def validate_manifest_identity_contract(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the current source config or reject an obsolete manifest schema."""
+    config, _ = _validated_manifest_identity(payload)
     return config
 
 
@@ -277,17 +288,13 @@ def _read_panel_manifest(manifest_path: Path, *, verify_content: bool) -> dict[s
 
 
 def _manifest_identity_values(manifest_payload: Mapping[str, Any]) -> dict[str, str]:
-    validate_manifest_identity_contract(manifest_payload)
-    manifest_hash = canonical_manifest_hash(manifest_payload)
-    semantic = semantic_fingerprint(manifest_payload)
-    source_hash = source_config_hash(manifest_payload)
-    dataset_id = dataset_id_for_manifest(manifest_payload)
+    _, values = _validated_manifest_identity(manifest_payload)
     declared = str(manifest_payload.get("file_sha256") or "").strip()
     return {
-        "manifest_sha256": manifest_hash,
-        "semantic_fingerprint": semantic,
-        "source_config_hash": source_hash,
-        "dataset_id": dataset_id,
+        "manifest_sha256": values["canonical_manifest_sha256"],
+        "semantic_fingerprint": values["semantic_fingerprint"],
+        "source_config_hash": values["source_config_hash"],
+        "dataset_id": values["dataset_id"],
         "declared_content_sha256": declared,
         "content_sha256": declared,
     }
@@ -426,6 +433,22 @@ def panel_data_identity(cfg: Any, *, verify_content: bool) -> dict[str, Any]:
     return _finalize_panel_identity(identity, configured_path, raw_path)
 
 
+def immutable_panel_data_identity(cfg: Any) -> dict[str, Any] | None:
+    """Resolve a full cache identity only for a configured versioned snapshot.
+
+    Plain panel files cannot enter the node cache. Rejecting that probe before
+    manifest hashing avoids duplicating the normal session identity work.
+    Snapshot eligibility alone never admits a cache entry: the complete
+    identity and consistency checks still run on every eligible request.
+    """
+    source, raw_path, configured_path, _ = _panel_identity_context(cfg)
+    if source != "parquet" or not raw_path:
+        return None
+    if not configured_path.is_dir() or not (configured_path / "current.json").is_file():
+        return None
+    return panel_data_identity(cfg, verify_content=False)
+
+
 __all__ = [
     "PANEL_MANIFEST_SCHEMA_VERSION",
     "DataIdentityError",
@@ -433,6 +456,7 @@ __all__ = [
     "canonical_manifest_payload",
     "canonical_source_config",
     "dataset_id_for_manifest",
+    "immutable_panel_data_identity",
     "panel_data_identity",
     "semantic_fingerprint",
     "source_config_hash",

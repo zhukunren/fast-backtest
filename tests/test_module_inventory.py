@@ -20,7 +20,7 @@ def test_module_inventory_matches_current_workspace() -> None:
     assert payload["counts"]["tools"]["direct_entrypoints"] == 67
     assert payload["counts"]["tools"]["internal_modules"] == 56
     assert payload["counts"]["strategies"]["loaded_owners"] == 81
-    assert payload["counts"]["tests"]["python_files"] == 379
+    assert payload["counts"]["tests"]["python_files"] == 380
 
 
 def test_module_inventory_rejects_missing_owner(tmp_path: Path) -> None:

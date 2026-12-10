@@ -220,16 +220,27 @@ def stock_pct_change(values: object, stock_ids: np.ndarray, periods: int = 1) ->
 def stock_rsi(values: object, stock_ids: np.ndarray, window: int) -> np.ndarray:
     current = _array(values)
     delta = current - stock_shift(current, stock_ids, 1)
-    gain = np.where(np.isfinite(delta), np.maximum(delta, 0.0), np.nan)
-    loss = np.where(np.isfinite(delta), np.maximum(-delta, 0.0), np.nan)
+    invalid = ~np.isfinite(delta)
+    gain = np.maximum(delta, 0.0)
+    gain[invalid] = np.nan
+    loss = np.negative(delta)
+    np.maximum(loss, 0.0, out=loss)
+    loss[invalid] = np.nan
+    del delta, invalid
     average_gain = stock_rolling(gain, stock_ids, window)
+    del gain
     average_loss = stock_rolling(loss, stock_ids, window)
+    del loss
+    # Both rolling results are fresh local workspaces. Preserve the original
+    # ufunc order while avoiding another full vector for each arithmetic step.
     with np.errstate(divide="ignore", invalid="ignore"):
-        relative = np.divide(
-            average_gain, average_loss, out=np.full(len(current), np.nan, dtype=np.float64), where=average_loss != 0
-        )
-        output = 100.0 - (100.0 / (1.0 + relative))
-    return output
+        np.divide(average_gain, average_loss, out=average_gain, where=average_loss != 0)
+        average_gain[average_loss == 0] = np.nan
+        del average_loss
+        np.add(1.0, average_gain, out=average_gain)
+        np.divide(100.0, average_gain, out=average_gain)
+        np.subtract(100.0, average_gain, out=average_gain)
+    return average_gain
 
 
 def safe_divide(numerator: object, denominator: object) -> np.ndarray:

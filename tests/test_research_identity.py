@@ -245,3 +245,78 @@ def test_snapshot_current_is_resolved_and_invalid_pointer_fails_closed(tmp_path:
     (tmp_path / "snapshots" / "current.json").write_text("{}", encoding="utf-8")
     with pytest.raises(DataIdentityError, match="current pointer is invalid"):
         panel_data_identity(cfg, verify_content=False)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        {"nested": {"z": [None, -0.0, 1.25], "a": {"count": 9}}},
+        {"rows_by_stock": {"BBB.SZ": 7, "AAA.SZ": 8}, "columns": ["close", "stock_code"]},
+        {"provenance": {"path": "ignored"}, "statistics": {"path": "ignored", "valid": True}},
+    ],
+)
+def test_manifest_identity_matches_public_hashes_with_one_canonicalization(tmp_path, monkeypatch, extra):
+    panel = _write_panel_pair(tmp_path / "panel", created_at="2026-08-18", output="panel.parquet")
+    manifest_path = panel.with_suffix(".manifest.json")
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    payload.update(extra)
+    expected = {
+        "source_config_hash": source_config_hash(payload),
+        "semantic_fingerprint": semantic_fingerprint(payload),
+        "dataset_id": dataset_id_for_manifest(payload),
+        "manifest_sha256": canonical_manifest_hash(payload),
+    }
+    payload.update({key: value for key, value in expected.items() if key != "manifest_sha256"})
+    payload["canonical_manifest_sha256"] = expected["manifest_sha256"]
+    manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+    unchanged = manifest_path.read_bytes()
+    original = panel_identity.canonical_manifest_payload
+    calls = []
+
+    def canonical_once(actual):
+        calls.append(1)
+        return original(actual)
+
+    monkeypatch.setattr(panel_identity, "canonical_manifest_payload", canonical_once)
+    identity = panel_data_identity(_cfg(panel), verify_content=True)
+    assert calls == [1]
+    assert {key: identity[key] for key in expected} == expected
+    assert identity["manifest_consistent"] is True
+    assert identity["content_verified"] is True
+    assert manifest_path.read_bytes() == unchanged
+    calls.clear()
+    assert panel_identity.validate_manifest_identity_contract(payload) == panel_identity.canonical_source_config(
+        payload
+    )
+    assert calls == [1]
+
+
+@pytest.mark.parametrize(
+    "field", ["source_config_hash", "semantic_fingerprint", "dataset_id", "canonical_manifest_sha256"]
+)
+def test_shared_identity_derivation_still_checks_every_declared_field(tmp_path, field):
+    panel = _write_panel_pair(tmp_path / "panel", created_at="2026-08-18", output="panel.parquet")
+    manifest_path = panel.with_suffix(".manifest.json")
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    payload[field] = "0" * 64
+    manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+    with pytest.raises(DataIdentityError, match=field):
+        panel_identity.validate_manifest_identity_contract(payload)
+    with pytest.warns(RuntimeWarning, match="stable identity fields disagree"):
+        identity = panel_data_identity(_cfg(panel), verify_content=False)
+    assert identity["manifest_consistent"] is False
+    with pytest.raises(DataIdentityError, match=field):
+        panel_data_identity(_cfg(panel), verify_content=True)
+
+
+def test_single_pass_identity_preserves_case_insensitive_declared_hashes(tmp_path):
+    panel = _write_panel_pair(tmp_path / "panel", created_at="2026-08-18", output="panel.parquet")
+    manifest_path = panel.with_suffix(".manifest.json")
+    payload = json.loads(manifest_path.read_text(encoding="utf-8"))
+    expected = panel_data_identity(_cfg(panel), verify_content=True)
+    for field in ("source_config_hash", "semantic_fingerprint", "dataset_id", "canonical_manifest_sha256"):
+        payload[field] = payload[field].upper()
+    manifest_path.write_text(json.dumps(payload), encoding="utf-8")
+    actual = panel_data_identity(_cfg(panel), verify_content=True)
+    for field in ("source_config_hash", "semantic_fingerprint", "dataset_id", "manifest_sha256", "identity_hash"):
+        assert actual[field] == expected[field]

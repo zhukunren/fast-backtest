@@ -6,12 +6,36 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from app.offline_smoke_service import build_offline_smoke_panel, materialize_offline_smoke_data
+from app.offline_smoke_service import (
+    OFFLINE_SMOKE_BENCHMARK_CODE,
+    build_offline_smoke_panel,
+    materialize_offline_smoke_data,
+)
 from backtest.artifacts import resolve_current_generation
 from tools.agent_strategy_backtest import main as agent_backtest_main
 from tools.agent_strategy_backtest import run_agent_strategy_backtest
 
 pytestmark = pytest.mark.integration
+
+
+@pytest.fixture
+def offline_runtime(monkeypatch):
+    def reject_remote_index(*args, **kwargs):
+        pytest.fail("offline dynamic CLI must use the local index fixture")
+
+    monkeypatch.setattr("data.akshare_source.read_index_daily_from_akshare", reject_remote_index)
+
+    def prepare(output_dir: Path) -> tuple[Path, Path]:
+        runtime_root = output_dir / "runtime"
+        materialize_offline_smoke_data(runtime_root)
+        panel_path = runtime_root / "offline_panel.parquet"
+        build_offline_smoke_panel(runtime_root, panel_path)
+        monkeypatch.setenv("LOCAL_DATA_DIR", str(runtime_root))
+        monkeypatch.setenv("BENCHMARK_CODE", OFFLINE_SMOKE_BENCHMARK_CODE)
+        monkeypatch.setenv("BENCHMARK_SOURCE_CODES", OFFLINE_SMOKE_BENCHMARK_CODE)
+        return runtime_root, panel_path
+
+    return prepare
 
 
 def _dynamic_overrides(*, run_mode: str = "curve") -> dict[str, object]:
@@ -29,12 +53,9 @@ def _dynamic_overrides(*, run_mode: str = "curve") -> dict[str, object]:
     }
 
 
-def test_dynamic_target_weight_agent_run_publishes_target_and_actual_artifacts(tmp_path: Path) -> None:
+def test_dynamic_target_weight_agent_run_publishes_target_and_actual_artifacts(tmp_path: Path, offline_runtime) -> None:
     output_dir = tmp_path / "dynamic_run"
-    runtime_root = output_dir / "runtime"
-    materialize_offline_smoke_data(runtime_root)
-    panel_path = runtime_root / "offline_panel.parquet"
-    build_offline_smoke_panel(runtime_root, panel_path)
+    runtime_root, panel_path = offline_runtime(output_dir)
     panel_manifest = json.loads(panel_path.with_suffix(".manifest.json").read_text(encoding="utf-8"))
     assert panel_manifest["source_config_hash"]
 
@@ -78,13 +99,10 @@ def test_dynamic_target_weight_agent_run_publishes_target_and_actual_artifacts(t
 
 
 def test_dynamic_target_weight_worker_flag_runs_the_supported_curve_contract(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], offline_runtime
 ) -> None:
     output_dir = tmp_path / "dynamic_flag_run"
-    runtime_root = output_dir / "runtime"
-    materialize_offline_smoke_data(runtime_root)
-    panel_path = runtime_root / "offline_panel.parquet"
-    build_offline_smoke_panel(runtime_root, panel_path)
+    runtime_root, panel_path = offline_runtime(output_dir)
 
     rc = agent_backtest_main(
         [
@@ -115,13 +133,10 @@ def test_dynamic_target_weight_worker_flag_runs_the_supported_curve_contract(
 
 
 def test_dynamic_target_weight_worker_assess_flag_uses_actual_ledger_assessment(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], offline_runtime
 ) -> None:
     output_dir = tmp_path / "dynamic_assess_run"
-    runtime_root = output_dir / "runtime"
-    materialize_offline_smoke_data(runtime_root)
-    panel_path = runtime_root / "offline_panel.parquet"
-    build_offline_smoke_panel(runtime_root, panel_path)
+    runtime_root, panel_path = offline_runtime(output_dir)
 
     rc = agent_backtest_main(
         [

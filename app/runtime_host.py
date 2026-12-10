@@ -1,7 +1,7 @@
 """Single-process resident runtime host.
 
-L07 keeps the host intentionally synchronous.  A host owns one execution
-cache, one compiled-plan cache, the leases it opened, and one resource budget.
+The synchronous host owns one execution cache, one compiled-plan cache,
+the leases it opened, and one resource budget.
 The runner supplied by a caller owns the account and strategy state for one
 request.  No module reload or mutable strategy singleton is performed here.
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 import threading
 from collections import OrderedDict
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, TypeVar, overload
 
 from core.caching.plan_cache import ExecutionCache
 from core.research_identity import stable_hash
@@ -31,6 +31,8 @@ from .runtime_resources import (
     _invoke,
 )
 
+_RunResult = TypeVar("_RunResult")
+
 
 class RuntimePlanCache:
     """Small LRU cache owned by one host for immutable compiled plans."""
@@ -39,11 +41,11 @@ class RuntimePlanCache:
         if int(max_entries) < 1:
             raise ValueError("max_entries must be >= 1")
         self.max_entries = int(max_entries)
-        self._values: OrderedDict[str, Any] = OrderedDict()
+        self._values: OrderedDict[str, object] = OrderedDict()
         self._hits = 0
         self._misses = 0
 
-    def get(self, key: str) -> Any | None:
+    def get(self, key: str) -> object | None:
         normalized = str(key).strip()
         if not normalized:
             raise ValueError("plan cache key must not be blank")
@@ -55,7 +57,7 @@ class RuntimePlanCache:
         self._values.move_to_end(normalized)
         return value
 
-    def put(self, key: str, value: Any) -> None:
+    def put(self, key: str, value: object) -> None:
         normalized = str(key).strip()
         if not normalized:
             raise ValueError("plan cache key must not be blank")
@@ -64,7 +66,7 @@ class RuntimePlanCache:
         while len(self._values) > self.max_entries:
             self._values.popitem(last=False)
 
-    def remove(self, key: str) -> Any | None:
+    def remove(self, key: str) -> object | None:
         """Remove one plan without disturbing plans owned by other requests."""
 
         normalized = str(key).strip()
@@ -72,7 +74,7 @@ class RuntimePlanCache:
             raise ValueError("plan cache key must not be blank")
         return self._values.pop(normalized, None)
 
-    def get_or_compute(self, key: str, factory: Callable[[], Any]) -> Any:
+    def get_or_compute(self, key: str, factory: Callable[[], object | None]) -> object | None:
         value = self.get(key)
         if value is not None:
             return value
@@ -92,17 +94,19 @@ class RuntimePlanCache:
 
 @dataclass(frozen=True, slots=True)
 class RuntimeResources:
+    """Run-scoped handles; the host owns lifetime, consumers own plan/panel semantics."""
+
     request: RuntimeRequest
     execution_cache: ExecutionCache
     plan_cache: RuntimePlanCache
-    compiled_plan: Any
-    snapshot_lease: Any
+    compiled_plan: object | None
+    snapshot_lease: object | None
     reservation: ResourceReservation
     cancellation: CancellationToken
     host: "RuntimeHost"
 
     @property
-    def snapshot(self) -> Any:
+    def snapshot(self) -> object | None:
         lease = self.snapshot_lease
         if lease is None:
             return None
@@ -135,7 +139,7 @@ class RuntimeHost:
         memory_budget_bytes: int | None = None,
         cpu_tokens: int | None = None,
         plan_cache_entries: int = 32,
-        snapshot_provider: Callable[..., Any] | None = None,
+        snapshot_provider: Callable[..., object | None] | None = None,
     ) -> None:
         if budget is not None and memory_budget_bytes is not None:
             raise ValueError("pass budget or memory_budget_bytes, not both")
@@ -152,11 +156,11 @@ class RuntimeHost:
         if snapshot_provider is not None and not callable(snapshot_provider):
             raise TypeError("snapshot_provider must be callable")
         self.snapshot_provider = snapshot_provider
-        self._snapshots: dict[str, Any] = {}
+        self._snapshots: dict[str, object] = {}
         self._input_holds: dict[str, ResourceHold] = {}
         self._cache_hold: ResourceHold | None = None
         self._cache_account_lock = threading.RLock()
-        self._serial_lock = threading.Lock()
+        self._serial_lock = threading.RLock()
         self._state_lock = threading.RLock()
         self._closed = False
         self._active: _ActiveRun | None = None
@@ -179,6 +183,14 @@ class RuntimeHost:
         with self._state_lock:
             return self._closed
 
+    @overload
+    def run(
+        self, request: RuntimeRequest, runner: Callable[[RuntimeResources], _RunResult] | Callable[[], _RunResult]
+    ) -> _RunResult: ...
+
+    @overload
+    def run(self, request: RuntimeRequest, runner: None = None) -> Any: ...
+
     def run(self, request: RuntimeRequest, runner: Callable[..., Any] | None = None) -> Any:
         if not isinstance(request, RuntimeRequest):
             raise TypeError("RuntimeHost.run expects a RuntimeRequest")
@@ -195,6 +207,8 @@ class RuntimeHost:
             with self._state_lock:
                 if self._closed:
                     raise RuntimeHostClosedError("runtime host is closed")
+                if self._active is not None:
+                    raise RuntimeHostBusyError("nested runs require a separate runtime host")
                 self._active = active
                 self._runs += 1
             resources: RuntimeResources | None = None
@@ -238,11 +252,13 @@ class RuntimeHost:
             finally:
                 if active.reservation is not None:
                     active.reservation.release()
+                release_owned = False
                 with self._state_lock:
                     if self._active is active:
                         self._active = None
-                        if self._closed:
-                            self._release_all_owned_resources()
+                        release_owned = self._closed
+                if release_owned:
+                    self._release_all_owned_resources()
 
     def cancel(self, run_id: str | None = None) -> bool:
         """Request cooperative cancellation of the active serial run."""
@@ -256,21 +272,20 @@ class RuntimeHost:
             active.cancellation.cancel()
             return True
 
-    def get_or_compile_plan(self, request: RuntimeRequest, factory: Callable[..., Any] | None = None) -> Any:
-        """Get or compile one immutable plan under this host's plan cache."""
+    def get_or_compile_plan(
+        self, request: RuntimeRequest, factory: Callable[..., object | None] | None = None
+    ) -> object | None:
+        """Use the same plan resolution and session isolation rules as execution."""
 
         if not isinstance(request, RuntimeRequest):
             raise TypeError("get_or_compile_plan expects a RuntimeRequest")
-        existing = self.plan_cache.get(request.plan_identity)
-        if existing is not None:
-            return existing
-        callback = factory or request.plan_factory
-        if callback is None:
-            return request.compiled_plan
-        value = _invoke(callback, request)
-        if value is not None:
-            self.plan_cache.put(request.plan_identity, value)
-        return value
+        with self._serial_lock:
+            if self.closed:
+                raise RuntimeHostClosedError("runtime host is closed")
+            value = self._resolve_plan(request, factory=factory)
+            if self.closed:
+                raise RuntimeHostClosedError("runtime host was closed during plan compilation")
+            return value
 
     def stats(self) -> dict[str, Any]:
         with self._state_lock:
@@ -296,12 +311,15 @@ class RuntimeHost:
         """Close the host and release all owned leases, reservations, and caches."""
 
         with self._state_lock:
+            if self._closed:
+                return
             self._closed = True
             active = self._active
             if active is not None:
                 active.cancellation.cancel()
                 return
-        self._release_all_owned_resources()
+        with self._serial_lock:
+            self._release_all_owned_resources()
 
     def _reserve_for_request(self, active: _ActiveRun) -> ResourceReservation:
         request = active.request.resource_request
@@ -331,18 +349,22 @@ class RuntimeHost:
             if active is not None and reservation is not None:
                 active.cache_reservation_bytes -= previous - reservation.memory_bytes
 
-    def _acquire_snapshot(self, request: RuntimeRequest, key: str) -> Any:
+    def _acquire_snapshot(self, request: RuntimeRequest, key: str) -> object | None:
         existing = self._snapshots.get(key)
         if existing is not None:
             return existing
-        lease = request.snapshot_lease
+        lease: object | None = request.snapshot_lease
         if lease is None and request.snapshot_lease_factory is not None:
             lease = _invoke(request.snapshot_lease_factory, request)
         if lease is None and self.snapshot_provider is not None:
             lease = _invoke(self.snapshot_provider, request)
         return lease
 
-    def _resolve_plan(self, request: RuntimeRequest) -> Any:
+    def _resolve_plan(
+        self, request: RuntimeRequest, *, factory: Callable[..., object | None] | None = None
+    ) -> object | None:
+        """Resolve a live bound plan first; cache only reusable, non-null plans."""
+
         descriptor_plan = getattr(request.descriptor, "plan", None)
         shared = getattr(descriptor_plan, "shared_plan", None)
         if getattr(shared, "transition", {}).get("sandbox_session_bound") is True:
@@ -352,19 +374,17 @@ class RuntimeHost:
         existing = self.plan_cache.get(request.plan_identity)
         if existing is not None:
             return existing
-        if request.compiled_plan is not None:
-            self.plan_cache.put(request.plan_identity, request.compiled_plan)
-            return request.compiled_plan
-        callback = request.plan_factory
-        if callback is not None:
-            value = _invoke(callback, request)
-            if value is not None:
-                self.plan_cache.put(request.plan_identity, value)
-            return value
-        descriptor_plan = getattr(request.descriptor, "plan", None)
-        if descriptor_plan is not None:
-            self.plan_cache.put(request.plan_identity, descriptor_plan)
-        return descriptor_plan
+        if factory is not None:
+            value = _invoke(factory, request)
+        elif request.compiled_plan is not None:
+            value = request.compiled_plan
+        elif request.plan_factory is not None:
+            value = _invoke(request.plan_factory, request)
+        else:
+            value = descriptor_plan
+        if value is not None and not self.closed:
+            self.plan_cache.put(request.plan_identity, value)
+        return value
 
     @staticmethod
     def _snapshot_key(request: RuntimeRequest) -> str:
@@ -407,24 +427,17 @@ class RuntimeHost:
                 pass
 
     def _release_all_owned_resources(self) -> None:
-        leases = tuple(self._snapshots.values())
-        try:
-            from runtime_lifecycle.reset import reset_runtime_resources
+        from runtime_lifecycle.reset import reset_runtime_resources
 
-            reset_runtime_resources(execution_cache=self.execution_cache, plan_cache=self.plan_cache, leases=leases)
-        except Exception:
-            # The host still attempts the individual handles below.  Cleanup
-            # errors must never obscure the original run failure.
-            for lease in leases:
-                close = getattr(lease, "close", None)
-                if callable(close):
-                    try:
-                        close()
-                    except Exception:
-                        pass
+        executed = reset_runtime_resources(
+            execution_cache=self.execution_cache,
+            plan_cache=self.plan_cache,
+            leases=tuple(self._snapshots.values()),
+            raise_on_error=False,
+        )
         self._snapshots.clear()
-        self.execution_cache.clear()
-        self.execution_cache.bind_memory_accountant(None)
+        if "execution_cache.clear" in executed:
+            self.execution_cache.bind_memory_accountant(None)
         for hold in self._input_holds.values():
             hold.release()
         self._input_holds.clear()

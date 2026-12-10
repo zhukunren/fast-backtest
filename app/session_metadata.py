@@ -227,19 +227,28 @@ def write_completed_metadata_or_fail(
     try:
         return write_completed_metadata(ctx, result=result, strategy_meta=strategy_meta, risk_cfg=risk_cfg)
     except Exception as exc:
-        ctx.logger.exception("artifact_generation_publish_failed run_id=%s", ctx.run_id)
-        ctx.meta = write_failed_metadata(
-            ctx, reason=f"artifact_generation: {exc}", strategy_meta=strategy_meta, risk_cfg=risk_cfg
-        )
+        try:
+            ctx.logger.exception("artifact_generation_publish_failed run_id=%s", ctx.run_id)
+        except Exception as report_error:
+            exc.add_note(f"publication failure logging failed: {report_error}")
+        try:
+            ctx.meta = write_failed_metadata(
+                ctx, reason=f"artifact_generation: {exc}", strategy_meta=strategy_meta, risk_cfg=risk_cfg
+            )
+        except Exception as report_error:
+            exc.add_note(f"publication failure metadata reporting failed: {report_error}")
         event_logger = getattr(ctx, "event_logger", None)
         if event_logger is not None:
-            event_logger.emit(
-                "run_failed",
-                stage="artifact_generation",
-                status="failed",
-                error_type=type(exc).__name__,
-                error=str(exc),
-            )
+            try:
+                event_logger.emit(
+                    "run_failed",
+                    stage="artifact_generation",
+                    status="failed",
+                    error_type=type(exc).__name__,
+                    error=str(exc),
+                )
+            except Exception as report_error:
+                exc.add_note(f"publication failure event reporting failed: {report_error}")
         raise
 
 

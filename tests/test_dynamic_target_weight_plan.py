@@ -228,6 +228,7 @@ def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(
         [
             {
                 "stock_code": code,
+                "stock_name": code,
                 "trade_date": day,
                 "open": price,
                 "high": price + 1,

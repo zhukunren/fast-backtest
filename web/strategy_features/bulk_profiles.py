@@ -40,17 +40,34 @@ def _bulk_rsi_features(
     rs = stock_rsi(close, stock_ids, rsi_long)
     r1 = stock_pct_change(close, stock_ids, 1)
     r5 = stock_pct_change(close, stock_ids, 5)
-    lower_body = np.minimum(open_, close)
-    ls = finite_clip(safe_divide(lower_body - low, close), 0.0, 0.2)
+    # Mutate only newly allocated workspaces, never inputs or exported columns.
+    ls = np.minimum(open_, close)
+    np.subtract(ls, low, out=ls)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        np.divide(ls, close, out=ls, where=close != 0)
+    ls[close == 0] = np.nan
+    np.clip(ls, 0.0, 0.2, out=ls)
     vm = stock_rolling(volume, stock_ids, volume_window)
     vr = safe_divide(volume, vm)
-    raw = (
-        finite_clip(safe_divide(50.0 - rf, 50.0), -0.5, 1.0)
-        + 0.5 * finite_clip(ls, 0.0, 0.12)
-        + 0.6 * finite_clip(safe_divide(em, es) - 1.0, -0.08, 0.18)
-        + 0.3 * finite_clip(-r1, -0.08, 0.12)
-    )
-    score = np.where(np.isfinite(raw), raw, -1.0e9).astype(np.float64, copy=False)
+    score = 50.0 - rf
+    np.divide(score, 50.0, out=score)
+    np.clip(score, -0.5, 1.0, out=score)
+    term = finite_clip(ls, 0.0, 0.12)
+    np.multiply(0.5, term, out=term)
+    np.add(score, term, out=score)
+    del term
+    term = safe_divide(em, es)
+    np.subtract(term, 1.0, out=term)
+    np.clip(term, -0.08, 0.18, out=term)
+    np.multiply(0.6, term, out=term)
+    np.add(score, term, out=score)
+    del term
+    term = np.negative(r1)
+    np.clip(term, -0.08, 0.12, out=term)
+    np.multiply(0.3, term, out=term)
+    np.add(score, term, out=score)
+    del term
+    score[~np.isfinite(score)] = -1.0e9
     return {"em": em, "es": es, "rf": rf, "rs": rs, "r1": r1, "r5": r5, "ls": ls, "vm": vm, "vr": vr, "score": score}
 
 

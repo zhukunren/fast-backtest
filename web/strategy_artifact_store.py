@@ -21,15 +21,25 @@ class ArtifactUnavailable(ValueError):
     pass
 
 
+def _same_directory(left, right):
+    if left == right:
+        return True
+    try:
+        return left.samefile(right)
+    except OSError:
+        return False
+
+
 def _root(principal: CodexPrincipal):
     cache = cache_root().resolve()
-    base = cache / "user-strategies"
+    base = (cache / "user-strategies").resolve()
     intended = base / hashlib.sha256(principal.user_id.encode()).hexdigest()
     root = intended.resolve()
     if (
         root.is_relative_to(ROOT)
-        or base.resolve().parent != cache
-        or root.parent != base.resolve()
+        or any(_same_directory(parent, ROOT) for parent in root.parents)
+        or not _same_directory(base.parent, cache)
+        or not _same_directory(root.parent, base)
         or intended.is_symlink()
     ):
         raise ArtifactUnavailable("user_strategy_storage_invalid")
