@@ -104,7 +104,8 @@ python -m web
   Windows 符号链接特权复测见[测试环境](TESTING.md#windows-测试环境)，自主子进程的执行设置见[作者验收](../strategies/templates/reference/validation.md)。
 - [唯一作者合同](../strategies/templates/CONTRACT.md)、[完整能力目录](../strategies/templates/CAPABILITIES.md)
   与[按需专题参考](../strategies/templates/reference/)：接口、金融不变量、数据、横截面、风控、参数和反馈。
-- [Agent 文档索引](agent/README.md)：companion plugin、底层 runner 与用户显式要求的正式研究工作流。
+- [Codex 桌面插件](agent/CODEX_PLUGIN.md)说明本地安装、TuShare 行情更新、公开 V1 运行包与送审。
+  [Agent 文档索引](agent/README.md)包含底层 runner 与用户显式要求的正式研究工作流。
 - [因子研究子项目](../projects/factor_research/README.md)包含模板、评估入口、M5 复跑示例及独立安装原型。
 - [因子研究快速入门](FACTOR_RESEARCH_QUICKSTART.md)：模板、配置绑定、CLI 评价与报告。
 - [因子库](../factor_library/README.md)、[因子模板](../projects/factor_research/src/factor_library/templates/README.md)

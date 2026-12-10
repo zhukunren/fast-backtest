@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -11,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from backtest.context import create_prepared_context, prepare_backtest
 from backtest.signal.board_cache import (
     _build_board_time_cache_key,
     _build_board_time_series,
@@ -18,8 +20,10 @@ from backtest.signal.board_cache import (
     get_board_time_cache_size,
     get_board_time_series_cached,
 )
+from config import get_config
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
 from core.exceptions import DataValidationError
+from core.execution_policy import get_execution_policy
 from core.market_timing import (
     _resolve_cached_timing_index_frame,
     apply_timing_filter,
@@ -30,6 +34,7 @@ from core.market_timing import (
     get_timing_cache_size,
 )
 from data.timing_readers import get_all_board_codes, get_board_members
+from strategies.api import load_strategy_descriptor
 
 pytestmark = pytest.mark.unit
 
@@ -235,3 +240,29 @@ def test_board_member_cache_can_be_isolated_per_call() -> None:
         "members_by_code": 1,
         "all_codes_loaded": 1,
     }
+
+
+@pytest.mark.parametrize(("use_timing", "require_member"), [(False, False), (True, False), (False, True), (True, True)])
+def test_prepared_context_loads_board_members_only_if_required(monkeypatch, use_timing, require_member) -> None:
+    from data import timing_readers
+
+    def missing_members(_path: str | Path | None = None) -> dict:
+        raise FileNotFoundError("test board member input is missing")
+
+    monkeypatch.setattr(timing_readers, "read_board_member_dict", missing_members)
+    cfg = get_config()
+    descriptor = load_strategy_descriptor("strategy_library.builtin.offline_smoke")
+    spec = replace(
+        descriptor.spec,
+        use_board_timing=use_timing,
+        require_board_member=require_member,
+        board_index_codes=("BK001",) if use_timing else (),
+    )
+    prepared = prepare_backtest(cfg=cfg, spec=spec, execution_policy=get_execution_policy(cfg))
+    if require_member:
+        with pytest.raises(FileNotFoundError, match="test board member input"):
+            create_prepared_context(prepared)
+        members = create_board_member_cache({"BK001": ["AAA.SZ"]})
+        assert create_prepared_context(prepared, board_member_cache=members).board_member_cache is members
+    else:
+        assert get_all_board_codes(cache=create_prepared_context(prepared).board_member_cache) == ()

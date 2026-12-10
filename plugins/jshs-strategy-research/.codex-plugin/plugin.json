@@ -1,13 +1,10 @@
 {
   "name": "jshs-strategy-research",
-  "version": "0.1.0+codex.20260821092429",
-  "description": "Codex companion plugin for authoring and validating daily A-share strategies in a complete JSHS checkout.",
+  "version": "0.3.0",
+  "description": "Update local daily A-share data from TuShare and backtest deterministic strategies in JSHS.",
   "author": {
-    "name": "JSHS contributors",
-    "url": "https://github.com/zhukunren/fast-backtest"
+    "name": "JSHS contributors"
   },
-  "homepage": "https://github.com/zhukunren/fast-backtest#readme",
-  "repository": "https://github.com/zhukunren/fast-backtest",
   "license": "MIT",
   "keywords": [
     "backtesting",
@@ -16,23 +13,31 @@
     "Codex"
   ],
   "skills": "./skills/",
+  "requires_local_executor": true,
+  "extensions": {
+    "com.openai": {
+      "onboardingSkill": "./skills/jshs-workspace-setup/SKILL.md"
+    }
+  },
   "interface": {
     "displayName": "JSHS Strategy Research",
-    "shortDescription": "Author and validate JSHS backtest strategies",
-    "longDescription": "A companion plugin for the full JSHS checkout. It helps Codex prepare a safe local workspace, author one deterministic daily strategy, run the fixed backtest contract, and report valid results. It does not bundle the engine, market data, output artifacts, credentials, or a data vendor.",
+    "shortDescription": "Backtest A-share strategies",
+    "longDescription": "Build or refresh local daily A-share data from TuShare using your locally configured account access. Write and check deterministic strategies, run historical backtests on the saved data, and explain their results. Requires the Codex desktop app, a local JSHS V1 workspace, Python 3.11 or newer, and TuShare access to the data used by the collector.",
     "developerName": "JSHS contributors",
-    "category": "Research",
+    "category": "Finance",
     "capabilities": [
-      "Authoring",
-      "Backtesting",
-      "Write"
+      "Update TuShare daily data",
+      "Author daily strategies",
+      "Run local backtests",
+      "Explain historical results"
     ],
-    "websiteURL": "https://github.com/zhukunren/fast-backtest",
     "defaultPrompt": [
-      "Set up this JSHS checkout for strategy research.",
-      "Author and backtest one daily TopN strategy.",
+      "Update my local A-share data from TuShare.",
+      "Author and backtest one daily TopN strategy using my local data.",
       "Explain why this backtest result is invalid or unmet."
     ],
-    "brandColor": "#1F6FEB"
+    "brandColor": "#1769DB",
+    "composerIcon": "./assets/icon.svg",
+    "logo": "./assets/icon.svg"
   }
 }

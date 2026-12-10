@@ -71,9 +71,10 @@ python -m pip install -r requirements.txt
 Copy-Item config\config.quickstart.ini config\config.local.ini
 ```
 
-Extract the complete bundle into `data/panel_cache/`. It must contain
-`stock_daily.parquet`, `stock_basic.csv`, and `trade_calendar.csv`; then verify
-the manifest hash:
+Configure your own TuShare access locally and build or update the bundle in
+`data/panel_cache/`. The collector writes `stock_daily.parquet`, `stock_basic.csv`,
+`trade_calendar.csv` and the manifest. See [TuShare credentials and update commands](docs/full/data_onboarding.md#build-and-update-the-tushare-panel).
+Verify the published manifest with:
 
 ```powershell
 python tools\data_quality_audit.py --target panel-manifest --input data\panel_cache\stock_daily.parquet
@@ -90,9 +91,11 @@ python -m web
 ```
 
 Open `http://127.0.0.1:5000`. Full portfolio backtests and trade-quality
-evaluations read the stock catalog and trading calendar from the bundle and do
-not need a TuShare token. Index/board timing and benchmark curves use AkShare online.
+evaluations use the saved panel, stock catalog and trading calendar. Index/board
+timing and benchmark curves can use AkShare online.
 Users remain responsible for data licensing.
+
+For local strategy research in Codex, see [the desktop plugin setup](docs/full/public_release.md#codex-desktop).
 
 ## Boundary
 

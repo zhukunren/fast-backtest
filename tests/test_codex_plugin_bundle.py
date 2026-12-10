@@ -4,6 +4,7 @@ import json
 import re
 from pathlib import Path
 from types import ModuleType
+from xml.etree import ElementTree
 
 import pandas as pd
 
@@ -29,6 +30,26 @@ def test_manifest_has_a_supported_skills_only_shape() -> None:
     assert manifest["interface"]["defaultPrompt"]
 
 
+def test_manifest_describes_a_desktop_install_with_bundled_assets() -> None:
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    interface = manifest["interface"]
+
+    assert manifest["requires_local_executor"] is True
+    assert 0 < len(interface["shortDescription"]) <= 30
+    assert interface["category"] == "Finance"
+    assert "github.com/zhukunren/fast-backtest" not in MANIFEST_PATH.read_text(encoding="utf-8")
+    setup_skill = manifest["extensions"]["com.openai"]["onboardingSkill"]
+    assert setup_skill == "./skills/jshs-workspace-setup/SKILL.md"
+    assert (PLUGIN_ROOT / setup_skill).is_file()
+    for field in ("composerIcon", "logo"):
+        icon = PLUGIN_ROOT / interface[field]
+        root = ElementTree.parse(icon).getroot()
+        width, height = int(root.attrib["width"]), int(root.attrib["height"])
+        assert root.tag == "{http://www.w3.org/2000/svg}svg"
+        assert icon.is_relative_to(PLUGIN_ROOT / "assets")
+        assert width == height >= 48
+
+
 def test_marketplace_entry_points_to_the_plugin() -> None:
     marketplace = json.loads(MARKETPLACE_PATH.read_text(encoding="utf-8"))
     conventional = json.loads(CONVENTIONAL_MARKETPLACE_PATH.read_text(encoding="utf-8"))
@@ -37,6 +58,18 @@ def test_marketplace_entry_points_to_the_plugin() -> None:
     assert marketplace["plugins"][0]["name"] == PLUGIN_ROOT.name
     assert marketplace["plugins"][0]["source"] == {"source": "local", "path": "./plugins/jshs-strategy-research"}
     assert marketplace["plugins"][0]["policy"] == {"installation": "AVAILABLE", "authentication": "ON_INSTALL"}
+
+
+def test_desktop_setup_updates_and_audits_tushare_data() -> None:
+    manifest = json.loads(MANIFEST_PATH.read_text(encoding="utf-8"))
+    skill_path = PLUGIN_ROOT / manifest["extensions"]["com.openai"]["onboardingSkill"]
+    skill = skill_path.read_text(encoding="utf-8")
+    assert "TUSHARE_TOKEN" in skill
+    assert "tools/update_panel_online.py" in skill
+    assert "--mode auto" in skill
+    assert "tools/data_quality_audit.py --target panel-manifest" in skill
+    assert "tests/test_offline_smoke.py" not in skill
+    assert "synthetic" not in " ".join(manifest["interface"]["defaultPrompt"]).casefold()
 
 
 def test_skill_bundle_is_self_contained_and_documented() -> None:

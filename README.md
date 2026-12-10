@@ -668,18 +668,18 @@ Linux 每天北京时间 04:30 的定时任务安装与查看命令见 [存储�
 - npm（Vue 3、TypeScript、Vite）
 
 **可选**
-- TuShare token（维护者运行 `tools/update_panel_online.py --mode full --verify` 构建本地数据包）
+- TuShare Token（运行 `tools/update_panel_online.py --mode auto --verify` 构建或更新本地行情）
 - Git（版本控制、工作树隔离）
 
 完整依赖见 `requirements.txt` 和 `constraints-ci.txt`
 
 ## Codex 伴侣插件
 
-仓库包含 `plugins/jshs-strategy-research/` 的纯技能伴侣插件。它需要完整检出，不捆绑引擎、市场数据、凭据或 `output/`。
-
-详见：
-- `docs/agent/CODEX_PLUGIN.md`
-- `docs/OPEN_SOURCE_RELEASE.md`
+`jshs-strategy-research` 在 Codex 桌面端的本地会话中调用 JSHS V1 引擎。打开 V1 公开源码包
+或开发检出后，在本机配置自己的 TuShare Token。运行 `$jshs-workspace-setup` 从 TuShare
+首次构建或增量更新 A 股日线行情，校验实际交易日覆盖后用 `$strategy-research` 回测。
+安装及送审见 [Codex 插件指南](docs/agent/CODEX_PLUGIN.md)，源码发布范围见
+[开源发布指南](docs/OPEN_SOURCE_RELEASE.md)。
 
 ## 许可
 

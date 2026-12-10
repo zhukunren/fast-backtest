@@ -81,6 +81,7 @@ def test_companion_strategy_skill_uses_the_authoring_validation_contract(relativ
     (
         ("docs/README.md", {"docs_contract"}),
         ("config/config.ini", {"config_contract", "offline_smoke"}),
+        ("plugins/jshs-strategy-research/.codex-plugin/plugin.json", {"authoring", "perf"}),
         ("backtest/panel_native/selection.py", {"perf", "hotpath", "topn"}),
         ("backtest/broker/entry_execution.py", {"execution_contract", "offline_smoke", "perf", "hotpath", "topn"}),
         ("backtest/target_weight/risk.py", {"execution_contract", "offline_smoke", "perf", "hotpath", "topn"}),

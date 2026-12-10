@@ -70,8 +70,10 @@ python -m pip install -r requirements.txt
 Copy-Item config\config.quickstart.ini config\config.local.ini
 ```
 
-完整数据包下载后解压到 `data/panel_cache/`；目录中应同时存在 `stock_daily.parquet`、
-`stock_basic.csv` 和 `trade_calendar.csv`。先按 Release 页面和 manifest 校验 SHA-256：
+在本机配置自己的 TuShare Token，首次构建或增量更新 `data/panel_cache/` 中的真实日线行情。
+更新器生成 `stock_daily.parquet`、`stock_basic.csv`、`trade_calendar.csv` 和 manifest。
+按 [TuShare 配置与更新说明](docs/full/data_onboarding.md#build-and-update-the-tushare-panel) 操作，
+更新后校验文件：
 
 ```powershell
 python tools\data_quality_audit.py --target panel-manifest --input data\panel_cache\stock_daily.parquet
@@ -87,9 +89,10 @@ Set-Location ..\..
 python -m web
 ```
 
-访问 `http://127.0.0.1:5000`。完整组合回测和交易质量评估从数据包读取股票列表与交易日历，
-不需要 TuShare token；指数、板块择时和基准曲线通过 AkShare 在线读取。Panel 数据和源码已分离，真实数据
-授权由使用者负责。
+访问 `http://127.0.0.1:5000`。完整组合回测和交易质量评估读取保存的行情、股票列表与交易日历。
+指数、板块择时和基准曲线可通过 AkShare 在线读取。真实数据授权由使用者负责。
+
+在 Codex 桌面端用本机环境做策略回测，见 [桌面插件安装与验证](docs/full/public_release.md#codex-desktop)。
 
 ## 边界
 

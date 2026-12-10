@@ -323,10 +323,14 @@ def create_prepared_context(
     from data.timing_readers import create_board_member_cache
     from data.trade_calendar import create_trade_calendar_cache
 
+    if board_member_cache is None:
+        require_board_member = bool(getattr(prepared.spec, "require_board_member", False))
+        board_member_cache = create_board_member_cache(member_dict=None if require_board_member else {})
+
     return BacktestContext(
         prepared=prepared,
         timing_cache=timing_cache if timing_cache is not None else create_index_timing_cache(),
-        board_member_cache=board_member_cache if board_member_cache is not None else create_board_member_cache(),
+        board_member_cache=board_member_cache,
         board_time_cache=board_time_cache if board_time_cache is not None else create_board_time_cache(),
         trade_state_runtime=(trade_state_runtime if trade_state_runtime is not None else create_trade_state_runtime()),
         trade_calendar_cache=(

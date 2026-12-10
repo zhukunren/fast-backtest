@@ -139,7 +139,7 @@
         "app/strategy_execution.py",
         "backtest/metrics/authoring_curve.py",
         "docs/FACTOR_RESEARCH_QUICKSTART.md",
-        "plugins/jshs-strategy-research/skills/strategy-research/**",
+        "plugins/jshs-strategy-research/**",
         "projects/factor_research/__main__.py",
         "projects/factor_research/README.md",
         "projects/factor_research/src/factor_library/templates/**",

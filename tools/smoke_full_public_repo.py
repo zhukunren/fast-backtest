@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import subprocess
 import sys
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
@@ -23,6 +25,7 @@ def main(argv: list[str] | None = None) -> int:
     env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
     _run([sys.executable, "tools/audit_full_public_surface.py"], env=env)
     _run([sys.executable, "-m", "pytest", "tests/test_offline_smoke.py", "tests/test_basic.py", "-q"], env=env)
+    _check_desktop_authoring(env)
     _run(
         [sys.executable, "-m", "compileall", "-q", "app", "backtest", "config", "core", "data", "strategies", "web"],
         env=env,
@@ -40,6 +43,65 @@ def main(argv: list[str] | None = None) -> int:
     _check_web_app(require_frontend=not args.skip_web_build)
     print(f"[OK] full public repository smoke: {ROOT}")
     return 0
+
+
+def _check_desktop_authoring(env: dict[str, str]) -> None:
+    from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
+
+    output_root = ROOT / "output"
+    output_root.mkdir(exist_ok=True)
+    with TemporaryDirectory(prefix="desktop_authoring_", dir=output_root) as work_dir:
+        work = Path(work_dir)
+        data_dir = work / "data"
+        _run(
+            [
+                sys.executable,
+                "tools/update_panel_online.py",
+                "--mode",
+                "auto",
+                "--start-date",
+                "20250102",
+                "--end-date",
+                "20250103",
+                "--output",
+                str(data_dir / "stock_daily.parquet"),
+                "--dry-run",
+            ],
+            env={key: value for key, value in env.items() if key.upper() not in {"TUSHARE_TOKEN", "TS_TOKEN"}},
+        )
+        if data_dir.exists():
+            raise RuntimeError("TuShare update preview wrote data into the target directory")
+        panel_path = data_dir / "panel.parquet"
+        materialize_offline_smoke_data(data_dir)
+        with offline_smoke_environment(data_dir, panel_path=panel_path):
+            _run(
+                [
+                    sys.executable,
+                    "tools/codex_strategy.py",
+                    "backtest",
+                    "--module",
+                    "strategy_library.builtin.offline_smoke",
+                    "--allow-outside-generated",
+                    "--start-time",
+                    "20250102",
+                    "--end-time",
+                    "20250331",
+                    "--panel-path",
+                    str(panel_path),
+                    "--override",
+                    "run.run_mode=curve",
+                    "--override",
+                    "panel.daily_fields=[]",
+                    "--output-dir",
+                    str(work / "run"),
+                    "--worker-timeout",
+                    "120",
+                ],
+                env=env | dict(os.environ),
+            )
+        summary = json.loads((work / "run" / "summary.json").read_text(encoding="utf-8"))
+        if summary["status"] != "completed" or summary["run_valid"] is not True:
+            raise RuntimeError(f"Desktop authoring smoke produced an invalid run: {summary.get('invalid_reasons')}")
 
 
 def _check_web_app(*, require_frontend: bool) -> None:

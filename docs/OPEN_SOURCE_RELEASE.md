@@ -67,11 +67,12 @@ unless a separately reviewed research release explicitly includes them.
 
 ## Codex Companion Plugin
 
-The source-controlled `jshs-strategy-research` plugin is a skills-only companion
-to the complete checkout. It does not contain the engine, data, credentials, or
-run artifacts. Before distributing the plugin, run its validator,
-`python tests/test_codex_plugin_bundle.py`, and the repository authoring gate,
-then test installation from a clean complete checkout.
+The separately packaged `jshs-strategy-research` Desktop only plugin uses the
+public V1 release's engine, `tools/codex_strategy.py`, and authoring contract.
+Before distributing the plugin, validate its manifest and run
+`python -m pytest tests/test_codex_plugin_bundle.py -q` and the repository
+authoring gate. Run the public smoke and try a fresh desktop installation with
+the compatible source release. See [the plugin guide](agent/CODEX_PLUGIN.md).
 
 ## Security And Disclaimer
 

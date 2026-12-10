@@ -603,6 +603,12 @@ inventory 在同次审计中共用工具入口列表；下一次审计重新读�
 中文空格路径、缺失 blob、异常响应和工作区未提交内容的隔离由 `tests/test_public_full_release.py`
 覆盖。公开版 CI 先导出候选，在候选目录中执行依赖安装、公开面审计和完整 smoke；内部源码树
 由主工作区 CI 验证。两条工作流与全部 required 门禁均保留。
+公开源码包包含 `tools/codex_strategy.py` 和作者入口。公开 smoke 通过该 CLI 运行合成行情，
+检查本轮 `summary.json` 的完成状态和 `run_valid`，覆盖 Codex 桌面插件依赖的本地回测入口。
+桌面插件的用户入门通过 `tools/update_panel_online.py --mode auto` 更新 TuShare 日线行情。
+公开 smoke 同时预览无凭据的更新计划，验证收录了更新入口且预览期间没有写入行情。
+回测上下文仅在策略声明板块成分过滤时读取成分文件。缺失成分文件的失败和显式传入缓存的行为由
+`tests/test_market_timing_board_cache.py` 覆盖。
 导出测试还逐项核对 `pyproject.toml` 声明的包目录，覆盖共享量化/因子运行包与通用模板；
 生成的私有因子只保留包初始化文件，其余源码和配置由导出规则排除、公开面审计拒绝。
 

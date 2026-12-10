@@ -135,8 +135,8 @@
 
 .workbench-rail-search input {
   width: 100%;
-  height: 32px;
-  padding: 0 30px 0 30px;
+  height: 33px;
+  padding: 0 32px 0 30px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-xs);
   background: var(--ui-surface);
@@ -145,6 +145,35 @@
   transition:
     border-color var(--ui-transition),
     box-shadow var(--ui-transition);
+}
+
+.workbench-rail-search input::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.workbench-rail-search-clear {
+  position: absolute;
+  right: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ui-radius-xs);
+  background: transparent;
+  color: var(--ui-text-faint);
+  cursor: pointer;
+  transition:
+    background-color var(--ui-transition),
+    color var(--ui-transition);
+}
+
+.workbench-rail-search-clear:hover {
+  background: var(--ui-surface-hover);
+  color: var(--ui-text);
 }
 
 .workbench-rail-search input::placeholder {
@@ -425,7 +454,7 @@
   overflow: hidden;
 }
 
-.rail-item-spark :deep(.repository-sparkline) {
+.rail-item-spark .repository-sparkline {
   display: block;
   width: 52px;
   height: 18px;
@@ -435,12 +464,34 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 8px 12px;
   border-top: 1px solid var(--ui-border-subtle);
   background: var(--ui-surface-subtle);
   color: var(--ui-text-faint);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+}
+
+.workbench-rail-footer-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.workbench-rail-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--ui-text-faint);
+  font-size: 11px;
+}
+
+.workbench-rail-hint .ui-kbd {
+  min-width: 17px;
+  height: 17px;
+  font-size: 10px;
 }
 
 .workbench-rail-stepper {

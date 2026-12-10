@@ -36,6 +36,7 @@ def test_full_public_include_policy_excludes_private_boundaries() -> None:
     assert public_export._include("web/server.py")
     assert public_export._include("web/frontend/package-lock.json")
     assert public_export._include("quant_runtime/planning/compiler.py")
+    assert public_export._include("tools/codex_strategy.py")
     assert public_export._include("factor_runtime/evaluator.py")
     assert public_export._include("factor_library/generated/__init__.py")
     assert public_export._include("factor_library/templates/momentum_template.py")
@@ -132,6 +133,10 @@ def test_full_public_export_is_redacted_and_manifested(tmp_path: Path) -> None:
     assert (target / "README_CN.md").read_text(encoding="utf-8").startswith("# JSHS V1\n")
     assert not (target / "config" / "config.local.ini").exists()
     assert not (target / "libreoffice1.cab").exists()
+    assert (target / "tools" / "codex_strategy.py").is_file()
+    assert (target / "tools" / "update_panel_online.py").is_file()
+    assert (target / "tools" / "data_quality_audit.py").is_file()
+    assert (target / "strategies" / "templates" / "README.md").is_file()
 
     config_text = (target / "config" / "config.ini").read_text(encoding="utf-8")
     assert "token_env = TUSHARE_TOKEN" in config_text

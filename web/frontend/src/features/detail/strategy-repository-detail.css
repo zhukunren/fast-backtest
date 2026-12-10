@@ -522,10 +522,8 @@
 .repository-detail :is(.summary-value, .detail-metric-strip > article > strong) {
   display: block;
   margin: 9px 0 0;
-  font:
-    500 25px/1.35 'Bahnschrift',
-    'Segoe UI',
-    sans-serif;
+  font: 600 24px/1.35 var(--ui-font-numeric);
+  font-variant-numeric: tabular-nums;
   color: var(--ui-text);
   overflow-wrap: anywhere;
 }
@@ -950,24 +948,33 @@
 .repository-detail .investor-condition-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 34px;
+  gap: 20px;
 }
 .repository-detail .investor-condition-section {
   min-width: 0;
-  background: transparent;
-  border: 0;
-  padding: 0;
+  background: var(--ui-surface-subtle);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
+  padding: 20px 22px;
   margin: 0;
+}
+.repository-detail .investor-condition-section.is-buy {
+  border-top: 2px solid var(--ui-market-up);
+}
+.repository-detail .investor-condition-section.is-sell {
+  border-top: 2px solid var(--ui-market-down);
 }
 .repository-detail .investor-condition-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
   gap: 12px;
-  margin-bottom: 17px;
+  margin-bottom: 12px;
 }
 .repository-detail .investor-condition-head h3 {
-  font-size: 14px;
+  font-size: 14.5px;
+  font-weight: 600;
+  color: var(--ui-text);
 }
 .repository-detail .investor-condition-head button {
   font-size: var(--ui-font-size-meta);
@@ -977,13 +984,18 @@
 .repository-detail .investor-condition-summary {
   font-size: var(--ui-font-size-body);
   color: var(--reading-muted);
-  line-height: 1.9;
-  margin-bottom: 24px;
+  line-height: 1.85;
+  margin-bottom: 18px;
 }
 .repository-detail .investor-condition-group {
-  border-bottom: 1px solid var(--reading-line);
-  padding: 0 0 22px;
-  margin-bottom: 22px;
+  border-bottom: 1px dashed var(--ui-border);
+  padding: 0 0 18px;
+  margin-bottom: 18px;
+}
+.repository-detail .investor-condition-group:last-child {
+  border-bottom: 0;
+  padding-bottom: 0;
+  margin-bottom: 0;
 }
 .repository-detail .investor-condition-group > header {
   display: flex;
@@ -993,10 +1005,17 @@
 }
 .repository-detail .investor-condition-group h4 {
   font-size: var(--ui-font-size-body);
-  font-weight: 500;
+  font-weight: 600;
+  color: var(--ui-text);
 }
 .repository-detail .investor-condition-group header > span {
-  font-size: var(--ui-font-size-meta);
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 8px;
+  border-radius: var(--ui-radius-pill);
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border-subtle);
+  font-size: 11px;
   color: var(--ui-text-faint);
 }
 .repository-detail .investor-condition-group ul {
@@ -1068,14 +1087,20 @@
   border: 0;
   border-top: 1px solid var(--reading-line);
   background: transparent;
+  transition: background-color var(--ui-transition);
 }
 .repository-detail .strategy-indicator-card > summary {
   display: flex;
   align-items: flex-start;
-  gap: 15px;
-  padding: 18px 0;
+  gap: 14px;
+  padding: 16px 8px;
+  border-radius: var(--ui-radius-xs);
   list-style: none;
   cursor: pointer;
+  transition: background-color var(--ui-transition);
+}
+.repository-detail .strategy-indicator-card > summary:hover {
+  background: var(--ui-surface-subtle);
 }
 .repository-detail .strategy-indicator-card > summary::-webkit-details-marker {
   display: none;
@@ -1083,17 +1108,26 @@
 .repository-detail .strategy-indicator-card > summary > svg {
   margin-left: auto;
   flex: none;
-  margin-top: 7px;
+  margin-top: 5px;
   color: var(--ui-text-faint);
+  transition: transform var(--ui-transition);
 }
 .repository-detail .strategy-indicator-card[open] > summary > svg {
   transform: rotate(180deg);
 }
 .repository-detail .indicator-order {
-  font:
-    400 18px 'Segoe UI',
-    sans-serif;
-  color: #9fb4c6;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 28px;
+  height: 24px;
+  padding: 0 6px;
+  border-radius: var(--ui-radius-xs);
+  background: var(--ui-primary-soft);
+  border: 1px solid var(--ui-primary-border);
+  font: 600 12px/1 var(--ui-font-numeric);
+  font-variant-numeric: tabular-nums;
+  color: var(--ui-primary);
   flex: none;
 }
 .repository-detail .strategy-indicator-card h4 {
@@ -1355,10 +1389,8 @@
   gap: 12px;
 }
 .repository-detail .risk-score-row strong {
-  font:
-    400 37px/1.2 'Bahnschrift',
-    'Segoe UI',
-    sans-serif;
+  font: 600 36px/1.2 var(--ui-font-numeric);
+  font-variant-numeric: tabular-nums;
   color: var(--ui-primary);
 }
 .repository-detail .risk-score-row span {
@@ -1757,6 +1789,10 @@
   justify-content: center;
   align-items: center;
   gap: 17px;
+  padding: 40px 24px;
+  background: var(--ui-surface);
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius-md);
   font-size: var(--ui-font-size-body);
   color: var(--ui-text-faint);
   text-align: center;
@@ -1764,8 +1800,37 @@
 .repository-detail .strategy-detail-state strong {
   display: block;
   font-size: 17px;
-  font-weight: 500;
+  font-weight: 600;
   color: var(--reading-ink);
+}
+.repository-detail .strategy-loading-grid {
+  display: grid;
+  width: min(560px, 100%);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 6px;
+}
+.repository-detail .strategy-loading-grid > i {
+  display: block;
+  height: 54px;
+  border-radius: var(--ui-radius-sm);
+  border: 1px solid var(--ui-border-subtle);
+  background: linear-gradient(
+    90deg,
+    var(--ui-surface-subtle) 25%,
+    var(--ui-border-subtle) 50%,
+    var(--ui-surface-subtle) 75%
+  );
+  background-size: 200% 100%;
+  animation: repository-skeleton 1.4s ease-in-out infinite;
+}
+@keyframes repository-skeleton {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
 }
 .repository-detail .strategy-state-actions {
   display: flex;
@@ -2441,9 +2506,7 @@
 .repository-detail .chart-analysis-results dd {
   margin: 0;
   color: var(--ui-text);
-  font:
-    500 22px/1.4 'Bahnschrift',
-    var(--ui-font-sans);
+  font: 600 22px/1.4 var(--ui-font-numeric);
   font-variant-numeric: tabular-nums;
 }
 .repository-detail .chart-analysis-results dd small {
@@ -2474,7 +2537,14 @@
   touch-action: none;
   user-select: none;
   -webkit-user-select: none;
-  outline: 1px dashed var(--ui-primary-border);
+  border-radius: var(--ui-radius-xs);
+  outline: 1px dashed transparent;
+  transition: outline-color var(--ui-transition);
+}
+.repository-detail .interval-range-surface[data-mode='select'],
+.repository-detail .interval-range-surface:hover,
+.repository-detail .interval-range-surface:focus-visible {
+  outline-color: var(--ui-primary-border);
 }
 .repository-detail .interval-range-band {
   position: absolute;

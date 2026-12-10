@@ -21,18 +21,31 @@ const { favorites, toggleFavorite } = useResearchPreferences()
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 4px;
-  background: transparent;
+  gap: 5px;
+  min-height: 36px;
+  background: var(--ui-surface);
   color: var(--ui-text-muted);
   border: 1px solid var(--ui-border);
-  border-radius: 5px;
-  padding: 5px 7px;
-  font-size: 12px;
+  border-radius: var(--ui-radius-xs);
+  padding: 0 11px;
+  font-size: var(--ui-font-size-meta);
+  font-weight: 550;
   cursor: pointer;
   white-space: nowrap;
+  transition:
+    color var(--ui-transition),
+    border-color var(--ui-transition),
+    background-color var(--ui-transition);
+}
+.favorite-strategy:hover {
+  color: var(--ui-text);
+  border-color: var(--ui-border-strong);
+  background: var(--ui-surface-hover);
 }
 .favorite-strategy[aria-pressed='true'] {
-  color: var(--ui-primary);
+  color: var(--ui-warning);
+  border-color: var(--ui-warning-border);
+  background: var(--ui-warning-soft);
 }
 @media (pointer: coarse) {
   .favorite-strategy {

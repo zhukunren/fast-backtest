@@ -519,7 +519,10 @@
   gap: 6px;
   margin-top: 5px;
 }
-.research-shell .repository-index .index-entry-actions :is(.library-run-button, .library-result-link) {
+.research-shell
+  .repository-index
+  .index-entry-actions
+  :is(.library-run-button, .library-result-link, .favorite-strategy) {
   min-height: 32px;
   border: 1px solid var(--ui-border);
   border-radius: var(--ui-radius-xs);
@@ -529,6 +532,9 @@
     background-color var(--ui-transition),
     border-color var(--ui-transition),
     color var(--ui-transition);
+}
+.research-shell .repository-index .index-entry-actions .favorite-strategy {
+  padding: 0 9px;
 }
 .research-shell .repository-index .index-entry-actions .library-run-button {
   width: 32px;

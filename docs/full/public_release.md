@@ -24,31 +24,34 @@ npm run build
 cd ..\..
 ```
 
-Run the token-free local-price curve smoke first:
+The Web service defaults to `http://127.0.0.1:5000`. Prepare the local data
+bundle with the daily collector before running `python main.py` or Web backtests.
 
-```powershell
-python tests\test_offline_smoke.py
-```
+## Codex desktop
 
-The Web service defaults to `http://127.0.0.1:5000`. The local fixture uses
-synthetic prices plus a local stock catalog and trading calendar; it requires
-neither a database nor a token. Install a prepared data bundle before running
-`python main.py` or Web backtests.
+Open this source directory in a local Codex desktop chat with the JSHS Strategy
+Research plugin installed. Configure your own TuShare Token locally using
+the [data onboarding guide](data_onboarding.md#build-and-update-the-tushare-panel).
+Run `$jshs-workspace-setup` to update the Parquet panel and check its manifest
+and trading-date coverage. Select the required history interval on the first install.
+
+Invoke `$strategy-research` with the strategy, dates and execution conditions
+after the updated panel covers your interval. The local authoring workflow starts
+at [strategies/templates/README.md](../../strategies/templates/README.md),
+and writes generated strategies and results in this workspace.
 
 ## Market data
 
-Runtime users provide a local Parquet bundle containing `stock_daily.parquet`,
+The updater builds a local Parquet bundle containing `stock_daily.parquet`,
 `stock_basic.csv`, and `trade_calendar.csv` in one directory.
 The required daily columns are `trade_date`, `stock_code`, `open`, `high`,
 `low`, `close`, and `volume`. Real or vendor data is not included in this
 repository; users are responsible for their provider agreement and schema.
 
-Maintainers build that bundle with a TuShare token and
-`python tools/update_panel_online.py --mode full --verify`. Keep the token outside Git:
-
-```powershell
-$env:TUSHARE_TOKEN = "..."
-```
+Use `python tools/update_panel_online.py --mode auto --verify` with your locally
+configured TuShare access and the desired date range. The tool chooses a full
+build or an incremental update based on the target panel. See [credentials and
+commands](data_onboarding.md#build-and-update-the-tushare-panel).
 
 Runtime stock selection and execution dates use the distributed sidecars;
 runtime index/board timing and benchmark curves use AkShare without a token. This is
@@ -77,8 +80,10 @@ add their own strategies under the documented strategy contract.
 The `full-public-ci` workflow first exports committed source into
 `output/full_public_ci`. It audits that candidate, installs its Python
 dependencies there, and runs the complete offline and Web smoke from that
-directory. The smoke owns frontend installation, both coverage configurations,
-type checking, and the build. Internal checkout validation remains in `full-ci`.
+directory. The release smoke previews the TuShare updater and runs the
+authoring CLI against the internal offline fixture. The smoke owns frontend
+installation, both coverage configurations, type checking, and the build.
+Internal checkout validation remains in `full-ci`.
 Export reads raw Git blobs in a batch and keeps the existing file selection,
 redaction, manifest, and single-file fallback behavior.
 The candidate includes the declared runtime packages and built-in factor templates.

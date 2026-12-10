@@ -32,9 +32,13 @@ REQUIRED_FILES = (
     "strategy_library/builtin/offline_smoke.py",
     "strategy_library/published/public_offline_smoke/config.ini",
     "strategy_library/published/public_offline_smoke/strategy_description.json",
+    "strategies/templates/README.md",
     "docs/full/public_release.md",
+    "tools/codex_strategy.py",
+    "tools/data_quality_audit.py",
     "tools/export_full_repo.py",
     "tools/smoke_full_public_repo.py",
+    "tools/update_panel_online.py",
     "FULL_PUBLIC_RELEASE_MANIFEST.json",
 )
 

@@ -67,17 +67,19 @@ class SignalDecisionPipeline:
 
     def _board_keep_mask(self, batch) -> np.ndarray | None:
         spec = self.ctx.spec
-        if not bool(getattr(spec, "use_board_timing", False) or getattr(spec, "require_board_member", False)):
+        use_board_timing = bool(getattr(spec, "use_board_timing", False))
+        require_board_member = bool(getattr(spec, "require_board_member", False))
+        if not (use_board_timing or require_board_member):
             return None
         from backtest.panel_native.filters import resolve_board_keep_mask
         from backtest.signal.board_cache import create_board_time_cache
         from data.timing_readers import create_board_member_cache
 
         board_time_cache = getattr(self.ctx, "board_time_cache", None)
-        if board_time_cache is None and bool(getattr(spec, "use_board_timing", False)):
+        if board_time_cache is None and use_board_timing:
             board_time_cache = create_board_time_cache()
         board_member_cache = getattr(self.ctx, "board_member_cache", None)
-        if board_member_cache is None:
+        if board_member_cache is None and require_board_member:
             board_member_cache = create_board_member_cache()
         return resolve_board_keep_mask(
             batch.price_panel,

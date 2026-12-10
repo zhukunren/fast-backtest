@@ -37,6 +37,9 @@ The panel directory must also contain `stock_basic.csv` and
 `LOCAL_DATA_DIR`/`SAMPLE_DATA_DIR` to replace the full local bundle, or use
 `STOCK_BASIC_PATH` and `TRADE_CALENDAR_PATH` for individual sidecars. Index and
 board timing use AkShare unless a deterministic local index fixture is available.
+If the strategy filters by board membership, supply an authorized
+`data/ths_index_member_dict.json` with the board codes and constituent lists
+required by the strategy.
 
 Validate before running long jobs:
 
@@ -45,29 +48,57 @@ python tools\data_quality_audit.py --target local-source
 python tools\hotpath_smoke.py
 ```
 
-## Maintainer Build: TuShare to Panel
+## Build and update the TuShare panel
 
 The daily collector writes the mutable Parquet file used by `panel.path`, both
-CSV sidecars and the manifest. Use explicit environment credentials:
+CSV sidecars and the manifest. Use your own authorized TuShare account. The
+collector uses `daily`, `trade_cal`, `stock_basic`, `adj_factor`, `daily_basic`,
+`moneyflow`, `stk_limit` and `namechange`. Check the required access for your
+account with [TuShare's interface permissions](https://tushare.pro/document/1?doc_id=108).
 
-```powershell
-$env:TUSHARE_TOKEN = "..."
-python tools\update_panel_online.py --mode full `
-  --start-date 20240101 --end-date 20251231 `
-  --output data/panel_cache/stock_daily.parquet --dry-run
-python tools\update_panel_online.py --mode full `
-  --start-date 20240101 --end-date 20251231 `
-  --output data/panel_cache/stock_daily.parquet --workers auto --max-bucket-rows 200000 --verify
+For an open Codex desktop workspace, set the Token yourself in the ignored
+`config/config.local.ini` file. Merge this section into any existing overrides:
+
+```ini
+[tushare]
+token = <your local TuShare Token>
 ```
 
-Choose the required dates and keep `--output` aligned with `panel.path`. The
-user clears old data before rebuilding; this command does not perform that
-cleanup. A dry run returns a plan without credentials, network access or data
-publication. The target is a mutable `.parquet` file, not a frozen version.
+For a terminal update, configure `TUSHARE_TOKEN` in that shell. For example, in
+PowerShell 7 use `$env:TUSHARE_TOKEN = Read-Host "TuShare Token" -MaskInput`.
+The collector resolves the credential locally and connects to TuShare over
+HTTPS. Keep the Token outside chat, command arguments and shared artifacts.
+An inherited environment Token takes precedence over the local file.
+
+For the first panel, choose an explicit historical range covering your backtest
+and warm-up period. Preview the plan, then use the same dates and output to
+perform the update:
+
+```powershell
+python tools\update_panel_online.py --mode auto `
+  --start-date 20240101 --end-date 20251231 `
+  --output data/panel_cache/stock_daily.parquet --dry-run
+python tools\update_panel_online.py --mode auto `
+  --start-date 20240101 --end-date 20251231 `
+  --output data/panel_cache/stock_daily.parquet --verify
+```
+
+Match `--output` to the mutable path configured under `panel.path`. For a rebuild,
+create a new bundle in its own directory and switch the backtest path after the
+audit. `--dry-run` shows the plan before any provider request or file publication.
+
+For subsequent updates, omit the initial start date to use the existing manifest:
+
+```powershell
+python tools\update_panel_online.py --mode auto --output data/panel_cache/stock_daily.parquet --verify
+python tools\data_quality_audit.py --target panel-manifest --input data/panel_cache/stock_daily.parquet
+```
 
 `auto` selects full or incremental from file existence. Incremental mode
 requires the existing manifest and defaults to rechecking five open trading
-days. `repair --fields adj_factor` updates a named raw field on existing keys;
+days. Use `--start-date` with a specific interval for a historical backfill.
+Read the reported maximum trading date to see how far the provider data extends.
+`repair --fields adj_factor` updates a named raw field on existing keys;
 official upper and lower price limits must be repaired together. The three
 `enrich-*` modes are aliases for named-field repair.
 
@@ -90,14 +121,6 @@ Input, key, ordering and OHLCV checks run during collection and merging.
 CSV, Parquet and manifest file separately; an interrupted publication requires
 checking their consistency before recovery. Checkpoints remain outside the
 runtime input. `--progress-json` exposes progress to the maintenance console.
-
-Delivery validation uses synthetic fixtures. Real historical builds and migration
-comparisons require their own evidence. The project no longer requires a database
-service or SQL driver. Build and update the local bundle with the daily collector:
-
-```powershell
-python tools/update_panel_online.py --mode full --verify
-```
 
 `tools/build_panel_parquet.py` is a compatibility CLI for the same collector.
 Additional single-symbol fields use `panel.daily_fields` / `PRICE_PANEL_DAILY_FIELDS`.

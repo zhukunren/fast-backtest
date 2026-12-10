@@ -1,67 +1,40 @@
-# JSHS Strategy Research Codex Plugin
+# JSHS Strategy Research
 
-This is a skills-only Codex companion for the JSHS full workspace. It teaches Codex how
-to prepare a complete checkout and run the repository's deterministic strategy-authoring
-workflow.
+Use this Desktop only plugin to write, check, and backtest daily A-share
+strategies in a local JSHS V1 workspace. It works with a development checkout
+or a public V1 source release that includes `tools/update_panel_online.py`
+and `tools/codex_strategy.py`.
 
-The plugin is intentionally not a standalone backtesting package. It does not contain
-the engine, market data, generated output, credentials, MCP servers, or the internal
-Git history. Users must obtain a complete JSHS checkout and install its Python
-dependencies separately.
+## First run in Codex desktop
 
-## Scope
+1. Install the plugin, then open the writable JSHS V1 source directory in a
+   local Codex chat. A source archive works without Git.
+2. Configure your TuShare access locally using `docs/full/data_onboarding.md`
+   in the workspace. Run `$jshs-workspace-setup` to select a Python 3.11+
+   environment and build or incrementally update the Parquet panel, stock
+   catalog and trading calendar. For the first download, specify the desired
+   history dates.
+3. Check the reported trading-date coverage and audit result, then invoke
+   `$strategy-research` with the dates, strategy and conditions you want to use.
 
-The plugin provides two skills:
+The workflow uses the JSHS workspace's authoring contract. Strategy code owns
+causal features and raw intent. The framework owns execution, tradability,
+costs, risk, and net asset value. Results are historical simulations, and
+JSHS strategy modules should be treated as locally executable Python code.
 
-- `jshs-workspace-setup` checks that the current directory is a complete checkout,
-  bootstraps the local Python environment, and runs a safe offline smoke.
-- `strategy-research` keeps one fixed measurement contract while iterating one
-  strategy module under `strategy_library/generated/`.
-- `skills/strategy-research/references/panel_strategy_skeleton.py` is the only
-  strategy-shaped source bundled for interface discovery; generated strategies
-  and research results remain local checkout assets.
+## Data and privacy
 
-The strategy skill preserves the repository's ownership boundary: strategy code owns
-causal features and raw intent; the framework owns tradability, execution, costs,
-portfolio state, risk state, and NAV.
+The plugin supplies instructions and a reference scaffold. Its Python
+backtest reads data from the configured workspace and writes results under
+its `output/` directory. The plugin has no hosted service or account login.
+Codex processes the files and results it reads under the user's Codex
+settings. The local update tool connects to the official TuShare HTTPS API
+under the user's provider terms. Configure the Token in the local environment
+or ignored `config/config.local.ini` so the update tool can resolve it.
 
-## Use With A Full Checkout
+## Development
 
-From a clean clone:
-
-```powershell
-git clone https://github.com/zhukunren/fast-backtest.git
-Set-Location fast-backtest
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
-python -m pip install --upgrade pip
-python -m pip install -r requirements.txt
-python tests\test_offline_smoke.py
-```
-
-Open Codex in the checkout root, then invoke `$jshs-workspace-setup` before the first
-strategy task. The plugin must not be run from its own `plugins/jshs-strategy-research/`
-directory.
-
-## Local Plugin Development
-
-The repository ships a repo-local marketplace descriptor at `marketplace.json` in the
-checkout root for environments that support an explicit local marketplace path. If a
-Codex installation requires the conventional `.agents/plugins/marketplace.json`
-location, copy that descriptor to that location and keep its source path
-`./plugins/jshs-strategy-research`.
-
-After changing a local plugin, update its Codex cachebuster and reinstall it through
-the selected local marketplace, then start a new thread so the new skills are loaded.
-
-## Safety And Public Release
-
-Treat any uploaded or generated strategy as trusted Python code. Do not commit
-`.env`, tokens, database URLs, `output/`, local data, or private run artifacts.
-The public release remains the curated `jshs` snapshot described by
-`OPEN_SOURCE_RELEASE.md`; this companion plugin is an additional source-controlled
-workflow and does not change that boundary.
-
-Backtest metrics are research evidence, not investment advice. Validate data
-licensing, point-in-time availability, execution assumptions, costs, and survivorship
-before relying on a result.
+The two skills are `jshs-workspace-setup` and `strategy-research`. The panel
+skeleton under `skills/strategy-research/references/` is a neutral interface
+example. Maintainers use `docs/agent/CODEX_PLUGIN.md` in the development
+checkout for repo-marketplace testing and submission preparation.

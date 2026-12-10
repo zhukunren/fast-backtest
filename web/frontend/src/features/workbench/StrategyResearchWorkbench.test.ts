@@ -225,4 +225,42 @@ describe('StrategyResearchWorkbench', () => {
     expect(wrapper.text()).toContain('当前暂无可研究的策略')
     wrapper.unmount()
   })
+
+  it('supports J/K keyboard stepping between strategies and clears search via clear button or Escape', async () => {
+    const wrapper = mount(StrategyResearchWorkbench, { attachTo: document.body })
+    await flushPromises()
+
+    const orderedNames = wrapper.findAll('.workbench-rail-item').map((el) => el.attributes('data-strategy'))
+    expect(orderedNames).toEqual(['alpha_mom', 'gamma_val', 'beta_idle'])
+    expect(wrapper.get('[data-test="detail-stage"]').attributes('data-name')).toBe('alpha_mom')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'j', cancelable: true }))
+    await flushPromises()
+    expect(wrapper.get('[data-test="detail-stage"]').attributes('data-name')).toBe('gamma_val')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', cancelable: true }))
+    await flushPromises()
+    expect(wrapper.get('[data-test="detail-stage"]').attributes('data-name')).toBe('alpha_mom')
+
+    const searchInput = wrapper.get('input[type="search"]')
+    await searchInput.setValue('Beta')
+    await flushPromises()
+    expect(wrapper.findAll('.workbench-rail-item').map((el) => el.attributes('data-strategy'))).toEqual(['beta_idle'])
+    const clearBtn = wrapper.get('button[aria-label="清空搜索"]')
+    await clearBtn.trigger('click')
+    await flushPromises()
+    expect((searchInput.element as HTMLInputElement).value).toBe('')
+    expect(wrapper.find('button[aria-label="清空搜索"]').exists()).toBe(false)
+    expect(wrapper.findAll('.workbench-rail-item')).toHaveLength(3)
+
+    await searchInput.setValue('Alpha')
+    await flushPromises()
+    expect(wrapper.findAll('.workbench-rail-item').map((el) => el.attributes('data-strategy'))).toEqual(['alpha_mom'])
+    await searchInput.trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect((searchInput.element as HTMLInputElement).value).toBe('')
+    expect(wrapper.findAll('.workbench-rail-item')).toHaveLength(3)
+
+    wrapper.unmount()
+  })
 })

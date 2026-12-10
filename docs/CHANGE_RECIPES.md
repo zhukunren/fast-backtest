@@ -46,7 +46,7 @@ push/PR 工作流统一通过 `full_quality_gate` 执行 lint、格式和发布�
 全仓格式。只有 Git 确认的纯策略删除，才把无法执行的目标回测替换为当前目录、描述合同和 CLI 配置引用
 检查；Web 回归与 full CI 保留。未确认的缺失路径继续 fail closed；混合新增/修改只列真实待回测目标。
 
-`plugins/jshs-strategy-research/skills/strategy-research/**` 与仓库本地策略 skill、模板使用相同
+`plugins/jshs-strategy-research/**` 与仓库本地策略 skill、模板使用相同
 authoring surface 验证；公开作者合同和普通/原生提示回归纳入完整 `llm_authoring_gate`。
 
 所有列出的 curve/assess smoke 都会物化本地价格、`stock_basic.csv` 和 `trade_calendar.csv` fixture，

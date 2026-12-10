@@ -127,6 +127,13 @@ const countSummary = computed(() => {
   return `${filteredItems.value.length}/${items.value.length}`
 })
 
+function clearRailSearch() {
+  searchQuery.value = ''
+  void nextTick(() => {
+    searchInput.value?.focus()
+  })
+}
+
 function resetRailFilters() {
   searchQuery.value = ''
   styleFilter.value = 'all'
@@ -155,13 +162,25 @@ function selectStrategy(name: string) {
   }
 }
 
+function scrollActiveRailIntoView() {
+  void nextTick(() => {
+    const activeEl = document.querySelector('.workbench-rail-item.is-active')
+    if (activeEl instanceof HTMLElement && typeof activeEl.scrollIntoView === 'function') {
+      activeEl.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+    }
+  })
+}
+
 function stepStrategy(delta: -1 | 1) {
   const list = filteredItems.value
   if (list.length < 2) return
   const currentIdx = activeIndex.value
   const nextIdx = currentIdx < 0 ? 0 : (currentIdx + delta + list.length) % list.length
   const nextItem = list[nextIdx]
-  if (nextItem) selectStrategy(nextItem.name)
+  if (nextItem) {
+    selectStrategy(nextItem.name)
+    scrollActiveRailIntoView()
+  }
 }
 
 function openFullCatalog() {
@@ -243,10 +262,20 @@ function handleKeydown(event: KeyboardEvent) {
     mobileDrawerOpen.value = false
     return
   }
+  if (event.target === searchInput.value && event.key === 'Escape') {
+    event.preventDefault()
+    if (searchQuery.value) {
+      searchQuery.value = ''
+    } else {
+      searchInput.value?.blur()
+    }
+    return
+  }
   if (isEditableElement(event.target)) return
   if (document.querySelector('[role="dialog"][aria-modal="true"]')) return
   if (event.ctrlKey || event.metaKey || event.altKey) return
 
+  const key = event.key.toLowerCase()
   if (event.key === '/') {
     event.preventDefault()
     if (railCollapsed.value) {
@@ -256,6 +285,12 @@ function handleKeydown(event: KeyboardEvent) {
       searchInput.value?.focus()
       searchInput.value?.select()
     })
+  } else if (key === 'j') {
+    event.preventDefault()
+    stepStrategy(1)
+  } else if (key === 'k') {
+    event.preventDefault()
+    stepStrategy(-1)
   }
 }
 
@@ -378,7 +413,17 @@ onBeforeUnmount(() => {
             <span class="sr-only">搜索策略</span>
             <Search :size="14" aria-hidden="true" />
             <input ref="searchInput" v-model="searchQuery" type="search" placeholder="搜索策略名称、标识或摘要" />
-            <kbd v-if="!searchQuery" class="ui-kbd" aria-hidden="true">/</kbd>
+            <button
+              v-if="searchQuery"
+              type="button"
+              class="workbench-rail-search-clear"
+              aria-label="清空搜索"
+              title="清空搜索"
+              @click="clearRailSearch"
+            >
+              <X :size="12" aria-hidden="true" />
+            </button>
+            <kbd v-else class="ui-kbd" aria-hidden="true">/</kbd>
           </label>
 
           <div class="workbench-rail-filter-row">
@@ -508,9 +553,14 @@ onBeforeUnmount(() => {
         </div>
 
         <footer v-if="filteredItems.length" class="workbench-rail-footer">
-          <span>{{
-            activeIndex >= 0 ? `${activeIndex + 1} / ${filteredItems.length}` : `${filteredItems.length} 项`
-          }}</span>
+          <span class="workbench-rail-footer-status">
+            <span>{{
+              activeIndex >= 0 ? `${activeIndex + 1} / ${filteredItems.length}` : `${filteredItems.length} 项`
+            }}</span>
+            <span v-if="filteredItems.length > 1" class="workbench-rail-hint">
+              <kbd class="ui-kbd">J</kbd>/<kbd class="ui-kbd">K</kbd> 切换
+            </span>
+          </span>
           <div class="workbench-rail-stepper">
             <button
               type="button"

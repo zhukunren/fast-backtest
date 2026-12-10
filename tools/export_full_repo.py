@@ -89,7 +89,6 @@ TOOL_EXCLUDES = (
     "tools/updata_data.py",
     "tools/agent_strategy_backtest.py",
     "tools/codex_campaign.py",
-    "tools/codex_strategy.py",
     "tools/compare_experiments.py",
     "tools/list_experiments.py",
     "tools/experiments.py",
@@ -246,9 +245,13 @@ def check_export(target: Path) -> list[str]:
         "strategy_library/builtin/offline_smoke.py",
         "strategy_library/published/public_offline_smoke/config.ini",
         "strategy_library/published/public_offline_smoke/strategy_description.json",
+        "strategies/templates/README.md",
         "docs/full/public_release.md",
         "tools/audit_full_public_surface.py",
+        "tools/codex_strategy.py",
+        "tools/data_quality_audit.py",
         "tools/smoke_full_public_repo.py",
+        "tools/update_panel_online.py",
         "FULL_PUBLIC_RELEASE_MANIFEST.json",
     )
     for relative in required:
