@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pytest
@@ -49,6 +51,30 @@ def test_row_space_rejects_duplicate_keys_and_reorders_aligned_masks() -> None:
     original_mask = frame["stock_code"].eq("A").to_numpy()
     row_space = RowSpace.from_frame(frame, universe_mask=original_mask)
     assert np.array_equal(row_space.universe_mask, row_space.asset_id_by_row == 0)
+
+
+@pytest.mark.parametrize("readonly", [False, True])
+def test_public_row_space_keeps_caller_array_isolation(readonly: bool) -> None:
+    original = RowSpace.from_frame(_panel(), eligibility_mask=np.ones(12, dtype=bool)).with_horizons((1,))
+    names = ("asset_id_by_row", "date_id_by_row", "asset_offsets", "date_offsets", "rows_by_date", "universe_mask")
+    inputs = {name: np.array(getattr(original, name), copy=True) for name in names}
+    inputs["eligibility_mask"] = np.ones(12, dtype=bool)
+    availability = np.ones(12, dtype=bool)
+    targets = np.array(original.target_rows_by_horizon[1], copy=True)
+    for array in (*inputs.values(), availability, targets):
+        array.setflags(write=not readonly)
+    result = replace(
+        original, **inputs, availability_masks={"close": availability}, target_rows_by_horizon={1: targets}
+    )
+    for name, source in inputs.items():
+        assert not np.shares_memory(getattr(result, name), source)
+        assert not getattr(result, name).flags.writeable
+    assert not np.shares_memory(result.availability_masks["close"], availability)
+    assert not np.shares_memory(result.target_rows_by_horizon[1], targets)
+    before = result.asset_id_by_row.copy()
+    inputs["asset_id_by_row"].setflags(write=True)
+    inputs["asset_id_by_row"][:] = 99
+    np.testing.assert_array_equal(result.asset_id_by_row, before)
 
 
 def test_typed_stores_are_read_only_and_cannot_cross_owners() -> None:

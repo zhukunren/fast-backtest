@@ -2,11 +2,10 @@
 
 from __future__ import annotations
 
-import inspect
 from collections.abc import Sequence
 from contextlib import nullcontext
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 from backtest.artifacts import ArtifactPolicy
 from backtest.engines import engine_registration
@@ -16,9 +15,13 @@ from core.runtime_flags import runtime_flags_scope
 from .console import WarningCollector
 from .diagnostics_service import BacktestDiagnosticsService
 from .run_summary_service import RunSummaryService
+from .runtime import RuntimeContext
 from .runtime_bootstrap_service import RuntimeBootstrapService
 from .runtime_host import RuntimeHost, RuntimeResources
 from .runtime_request import RuntimeRequest
+
+if TYPE_CHECKING:
+    from core.caching.plan_cache import ExecutionCache
 
 
 @dataclass(frozen=True, slots=True)
@@ -81,20 +84,16 @@ def _build_session_context(
     bootstrap: RuntimeBootstrapService,
     runtime_request: RuntimeRequest | None,
     runtime_resources: RuntimeResources | None,
-    execution_cache: Any,
-) -> Any:
+    execution_cache: ExecutionCache | None,
+) -> RuntimeContext:
     warn_collector = WarningCollector()
-    build_kwargs: dict[str, Any] = {}
-    if runtime_request is not None:
-        try:
-            supported = inspect.signature(bootstrap.build_runtime).parameters
-        except (TypeError, ValueError):
-            supported = {}
-        if "run_id" in supported:
-            build_kwargs["run_id"] = runtime_request.run_id
-        if "output_root" in supported:
-            build_kwargs["output_root"] = runtime_request.output_root
-    ctx = bootstrap.build_runtime(cfg, raw_print=raw_print, warn_collector=warn_collector, **build_kwargs)
+    ctx = bootstrap.build_runtime(
+        cfg,
+        raw_print=raw_print,
+        warn_collector=warn_collector,
+        run_id=runtime_request.run_id if runtime_request is not None else None,
+        output_root=runtime_request.output_root if runtime_request is not None else None,
+    )
     if runtime_request is not None:
         ctx.runtime_request = runtime_request
     if runtime_resources is not None:
@@ -105,21 +104,6 @@ def _build_session_context(
         else (runtime_resources.execution_cache if runtime_resources is not None else None)
     )
     return ctx
-
-
-def _load_session_strategy(
-    ctx: Any, *, bootstrap: RuntimeBootstrapService, runtime_request: RuntimeRequest | None, stage: _FailureStage
-) -> object | None:
-    stage.value = "load_strategy"
-    load_kwargs: dict[str, Any] = {}
-    if runtime_request is not None:
-        try:
-            supported = inspect.signature(bootstrap.load_strategy_or_fail).parameters
-        except (TypeError, ValueError):
-            supported = {}
-        if "reload_module" in supported:
-            load_kwargs["reload_module"] = False
-    return bootstrap.load_strategy_or_fail(ctx, **load_kwargs)
 
 
 def _clear_session_outputs(ctx: Any, *, bootstrap: RuntimeBootstrapService, event_logger: Any) -> None:
@@ -162,7 +146,8 @@ def _prepare_session_strategy(
         strategy = prepared_strategy
         ctx.strategy_descriptor = prepared_strategy_descriptor
     else:
-        strategy = _load_session_strategy(ctx, bootstrap=bootstrap, runtime_request=runtime_request, stage=stage)
+        stage.value = "load_strategy"
+        strategy = bootstrap.load_strategy_or_fail(ctx, reload_module=runtime_request is None)
     if strategy is None:
         if event_logger is not None:
             event_logger.emit("run_failed", stage="load_strategy", status="failed")
@@ -388,7 +373,10 @@ def run_backtest_session_impl(
                 hooks=hooks,
             )
     except Exception as exc:
-        hooks.record_unhandled_session_failure(ctx, exc, stage=stage.value)
+        try:
+            hooks.record_unhandled_session_failure(ctx, exc, stage=stage.value)
+        except Exception as report_error:
+            exc.add_note(f"session failure reporter failed: {report_error}")
         raise
     finally:
         try:

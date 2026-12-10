@@ -10,7 +10,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable, Iterator, cast
 
 RUN_EVENT_SCHEMA_VERSION = 1
 
@@ -33,7 +33,7 @@ def default_run_events_path(output_dir: Path | str, *, run_id: str | None = None
 
 def _safe_lines(value: object, *, default: int = 200, upper: int = 1000) -> int:
     try:
-        lines = int(value)
+        lines = int(cast(Any, value))
     except (TypeError, ValueError):
         lines = default
     return min(max(lines, 1), upper)
@@ -87,7 +87,7 @@ def read_run_event_entries(path: Path | str, *, lines: int | None = None) -> lis
 
 def _coerce_float(value: object) -> float | None:
     try:
-        return float(value)
+        return float(cast(Any, value))
     except (TypeError, ValueError):
         return None
 
@@ -191,8 +191,9 @@ class JsonlRunEventLogger:
         }
         payload.update(_jsonable(self.common))
         payload.update(_jsonable(fields))
-        self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as f:
+        path = Path(self.path)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("a", encoding="utf-8") as f:
             f.write(json.dumps(payload, ensure_ascii=True, sort_keys=True) + "\n")
 
     @contextmanager
@@ -202,14 +203,17 @@ class JsonlRunEventLogger:
         try:
             yield
         except Exception as exc:
-            self.emit(
-                "stage_error",
-                stage=stage,
-                duration_ms=round((time.perf_counter() - started) * 1000.0, 6),
-                error_type=type(exc).__name__,
-                error=str(exc),
-                **fields,
-            )
+            try:
+                self.emit(
+                    "stage_error",
+                    stage=stage,
+                    duration_ms=round((time.perf_counter() - started) * 1000.0, 6),
+                    error_type=type(exc).__name__,
+                    error=str(exc),
+                    **fields,
+                )
+            except Exception as report_error:
+                exc.add_note(f"stage error reporting failed: {report_error}")
             raise
         else:
             self.emit(
