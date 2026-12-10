@@ -6,7 +6,7 @@ from collections.abc import Callable
 
 from flask import Blueprint, jsonify, request
 
-from .research_tasks import ResearchTaskCoordinator, TaskNotFoundError
+from web.shared.research_tasks import ResearchTaskCoordinator, TaskNotFoundError
 
 DYNAMIC_API_PREFIXES = (
     "/api/codex",

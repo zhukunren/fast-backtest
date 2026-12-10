@@ -1,13 +1,14 @@
 """Domain-neutral Web infrastructure for candidate research workspaces."""
 
-from .generations import ArtifactSpec, GenerationError, GenerationSnapshot, GenerationStore
-from .research_tasks import (
+from web.shared.research_tasks import (
     ResearchTask,
     ResearchTaskCoordinator,
     ResourceBusyError,
     TaskNotFoundError,
     TaskOwnershipError,
 )
+
+from .generations import ArtifactSpec, GenerationError, GenerationSnapshot, GenerationStore
 
 __all__ = [
     "ArtifactSpec",
