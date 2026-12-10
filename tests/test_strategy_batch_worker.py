@@ -13,8 +13,8 @@ from app.offline_smoke_service import materialize_offline_smoke_data, offline_sm
 from config import apply_config_overrides, get_config
 from data.batch_panel_inputs import market_input_files, market_input_stamp
 from tools import multi_strategy_backtest as batch
-from tools._support.strategy_batch_ledger import source_hash
-from tools._support.strategy_batch_runner import BatchWorker
+from tools._support.strategies.strategy_batch_ledger import source_hash
+from tools._support.strategies.strategy_batch_runner import BatchWorker
 
 
 @pytest.fixture

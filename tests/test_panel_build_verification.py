@@ -3,10 +3,10 @@ from __future__ import annotations
 import pandas as pd
 import pytest
 
-import tools._support.panel_build_outputs as outputs
+import tools._support.data.panel_build_outputs as outputs
 from core.exceptions import DataSourceError, DataValidationError
 from data.incomplete_ohlcv import IncompleteOhlcvDataError
-from tools._support.panel_build_stats import StatsAccumulator
+from tools._support.data.panel_build_stats import StatsAccumulator
 
 pytestmark = pytest.mark.unit
 

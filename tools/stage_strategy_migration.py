@@ -20,7 +20,12 @@ if str(ROOT) not in sys.path:
 
 from core.research_identity import stable_hash
 from core.strategy_catalog import bind_profile_module, publication_directories
-from tools._support.strategy_publish_package import DESCRIPTION_FILE, PackageError, _read_file, build_strategy_upload
+from tools._support.strategies.strategy_publish_package import (
+    DESCRIPTION_FILE,
+    PackageError,
+    _read_file,
+    build_strategy_upload,
+)
 
 _GENERATED_PREFIX = "strategy_library.generated."
 _PORTABLE_FILES = ("config.ini", "strategy.py", DESCRIPTION_FILE)

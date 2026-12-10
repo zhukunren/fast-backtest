@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 from tools import audit_grouped_coverage as audit
-from tools._support import coverage_grouping as grouping
+from tools._support.validation import coverage_grouping as grouping
 
 GROUP_NAMES = (
     "config_contracts",

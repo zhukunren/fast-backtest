@@ -17,8 +17,8 @@ def test_ai_web_auth_system_removed() -> None:
     "relative",
     [
         "data/tushare_client.py",
-        "tools/_support/panel_daily_catalog.py",
-        "tools/_support/panel_daily_sources.py",
+        "tools/_support/data/panel_daily_catalog.py",
+        "tools/_support/data/panel_daily_sources.py",
         "tools/update_panel_online.py",
     ],
 )

@@ -11,17 +11,17 @@ from pathlib import Path
 import pytest
 
 from tools import rewrite_acceptance as acceptance
-from tools._support import rewrite_acceptance_capture_web_runner as web_runner
-from tools._support.build_web27_protocol_support import _validate_frozen_owner_inventory
-from tools._support.rewrite_acceptance_capture_web_protocol import (
+from tools._support.performance import rewrite_acceptance_capture_web_runner as web_runner
+from tools._support.performance.build_web27_protocol_support import _validate_frozen_owner_inventory
+from tools._support.performance.rewrite_acceptance_capture_web_protocol import (
     _stage_web_owner,
     load_web_protocol,
     select_web_protocol_owners,
     verify_measurement_driver,
     verify_source_snapshot,
 )
-from tools._support.rewrite_acceptance_capture_web_report import _finalize_web_side_report
-from tools._support.rewrite_acceptance_freeze import hook_index_symbols
+from tools._support.performance.rewrite_acceptance_capture_web_report import _finalize_web_side_report
+from tools._support.performance.rewrite_acceptance_freeze import hook_index_symbols
 
 
 def _protocol(tmp_path: Path) -> tuple[Path, Path, Path]:
@@ -122,6 +122,20 @@ def test_memory_observer_reads_same_metrics_with_only_one_uss_scan():
     process = Process()
     assert web_runner._update_worker_peaks(process, {process.pid: process}, (0, 0, 0)) == (100, 120, 80)
     assert process.full_calls == 1
+
+
+def test_measurement_snapshot_freezes_the_moved_observer(tmp_path, monkeypatch):
+    from tools import build_web27_protocol as builder
+
+    observer = tmp_path / "tools/_support/performance/rewrite_acceptance_capture_web_worker.py"
+    observer.parent.mkdir(parents=True)
+    observer.write_bytes(b"revision = 1")
+    monkeypatch.setattr(builder, "ROOT", tmp_path)
+    snapshot = builder._measurement_identity(tmp_path / "capture")
+    assert {
+        "path": observer.relative_to(tmp_path).as_posix(),
+        "sha256": hashlib.sha256(observer.read_bytes()).hexdigest(),
+    } in snapshot["files"]
 
 
 def test_measurement_driver_hash_is_independent_and_fail_closed(tmp_path):
@@ -298,7 +312,7 @@ def test_observer_reissue_keeps_all_workload_and_gate_fields_exact(tmp_path, mon
     prior["pending_inputs"] = []
     protocol_path.write_text(json.dumps(prior), encoding="utf-8")
     monkeypatch.setattr(
-        "tools._support.rewrite_acceptance_capture_web_protocol.verify_source_snapshot", lambda *args: None
+        "tools._support.performance.rewrite_acceptance_capture_web_protocol.verify_source_snapshot", lambda *args: None
     )
     new = builder.reissue_measurement_protocol(protocol_path, tmp_path / "reissued")
     for key in (
@@ -720,13 +734,15 @@ def test_stage_aggregation_preserves_missing_pair_positions() -> None:
     assert stages == {"engine_run": [1.0, None, None], "web_export": [None, 2.0, None]}
 
 
-@pytest.mark.parametrize("attempt_network", [False, True])
+@pytest.mark.parametrize(("attempt_network", "historical_layout"), [(False, True), (True, True), (False, False)])
 @pytest.mark.parametrize("deployment_trusted", [False, True])
 @pytest.mark.parametrize("final_return_only", [False, True])
 def test_worker_measures_export_and_publication_boundaries_excluding_warmup(
-    tmp_path: Path, attempt_network: bool, deployment_trusted: bool, final_return_only: bool
+    tmp_path: Path, attempt_network: bool, historical_layout: bool, deployment_trusted: bool, final_return_only: bool
 ) -> None:
     source_root = tmp_path / "source"
+    support = "tools/_support" if historical_layout else "tools/_support/performance"
+    catalog = "web/library_catalog.py" if historical_layout else "web/domains/library/catalog.py"
     files = {
         "app/__init__.py": "",
         "config/__init__.py": "def get_config(reload=False): return None\n",
@@ -734,7 +750,7 @@ def test_worker_measures_export_and_publication_boundaries_excluding_warmup(
         "web/__init__.py": "",
         "web/cache_generation.py": "def clear_web_cache_generations(path): pass\n",
         "tools/__init__.py": "",
-        "tools/_support/rewrite_acceptance_projection.py": """def financial_digest_from_result(result):
+        f"{support}/rewrite_acceptance_projection.py": """def financial_digest_from_result(result):
     import time
     from web import library_cache_publication
     assert library_cache_publication.calls == 2
@@ -743,7 +759,7 @@ def test_worker_measures_export_and_publication_boundaries_excluding_warmup(
     return 'digest', {}
 """,
         "web/library_cache.py": "",
-        "web/domains/library/catalog.py": "",
+        catalog: "",
         "web/library_metadata.py": "def _parse_strategy_config(path): return {}\n",
         "web/run_config.py": "def build_library_run_overrides(config, **kwargs): return {}\n",
         "web/library_cache_publication.py": "calls = 0\ndef _publish_cache(*args):\n    global calls\n    calls += 1\n",
@@ -874,7 +890,7 @@ def _run_single(*args, **kwargs):
 
 
 def test_frozen_indices_are_verified_in_the_bound_stock_data_root(tmp_path: Path) -> None:
-    from tools._support.rewrite_acceptance_capture_web_protocol import _protocol_data_paths
+    from tools._support.performance.rewrite_acceptance_capture_web_protocol import _protocol_data_paths
 
     protocol_path, _, candidate_root = _protocol(tmp_path)
     protocol = load_web_protocol(protocol_path)
@@ -951,7 +967,7 @@ def test_capture_owner_report_runs_real_offline_owner_and_publishes_full_artifac
     import tools.strategy_backtest_smoke as smoke
     from backtest.artifacts import resolve_current_generation
     from backtest.context import RunControl
-    from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+    from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
     module = "strategy_library.builtin.offline_smoke"
     target = smoke.StrategyTarget(

@@ -12,18 +12,18 @@ from typing import Any
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._support.quality_gate_output import portable_failure_tail, summarize_gate_step
-from tools._support.quality_gate_output import summarize_command_output as summarize_command_output
-from tools._support.quality_gate_plan import build_gate_commands
-from tools._support.quality_gate_process import (
+from tools._support.validation.quality_gate_output import portable_failure_tail, summarize_gate_step
+from tools._support.validation.quality_gate_output import summarize_command_output as summarize_command_output
+from tools._support.validation.quality_gate_plan import build_gate_commands
+from tools._support.validation.quality_gate_process import (
     DEFAULT_HEARTBEAT_SECONDS,
     elapsed_text,
     heartbeat_interval,
     run_live_command,
     write_console,
 )
-from tools._support.quality_gate_runtime import GateCommand as GateCommand
-from tools._support.quality_gate_runtime import (
+from tools._support.validation.quality_gate_runtime import GateCommand as GateCommand
+from tools._support.validation.quality_gate_runtime import (
     collect_run_identity,
     identity_collection_ok,
     json_out_preflight_error,

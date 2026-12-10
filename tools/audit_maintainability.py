@@ -10,7 +10,7 @@ from typing import Any, Iterable, Mapping
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._support.maintainability_scope import collect_gated_python_files, scope_policy
+from tools._support.validation.maintainability_scope import collect_gated_python_files, scope_policy
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_LINE_LIMIT = 1200

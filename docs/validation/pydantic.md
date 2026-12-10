@@ -478,7 +478,7 @@ rule/factor/panel scaffold 必须通过 agent backtest、正式 descriptor、引
 缺少源码身份时不得缓存。模块依赖扫描覆盖全部策略 owner，正式 loader 在导入前拒绝跨策略公式依赖。
 这些测试属于 `llm_authoring_gate`，原有命令、scaffold、offline 与动态仓位覆盖继续保留。
 
-门禁进度由 `tools/_support/quality_gate_process.py` 同时读取 stdout/stderr 并即时转发；无输出阶段仍有耗时心跳。
+门禁进度由 `tools/_support/validation/quality_gate_process.py` 同时读取 stdout/stderr 并即时转发；无输出阶段仍有耗时心跳。
 心跳、阶段编号和耗时排行不写入子进程捕获内容，不参与 pytest、coverage 或 performance 摘要解析。
 原返回码、失败中止规则、手工验证项、canonical 命令、源码身份检查与 schema-v2 报告保持。
 专项测试验证未换行内容在子进程退出前可见、UTF-8 分块与换行兼容、大量双流输出、静默心跳、
@@ -777,7 +777,7 @@ P7 完整门禁曾在原生研究依赖环处停止，当时通过注入运行�
 队列专项覆盖并发准入、槽位回收和等待重启期间拒绝新租约。
 
 ```powershell
-python -m pytest web/tests/test_codex_service.py web/tests/test_codex_project_service.py web/tests/test_codex_research_runtime.py web/tests/test_codex_run_deletion.py web/tests/test_library_queue_runtime.py -q
+python -m pytest web/tests/test_codex_service.py web/tests/test_codex_project_service.py web/tests/test_codex_research_runtime.py web/tests/test_codex_run_deletion.py web/tests/library/test_library_queue_runtime.py -q
 ```
 
 完整复验 `p7_full_2` 的工作树身份稳定，3890 passed / 8 failed / 6 skipped / 70 deselected；
@@ -815,8 +815,8 @@ Web 批量任务的并发验证必须同时检查任务租约、进程超时/取
 exact。外层 worker 默认有界，单次回测内部线程默认保持 1；任何提高并发度的部署参数都必须
 以固定输入的配对测量为依据，不能把 quick smoke 当作真实性能非回退证据。
 
-`web/tests/test_library_queue_runtime.py` 覆盖跨 owner 的原子容量/槽位限制、维护互斥、取消禁止发布、
-租约失效和结果顺序；`web/tests/test_library_worker_process.py` 使用独立离线输入及策略输出目录，
+`web/tests/library/test_library_queue_runtime.py` 覆盖跨 owner 的原子容量/槽位限制、维护互斥、取消禁止发布、
+租约失效和结果顺序；`web/tests/library/test_library_worker_process.py` 使用独立离线输入及策略输出目录，
 验证两个请求的真实并行及结果隔离、进程复用、两段导出与原有顺序入口的金融产物 exact，以及取消、
 超时、父进程 EOF 对所属进程树的清理；另在父进程完全不轮询 worker 的情况下验证租约过期或取消
 会由 worker 自行终止整个进程树。逐策略回收测试验证旧进程退出后才启动下一进程、结果顺序、槽位
@@ -842,12 +842,12 @@ Windows commit 与物理启动余量必须同时满足、跨槽位原子预留�
 通用 JSON 整块投影在 `tests/test_web_exporter.py` 核对混合数字的既有 dtype 提升、uint64 大整数、
 float32/负零/非有限值、nullable 字段、时区及 NumPy 日期、空表、重复列与自定义 DataFrame 行行为；
 输入不能被改写，不以不同 dtype 的 `itertuples` 值替代原有 `iterrows` 口径。
-`web/tests/test_strategy_library_catalog.py` 用同一条历史净值曲线核对目录、详情及指标 API 的全周期年化收益，覆盖缺失和过时的年化字段、回测截止日以及重新加载缓存。
+`web/tests/library/test_strategy_library_catalog.py` 用同一条历史净值曲线核对目录、详情及指标 API 的全周期年化收益，覆盖缺失和过时的年化字段、回测截止日以及重新加载缓存。
 策略目录与结果摘要的实现归 `web.domains.library`。回归核对旧导入与域内函数的身份、摘要字段裁剪、
 详情读取的一致版本和任务租约对结果发布的约束。
 `web.domains.library.results` 从已选择的快照读取结果和基准，发布流程通过 `web.library_curves` 准备基准。
 `web.domains.library.reports` 从 `web.domains.library.catalog` 取得详情和对应快照，收集同一版本的指标和分析，再交由 `report_views` 渲染。旧的查询和报告导入均复用域内函数。
-`web/tests/test_library_reports.py` 在读取详情和生成报告之间发布第二份结果，核对固定版本的净值、持仓、交易、复盘和报告，并检查旧版本清理后的 409 响应。前端 `StrategyDetailPage.test.ts` 覆盖批量回测完成后的提示、延迟读取和手动刷新切换。
+`web/tests/library/test_library_reports.py` 在读取详情和生成报告之间发布第二份结果，核对固定版本的净值、持仓、交易、复盘和报告，并检查旧版本清理后的 409 响应。前端 `StrategyDetailPage.test.ts` 覆盖批量回测完成后的提示、延迟读取和手动刷新切换。
 `web/tests/test_cache_generation.py` 以弱引用验证进入 staging 前非 meta source 校验对象已释放，
 同时覆盖激活/非激活发布及 source/staging 失败时的 current/latest 指针不变；不得删除任何后续校验。
 配对输入还应冻结策略择时与展示用的指数数据，记录 SHA 和绑定路径，未登记的网络 fallback 应使样本
@@ -856,7 +856,7 @@ float32/负零/非有限值、nullable 字段、时区及 NumPy 日期、空表�
 `web/library_worker_contract.py` 定义 version 1 的 setup/job/shutdown/result 类型合同。发送与接收均验证
 版本、严格字段、日期窗口、正整数预算与非负有限耗时；日期 override 可只含 start 或 end，preflight
 窗口必须完整。重复 JSON 键、未知字段/版本、NaN/Infinity 和错误结果状态会被拒绝。父进程以 task/job/name
-核对结果归属，子进程拒绝重放 job；`web/tests/test_library_worker_contract.py` 覆盖这些边界以及公共租约
+核对结果归属，子进程拒绝重放 job；`web/tests/library/test_library_worker_contract.py` 覆盖这些边界以及公共租约
 binding 的同 owner 附着、失效和错误 owner 拒绝。worker 句柄、工厂及合同模块纳入 progressive Mypy。
 worker 的独立租约检查还覆盖已完成、取消、过期、owner 变化及任务缺失，检查前后的数据库行完全
 一致，避免子进程自行续约或更改父任务状态。
@@ -923,7 +923,7 @@ Web 独立导出重定向到样本目录，冻结基线与线上产物不受回�
 Web 索引浏览的详情读取区分回测结果与策略定义。已登记但没有可用 generation 的策略可返回
 `view: "definition"`：仅保留当前规则与配置，`result` 为空且绩效标量为空；未知策略保持 404。
 定义视图不回退读取旧缓存、不触发结果计算，也不改变 generation 的 manifest/READY 校验。
-相应 API、数据空态和按需加载验证由 `web/tests/test_strategy_library_catalog.py` 及前端目录/详情测试覆盖。
+相应 API、数据空态和按需加载验证由 `web/tests/library/test_strategy_library_catalog.py` 及前端目录/详情测试覆盖。
 
 Web 策略测试按 `strategy_library/published/*/config.ini` 动态发现发布条目，并读取该配置实际绑定的源码。统一目录审计校验模块存在、描述哈希和重复源码，冻结的旧双库基线留在历史验收流程。
 `tests_support/web_strategy_inventory.py` 要求每个配置解析到统一库中声明 `Strategy` 类的源码。
@@ -1225,7 +1225,7 @@ web/tests/test_codex_worker_standby.py 检查待命进程的一次性派发和�
   保持 82%，不能用降低现有 75% 门槛替代分组改善。2026-08-07 overall 实测
   statement/branch/combined 为 `85.48 / 70.52 / 81.68`，活动 overall floor 为
   `84.70 / 70.30 / 81.05`；策略组实测 `83.98 / 65.30 / 79.34`，floor 为
-  `83.80 / 65.10 / 79.10`。manifest floor 必须与 `tools/_support/coverage_grouping.py` 的独立 V1 精确合同及
+  `83.80 / 65.10 / 79.10`。manifest floor 必须与 `tools/_support/validation/coverage_grouping.py` 的独立 V1 精确合同及
   回归测试锚点一致，单独回退任一侧都会失败。
 - `docs/agent/CODEX_ONLY_WORKFLOW.md` 中的 campaign、shortlist freeze、sealed holdout、
   Bonferroni 和 engine/protocol 可比性同样属于显式正式研究治理，不属于普通策略生产或 Pydantic
@@ -1659,7 +1659,7 @@ curve/assess 组合须与工作区基线成对比较，不能用 owner 的 legac
 
 ### Web 策略报告样本区间
 
-报告读取对应回测记录的 `strategy_meta.validation`（策略模块 `STRATEGY_META.validation` 快照），支持训练字段 `train_period` / `in_sample_period` / `is_period` 和测试字段 `test_period` / `out_of_sample_period` / `oos_period`。区间须为两个有效日期且起止有序；缺失显示“未披露”，错误显示“声明格式无效”。不得用回测区间或净值覆盖区间补填。整体回测指标不作为独立样本外结果。定向回归：`python -m pytest web/tests/test_library_reports.py web/tests/test_library_health_regressions.py`。
+报告读取对应回测记录的 `strategy_meta.validation`（策略模块 `STRATEGY_META.validation` 快照），支持训练字段 `train_period` / `in_sample_period` / `is_period` 和测试字段 `test_period` / `out_of_sample_period` / `oos_period`。区间须为两个有效日期且起止有序；缺失显示“未披露”，错误显示“声明格式无效”。不得用回测区间或净值覆盖区间补填。整体回测指标不作为独立样本外结果。定向回归：`python -m pytest web/tests/library/test_library_reports.py web/tests/library/test_library_health_regressions.py`。
 
 
 2026-10-28 横截面统一改造：只接受 `cross_section_specs`，旧声明及执行入口删除；存量策略显式迁移原

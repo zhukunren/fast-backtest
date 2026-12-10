@@ -26,7 +26,7 @@ from core.panel_storage import PricePanel
 from strategies.api import load_strategy_descriptor
 from strategies.protocol import StrategyPlan
 from tests_support.backtest_execution import compute_test_backtest
-from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
 pytestmark = pytest.mark.unit
 

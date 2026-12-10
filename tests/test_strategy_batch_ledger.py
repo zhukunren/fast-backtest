@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tools._support.strategy_batch_ledger import BatchLedger
+from tools._support.strategies.strategy_batch_ledger import BatchLedger
 
 
 def _modules(root, count):

@@ -15,11 +15,11 @@ import pytest
 
 from core.exceptions import DataSourceError, DataValidationError
 from data.catalog_paths import validate_sidecar_bundle
-from tools._support import panel_online_io
-from tools._support.panel_daily_checkpoint import QueryCheckpoint
-from tools._support.panel_daily_sink import merge_daily_frames
-from tools._support.panel_daily_sources import ENDPOINTS, fetch_endpoint
-from tools._support.panel_name_history import HistoricalNames, normalize_name_history
+from tools._support.data import panel_online_io
+from tools._support.data.panel_daily_checkpoint import QueryCheckpoint
+from tools._support.data.panel_daily_sink import merge_daily_frames
+from tools._support.data.panel_daily_sources import ENDPOINTS, fetch_endpoint
+from tools._support.data.panel_name_history import HistoricalNames, normalize_name_history
 from tools.update_panel_online import build_parser, update_panel
 
 pytestmark = pytest.mark.unit

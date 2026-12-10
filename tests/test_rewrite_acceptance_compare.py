@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tools._support.rewrite_acceptance_compare import PERFORMANCE_FIELDS, compare_reports
+from tools._support.performance.rewrite_acceptance_compare import PERFORMANCE_FIELDS, compare_reports
 from tools.rewrite_acceptance import main
 
 

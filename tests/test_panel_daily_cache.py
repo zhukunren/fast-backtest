@@ -9,7 +9,7 @@ import pytest
 import tools.update_panel_online as online
 from core.exceptions import DataSourceError
 from core.research_identity import sha256_file
-from tools._support.panel_daily_checkpoint import QueryCheckpoint
+from tools._support.data.panel_daily_checkpoint import QueryCheckpoint
 
 pytestmark = pytest.mark.unit
 

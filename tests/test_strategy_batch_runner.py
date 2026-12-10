@@ -12,8 +12,18 @@ import pytest
 from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
 from config import apply_config_overrides, get_config
 from tools import multi_strategy_backtest as batch
-from tools._support import strategy_batch_runner as runner
-from tools._support.strategy_batch_ledger import BatchLedger
+from tools._support.strategies import strategy_batch_runner as runner
+from tools._support.strategies.strategy_batch_ledger import BatchLedger
+
+
+def test_runtime_identity_changes_with_resident_worker_source(tmp_path):
+    worker = tmp_path / "tools/_support/strategies/strategy_batch_worker.py"
+    worker.parent.mkdir(parents=True)
+    (tmp_path / "tools/multi_strategy_backtest.py").write_text("", encoding="utf-8")
+    worker.write_text("revision = 1", encoding="utf-8")
+    before = runner.runtime_identity(tmp_path)
+    worker.write_text("revision = 2", encoding="utf-8")
+    assert runner.runtime_identity(tmp_path) != before
 
 
 def test_no_argument_runs_choose_new_batches_and_preserve_legacy_outputs(tmp_path, monkeypatch, capsys):

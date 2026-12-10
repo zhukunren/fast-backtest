@@ -116,6 +116,7 @@ ST 过滤时，运行身份记录 panel 的历史名称口径和行情版本。P
 authoring 与 perf quick；generated 策略普通迭代仍以本轮真实目标回测为验证。
 `tests/test_verify_changed.py` 按这些实际职责逐路径检查必要门禁，并保留未知路径、工具登记和
 generated 策略不额外触发性能 smoke 的回归。
+Web 策略生产位于 `web/domains/codex/`，后台任务位于 `web/tasks/`，策略库的 Web 用例位于 `web/tests/library/`。迁移工具实现时同时更新 `config/module_inventory.json` 与对应的专项路径规则，再用 `verify_changed.py --paths <新路径>` 核对门禁。
 
 `core/factor_authoring.py`、因子 authoring 实现和可选 Web 模板/组合工厂属于公共作者能力，
 规划器必须选择完整 `llm_authoring_gate`；Web 工厂同时执行 Web 回归。完整作者门禁与

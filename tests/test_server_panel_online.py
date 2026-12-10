@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 
 import tools.update_panel_online as online
-from tools._support.panel_daily_checkpoint import QueryCheckpoint
+from tools._support.data.panel_daily_checkpoint import QueryCheckpoint
 
 pytestmark = pytest.mark.unit
 

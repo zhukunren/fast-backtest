@@ -156,7 +156,7 @@ def test_account_reconciles_entitlements_through_public_engine(tmp_path, engine,
 
 @pytest.mark.parametrize("engine", ["broker", "slot_broker"])
 def test_account_without_events_preserves_baseline(tmp_path, engine):
-    from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+    from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
     a, _ = fixture_run(tmp_path / "a", engine, "none", False, False)
     b, _ = fixture_run(tmp_path / "b", engine, "none", False, True)

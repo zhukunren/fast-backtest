@@ -211,7 +211,7 @@ def test_assembled_native_strategy_matches_independent_full_backtest(tmp_path, m
     from backtest.orchestration import run_prepared_backtest
     from config.app_config import config_cache_scope
     from core.execution_policy import get_execution_policy
-    from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+    from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
     from strategy_lab.cli import fixture
     from strategy_lab.engine import load_profile

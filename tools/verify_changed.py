@@ -23,7 +23,7 @@ MANIFEST_PATH = ROOT / "config" / "change-impact.json"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from tools._support.module_inventory import load_tool_entries
-from tools._support.quality_gate_process import (
+from tools._support.validation.quality_gate_process import (
     DEFAULT_HEARTBEAT_SECONDS,
     elapsed_text,
     heartbeat_interval,
@@ -485,7 +485,7 @@ def _runnable_gate(gate: str, paths: Iterable[str]) -> tuple[list[str], Path] | 
         selected = _changed_test_paths(path_tuple, existing_only=False)
         return ([sys.executable, "-m", "pytest", *selected, "-q"], ROOT) if selected else None
     if gate == "python_format":
-        from tools._support.quality_gate_plan import ACTIVE_LINT_PATHS
+        from tools._support.validation.quality_gate_plan import ACTIVE_LINT_PATHS
 
         selected = _python_paths(path_tuple, existing_only=True)
         if PYTHON_FORMAT_CONFIG_PATHS.intersection(path_tuple) or not selected:

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from projects.strategy_lab.tests.test_engine_equivalence import _full_cross_section_fixture
 from projects.strategy_lab.tests.test_native_generation import execute_probe, probe_frame
-from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
 from strategy_lab.candidates import open_candidates
 from strategy_lab.engine import EngineSession, bind_program_config, load_profile, preflight_descriptor

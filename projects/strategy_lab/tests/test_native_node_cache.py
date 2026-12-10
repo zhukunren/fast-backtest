@@ -199,7 +199,7 @@ def test_cached_native_graph_matches_original_pandas_full_financial_result(tmp_p
     import json
 
     from projects.strategy_lab.tests.test_native_accounts import _full_cross_section_fixture, direct_framework
-    from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+    from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
     from strategy_lab.engine import EngineSession, load_profile
 

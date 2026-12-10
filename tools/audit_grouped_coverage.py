@@ -10,7 +10,7 @@ from typing import Any, Mapping, Sequence
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._support.coverage_grouping import (
+from tools._support.validation.coverage_grouping import (
     DEFAULT_MANIFEST,
     METRIC_NAMES,
     ROOT,
@@ -19,9 +19,9 @@ from tools._support.coverage_grouping import (
     _sorted_strings,
     load_json_object,
 )
-from tools._support.coverage_grouping import _classification as _classification
-from tools._support.coverage_grouping import collect_tracked_product_files as collect_tracked_product_files
-from tools._support.coverage_grouping import validate_manifest as validate_manifest
+from tools._support.validation.coverage_grouping import _classification as _classification
+from tools._support.validation.coverage_grouping import collect_tracked_product_files as collect_tracked_product_files
+from tools._support.validation.coverage_grouping import validate_manifest as validate_manifest
 
 
 @dataclass(frozen=True, slots=True)

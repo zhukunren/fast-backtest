@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from core.output_lock import output_run_lock
-from tools._support import output_gc_artifacts as gc
+from tools._support.storage import output_gc_artifacts as gc
 
 pytestmark = pytest.mark.unit
 NOW = 2_000_000_000.0

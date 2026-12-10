@@ -1,8 +1,8 @@
 import pandas as pd
 import pytest
 
-from tools._support.panel_build_outputs import verify_panel_parquet, write_panel_manifest
-from tools._support.panel_build_stats import VerifyStats
+from tools._support.data.panel_build_outputs import verify_panel_parquet, write_panel_manifest
+from tools._support.data.panel_build_stats import VerifyStats
 
 pytestmark = pytest.mark.unit
 

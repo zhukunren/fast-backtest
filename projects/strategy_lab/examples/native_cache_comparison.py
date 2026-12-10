@@ -39,7 +39,7 @@ def main():
         "NUMBA_NUM_THREADS",
     ):
         os.environ[name] = "1"
-    from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+    from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
     from strategy_lab.engine import EngineSession, load_profile
     from strategy_lab.identity import canonical, file_sha256, write_json

@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from tools._support import strategy_publish_client as remote
-from tools._support.strategy_publish_package import StrategyUpload
+from tools._support.strategies import strategy_publish_client as remote
+from tools._support.strategies.strategy_publish_package import StrategyUpload
 
 pytestmark = pytest.mark.unit
 TOKEN = "example-publish-token"

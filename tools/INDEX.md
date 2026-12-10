@@ -82,52 +82,57 @@ Status: active
 </details>
 
 <details>
-<summary>内部实现与 worker（43 个模块）</summary>
+<summary>内部实现与 worker（48 个模块）</summary>
 
 | 模块 | 类别 | 用途 |
 | --- | --- | --- |
 | [_support/__init__.py](_support/__init__.py) | internal | Private implementations used by the tool command entrypoints. |
-| [_support/authoring_autonomous_eval.py](_support/authoring_autonomous_eval.py) | internal | Opt-in CLI agent evaluation with an isolated source copy and trusted replay. |
-| [_support/authoring_model_probe.py](_support/authoring_model_probe.py) | internal | Bounded structured Codex calls for engineering evaluation; never execute answers. |
-| [_support/build_web27_protocol_support.py](_support/build_web27_protocol_support.py) | internal | Freeze the replay identity for all 29 active Web strategy owners. |
-| [_support/coverage_grouping.py](_support/coverage_grouping.py) | internal | — |
-| [_support/hotpath_protocol.py](_support/hotpath_protocol.py) | internal | Shared validation primitives for hot-path timing reports. |
-| [_support/maintainability_scope.py](_support/maintainability_scope.py) | internal | — |
+| [_support/data/__init__.py](_support/data/__init__.py) | internal | Internal market-data acquisition and panel maintenance. |
+| [_support/data/panel_build_outputs.py](_support/data/panel_build_outputs.py) | internal | Validation, manifest and sidecar output for Panel builds. |
+| [_support/data/panel_build_sources.py](_support/data/panel_build_sources.py) | internal | Filesystem paths shared by Parquet panel maintenance tools. |
+| [_support/data/panel_build_stats.py](_support/data/panel_build_stats.py) | internal | Stable contracts and aggregation state for Panel builds. |
+| [_support/data/panel_daily_catalog.py](_support/data/panel_daily_catalog.py) | internal | Latest security catalog maintenance; it never defines historical eligibility. |
+| [_support/data/panel_daily_checkpoint.py](_support/data/panel_daily_checkpoint.py) | internal | Per-interface, per-query checkpoints scoped to a parent bundle and protocol. |
+| [_support/data/panel_daily_sink.py](_support/data/panel_daily_sink.py) | internal | Bounded bucket segments and streaming stock/date merges for the daily updater. |
+| [_support/data/panel_daily_sources.py](_support/data/panel_daily_sources.py) | internal | Validated, paginated daily TuShare transport used by every stock update mode. |
+| [_support/data/panel_name_history.py](_support/data/panel_name_history.py) | internal | Deterministic namechange intervals; raw historical names never use today's catalog. |
+| [_support/data/panel_online_io.py](_support/data/panel_online_io.py) | internal | Shared atomic I/O for the online Panel updater. |
+| [_support/data/panel_online_stream.py](_support/data/panel_online_stream.py) | internal | Bounded reads and publication for an incremental, stock-major Panel. |
 | [_support/module_inventory.py](_support/module_inventory.py) | internal | Discover managed Python sources and derive tool registry documentation. |
-| [_support/output_gc_artifacts.py](_support/output_gc_artifacts.py) | internal | Expire tool artifacts and orphan Web runs without touching retained results. |
-| [_support/output_gc_logs.py](_support/output_gc_logs.py) | internal | Consolidate legacy operational logs and enforce bounded retention. |
-| [_support/output_gc_pruning.py](_support/output_gc_pruning.py) | internal | Discover and prune stale temporary workspaces and partial cache files. |
-| [_support/output_gc_safety.py](_support/output_gc_safety.py) | internal | Filesystem safety primitives shared by output garbage-collection flows. |
-| [_support/panel_build_outputs.py](_support/panel_build_outputs.py) | internal | Validation, manifest and sidecar output for Panel builds. |
-| [_support/panel_build_sources.py](_support/panel_build_sources.py) | internal | Filesystem paths shared by Parquet panel maintenance tools. |
-| [_support/panel_build_stats.py](_support/panel_build_stats.py) | internal | Stable contracts and aggregation state for Panel builds. |
-| [_support/panel_daily_catalog.py](_support/panel_daily_catalog.py) | internal | Latest security catalog maintenance; it never defines historical eligibility. |
-| [_support/panel_daily_checkpoint.py](_support/panel_daily_checkpoint.py) | internal | Per-interface, per-query checkpoints scoped to a parent bundle and protocol. |
-| [_support/panel_daily_sink.py](_support/panel_daily_sink.py) | internal | Bounded bucket segments and streaming stock/date merges for the daily updater. |
-| [_support/panel_daily_sources.py](_support/panel_daily_sources.py) | internal | Validated, paginated daily TuShare transport used by every stock update mode. |
-| [_support/panel_name_history.py](_support/panel_name_history.py) | internal | Deterministic namechange intervals; raw historical names never use today's catalog. |
-| [_support/panel_online_io.py](_support/panel_online_io.py) | internal | Shared atomic I/O for the online Panel updater. |
-| [_support/panel_online_stream.py](_support/panel_online_stream.py) | internal | Bounded reads and publication for an incremental, stock-major Panel. |
-| [_support/public_surface_metrics.py](_support/public_surface_metrics.py) | internal | Build deterministic counts for the supported public surface. |
-| [_support/quality_gate_output.py](_support/quality_gate_output.py) | internal | — |
-| [_support/quality_gate_plan.py](_support/quality_gate_plan.py) | internal | Canonical required/additional command plans for the full quality gate. |
-| [_support/quality_gate_process.py](_support/quality_gate_process.py) | internal | Live command output and elapsed-time feedback for validation entrypoints. |
-| [_support/quality_gate_runtime.py](_support/quality_gate_runtime.py) | internal | — |
-| [_support/rewrite_acceptance_capture_common.py](_support/rewrite_acceptance_capture_common.py) | internal | Shared primitives for rewrite acceptance capture. |
-| [_support/rewrite_acceptance_capture_offline.py](_support/rewrite_acceptance_capture_offline.py) | internal | Offline and deterministic owner capture for rewrite acceptance. |
-| [_support/rewrite_acceptance_capture_web_protocol.py](_support/rewrite_acceptance_capture_web_protocol.py) | internal | Frozen Web protocol identity and staging helpers. |
-| [_support/rewrite_acceptance_capture_web_report.py](_support/rewrite_acceptance_capture_web_report.py) | internal | Report aggregation for Web rewrite acceptance. |
-| [_support/rewrite_acceptance_capture_web_runner.py](_support/rewrite_acceptance_capture_web_runner.py) | internal | Subprocess and resource measurement for Web rewrite acceptance. |
-| [_support/rewrite_acceptance_capture_web_worker.py](_support/rewrite_acceptance_capture_web_worker.py) | internal | Isolated worker source used by Web rewrite acceptance. |
-| [_support/rewrite_acceptance_compare.py](_support/rewrite_acceptance_compare.py) | internal | Fail-closed comparison for rewrite acceptance reports. |
-| [_support/rewrite_acceptance_final_returns.py](_support/rewrite_acceptance_final_returns.py) | internal | Explicit lightweight acceptance: final cumulative returns only, never speed. |
-| [_support/rewrite_acceptance_freeze.py](_support/rewrite_acceptance_freeze.py) | internal | Freeze the independent pre-isolation oracle and full current Web workload. |
-| [_support/rewrite_acceptance_projection.py](_support/rewrite_acceptance_projection.py) | internal | Stable financial result projection for rewrite acceptance reports. |
-| [_support/strategy_batch_ledger.py](_support/strategy_batch_ledger.py) | internal | Append/update task records without rewriting the batch's completed history. |
-| [_support/strategy_batch_runner.py](_support/strategy_batch_runner.py) | internal | Bounded resident CLI supervisor; all durable results belong to one ledger. |
-| [_support/strategy_batch_worker.py](_support/strategy_batch_worker.py) | worker | Serial, trusted local-strategy worker with independent strategy modules. |
-| [_support/strategy_publish_client.py](_support/strategy_publish_client.py) | internal | Authenticated upload and task polling for an existing JSHS Web service. |
-| [_support/strategy_publish_package.py](_support/strategy_publish_package.py) | internal | Build a frozen strategy upload using the server's installation contracts. |
+| [_support/performance/__init__.py](_support/performance/__init__.py) | internal | Performance diagnostics and reproducible comparison drivers. |
+| [_support/performance/build_web27_protocol_support.py](_support/performance/build_web27_protocol_support.py) | internal | Freeze the replay identity for all 29 active Web strategy owners. |
+| [_support/performance/hotpath_protocol.py](_support/performance/hotpath_protocol.py) | internal | Shared validation primitives for hot-path timing reports. |
+| [_support/performance/rewrite_acceptance_capture_common.py](_support/performance/rewrite_acceptance_capture_common.py) | internal | Shared primitives for rewrite acceptance capture. |
+| [_support/performance/rewrite_acceptance_capture_offline.py](_support/performance/rewrite_acceptance_capture_offline.py) | internal | Offline and deterministic owner capture for rewrite acceptance. |
+| [_support/performance/rewrite_acceptance_capture_web_protocol.py](_support/performance/rewrite_acceptance_capture_web_protocol.py) | internal | Frozen Web protocol identity and staging helpers. |
+| [_support/performance/rewrite_acceptance_capture_web_report.py](_support/performance/rewrite_acceptance_capture_web_report.py) | internal | Report aggregation for Web rewrite acceptance. |
+| [_support/performance/rewrite_acceptance_capture_web_runner.py](_support/performance/rewrite_acceptance_capture_web_runner.py) | internal | Subprocess and resource measurement for Web rewrite acceptance. |
+| [_support/performance/rewrite_acceptance_capture_web_worker.py](_support/performance/rewrite_acceptance_capture_web_worker.py) | internal | Isolated worker source used by Web rewrite acceptance. |
+| [_support/performance/rewrite_acceptance_compare.py](_support/performance/rewrite_acceptance_compare.py) | internal | Fail-closed comparison for rewrite acceptance reports. |
+| [_support/performance/rewrite_acceptance_final_returns.py](_support/performance/rewrite_acceptance_final_returns.py) | internal | Explicit lightweight acceptance: final cumulative returns only, never speed. |
+| [_support/performance/rewrite_acceptance_freeze.py](_support/performance/rewrite_acceptance_freeze.py) | internal | Freeze the independent pre-isolation oracle and full current Web workload. |
+| [_support/performance/rewrite_acceptance_projection.py](_support/performance/rewrite_acceptance_projection.py) | internal | Stable financial result projection for rewrite acceptance reports. |
+| [_support/storage/__init__.py](_support/storage/__init__.py) | internal | Internal output and research artifact housekeeping. |
+| [_support/storage/output_gc_artifacts.py](_support/storage/output_gc_artifacts.py) | internal | Expire tool artifacts and orphan Web runs without touching retained results. |
+| [_support/storage/output_gc_logs.py](_support/storage/output_gc_logs.py) | internal | Consolidate legacy operational logs and enforce bounded retention. |
+| [_support/storage/output_gc_pruning.py](_support/storage/output_gc_pruning.py) | internal | Discover and prune stale temporary workspaces and partial cache files. |
+| [_support/storage/output_gc_safety.py](_support/storage/output_gc_safety.py) | internal | Filesystem safety primitives shared by output garbage-collection flows. |
+| [_support/strategies/__init__.py](_support/strategies/__init__.py) | internal | Internal strategy batch, publishing and authoring tool support. |
+| [_support/strategies/authoring_autonomous_eval.py](_support/strategies/authoring_autonomous_eval.py) | internal | Opt-in CLI agent evaluation with an isolated source copy and trusted replay. |
+| [_support/strategies/authoring_model_probe.py](_support/strategies/authoring_model_probe.py) | internal | Bounded structured Codex calls for engineering evaluation; never execute answers. |
+| [_support/strategies/strategy_batch_ledger.py](_support/strategies/strategy_batch_ledger.py) | internal | Append/update task records without rewriting the batch's completed history. |
+| [_support/strategies/strategy_batch_runner.py](_support/strategies/strategy_batch_runner.py) | internal | Bounded resident CLI supervisor; all durable results belong to one ledger. |
+| [_support/strategies/strategy_batch_worker.py](_support/strategies/strategy_batch_worker.py) | worker | Serial, trusted local-strategy worker with independent strategy modules. |
+| [_support/strategies/strategy_publish_client.py](_support/strategies/strategy_publish_client.py) | internal | Authenticated upload and task polling for an existing JSHS Web service. |
+| [_support/strategies/strategy_publish_package.py](_support/strategies/strategy_publish_package.py) | internal | Build a frozen strategy upload using the server's installation contracts. |
+| [_support/validation/__init__.py](_support/validation/__init__.py) | internal | Internal coverage, inventory metrics and quality-gate execution. |
+| [_support/validation/coverage_grouping.py](_support/validation/coverage_grouping.py) | internal | — |
+| [_support/validation/maintainability_scope.py](_support/validation/maintainability_scope.py) | internal | — |
+| [_support/validation/public_surface_metrics.py](_support/validation/public_surface_metrics.py) | internal | Build deterministic counts for the supported public surface. |
+| [_support/validation/quality_gate_output.py](_support/validation/quality_gate_output.py) | internal | — |
+| [_support/validation/quality_gate_plan.py](_support/validation/quality_gate_plan.py) | internal | Canonical required/additional command plans for the full quality gate. |
+| [_support/validation/quality_gate_process.py](_support/validation/quality_gate_process.py) | internal | Live command output and elapsed-time feedback for validation entrypoints. |
+| [_support/validation/quality_gate_runtime.py](_support/validation/quality_gate_runtime.py) | internal | — |
 | [agent_strategy_backtest.py](agent_strategy_backtest.py) | worker | Compatibility entrypoint for the single-candidate backtest worker. |
 
 </details>

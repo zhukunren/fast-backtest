@@ -10,7 +10,7 @@ from werkzeug.serving import make_server
 
 from tests.test_publish_strategy_package import make_strategy_directory
 from tools import publish_strategy as cli
-from tools._support.strategy_publish_client import WaitTimeout
+from tools._support.strategies.strategy_publish_client import WaitTimeout
 from web import library_cache, strategy_admin_service
 from web.admin_routes import admin_api
 from web.domains.library import catalog as library_catalog

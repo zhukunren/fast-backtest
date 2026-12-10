@@ -60,7 +60,7 @@ def compare_paths(batch, profile, output):
     from core.execution_policy import get_execution_policy
     from data.timing_readers import frozen_reference_inputs
     from strategies.api import LoadedStrategyDescriptor
-    from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+    from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
     catalog = open_candidates(batch)
     cfg, _ = load_profile(profile, output_root=output / "runtime")

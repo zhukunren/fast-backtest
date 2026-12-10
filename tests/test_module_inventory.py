@@ -10,7 +10,7 @@ import pytest
 from tools import audit_module_inventory as inventory_module
 from tools import syntax_check
 from tools._support import module_inventory as source_inventory
-from tools._support.maintainability_scope import collect_gated_python_files
+from tools._support.validation.maintainability_scope import collect_gated_python_files
 from tools.audit_dependency_graph import collect_source_files
 from tools.audit_module_inventory import DEFAULT_INVENTORY, _validate_experimental_import_boundaries, audit_inventory
 
@@ -191,8 +191,8 @@ def test_invalid_tool_path_cannot_create_a_registry_entry(inventory_workspace, p
 
 
 def test_tool_registry_drives_authoring_routes_and_exemptions() -> None:
-    from tools._support.maintainability_scope import is_codex_strategy_production_path
     from tools._support.module_inventory import load_tool_entries
+    from tools._support.validation.maintainability_scope import is_codex_strategy_production_path
     from tools.verify_changed import build_plan
 
     for path, entry in load_tool_entries().items():

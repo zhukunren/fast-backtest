@@ -49,7 +49,7 @@ def test_missing_unconfirmed_strategy_keeps_its_required_backtest(monkeypatch) -
 
 def test_local_formatting_targets_changed_sources_and_preserves_global_style_checks(monkeypatch) -> None:
     from tools import verify_changed
-    from tools._support.quality_gate_plan import ACTIVE_LINT_PATHS
+    from tools._support.validation.quality_gate_plan import ACTIVE_LINT_PATHS
 
     monkeypatch.setattr(verify_changed, "_is_file_or_unreadable", lambda path: True)
     command, _ = _runnable_gate("python_format", ["app/runtime.py"])
@@ -90,13 +90,13 @@ def test_companion_strategy_skill_uses_the_authoring_validation_contract(relativ
         ("core/panel_storage.py", {"execution_contract"}),
         ("tools/build_panel_parquet.py", {"offline_smoke", "perf"}),
         ("tools/publish_strategy.py", {"authoring"}),
-        ("tools/_support/strategy_publish_client.py", {"authoring"}),
-        ("tools/_support/strategy_publish_package.py", {"authoring"}),
+        ("tools/_support/strategies/strategy_publish_client.py", {"authoring"}),
+        ("tools/_support/strategies/strategy_publish_package.py", {"authoring"}),
         ("tools/build_summary_table.py", {"offline_smoke", "perf"}),
         ("tools/update_data.py", {"offline_smoke", "perf"}),
         ("tools/_support/update_data_storage.py", {"offline_smoke", "perf"}),
-        ("tools/_support/panel_daily_checkpoint.py", {"offline_smoke", "perf", "hotpath"}),
-        ("tools/_support/panel_online_stream.py", {"offline_smoke", "perf", "hotpath"}),
+        ("tools/_support/data/panel_daily_checkpoint.py", {"offline_smoke", "perf", "hotpath"}),
+        ("tools/_support/data/panel_online_stream.py", {"offline_smoke", "perf", "hotpath"}),
         ("core/factor_authoring.py", {"authoring", "offline_smoke", "perf"}),
         ("factor_runtime/authoring_tools.py", {"authoring", "offline_smoke", "perf"}),
         ("projects/factor_research/__main__.py", {"authoring", "perf"}),
@@ -143,7 +143,7 @@ def test_build_plan_routes_common_change_surfaces(path: str, expected_gates: set
         ("web/strategy_assistant_service.py", "web/tests/test_strategy_assistant.py"),
         ("backtest/slot_broker_risk_primitives.py", "tests/test_slot_broker_shadow_ledger_primitives.py"),
         ("tools/update_panel_online.py", "tests/test_update_panel_online.py"),
-        ("tools/_support/panel_online_io.py", "tests/test_server_panel_online.py"),
+        ("tools/_support/data/panel_online_io.py", "tests/test_server_panel_online.py"),
     ],
 )
 def test_production_only_change_runs_its_named_regressions(source, expected):
@@ -200,9 +200,9 @@ def test_unknown_paths_fail_closed_to_local_full_gate() -> None:
         "data/market_data_frames.py",
         "data/market_data_l2.py",
         "tools/multi_strategy_backtest.py",
-        "tools/_support/strategy_batch_runner.py",
-        "tools/_support/strategy_batch_worker.py",
-        "tools/_support/strategy_batch_ledger.py",
+        "tools/_support/strategies/strategy_batch_runner.py",
+        "tools/_support/strategies/strategy_batch_worker.py",
+        "tools/_support/strategies/strategy_batch_ledger.py",
     ),
 )
 def test_panel_execution_and_batch_owners_keep_hotpath_validation_after_module_splits(path: str) -> None:
@@ -230,7 +230,7 @@ def test_panel_execution_and_batch_owners_keep_hotpath_validation_after_module_s
         "strategies/api.py",
         "strategies/static_check.py",
         "tools/codex_strategy.py",
-        "tools/_support/strategy_batch_runner.py",
+        "tools/_support/strategies/strategy_batch_runner.py",
         "web/domains/codex/execution/backtest_worker.py",
         "web/domains/codex/execution/sdk_process.py",
     ),

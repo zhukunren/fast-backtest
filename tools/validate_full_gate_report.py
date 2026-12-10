@@ -11,8 +11,8 @@ from typing import Any
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._support.quality_gate_output import load_json_object, validate_topn_slice_evidence
-from tools._support.quality_gate_runtime import (
+from tools._support.validation.quality_gate_output import load_json_object, validate_topn_slice_evidence
+from tools._support.validation.quality_gate_runtime import (
     commands_match,
     git_identity_shape_error,
     host_path_locations,

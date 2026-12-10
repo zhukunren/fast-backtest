@@ -25,7 +25,7 @@ from core.exceptions import DataValidationError
 from core.execution_policy import get_execution_policy
 from data.batch_panel_inputs import BatchPanelInputs, resolve_batch_market_root
 from strategies.api import load_strategy_descriptor
-from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
 
 @pytest.fixture

@@ -295,7 +295,7 @@ def test_real_scheduled_subprocess_publishes_two_strategies_and_reaps_workers(tm
     from web.cache_generation import resolve_current_web_cache
     from web.tasks import states as task_states
     from web.tasks.progress import SQLiteTaskStore
-    from web.tests.test_library_worker_process import _offline_library
+    from web.tests.library.test_library_worker_process import _offline_library
 
     sample, panel, root = _offline_library(tmp_path, monkeypatch)
     queue = WebBacktestQueue(SQLiteTaskStore(tmp_path / "scheduled-tasks.sqlite3", lease_timeout_sec=60))

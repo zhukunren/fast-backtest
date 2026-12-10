@@ -12,7 +12,7 @@ from core.research_identity import resolve_strategy_source
 from core.strategy_catalog import library_sources, publication_directories, published_source, resolve_profile_source
 from tools import multi_strategy_backtest
 from tools import stage_strategy_migration as strategy_migration
-from tools._support.strategy_publish_package import build_strategy_upload
+from tools._support.strategies.strategy_publish_package import build_strategy_upload
 from tools.audit_web_strategy_drift import build_drift_report
 from tools.multi_strategy_backtest import _module_slug
 from web import strategy_admin_service

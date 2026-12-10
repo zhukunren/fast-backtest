@@ -23,7 +23,7 @@ from core.caching.price_frame import slice_price_frame_by_date
 from core.caching.price_l2 import PriceParquetL2Cache
 from core.dataframe_schema import normalize_price_frame
 from core.local_artifact_paths import temporary_workspace_dir
-from tools._support.hotpath_protocol import (
+from tools._support.performance.hotpath_protocol import (
     HOTPATH_REPORT_SCHEMA_VERSION,
     _aggregate_benchmark_reports,
     _compare_case_timings,

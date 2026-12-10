@@ -24,7 +24,7 @@ from tools._support.module_inventory import (
     tool_paths_for_category,
     workspace_python_paths,
 )
-from tools._support.public_surface_metrics import collect_public_surface_metrics
+from tools._support.validation.public_surface_metrics import collect_public_surface_metrics
 
 ROOT = Path(__file__).resolve().parents[1]
 STATUS_VALUES = frozenset({"core", "optional", "experimental", "retired"})

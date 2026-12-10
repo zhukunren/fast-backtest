@@ -55,7 +55,7 @@ from core.logging import close_run_logger_safely, get_run_logger
 from core.run_metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
 from runtime_lifecycle.reset import reset_runtime_state
 from strategies.api import load_strategy_descriptor
-from tools._support.strategy_batch_ledger import SUCCESSFUL_BATCH_STATUSES
+from tools._support.strategies.strategy_batch_ledger import SUCCESSFUL_BATCH_STATUSES
 
 # ===== 用户配置区域 =====
 # 修改下面的目录路径来指定批量回测的策略目录
@@ -1018,7 +1018,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print("未找到可回测的策略模块")
         return 1
 
-    from tools._support.strategy_batch_runner import run_resident_batch
+    from tools._support.strategies.strategy_batch_runner import run_resident_batch
 
     try:
         return run_resident_batch(cli, targets, output_dir, batch_api=sys.modules[__name__])

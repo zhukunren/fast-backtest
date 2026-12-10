@@ -256,7 +256,7 @@
         "tests/test_strategy_panel_contract_inventory.py",
         "tests/test_strategy_independence_gate.py",
         "tests/test_unified_strategy_library.py",
-        "web/tests/test_strategy_library_catalog.py",
+        "web/tests/library/test_strategy_library_catalog.py",
         "tests/test_strategy_backtest_smoke_tool.py"
       ],
       "notes": "One strategy source library for CLI and Web. Only registered publication profiles in strategy_library/published are visible in the Web catalog."
@@ -386,12 +386,12 @@
       ],
       "tests": [
         "web/tests/test_server_runtime.py",
-        "web/tests/test_library_runtime_contracts.py",
-        "web/tests/test_library_summary_views.py",
+        "web/tests/library/test_library_runtime_contracts.py",
+        "web/tests/library/test_library_summary_views.py",
         "web/tests/test_product_boundary.py",
-        "web/tests/test_library_queue_runtime.py",
-        "web/tests/test_library_worker_process.py",
-        "web/tests/test_strategy_library_catalog.py",
+        "web/tests/library/test_library_queue_runtime.py",
+        "web/tests/library/test_library_worker_process.py",
+        "web/tests/library/test_strategy_library_catalog.py",
         "web/tests/test_daily_refresh.py"
       ],
       "notes": "Flask composition, API, catalog, bounded resident worker queue, task coordination, artifact projection, maintenance, and the Linux daily_refresh supervisor/private worker boundary. web.domains.library owns catalog scans, published result reads, and report rendering. Strategy production exposes configuration only at /api/codex/runs/<task_id>/config; the former source endpoint is removed. Valid backtest budgets default to 20 and are capped at 40."
@@ -427,7 +427,7 @@
       ],
       "tests": [
         "web/tests/test_server_runtime.py",
-        "web/tests/test_library_regressions.py"
+        "web/tests/library/test_library_regressions.py"
       ],
       "notes": "Web backend and catalog regression tests."
     },
@@ -552,12 +552,12 @@
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
       },
-      "tools/_support/authoring_model_probe.py": {
+      "tools/_support/strategies/authoring_model_probe.py": {
         "category": "internal",
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
       },
-      "tools/_support/authoring_autonomous_eval.py": {
+      "tools/_support/strategies/authoring_autonomous_eval.py": {
         "category": "internal",
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
@@ -590,7 +590,7 @@
         "category": "public",
         "change_rule": "governance"
       },
-      "tools/_support/build_web27_protocol_support.py": {
+      "tools/_support/performance/build_web27_protocol_support.py": {
         "category": "internal",
         "change_rule": "governance"
       },
@@ -620,7 +620,7 @@
         "category": "public",
         "change_rule": "governance"
       },
-      "tools/_support/coverage_grouping.py": {
+      "tools/_support/validation/coverage_grouping.py": {
         "category": "internal",
         "change_rule": "governance"
       },
@@ -660,7 +660,7 @@
         "category": "automation",
         "change_rule": "governance"
       },
-      "tools/_support/hotpath_protocol.py": {
+      "tools/_support/performance/hotpath_protocol.py": {
         "category": "internal",
         "change_rule": "governance"
       },
@@ -677,7 +677,7 @@
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
       },
-      "tools/_support/maintainability_scope.py": {
+      "tools/_support/validation/maintainability_scope.py": {
         "category": "internal",
         "change_rule": "governance"
       },
@@ -701,7 +701,7 @@
       "tools/output_gc.py": {
         "category": "public"
       },
-      "tools/_support/panel_online_io.py": {
+      "tools/_support/data/panel_online_io.py": {
         "category": "internal",
         "change_rule": "framework_runtime"
       },
@@ -822,7 +822,7 @@
         "category": "public",
         "change_rule": "framework_runtime"
       },
-      "tools/_support/public_surface_metrics.py": {
+      "tools/_support/validation/public_surface_metrics.py": {
         "category": "internal",
         "change_rule": "governance"
       },
@@ -902,35 +902,55 @@
         "category": "internal",
         "change_rule": "governance"
       },
-      "tools/_support/panel_daily_catalog.py": {
+      "tools/_support/data/__init__.py": {
         "category": "internal",
         "change_rule": "framework_runtime"
       },
-      "tools/_support/panel_daily_checkpoint.py": {
+      "tools/_support/performance/__init__.py": {
         "category": "internal",
-        "change_rule": "framework_runtime"
+        "change_rule": "governance"
       },
-      "tools/_support/panel_daily_sink.py": {
+      "tools/_support/storage/__init__.py": {
         "category": "internal",
-        "change_rule": "framework_runtime"
+        "change_rule": "governance"
       },
-      "tools/_support/panel_daily_sources.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/_support/panel_name_history.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/_support/strategy_publish_client.py": {
+      "tools/_support/strategies/__init__.py": {
         "category": "internal",
         "change_rule": "authoring_surface"
       },
-      "tools/_support/strategy_batch_worker.py": {
+      "tools/_support/validation/__init__.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/_support/data/panel_daily_catalog.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/data/panel_daily_checkpoint.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/data/panel_daily_sink.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/data/panel_daily_sources.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/data/panel_name_history.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/strategies/strategy_publish_client.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface"
+      },
+      "tools/_support/strategies/strategy_batch_worker.py": {
         "category": "worker",
         "change_rule": "authoring_surface"
       },
-      "tools/_support/strategy_publish_package.py": {
+      "tools/_support/strategies/strategy_publish_package.py": {
         "category": "internal",
         "change_rule": "authoring_surface"
       },
@@ -942,11 +962,11 @@
         "category": "public",
         "change_rule": "governance"
       },
-      "tools/_support/strategy_batch_ledger.py": {
+      "tools/_support/strategies/strategy_batch_ledger.py": {
         "category": "internal",
         "change_rule": "authoring_surface"
       },
-      "tools/_support/strategy_batch_runner.py": {
+      "tools/_support/strategies/strategy_batch_runner.py": {
         "category": "internal",
         "change_rule": "authoring_surface"
       }

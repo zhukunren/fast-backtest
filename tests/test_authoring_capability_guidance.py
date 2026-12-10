@@ -92,7 +92,7 @@ def test_example_execution_shape_is_explicit_under_other_task_modes():
 def test_autonomous_command_keeps_shell_tools_and_workspace_boundary(tmp_path, monkeypatch):
     import os
 
-    from tools._support.authoring_autonomous_eval import build_command
+    from tools._support.strategies.authoring_autonomous_eval import build_command
 
     monkeypatch.setattr("shutil.which", lambda name: "codex")
     command = build_command(tmp_path, tmp_path, model="fixture-model", effort="low")
@@ -104,7 +104,7 @@ def test_autonomous_command_keeps_shell_tools_and_workspace_boundary(tmp_path, m
 
 
 def test_autonomous_event_summary_uses_actual_tool_events(tmp_path):
-    from tools._support.authoring_autonomous_eval import summarize_events
+    from tools._support.strategies.authoring_autonomous_eval import summarize_events
 
     path = tmp_path / "events.jsonl"
     events = [
@@ -123,7 +123,7 @@ def test_autonomous_event_summary_uses_actual_tool_events(tmp_path):
 def test_autonomous_grader_rejects_changed_conditions_and_continuation():
     from copy import deepcopy
 
-    from tools._support.authoring_autonomous_eval import FIXED_OVERRIDES, assess_observed_runs
+    from tools._support.strategies.authoring_autonomous_eval import FIXED_OVERRIDES, assess_observed_runs
 
     fixed = {"start_date": "20240102", "end_date": "20240301", "min_return": 0.01}
     summary = {
@@ -150,7 +150,7 @@ def test_autonomous_grader_rejects_changed_conditions_and_continuation():
 
 
 def test_autonomous_protected_digest_includes_inputs_and_extra_code(tmp_path):
-    from tools._support.authoring_autonomous_eval import _protected_hashes
+    from tools._support.strategies.authoring_autonomous_eval import _protected_hashes
 
     (tmp_path / "input.json").write_text("{}", encoding="utf-8")
     before = _protected_hashes(tmp_path)
@@ -428,7 +428,7 @@ def test_autonomous_entrypoint_supplies_fixture_builder_without_reverse_cli_impo
     import sys
 
     from tools import authoring_capability_eval as entrypoint
-    from tools._support import authoring_autonomous_eval as controller
+    from tools._support.strategies import authoring_autonomous_eval as controller
 
     output = tmp_path / "output" / "evaluation"
     observed = []

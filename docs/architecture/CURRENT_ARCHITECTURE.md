@@ -652,7 +652,7 @@ slot/legacy processed-frame、ledger snapshot/fill，以及动态目标/实际�
 不把目标表伪装成持仓表。实现模块保持单向依赖，
 不通过包级 compatibility re-export 暴露内部 helper。
 
-命令行大批量执行由 `tools/_support/strategy_batch_runner.py` 持有有限 worker 进程；
+命令行大批量执行由 `tools/_support/strategies/strategy_batch_runner.py` 持有有限 worker 进程；
 `strategy_batch_ledger.py` 以任务行为单位持久化源码身份、状态和结果，schema-v2 checkpoint 只投影计数。
 `strategy_batch_worker.py` 从父进程管道接收冻结配置，每项通过既有 `prepare_backtest` / `run_prepared_backtest`
 执行独立策略与账户；不注入跨策略特征缓存。`data/batch_panel_inputs.py` 显式拥有只读行情映射及租约，
@@ -825,7 +825,7 @@ gate、14/14 Web cache 重建、`legacy + slot_broker` 两个产品 engine 的�
   Codex 策略生产面（具体策略、`strategies/authoring/**`、`strategies/templates/**`、
   `strategies/static_check.py`、策略 schema/protocol、canonical authoring/runner 工具和专项测试）
   优先保证策略表达、能力组合与检查完整性，不受 size/complexity 棘轮；精确路径
-  由 `tools/_support/maintainability_scope.py` 定义。源码安全、未来数据/因果性、schema、标准信号归属、
+  由 `tools/_support/validation/maintainability_scope.py` 定义。源码安全、未来数据/因果性、schema、标准信号归属、
   行情不变量、coverage、性能和研究治理仍是硬门禁。
 - 性能：`perf_smoke.py` 同时门禁回测内核耗时和完整子进程树峰值 RSS，基线缺失时 fail closed；`hotpath_smoke.py` 固定 schema-v2、rows、3 轮 x 5 个至少 100ms 的墙钟批量样本、预热/GC 协议和四项完整 case 集，使用每轮及跨轮最小单位调用耗时过滤单向调度噪声，并保留进程 CPU 诊断。`profile_backtest.py` 和 `benchmark_quant_runtime.py` 提供结构化 profile 与候选因子 workload 诊断。缺失、损坏、非法测量和 baseline 不一致均 fail closed；历史 panel-native 配对结果只作为归档证据，不再有对应的当前 runner。
 - 交付：`required` gate 包含依赖闭包、后端分组 coverage、渐进类型检查、前端逐文件 coverage 单测、

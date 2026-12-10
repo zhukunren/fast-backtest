@@ -372,7 +372,7 @@ python -m pytest tests/test_pit_universe_causality.py tests/test_panel_native_ma
 **实施后的验证**
 
 ```powershell
-python -m pytest web/tests/test_codex_service.py web/tests/test_strategy_admin_service.py web/tests/test_library_task_publication.py web/tests/test_library_queue_runtime.py web/tests/test_task_coordinator.py -q
+python -m pytest web/tests/test_codex_service.py web/tests/test_strategy_admin_service.py web/tests/library/test_library_task_publication.py web/tests/library/test_library_queue_runtime.py web/tests/test_task_coordinator.py -q
 ```
 
 - 新增一次完整的用户产物保存后重跑集成测试，并在引擎进程挂载候选 import 禁止探针。

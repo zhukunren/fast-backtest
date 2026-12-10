@@ -585,7 +585,7 @@ perf/hotpath 与带 `external_evidence` marker 的外部验证合同，只由定
 数、owner 到路径映射、门禁数和权威文档数。该字段用于比较“改动是否变容易”，不替代正确性、覆盖率或
 性能门禁。
 
-公共 surface 度量由 `tools/_support/public_surface_metrics.py` 生成并写入 module inventory 审计报告：
+公共 surface 度量由 `tools/_support/validation/public_surface_metrics.py` 生成并写入 module inventory 审计报告：
 公共 CLI 取自工具入口 policy 的 `public` 类别，route 统计只计算 Web 源码中的 route decorator 和
 `add_url_rule` 声明，facade/compatibility 则使用 inventory 的显式路径清单。入口归类和显式路径变更
 仍须更新清单，对外行为由合同测试验证；审计拒绝缺失、重复和非法路径，不要求人工对齐数量。

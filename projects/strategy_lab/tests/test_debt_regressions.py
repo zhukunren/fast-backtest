@@ -190,7 +190,7 @@ def test_selection_snapshot_stays_on_disk_and_observes_one_transaction(tmp_path)
 @pytest.mark.parametrize("caller", ["lab", "modules"])
 def test_both_supervisors_query_commitments_without_working_set_scan(monkeypatch, caller):
     from core import process_resources
-    from tools._support import strategy_batch_runner
+    from tools._support.strategies import strategy_batch_runner
 
     from strategy_lab import executor
 

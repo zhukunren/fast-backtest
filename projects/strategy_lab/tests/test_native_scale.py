@@ -216,7 +216,7 @@ def test_compilation_reuse_is_financially_exact_in_all_signal_engines(tmp_path, 
     from backtest.orchestration import run_prepared_backtest
     from config.app_config import config_cache_scope
     from core.execution_policy import get_execution_policy
-    from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+    from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
     from strategy_lab.cli import fixture
     from strategy_lab.engine import load_profile, preflight_descriptor

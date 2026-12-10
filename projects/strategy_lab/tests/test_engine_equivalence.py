@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from app.offline_smoke_service import build_offline_smoke_panel
-from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
 from strategy_lab.cli import fixture, scaffold
 from strategy_lab.engine import EngineSession, load_profile

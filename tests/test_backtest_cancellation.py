@@ -22,7 +22,7 @@ from core.execution_policy import get_execution_policy
 from core.run_events import default_run_events_path, read_run_event_entries, summarize_run_events
 from strategies.api import load_strategy_descriptor
 from tests_support.backtest_execution import compute_test_backtest
-from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
 
 @pytest.fixture

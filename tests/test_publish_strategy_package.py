@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from tools._support import strategy_publish_package as package
+from tools._support.strategies import strategy_publish_package as package
 from web.tests.test_strategy_admin_service import SAFE_STRATEGY, _description_manifest
 
 pytestmark = pytest.mark.unit

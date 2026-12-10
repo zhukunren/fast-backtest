@@ -227,7 +227,7 @@ def test_mid_transaction_failure_resumes_without_orphan_candidates(tmp_path, mon
 
 @pytest.mark.parametrize("engine", ["legacy", "slot", "slot_broker", "broker"])
 def test_composed_expression_matches_independent_handwritten_strategy(tmp_path, engine):
-    from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+    from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
     source = authored(tmp_path)
     composed = BatchProgram(source)

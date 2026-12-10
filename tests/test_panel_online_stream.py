@@ -6,10 +6,10 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-import tools._support.panel_online_stream as streaming
+import tools._support.data.panel_online_stream as streaming
 from core.exceptions import DataSourceError, DataValidationError
-from tools._support.panel_build_outputs import normalize_panel_frame, stats
-from tools._support.panel_online_io import merge_frames
+from tools._support.data.panel_build_outputs import normalize_panel_frame, stats
+from tools._support.data.panel_online_io import merge_frames
 
 pytestmark = pytest.mark.unit
 
@@ -160,8 +160,8 @@ def test_verification_does_not_repair_unsorted_rows(tmp_path):
 def test_daily_bucket_merge_stays_bounded_and_matches_a_sorted_oracle(tmp_path, monkeypatch):
     import pyarrow.parquet as pq
 
-    from tools._support.panel_daily_sink import DailyBucketSink
-    from tools._support.panel_daily_sources import DEFAULT_STOCK_COLUMNS
+    from tools._support.data.panel_daily_sink import DailyBucketSink
+    from tools._support.data.panel_daily_sources import DEFAULT_STOCK_COLUMNS
 
     sink = DailyBucketSink(tmp_path / "buckets", columns=list(DEFAULT_STOCK_COLUMNS), max_bucket_rows=100)
     rows = [(f"{code:06d}.SZ", date, 10.0) for code in range(360) for date in ("20240104", "20240102", "20240103")]
@@ -183,8 +183,8 @@ def test_daily_bucket_merge_stays_bounded_and_matches_a_sorted_oracle(tmp_path, 
 
 
 def test_daily_bucket_rejects_duplicate_inputs_and_single_symbol_budget_overflow(tmp_path):
-    from tools._support.panel_daily_sink import DailyBucketSink
-    from tools._support.panel_daily_sources import DEFAULT_STOCK_COLUMNS
+    from tools._support.data.panel_daily_sink import DailyBucketSink
+    from tools._support.data.panel_daily_sources import DEFAULT_STOCK_COLUMNS
 
     for label, rows in (
         ("duplicate", [("000001.SZ", "20240102", 10.0)] * 2),
@@ -199,8 +199,8 @@ def test_daily_bucket_rejects_duplicate_inputs_and_single_symbol_budget_overflow
 def test_bucket_segments_share_a_byte_budget_and_coalesce_date_files(tmp_path):
     import pyarrow.parquet as pq
 
-    from tools._support.panel_daily_sink import DailyBucketSink
-    from tools._support.panel_daily_sources import DEFAULT_STOCK_COLUMNS
+    from tools._support.data.panel_daily_sink import DailyBucketSink
+    from tools._support.data.panel_daily_sources import DEFAULT_STOCK_COLUMNS
 
     sink = DailyBucketSink(
         tmp_path / "buckets",
@@ -224,8 +224,8 @@ def test_bucket_segments_share_a_byte_budget_and_coalesce_date_files(tmp_path):
 
 
 def test_stock_market_suffix_partitioning_is_safe_on_windows(tmp_path):
-    from tools._support.panel_daily_sink import DailyBucketSink
-    from tools._support.panel_daily_sources import DEFAULT_STOCK_COLUMNS
+    from tools._support.data.panel_daily_sink import DailyBucketSink
+    from tools._support.data.panel_daily_sources import DEFAULT_STOCK_COLUMNS
 
     data = _frame(
         [(code, date, 10.0) for code in ("000001.SH", "000001.SZ") for date in pd.bdate_range("20200101", periods=75)]
@@ -241,8 +241,8 @@ def test_stock_market_suffix_partitioning_is_safe_on_windows(tmp_path):
 def test_incremental_uses_one_history_pass_and_never_sorts_old_rows(tmp_path, monkeypatch):
     import pyarrow.parquet as pq
 
-    from tools._support.panel_daily_sink import DailyBucketSink
-    from tools._support.panel_daily_sources import DEFAULT_STOCK_COLUMNS
+    from tools._support.data.panel_daily_sink import DailyBucketSink
+    from tools._support.data.panel_daily_sources import DEFAULT_STOCK_COLUMNS
 
     dates = pd.bdate_range("20200101", periods=120)
     old = normalize_panel_frame(_frame([(code, date, 10.0) for code in ("000002.SZ", "000004.SZ") for date in dates]))
@@ -318,7 +318,7 @@ def test_incremental_uses_one_history_pass_and_never_sorts_old_rows(tmp_path, mo
 
 @pytest.mark.parametrize("batch_rows", [1, 2, 7])
 def test_stream_merge_handles_interleaved_keys_and_cross_batch_updates(tmp_path, batch_rows):
-    from tools._support.panel_daily_sink import merge_daily_batches
+    from tools._support.data.panel_daily_sink import merge_daily_batches
 
     old = normalize_panel_frame(
         _frame(
@@ -361,7 +361,7 @@ def test_stream_merge_handles_interleaved_keys_and_cross_batch_updates(tmp_path,
 
 
 def test_repair_discards_new_keys_and_clears_only_confirmed_name_conflicts(tmp_path):
-    from tools._support.panel_daily_sink import merge_daily_batches
+    from tools._support.data.panel_daily_sink import merge_daily_batches
 
     old = normalize_panel_frame(_frame([("000001.SZ", "20240102", 10.0), ("000002.SZ", "20240103", 11.0)]))
     old["stock_name"] = "原名称"
@@ -389,8 +389,8 @@ def test_streamed_repair_preserves_existing_arrow_types_and_other_columns(tmp_pa
     import numpy as np
     import pyarrow.parquet as pq
 
-    from tools._support.panel_daily_sink import DailyBucketSink
-    from tools._support.panel_daily_sources import DEFAULT_STOCK_COLUMNS
+    from tools._support.data.panel_daily_sink import DailyBucketSink
+    from tools._support.data.panel_daily_sources import DEFAULT_STOCK_COLUMNS
 
     old = normalize_panel_frame(_frame([("000001.SZ", "20240102", 10.0), ("000002.SZ", "20240103", 11.0)]))
     old = old.reindex(columns=DEFAULT_STOCK_COLUMNS)
@@ -420,7 +420,7 @@ def test_streamed_repair_preserves_existing_arrow_types_and_other_columns(tmp_pa
 
 
 def test_batched_updates_do_not_mutate_the_original_frames():
-    from tools._support.panel_daily_sink import merge_daily_batches
+    from tools._support.data.panel_daily_sink import merge_daily_batches
 
     old = normalize_panel_frame(_frame([("000001.SZ", "20240102", 10.0)]))
     new = normalize_panel_frame(_frame([("000001.SZ", "20240102", 20.0)]))

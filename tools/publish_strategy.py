@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools._support.strategy_publish_client import (
+from tools._support.strategies.strategy_publish_client import (
     PublishError,
     StrategyPublishClient,
     WaitTimeout,
@@ -22,7 +22,7 @@ from tools._support.strategy_publish_client import (
     task_failed,
     validate_task_id,
 )
-from tools._support.strategy_publish_package import PackageError, build_strategy_upload
+from tools._support.strategies.strategy_publish_package import PackageError, build_strategy_upload
 
 
 def build_parser() -> argparse.ArgumentParser:

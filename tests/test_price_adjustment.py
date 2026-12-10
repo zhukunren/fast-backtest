@@ -290,7 +290,7 @@ def test_split_adjusted_full_backtest_matches_continuous_reference(tmp_path):
     from backtest.orchestration import run_prepared_backtest
     from core.execution_policy import get_execution_policy
     from strategies.api import load_strategy_descriptor
-    from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+    from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
     results = []
     for mode in ("none", "hfq"):

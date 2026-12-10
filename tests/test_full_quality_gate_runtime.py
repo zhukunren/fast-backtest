@@ -23,7 +23,7 @@ def _python_identity() -> dict[str, object]:
 
 
 from tools import full_quality_gate
-from tools._support import quality_gate_runtime
+from tools._support.validation import quality_gate_runtime
 
 
 def test_full_quality_gate_separates_required_and_additional_steps() -> None:
@@ -485,7 +485,7 @@ def test_nightly_verifies_panel_content_before_long_window() -> None:
     ],
 )
 def test_failure_tail_keeps_diagnostics_without_host_paths(host_line):
-    from tools._support.quality_gate_output import portable_failure_tail
+    from tools._support.validation.quality_gate_output import portable_failure_tail
 
     tail = portable_failure_tail("FAILED tests/test_example.py::test_example\n" + host_line, "assert 503 == 200")
     assert quality_gate_runtime.host_path_locations(tail) == []

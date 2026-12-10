@@ -47,7 +47,7 @@ EXPECTED_MARKERS = {
     "tests/test_trading_allocator_basic.py": "integration",
     "tests/test_web_execution.py": "unit",
     "tests/test_web_exporter.py": "integration",
-    "web/tests/test_library_regressions.py": "integration",
+    "web/tests/library/test_library_regressions.py": "integration",
 }
 
 

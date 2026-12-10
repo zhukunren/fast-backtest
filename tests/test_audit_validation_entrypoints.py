@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-import tools._support.maintainability_scope as maintainability_scope  # noqa: E402
+import tools._support.validation.maintainability_scope as maintainability_scope  # noqa: E402
 import tools.audit_complexity as audit_complexity  # noqa: E402
 import tools.audit_maintainability as audit_maintainability  # noqa: E402
 import tools.build_validation_protocol as build_validation_protocol  # noqa: E402

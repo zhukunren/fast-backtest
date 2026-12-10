@@ -154,7 +154,7 @@ def prepare(root: Path):
 def generate(root: Path, case: str, attempt: int, *, model: str, effort: str, timeout: int):
     from backtest.engines.contracts import resolve_execution
     from strategies.authoring.capability_details import capability_details
-    from tools._support.authoring_model_probe import request_model
+    from tools._support.strategies.authoring_model_probe import request_model
 
     packet = read(root / case / "task.json")
     request, contract = packet["request"], packet["contract"]
@@ -387,7 +387,7 @@ def main():
     if not root.is_relative_to(ROOT / "output"):
         parser.error("evaluation artifacts must stay below output/")
     if args.phase == "autonomous":
-        from tools._support.authoring_autonomous_eval import evaluate_autonomous
+        from tools._support.strategies.authoring_autonomous_eval import evaluate_autonomous
 
         try:
             result = evaluate_autonomous(

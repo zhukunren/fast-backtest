@@ -95,7 +95,7 @@ def test_single_stock_retains_optional_historical_names(panel_cfg):
 
 def test_checked_in_default_fields_are_available_from_the_online_collector():
     from config import load_config
-    from tools._support.panel_daily_sources import DEFAULT_STOCK_COLUMNS
+    from tools._support.data.panel_daily_sources import DEFAULT_STOCK_COLUMNS
 
     assert set(load_config().panel.daily_fields).issubset(DEFAULT_STOCK_COLUMNS)
 

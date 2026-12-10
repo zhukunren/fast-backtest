@@ -20,7 +20,7 @@ from core.execution_policy import get_execution_policy
 from strategies.api import load_strategy_descriptor
 from tests import test_prepared_backtest as preparation_fixtures
 from tests_support.run_result_factory import single_result
-from tools._support.rewrite_acceptance_projection import financial_digest_from_result
+from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
 offline_inputs = preparation_fixtures.offline_inputs
 

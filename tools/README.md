@@ -25,7 +25,7 @@
 | 查看或对比实验记录 | `python tools/experiments.py list` / `compare <基线> <候选>` |
 | 查看与清理输出空间 | `python tools/output_gc.py --help` |
 
-`tools/` 根层保留命令入口；`_support/` 集中内部实现，不直接执行。
+`tools/` 根层提供命令入口。`_support/data/` 维护行情，`strategies/` 支持批量回测、发布和作者工具，`performance/` 维护测量与历史复算，`validation/` 管理质量检查，`storage/` 管理输出清理。这些子目录均位于 `tools/_support/`。
 `paper_q2_study/` 与 `eswa_experiments/` 为独立研究工作线；已完成的一次性准备与特定诊断脚本按 Git 历史取回。
 它们仍由原入口调用，源码、协议和验证边界保持原有要求。
 
@@ -333,7 +333,7 @@ python tools/output_gc.py paths
 - `tools/audit_dependency_graph.py`：解析活动本地 Python import graph，要求项目依赖环为零。
 - `tools/change_surface_metrics.py`：由 `verify_changed.py` 使用单次变更面指标，也可从多份结构化计划
   聚合跨变更平均模块数、测试文件数、owner 数和首末变化量。
-- `tools/_support/public_surface_metrics.py`：由 `audit_module_inventory.py` 使用，静态统计公共工具 CLI 和 Web route
+- `tools/_support/validation/public_surface_metrics.py`：由 `audit_module_inventory.py` 使用，静态统计公共工具 CLI 和 Web route
   声明，并校验 inventory 登记的 facade/compatibility 路径。
 - `tools/audit_web_strategy_drift.py`：required gate 使用 `--current-catalog` 校验当前配置拥有的目录，新增、剔除和独立参考漂移写入诊断；缺源码、非法模块或引擎仍失败。`--check-baseline` 保留显式冻结比较，基线位于 `config/web_strategy_drift_baseline.json`，处置位于 `config/web_strategy_drift_dispositions.json`。两个模式不混用、不自动更新基线。
 - `tools/syntax_check.py`：不写 `.pyc` 的 Python 语法检查。默认与模块清单、依赖检查、维护性检查及工具索引共用 Git 已跟踪和未忽略的源码集合；显式传入文件或目录时仍检查指定范围。
@@ -506,7 +506,7 @@ python tools/data_quality_audit.py --target panel-manifest --input data/panel_ca
 [作者验证边界](../strategies/templates/reference/validation.md)。
 
 - `tools/authoring_capability_eval.py`：显式模型编码工程验收，生成与审核执行分阶段；不进入普通迭代前置步骤。
-- `tools/_support/authoring_model_probe.py`：有时限的结构化模型请求，只保存回答，不执行源码。
+- `tools/_support/strategies/authoring_model_probe.py`：有时限的结构化模型请求，只保存回答，不执行源码。
 
 - `tools/codex_strategy.py`：Codex 的字段/能力查询、中性 scaffold、默认 draft 诊断、backtest /
   validate 主入口；动态 target weight 用 `--target-weight-curve` 输出账户曲线，或用
