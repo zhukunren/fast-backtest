@@ -175,19 +175,19 @@ def test_build_node_cache_identity_fails_closed_before_panel_access(monkeypatch)
     cache = _CacheInterface()
     ctx = SimpleNamespace(execution_cache=cache, cfg=SimpleNamespace())
     monkeypatch.setattr(
-        "core.panel.identity.panel_data_identity",
+        "core.panel.identity.immutable_panel_data_identity",
         lambda *_args, **_kwargs: (_ for _ in ()).throw(RuntimeError("identity unavailable")),
     )
     assert build_node_cache_identity(ctx, **base_args) is None
 
     monkeypatch.setattr(
-        "core.panel.identity.panel_data_identity",
+        "core.panel.identity.immutable_panel_data_identity",
         lambda *_args, **_kwargs: {"manifest_consistent": False, "immutable_snapshot": True},
     )
     assert build_node_cache_identity(ctx, **base_args) is None
 
     monkeypatch.setattr(
-        "core.panel.identity.panel_data_identity",
+        "core.panel.identity.immutable_panel_data_identity",
         lambda *_args, **_kwargs: {"manifest_consistent": True, "immutable_snapshot": True},
     )
     base_args["panel"] = PricePanel.from_frame(

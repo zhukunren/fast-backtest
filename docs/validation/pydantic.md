@@ -2,6 +2,10 @@
 
 ## 研究源码与产品发布边界
 
+`scaffold --draft` 采用独立的本地目录、模块名与覆盖保护，检查、编译和显式草稿回测见[作者工作流](../../strategies/templates/README.md#本地工作区草稿)。
+
+节点缓存先判断当前模式的输入资格。普通缓存只接受经复核的不可变快照，显式绑定源的缓存继续按实际输入指纹隔离。清单哈希校验覆盖全部声明字段，收盘价 RSI 与历史表达式逐位对照。特征批次在最后一次消费后释放私有引用。无租约文件映射的行索引和资格掩码使用受控副本，普通密封堆数组继续复用。
+
 产品配置必须解析到产品策略库中的实际源码。开发工作区可按原模块名读取 `research/strategies/` 下的候选，
 同名产品源码优先。独立运行 `python -m pytest tests/release/test_research_partition.py -q` 可核对两类来源、发布配置与公开导出筛选。
 源码发行清单排除 `research/` 和旧研究 CLI，wheel 按 `pyproject.toml` 的显式包清单构建。研究入口见[研究工作区](../../research/README.md)。
@@ -856,7 +860,7 @@ float32/负零/非有限值、nullable 字段、时区及 NumPy 日期、空表�
 `tests/web/library/test_strategy_library_catalog.py` 用同一条历史净值曲线核对目录、详情及指标 API 的全周期年化收益，覆盖缺失和过时的年化字段、回测截止日以及重新加载缓存。
 策略目录与结果摘要的实现归 `web.domains.library`。回归核对旧导入与域内函数的身份、摘要字段裁剪、
 详情读取的一致版本和任务租约对结果发布的约束。
-`web.domains.library.results` 从已选择的快照读取结果和基准，发布流程通过 `web.library.curves` 准备基准。
+`web.domains.library.results` 从已选择的快照读取结果和基准，发布流程通过  `web.library.benchmark` 准备基准。
 报告入口使用同一快照收集详情、指标和分析，再交由 `web.domains.library.report_views` 渲染。
 `tests/web/library/test_library_reports.py` 在读取详情和生成报告之间发布第二份结果，核对固定版本的净值、持仓、交易、复盘和报告，并检查旧版本清理后的 409 响应。前端 `StrategyDetailPage.test.ts` 覆盖批量回测完成后的提示、延迟读取和手动刷新切换。
 `tests/web/test_cache_generation.py` 以弱引用验证进入 staging 前非 meta source 校验对象已释放，

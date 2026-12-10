@@ -7,7 +7,9 @@ import hashlib
 import keyword
 import pprint
 import re
+import stat
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Iterable
 
 from core.strategy_catalog import research_strategy_directory
@@ -23,6 +25,7 @@ from .requirements import STANDARD_RUNTIME_ID, standard_runtime_payload
 
 SCAFFOLD_SCHEMA_VERSION = "2.0"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+LOCAL_DRAFT_DIR = PROJECT_ROOT / "workspace" / "strategy_drafts"
 _PRODUCT_GENERATED_DIR = PROJECT_ROOT / "strategy_library" / "generated"
 _RESEARCH_DIR = research_strategy_directory(PROJECT_ROOT)
 GENERATED_STRATEGY_DIR = (
@@ -44,24 +47,39 @@ def _validate_strategy_name(name: str) -> str:
     return normalized
 
 
-def _resolve_output_path(name: str, output_path: str | Path | None) -> Path:
-    root = Path(GENERATED_STRATEGY_DIR).resolve()
+def _resolve_output_path(name: str, output_path: str | Path | None, *, workspace_draft: bool = False) -> Path:
+    configured = Path(LOCAL_DRAFT_DIR if workspace_draft else GENERATED_STRATEGY_DIR)
+    root = configured.resolve()
+    if workspace_draft and root != configured.absolute():
+        raise ValueError("The local strategy draft directory must be inside the checkout without directory links")
     product_target = _PRODUCT_GENERATED_DIR / f"{name}.py"
     if output_path is None:
-        target = product_target if root == _RESEARCH_DIR and product_target.is_file() else root / f"{name}.py"
+        target = (
+            product_target
+            if not workspace_draft and root == _RESEARCH_DIR and product_target.is_file()
+            else root / f"{name}.py"
+        )
     else:
         requested = Path(output_path)
-        if requested.parent in (Path("research/strategies"), Path("strategy_library/generated")):
+        if workspace_draft and requested.parent == Path("workspace/strategy_drafts"):
+            target = root / requested.name
+        elif not workspace_draft and requested.parent in (
+            Path("research/strategies"),
+            Path("strategy_library/generated"),
+        ):
             target = PROJECT_ROOT / requested
         else:
             target = requested if requested.is_absolute() else root / requested
+        if workspace_draft and target.absolute() != target.resolve():
+            raise ValueError(f"Strategy scaffold output must stay inside {root}")
         target = target.resolve()
 
     if target.suffix.casefold() != ".py":
         raise ValueError("Strategy scaffold output must be a .py file")
     if target.name != f"{name}.py":
         raise ValueError(f"Output filename must match the strategy name: {name}.py")
-    if target.parent != root and not (root == _RESEARCH_DIR and target == product_target):
+    known_product = not workspace_draft and root == _RESEARCH_DIR and target == product_target
+    if target.parent != root and not known_product:
         raise ValueError(f"Strategy scaffold output must stay inside {root} as a direct child")
     if target.resolve() != target:
         raise ValueError(f"Strategy scaffold output must stay inside {root}")
@@ -442,6 +460,8 @@ def scaffold_strategy(
     portfolio_engine: str | None = None,
     run_mode: str | None = None,
     execution=None,
+    *,
+    workspace_draft: bool = False,
 ) -> dict[str, Any]:
     """Generate one neutral strategy module and return its reproducible manifest."""
     strategy_name = _validate_strategy_name(name)
@@ -465,7 +485,9 @@ def scaffold_strategy(
             f"runtime {normalized_runtime_id!r} cannot execute selected capabilities: {unavailable}; "
             "set allow_unavailable_runtime=True only for schema or programmatic-runtime work"
         )
-    target = _resolve_output_path(strategy_name, output_path)
+    if not isinstance(workspace_draft, bool):
+        raise TypeError("workspace_draft must be a bool")
+    target = _resolve_output_path(strategy_name, output_path, workspace_draft=workspace_draft)
     source = _render_strategy(strategy_name, normalized_profile, resolved_capabilities)
 
     if not isinstance(force, bool):
@@ -474,11 +496,24 @@ def scaffold_strategy(
     if existed and not force:
         raise FileExistsError(f"Strategy scaffold already exists: {target}")
     target.parent.mkdir(parents=True, exist_ok=True)
-    mode = "w" if force else "x"
-    with target.open(mode, encoding="utf-8", newline="\n") as handle:
-        handle.write(source)
+    if force:
+        # Publish a new inode. An existing file may also be linked to a separate strategy.
+        with TemporaryDirectory(prefix=".scaffold-", dir=target.parent) as staging:
+            replacement = Path(staging) / target.name
+            replacement.write_text(source, encoding="utf-8", newline="\n")
+            try:
+                permissions = target.stat(follow_symlinks=False).st_mode
+            except FileNotFoundError:
+                pass
+            else:
+                replacement.chmod(stat.S_IMODE(permissions))
+            replacement.replace(target)
+    else:
+        with target.open("x", encoding="utf-8", newline="\n") as handle:
+            handle.write(source)
 
-    module_name = f"strategy_library.generated.{strategy_name}"
+    namespace = "workspace.strategy_drafts" if workspace_draft else "strategy_library.generated"
+    module_name = f"{namespace}.{strategy_name}"
     digest = hashlib.sha256(source.encode("utf-8")).hexdigest()
     manifest = {
         "schema_version": SCAFFOLD_SCHEMA_VERSION,

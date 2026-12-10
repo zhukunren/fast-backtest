@@ -64,8 +64,8 @@ def test_batch_reuses_node_cache_only_for_the_same_panel_identity(monkeypatch) -
 
     monkeypatch.setattr("data.market_panel.read_price_panel", fake_read_price_panel)
     monkeypatch.setattr(
-        "core.panel.identity.panel_data_identity",
-        lambda _cfg, verify_content: {
+        "core.panel.identity.immutable_panel_data_identity",
+        lambda _cfg: {
             "manifest_consistent": True,
             "dataset_id": "dataset-cache-test",
             "content_sha256": "content-cache-test",

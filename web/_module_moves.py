@@ -52,6 +52,7 @@ MOVED_MODULES = {
     "export_execution": "web.exports.execution",
     "export_holdings": "web.exports.holdings",
     "library_analysis": "web.library.analysis",
+    "library_benchmark": "web.library.benchmark",
     "library_cache": "web.library.cache",
     "library_cache_identity": "web.library.cache_identity",
     "library_cache_publication": "web.library.cache_publication",

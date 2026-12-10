@@ -11,10 +11,20 @@ from typing import Iterable, Mapping
 
 try:
     from tools.audit_dependency_graph import ROOT as REPOSITORY_ROOT
-    from tools.audit_dependency_graph import build_dependency_graph, collect_source_files, find_cycles
+    from tools.audit_dependency_graph import (
+        build_dependency_graph,
+        collect_source_files,
+        find_cycles,
+        package_dependency_graph,
+    )
 except ModuleNotFoundError:  # Direct ``python tools/<script>.py`` execution.
     from audit_dependency_graph import ROOT as REPOSITORY_ROOT  # type: ignore[no-redef]
-    from audit_dependency_graph import build_dependency_graph, collect_source_files, find_cycles
+    from audit_dependency_graph import (
+        build_dependency_graph,
+        collect_source_files,
+        find_cycles,
+        package_dependency_graph,
+    )
 
 
 DEFAULT_JSON_RELATIVE = Path("output") / "tools" / "dependency_graph.json"
@@ -26,25 +36,6 @@ def _sorted_graph(graph: Mapping[str, Iterable[str]]) -> dict[str, tuple[str, ..
     return {
         str(node): tuple(sorted({str(edge) for edge in edges}, key=str.casefold))
         for node, edges in sorted(graph.items(), key=lambda item: str(item[0]).casefold())
-    }
-
-
-def package_dependency_graph(module_graph: Mapping[str, Iterable[str]]) -> dict[str, tuple[str, ...]]:
-    """Collapse a module graph to top-level Python package dependencies."""
-    packages: set[str] = set()
-    edges: dict[str, set[str]] = {}
-    for module, dependencies in module_graph.items():
-        source_package = str(module).split(".", 1)[0]
-        packages.add(source_package)
-        edges.setdefault(source_package, set())
-        for dependency in dependencies:
-            target_package = str(dependency).split(".", 1)[0]
-            packages.add(target_package)
-            if target_package != source_package:
-                edges[source_package].add(target_package)
-    return {
-        package: tuple(sorted(edges.get(package, set()), key=str.casefold))
-        for package in sorted(packages, key=str.casefold)
     }
 
 

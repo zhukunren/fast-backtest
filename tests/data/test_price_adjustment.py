@@ -268,7 +268,7 @@ def test_feature_cache_identity_distinguishes_adjustment_even_for_same_snapshot(
         "semantic_fingerprint": "semantic",
         "source_config_hash": "config",
     }
-    monkeypatch.setattr("core.panel.identity.panel_data_identity", lambda *_args, **_kwargs: identity)
+    monkeypatch.setattr("core.panel.identity.immutable_panel_data_identity", lambda _cfg: identity)
     keys = []
     for mode in ("none", "hfq", "none"):
         cfg = _cfg(path, mode)

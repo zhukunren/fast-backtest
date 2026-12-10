@@ -164,6 +164,25 @@ def build_dependency_graph(
     return graph
 
 
+def package_dependency_graph(module_graph: Mapping[str, Iterable[str]]) -> dict[str, tuple[str, ...]]:
+    """Collapse a module graph to top-level Python package dependencies."""
+    packages: set[str] = set()
+    edges: dict[str, set[str]] = {}
+    for module, dependencies in module_graph.items():
+        source_package = str(module).split(".", 1)[0]
+        packages.add(source_package)
+        edges.setdefault(source_package, set())
+        for dependency in dependencies:
+            target_package = str(dependency).split(".", 1)[0]
+            packages.add(target_package)
+            if target_package != source_package:
+                edges[source_package].add(target_package)
+    return {
+        package: tuple(sorted(edges.get(package, set()), key=str.casefold))
+        for package in sorted(packages, key=str.casefold)
+    }
+
+
 def find_cycles(graph: Mapping[str, Iterable[str]]) -> list[tuple[str, ...]]:
     adjacency = {node: tuple(sorted(set(edges), key=str.casefold)) for node, edges in graph.items()}
     for node, edges in tuple(adjacency.items()):
@@ -213,19 +232,24 @@ def find_cycles(graph: Mapping[str, Iterable[str]]) -> list[tuple[str, ...]]:
 def audit_dependency_graph(root: Path = ROOT) -> dict[str, object]:
     graph = build_dependency_graph(collect_source_files(root), root=root)
     cycles = find_cycles(graph)
-    edge_count = sum(len(edges) for edges in graph.values())
+    package_graph = package_dependency_graph(graph)
+    package_cycles = find_cycles(package_graph)
     return {
         "schema_version": 1,
-        "ok": not cycles,
+        "ok": not cycles and not package_cycles,
         "module_count": len(graph),
-        "edge_count": edge_count,
+        "edge_count": sum(len(edges) for edges in graph.values()),
         "cycle_count": len(cycles),
         "cycles": [list(cycle) for cycle in cycles],
+        "package_count": len(package_graph),
+        "package_edge_count": sum(len(edges) for edges in package_graph.values()),
+        "package_cycle_count": len(package_cycles),
+        "package_cycles": [list(cycle) for cycle in package_cycles],
     }
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Audit the active local Python import graph for cycles.")
+    parser = argparse.ArgumentParser(description="Audit local Python module and package imports for cycles.")
     parser.add_argument("--json-out", type=Path, default=None)
     args = parser.parse_args(argv)
     payload = audit_dependency_graph(ROOT)
@@ -234,11 +258,16 @@ def main(argv: list[str] | None = None) -> int:
         args.json_out.write_text(
             json.dumps(payload, ensure_ascii=True, indent=2, sort_keys=True) + "\n", encoding="utf-8"
         )
-    if payload["cycles"]:
+    if not payload["ok"]:
         for cycle in payload["cycles"]:
             print(f"[FAIL] dependency cycle: {' -> '.join(cycle)}")
+        for cycle in payload["package_cycles"]:
+            print(f"[FAIL] package dependency cycle among {', '.join(cycle)}")
         return 1
-    print(f"[OK] dependency graph: modules={payload['module_count']} edges={payload['edge_count']} cycles=0")
+    print(
+        f"[OK] dependency graph: modules={payload['module_count']} edges={payload['edge_count']} cycles=0 "
+        f"packages={payload['package_count']} package_edges={payload['package_edge_count']} package_cycles=0"
+    )
     return 0
 
 

@@ -43,7 +43,7 @@ from web.exporter import (
     build_positions_cache_payload,
     build_trades_payload,
 )
-from web.library.curves import _build_benchmark_curves
+from web.library.benchmark import _build_benchmark_curves
 from web.library.metadata import LIBRARY_ROOT, _local_source_file_name
 from web.tasks.lease import current_task_lease
 

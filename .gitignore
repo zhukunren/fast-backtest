@@ -131,6 +131,7 @@ strategies/custom/*.py
 
 # AI/临时策略（默认忽略，仅保留说明文件）
 strategies/catalog/generated/*.py
+/workspace/strategy_drafts/
 strategies/_probe_runtime/
 strategies/_tmp_reversal_probe/
 strategies/templates/_codex_*/

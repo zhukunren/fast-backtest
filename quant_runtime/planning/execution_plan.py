@@ -102,9 +102,11 @@ class CompiledFeaturePlan:
         execution_blocks = planned_blocks if fusion_enabled else tuple(FusionBlock((node,)) for node in self.nodes)
         positions_by_node_id = {node.node_id: position for position, node in enumerate(self.nodes)}
         batch_last_position: dict[int, int] = {}
+        batch_output_last_position: dict[tuple[int, str], int] = {}
         for position, node in enumerate(self.nodes):
             if _is_batch_kernel(node.custom_kernel):
                 batch_last_position[id(node.custom_kernel)] = position
+                batch_output_last_position[id(node.custom_kernel), node.output.name] = position
 
         live_buffer_counts: list[int] = []
         live_buffer_bytes: list[int] = []
@@ -209,6 +211,8 @@ class CompiledFeaturePlan:
                 node_at_position = self.nodes[position]
                 if _is_batch_kernel(node_at_position.custom_kernel):
                     kernel_key = id(node_at_position.custom_kernel)
+                    if batch_output_last_position.get((kernel_key, node_at_position.output.name)) == position:
+                        node_executor.release_batch_output(node_at_position)
                     if batch_last_position.get(kernel_key) == position:
                         node_executor.batch_results.pop(kernel_key, None)
             record_live_buffers()

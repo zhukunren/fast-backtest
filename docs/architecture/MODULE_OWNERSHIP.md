@@ -92,7 +92,7 @@ broker/分段评估共用加权统计。broker 与现金槽位使用 `ExecutionC
 ## 迁移与验证
 
 `web.domains.library` 消费策略配置和已发布结果。基准曲线由 `web.library.cache_publication` 调用
-`web.library.curves` 在发布时生成，读取时使用快照中的 `benchmark.json`。`web.library.queue_runtime` 管理任务准入
+`web.library.benchmark` 在发布时生成，读取时使用快照中的 `benchmark.json`。`web.library.queue_runtime` 管理任务准入
 和执行租约。原目录条目、目录投影、结果读取和结果摘要模块提供兼容导入。
 
 Web 市场状态分析直接消费 `backtest.reporting.market_state`，收益状态统计和最大回撤使用同一实现；

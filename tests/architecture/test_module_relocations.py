@@ -31,6 +31,11 @@ def test_each_historical_name_resolves_to_one_domain_source(package):
         ("web.codex_request_contract", "web.domains.codex.requests.request_contract"),
         ("web.library_cache", "web.library.cache"),
         ("web.task_states", "web.tasks.states"),
+        ("web.codex.request_contract", "web.domains.codex.requests.request_contract"),
+        ("web.library.catalog", "web.domains.library.catalog"),
+        ("web.tasks.coordinator", "web.tasks.progress"),
+        ("web.shared.task_coordinator", "web.shared.research_tasks"),
+        ("tools._support.quality_gate_plan", "tools._support.validation.quality_gate_plan"),
     ],
 )
 def test_previous_module_path_resolves_the_same_owner(previous, current):
@@ -42,3 +47,12 @@ def test_previous_module_path_resolves_the_same_owner(previous, current):
     new = importlib.import_module(current)
     assert old is new
     assert old.__name__ == current
+
+
+def test_task_progress_keeps_the_projection_and_lease_interfaces():
+    from web import progress_state, task_coordinator
+    from web.tasks import progress
+
+    assert progress.SharedProgressState is task_coordinator.SharedProgressState
+    for name in ("empty_progress", "snapshot_progress", "start_progress", "cancel_progress", "finish_progress"):
+        assert getattr(progress, name) is getattr(progress_state, name)

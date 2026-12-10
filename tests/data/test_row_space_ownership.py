@@ -182,7 +182,7 @@ def test_shared_strategy_execution_borrows_the_same_rows_and_sealed_feature_outp
 
 
 def test_different_missing_bar_placements_cannot_reuse_the_same_node_cache_entry(monkeypatch):
-    monkeypatch.setattr("core.panel.identity.panel_data_identity", lambda *args, **kwargs: _identity())
+    monkeypatch.setattr("core.panel.identity.immutable_panel_data_identity", lambda *args, **kwargs: _identity())
     panels = [PricePanel.from_frame(_frame()), PricePanel.from_frame(_frame(alternate=True).assign(close=20.0))]
     # Both layouts have the same stock/date sets and identical group sizes.
     np.testing.assert_array_equal(panels[0].index.stock_offsets, panels[1].index.stock_offsets)
@@ -376,3 +376,26 @@ def test_scheduler_rejects_unknown_or_invalid_bytes_even_for_serial_work(invalid
 
     with pytest.raises(ValueError, match="non-negative integer"):
         _resolve_parallel_execution_plan(1, panel_row_count=10, units=1, panel_memory_bytes=invalid, max_partitions=4)
+
+
+@pytest.mark.parametrize("field", ["stock_id_by_row", "trade_dates", "next_row_by_row", "eligibility"])
+@pytest.mark.parametrize("as_view", [False, True])
+def test_row_space_outlives_an_unleased_mapping(tmp_path, field, as_view):
+    panel = PricePanel.from_frame(_frame())
+    expected_identity = RowSpace.from_panel(panel).identity()
+    original = np.ones(panel.row_count, dtype=bool) if field == "eligibility" else getattr(panel.index, field)
+    path = tmp_path / "mapped.npy"
+    np.save(path, original)
+    mapped = np.load(path, mmap_mode="r")
+    source = np.asarray(mapped) if as_view else mapped
+    if field == "eligibility":
+        panel = replace(panel, columns={**panel.columns, "__universe_eligible": source})
+    else:
+        panel = replace(panel, index=replace(panel.index, **{field: source}))
+    result = RowSpace.from_panel(panel)
+    owned = result.eligibility_mask if field == "eligibility" else getattr(result._layout, field)
+    assert not np.shares_memory(owned, mapped)
+    mapped._mmap.close()
+    np.testing.assert_array_equal(owned, original)
+    assert not owned.flags.writeable
+    assert result.identity() == expected_identity

@@ -99,22 +99,26 @@ def build_node_cache_identity(
     if cache is None or not callable(getattr(cache, "get_or_compute_node", None)):
         return None
 
-    from core.panel.identity import panel_data_identity
+    from core.caching.source_node_cache import BoundSourceNodeCache
+    from core.panel.identity import immutable_panel_data_identity, panel_data_identity
     from core.research_identity import stable_hash
 
+    source_bound = type(cache) is BoundSourceNodeCache
     try:
-        identity = panel_data_identity(ctx.cfg, verify_content=False)
+        identity = (
+            panel_data_identity(ctx.cfg, verify_content=False)
+            if source_bound
+            else immutable_panel_data_identity(ctx.cfg)
+        )
     except Exception:
         return None
-    if identity.get("manifest_consistent") is not True:
+    if identity is None or identity.get("manifest_consistent") is not True:
         return None
     if identity.get("immutable_snapshot") is not True:
-        from core.caching.source_node_cache import BoundSourceNodeCache
-
         # A trusted source-scoped binding fingerprints the actual arrays on
         # every lookup (memoized only for fully sealed storage). This is an
         # explicit content-verified mode, not an immutable-snapshot assertion.
-        if type(cache) is not BoundSourceNodeCache:
+        if not source_bound:
             return None
         identity = {**identity, "cache_input_mode": "actual_input_fingerprints_v1"}
     sidecar_hash = stable_hash(

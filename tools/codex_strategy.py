@@ -101,6 +101,7 @@ def _build_scaffold_parser() -> argparse.ArgumentParser:
         allow_abbrev=False,
     )
     parser.add_argument("--name", required=True, help="Generated module name without the .py suffix.")
+    parser.add_argument("--draft", action="store_true", help="Write a local module under workspace/strategy_drafts/.")
     parser.add_argument("--profile", choices=("rule", "factor", "panel"), default="rule")
     parser.add_argument(
         "--capability",
@@ -529,6 +530,8 @@ def _scaffold_command(args: list[str]) -> int:
             "runtime_id": runtime_id,
             "allow_unavailable_runtime": bool(parsed.allow_unavailable_runtime),
         }
+        if parsed.draft:
+            scaffold_kwargs["workspace_draft"] = True
         if portfolio_engine:
             scaffold_kwargs["portfolio_engine"] = portfolio_engine
         if run_mode:

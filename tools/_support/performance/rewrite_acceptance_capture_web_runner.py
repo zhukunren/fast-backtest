@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import subprocess
@@ -84,6 +85,7 @@ def _build_worker_spec(
     stage_root: Path,
     data_paths: Mapping[str, Path],
     sample_root: Path,
+    capture_stage_telemetry: bool = True,
 ) -> tuple[Path, Path, Path, dict[str, Any]]:
     window = owner.get(side, {}).get("effective_window", {})
     if not isinstance(window, Mapping):
@@ -118,6 +120,22 @@ def _build_worker_spec(
     oracle_copy.write_bytes(oracle.read_bytes())
     spec["oracle_path"] = str(oracle_copy.resolve())
     spec["oracle_sha256"] = _sha256_file(oracle_copy)
+    telemetry = protocol.get("stage_telemetry") if capture_stage_telemetry else None
+    if telemetry is not None:
+        from tools._support.performance.rewrite_acceptance_stage_observer import CONTRACT
+
+        if not isinstance(telemetry, Mapping) or telemetry.get("contract") != CONTRACT:
+            raise ValueError("Unsupported stage observation contract")
+        collector = Path(__file__).with_name("rewrite_acceptance_stage_observer.py").read_bytes()
+        digest = hashlib.sha256(collector).hexdigest()
+        if digest != telemetry.get("collector_sha256"):
+            raise ValueError("Stage collector hash mismatch")
+        collector_copy = sample_root / "_acceptance_stage_observer.py"
+        collector_copy.write_bytes(collector)
+        spec["stage_observer_path"] = str(collector_copy.resolve())
+        spec["stage_observer_sha256"] = digest
+        spec["stage_observer_contract"] = CONTRACT
+        spec["stage_observer_evidence_path"] = str((sample_root / "stage_telemetry.json").resolve())
     spec_path.write_text(json.dumps(spec, ensure_ascii=True, sort_keys=True), encoding="utf-8")
     return spec_path, capture_path, payload_path, spec
 
@@ -253,6 +271,7 @@ def _merge_worker_result(sample: dict[str, Any], capture_path: Path) -> dict[str
                 "output_contract",
                 "source_identity",
                 "oracle_sha256",
+                "stage_telemetry",
                 "network_fallback_attempts",
                 "verified_index_inputs",
                 "measurement_scope",

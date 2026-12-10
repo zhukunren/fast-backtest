@@ -13,7 +13,7 @@
 
 ## 策略与因子研究
 
-- 编写策略从[作者入口](../strategies/templates/README.md)开始，接口与能力分别见[作者合同](../strategies/templates/CONTRACT.md)和[能力目录](../strategies/templates/CAPABILITIES.md)。动态目标仓位见[实际账户 NAV/DD 风控](../strategies/templates/reference/target_weight.md#实际账户-navdd-风控)。
+- 编写策略从[作者入口](../strategies/templates/README.md)开始，接口与能力分别见[作者合同](../strategies/templates/CONTRACT.md)和[能力目录](../strategies/templates/CAPABILITIES.md)。[本地草稿](../strategies/templates/README.md#本地工作区草稿)提供可选的独立输出目录。动态目标仓位见[实际账户 NAV/DD 风控](../strategies/templates/reference/target_weight.md#实际账户-navdd-风控)。
 - 批量研究见[Strategy Lab](../projects/strategy_lab/README.md)。因子公式、评价和模板见[因子研究快速入门](FACTOR_RESEARCH_QUICKSTART.md)与[因子研究子项目](../projects/factor_research/README.md)。
 - [Codex 桌面插件](agent/CODEX_PLUGIN.md)说明本地安装、TuShare 行情更新、公开 V1 运行包与送审。[Agent 文档索引](agent/README.md)收录 runner 和正式研究工作流。
 

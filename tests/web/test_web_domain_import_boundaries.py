@@ -26,6 +26,19 @@ def test_factor_domain_does_not_import_strategy_library_or_strategy_web_owners()
         assert not [name for name in imports if name.startswith(forbidden)], path
 
 
+def test_cache_publication_uses_the_benchmark_owner_directly() -> None:
+    imports = _imports(ROOT / "web" / "library" / "cache_publication.py")
+    assert "web.library.benchmark" in imports
+    assert "web.library.curves" not in imports
+    assert "web.domains.library.results" not in imports
+
+
+def test_strategy_admin_reads_catalog_titles_from_the_entry_owner() -> None:
+    imports = _imports(ROOT / "web" / "strategies" / "admin_service.py")
+    assert "web.domains.library.catalog_entry" in imports
+    assert "web.domains.library.catalog" not in imports
+
+
 def test_shared_web_primitives_do_not_import_factor_or_strategy_domains() -> None:
     forbidden = ("factor_runtime", "strategies", "strategy_library", "web.domains")
     for path in sorted((ROOT / "web" / "shared").glob("*.py"), key=lambda item: item.name.casefold()):

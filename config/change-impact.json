@@ -511,6 +511,11 @@
       "id": "governance",
       "label": "verification, dependency, or workflow governance",
       "patterns": [
+        "tools/_support/data/__init__.py",
+        "tools/_support/performance/__init__.py",
+        "tools/_support/storage/__init__.py",
+        "tools/_support/strategies/__init__.py",
+        "tools/_support/validation/__init__.py",
         ".github/workflows/**",
         ".githooks/**",
         "tools/git_path_guard.py",

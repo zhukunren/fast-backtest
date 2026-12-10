@@ -84,7 +84,7 @@ Status: active
 </details>
 
 <details>
-<summary>内部实现与 worker（48 个模块）</summary>
+<summary>内部实现与 worker（49 个模块）</summary>
 
 | 模块 | 类别 | 用途 |
 | --- | --- | --- |
@@ -114,6 +114,7 @@ Status: active
 | [_support/performance/rewrite_acceptance_final_returns.py](_support/performance/rewrite_acceptance_final_returns.py) | internal | Explicit lightweight acceptance: final cumulative returns only, never speed. |
 | [_support/performance/rewrite_acceptance_freeze.py](_support/performance/rewrite_acceptance_freeze.py) | internal | Freeze the independent pre-isolation oracle and full current Web workload. |
 | [_support/performance/rewrite_acceptance_projection.py](_support/performance/rewrite_acceptance_projection.py) | internal | Stable financial result projection for rewrite acceptance reports. |
+| [_support/performance/rewrite_acceptance_stage_observer.py](_support/performance/rewrite_acceptance_stage_observer.py) | internal | Opt-in, closed feature-phase observation for serial frozen Web replay. |
 | [_support/storage/__init__.py](_support/storage/__init__.py) | internal | Internal output and research artifact housekeeping. |
 | [_support/storage/output_gc_artifacts.py](_support/storage/output_gc_artifacts.py) | internal | Expire tool artifacts and orphan Web runs without touching retained results. |
 | [_support/storage/output_gc_logs.py](_support/storage/output_gc_logs.py) | internal | Consolidate legacy operational logs and enforce bounded retention. |

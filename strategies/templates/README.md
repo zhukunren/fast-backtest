@@ -58,6 +58,21 @@ python tools/codex_strategy.py contract --start-time <yyyymmdd> --end-time <yyyy
 不必变成统一买入开关；简单策略也可以充分利用所需能力。策略说明保持简短，不额外建立候选池、
 强制迭代日志或对照实验。campaign、promotion、sealed validation 仅在用户明确要求时进入。
 
+## 本地工作区草稿
+
+在仓库根目录使用 `scaffold --draft` 将本地草稿写入 Git 忽略的 `workspace/strategy_drafts/`。
+开发工作区的普通候选默认写入 `research/strategies/`。独立产品包没有研究目录时，脚手架写入 `strategy_library/generated/`。
+本地草稿使用源码路径检查和编译，回测时显式选择本地草稿入口。
+
+```powershell
+python tools/codex_strategy.py scaffold --name local_candidate --draft
+python tools/codex_strategy.py check --path workspace/strategy_drafts/local_candidate.py
+python tools/codex_strategy.py compile --path workspace/strategy_drafts/local_candidate.py
+python tools/codex_strategy.py backtest --module workspace.strategy_drafts.local_candidate --allow-outside-generated --start-time <yyyymmdd> --end-time <yyyymmdd> [固定选项]
+```
+
+回测仍在运行目录保存源码快照。需要跨工作树继续研究时，可将草稿及对应运行记录一起备份。
+
 ## 按需参考
 
 - [数据](reference/data.md)：字段、单位、实际覆盖、缺失和可用时点。

@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 import ctypes
+import sys
 import sysconfig
 from itertools import product
-from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -21,6 +21,17 @@ def _inputs():
     return prices, prices + 1.0, entry, exit_
 
 
+def test_non_windows_returns_does_not_import_the_windows_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    inputs = _inputs()
+    expected = returns.compute_positions_and_returns(*inputs, **_OPTIONS, prefer_jit=False)
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setitem(sys.modules, "core.market.positions", None)
+    monkeypatch.setattr(returns, "_get_par_jit", lambda: None)
+    actual = returns.compute_positions_and_returns(*inputs, **_OPTIONS)
+    for seen, reference in zip(actual, expected, strict=True):
+        np.testing.assert_array_equal(seen, reference)
+
+
 def test_windows_returns_dispatches_readonly_arrays_before_numba(monkeypatch: pytest.MonkeyPatch) -> None:
     inputs = _inputs()
     expected = returns.compute_positions_and_returns(*inputs, **_OPTIONS, prefer_jit=False)
@@ -34,7 +45,7 @@ def test_windows_returns_dispatches_readonly_arrays_before_numba(monkeypatch: py
             ctypes.memmove(pointer, array.ctypes.data, array.nbytes)
 
     monkeypatch.delenv("JSHS_POSITIONS_RETURNS_AOT", raising=False)
-    monkeypatch.setattr(aot, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(aot, "_windows_kernel", lambda: kernel)
     monkeypatch.setattr(returns, "_get_par_jit", lambda: pytest.fail("the native path should dispatch before Numba"))
     for actual, reference in zip(returns.compute_positions_and_returns(*inputs, **_OPTIONS), expected, strict=True):
@@ -45,7 +56,7 @@ def test_windows_returns_validates_layout_and_respects_opt_out(monkeypatch: pyte
     inputs = _inputs()
     expected = returns.compute_positions_and_returns(*inputs, **_OPTIONS, prefer_jit=False)
     monkeypatch.delenv("JSHS_POSITIONS_RETURNS_AOT", raising=False)
-    monkeypatch.setattr(aot, "sys", SimpleNamespace(platform="win32"))
+    monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setattr(aot, "_windows_kernel", lambda: lambda *_: pytest.fail("expected the original backend"))
     monkeypatch.setattr(returns, "_get_par_jit", lambda: None)
     for subset in (tuple(array[::2] for array in inputs), (*inputs[:3], inputs[3][:-1])):

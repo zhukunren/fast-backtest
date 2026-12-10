@@ -4,6 +4,8 @@ A 股日线策略回测工作区。命令行可以运行单股、交易评估和
 
 开发工作区在同一仓库中维护[产品文档](docs/README.md)和[研究资料](research/README.md)。策略草稿、历史批量负载和论文复算按研究主题查找。
 
+本地试稿可通过 `scaffold --draft` 保存到 `workspace/strategy_drafts/`。[本地工作区草稿](strategies/templates/README.md#本地工作区草稿)
+
 ## 快速开始
 
 在项目根目录打开 PowerShell，安装依赖并用自带的合成行情跑一次离线回测。需要 Python 3.11 或更高版本。

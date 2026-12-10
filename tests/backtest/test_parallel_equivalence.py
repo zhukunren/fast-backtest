@@ -382,7 +382,7 @@ def _compare_results(result1, result2, label1: str, label2: str) -> list[str]:
 
 def test_sequential_vs_parallel_equivalence():
     """Test that parallel execution produces identical results to sequential."""
-    # Create large dataset (50 stocks * 250 days = 12,500 rows, exceeds 100k threshold with more stocks)
+    # 100 stocks across 200 days exceeds the configured threshold of 10,000 rows.
     sample_dir = Path(tempfile.mkdtemp(prefix="parallel_test_"))
     start_date, end_date = _create_large_panel_dataset(sample_dir, n_stocks=100, n_days=200)
 
@@ -426,6 +426,7 @@ def test_sequential_vs_parallel_equivalence():
                 strategy_descriptor=descriptor,
             )
             result_seq = run_backtest_all_stocks(start_date, end_date, ctx=ctx_seq)
+            assert result_seq.price_panel.row_count == 100 * 200
 
             # Run with kernel_threads=4 (parallel)
             cfg_parallel = apply_config_overrides(cfg, {"performance.kernel_threads": 4})
@@ -501,6 +502,7 @@ def test_parallel_determinism():
                     strategy_descriptor=descriptor,
                 )
                 result = run_backtest_all_stocks(start_date, end_date, ctx=ctx)
+                assert result.price_panel.row_count == 80 * 200
                 hash_val = _hash_run_result(result)
                 hashes.append(hash_val)
                 print(f"  Run {i + 1}: hash={hash_val[:16]}...")
@@ -566,8 +568,7 @@ def test_parallel_below_threshold():
 
             result = run_backtest_all_stocks(start_date, end_date, ctx=ctx)
 
-            # Should complete without error
-            assert result.price_panel.row_count > 0
+            assert result.price_panel.row_count == 10 * 50
             assert len(result.column_store.names) > 0
 
             print(f"OK: small panel ({result.price_panel.row_count} rows) handled correctly")

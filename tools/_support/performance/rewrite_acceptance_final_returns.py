@@ -144,6 +144,7 @@ def _run_side(*, protocol, protocol_path, owner, side, source_root, candidate_ro
             stage_root=stage_root,
             data_paths=data_paths,
             sample_root=sample_root,
+            capture_stage_telemetry=False,
         )
         spec.update(final_return_only=True, warmup=False, required_output_families=[])
         spec.pop("oracle_path", None)

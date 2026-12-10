@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 import web.server as server
+from web.domains.library import summary_views
 from web.library.summary_views import summarize_daily_holdings_payload, summarize_trades_payload
 
 pytestmark = pytest.mark.unit
@@ -123,6 +124,37 @@ def test_trade_summary_exposes_latest_signals_without_relying_on_preview() -> No
         "buy": {"date": "2025-01-03", "items": [{"code": "B", "name": "乙"}, {"code": "C", "name": "丙"}]},
         "sell": {"date": "2025-01-04", "items": [{"code": "B", "name": "乙"}, {"code": "C", "name": "丙"}]},
     }
+
+
+def test_trade_summary_reads_position_fallback_from_pinned_generation(monkeypatch) -> None:
+    pinned, newer = object(), object()
+    current = pinned
+    calls: list[tuple[str, str, object]] = []
+
+    def resolve_snapshot(name):
+        calls.append(("resolve", name, current))
+        return current
+
+    def read_trades(name, *, snapshot):
+        nonlocal current
+        calls.append(("trades", name, snapshot))
+        current = newer
+        return {"records": []}
+
+    def read_positions(name, *, snapshot):
+        calls.append(("positions", name, snapshot))
+        return {"records": [{"records": [{"stock_code": "000888.SZ", "trade_date": "2025-01-06", "direction": "buy"}]}]}
+
+    monkeypatch.setattr(summary_views, "_resolve_library_cache_snapshot", resolve_snapshot)
+    monkeypatch.setattr(summary_views, "get_library_trades", read_trades)
+    monkeypatch.setattr(summary_views, "get_library_positions", read_positions)
+
+    summary = summary_views.get_library_trades_summary("demo")
+
+    assert calls == [("resolve", "demo", pinned), ("trades", "demo", pinned), ("positions", "demo", pinned)]
+    assert summary is not None
+    assert summary["latest_signals_date_kind"] == "signal"
+    assert summary["latest_signals"]["buy"]["date"] == "2025-01-06"
 
 
 def test_trade_and_holdings_summary_have_explicit_routes(monkeypatch, tmp_path) -> None:

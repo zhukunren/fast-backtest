@@ -13,6 +13,7 @@ from web.domains.library import catalog as library_catalog
 from web.domains.library import reports as library_reports
 from web.domains.library import results
 from web.insights import health, holding_review, metrics, strategy_analysis
+from web.library import benchmark as library_benchmark
 from web.library import cache as library_cache
 from web.library import cache_identity as library_cache_identity
 from web.library import cache_publication as library_cache_publication
@@ -21,7 +22,7 @@ from web.library import metadata as library_metadata
 from web.library import runtime as library_runtime
 
 _OWNER_BY_NAME: dict[str, tuple[Any, str]] = {
-    "_build_benchmark_curves": (library_curves, "_build_benchmark_curves"),
+    "_build_benchmark_curves": (library_cache_publication, "_build_benchmark_curves"),
     "_build_cache_config_signature": (library_cache_identity, "_build_cache_config_signature"),
     "_cache_static_signature": (library_cache_identity, "_cache_static_signature"),
     "_export_cache": (library_cache_publication, "_export_cache"),
@@ -31,7 +32,7 @@ _OWNER_BY_NAME: dict[str, tuple[Any, str]] = {
     "_probe_latest_panel_data_date": (library_metadata, "_probe_latest_panel_data_date"),
     "_project_root": (library_metadata, "_project_root"),
     "_publish_cache": (library_cache_publication, "_publish_cache"),
-    "_read_benchmark_daily": (library_curves, "_read_benchmark_daily"),
+    "_read_benchmark_daily": (library_benchmark, "_read_benchmark_daily"),
     "_resolve_effective_backtest_window": (library_metadata, "_resolve_effective_backtest_window"),
     "_resolve_latest_backtest_end_time": (library_metadata, "_resolve_latest_backtest_end_time"),
     "_resolve_module_file": (library_metadata, "_resolve_module_file"),

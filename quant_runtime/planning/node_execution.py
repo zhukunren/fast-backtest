@@ -147,13 +147,21 @@ class FeatureNodeExecutor:
             key = id(node.custom_kernel)
             batch = self.batch_results.get(key)
             if batch is None:
-                batch = self.parallel.execute(node, inputs, self.row_space)
+                outputs, owned = self.parallel.execute(node, inputs, self.row_space)
+                # Keep a private mapping so consumed outputs can be released
+                # without changing a kernel/author-owned result mapping.
+                batch = (dict(outputs), owned)
                 self.batch_results[key] = batch
             values, owned = batch
             if node.output.name not in values:
                 raise ExecutionError(f"batch kernel omitted output {node.output.name!r}")
             return values[node.output.name], owned
         return self.parallel.execute(node, inputs, self.row_space)
+
+    def release_batch_output(self, node):
+        batch = self.batch_results.get(id(node.custom_kernel))
+        if batch is not None:
+            batch[0].pop(node.output.name, None)
 
     def evaluate(self, node, inputs, upstream_digests, complete):
         from core.caching.array_identity import InputFingerprintUnavailable

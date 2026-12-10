@@ -91,11 +91,9 @@ def _config_title(config_text: str, fallback: str) -> str:
 def _current_strategy_display_title(directory: Path, config_text: str) -> str:
     fallback = _config_title(config_text, directory.name)
     try:
-        # Import lazily so the maintenance service does not become part of the
-        # catalog module's import path.
-        from web.domains.library.catalog import _build_library_entry
+        from web.domains.library.catalog_entry import build_library_entry
 
-        title = str(_build_library_entry(directory).get("title") or "").strip()
+        title = str(build_library_entry(directory).get("title") or "").strip()
     except Exception:
         return fallback
     return title or fallback

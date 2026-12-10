@@ -435,3 +435,64 @@ def test_scaffold_only_renders_selected_timing_hooks(profile, requested):
     assert strategy.STRATEGY_LIMITS == {}
     if profile == "panel" and not set(requested) & {"index_timing", "board_timing"}:
         assert "import pandas" not in source
+
+
+def test_workspace_draft_scaffold_has_an_independent_output_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    draft_dir = tmp_path / "workspace" / "strategy_drafts"
+    monkeypatch.setattr(scaffold_module, "LOCAL_DRAFT_DIR", draft_dir)
+    _, generated = _scaffold(tmp_path, monkeypatch, "local_probe", profile="rule")
+
+    result = scaffold_strategy("local_probe", profile="rule", workspace_draft=True)
+    draft = Path(result["path"])
+    assert draft == draft_dir / "local_probe.py"
+    assert result["module"] == "workspace.strategy_drafts.local_probe"
+    assert draft.read_bytes() == generated.read_bytes()
+
+    with pytest.raises(FileExistsError):
+        scaffold_strategy("local_probe", profile="rule", workspace_draft=True)
+    with pytest.raises(ValueError, match="must stay inside"):
+        scaffold_strategy("local_probe", profile="rule", output_path=generated, workspace_draft=True)
+
+
+def test_cli_draft_supports_the_workspace_relative_path(tmp_path, monkeypatch, capsys):
+    import json
+
+    from tools import codex_strategy
+
+    draft = tmp_path / "workspace/strategy_drafts"
+    monkeypatch.setattr(scaffold_module, "LOCAL_DRAFT_DIR", draft)
+    assert (
+        codex_strategy.main(
+            [
+                "scaffold",
+                "--draft",
+                "--name",
+                "cli_probe",
+                "--output",
+                "workspace/strategy_drafts/cli_probe.py",
+                "--json",
+            ]
+        )
+        == 0
+    )
+    result = json.loads(capsys.readouterr().out)
+    assert result["module"] == "workspace.strategy_drafts.cli_probe"
+    assert Path(result["path"]) == draft / "cli_probe.py"
+
+
+def test_failed_force_replacement_preserves_the_previous_source(tmp_path, monkeypatch):
+    directory = tmp_path / "workspace" / "strategy_drafts"
+    directory.mkdir(parents=True)
+    target = directory / "local_probe.py"
+    target.write_text("# saved source\n", encoding="utf-8")
+    monkeypatch.setattr(scaffold_module, "LOCAL_DRAFT_DIR", directory)
+
+    def failed_replace(self, destination):
+        assert destination == target and self.read_bytes()
+        raise OSError("source is busy")
+
+    monkeypatch.setattr(Path, "replace", failed_replace)
+    with pytest.raises(OSError, match="source is busy"):
+        scaffold_strategy("local_probe", workspace_draft=True, force=True)
+    assert target.read_text(encoding="utf-8") == "# saved source\n"
+    assert sorted(directory.iterdir(), key=lambda path: path.name.casefold()) == [target]

@@ -97,6 +97,22 @@ socket.socket.connect_ex = deny_network
 socket.create_connection = deny_network
 
 try:
+    stage_observer = None
+    if spec.get("stage_observer_path"):
+        if spec.get("final_return_only"):
+            raise ValueError("Stage observation requires a feature timing capture")
+        evidence_path = Path(spec["stage_observer_evidence_path"])
+        evidence_path.unlink(missing_ok=True)
+        collector_path = Path(spec["stage_observer_path"])
+        collector_bytes = collector_path.read_bytes()
+        if hashlib.sha256(collector_bytes).hexdigest() != spec["stage_observer_sha256"]:
+            raise ValueError("Stage observer hash mismatch")
+        collector_spec = importlib.util.spec_from_file_location("_acceptance_stage_observer", collector_path)
+        collector = importlib.util.module_from_spec(collector_spec)
+        exec(compile(collector_bytes, str(collector_path), "exec"), collector.__dict__)
+        if collector.CONTRACT != spec["stage_observer_contract"]:
+            raise ValueError("Stage observer contract mismatch")
+        stage_observer = collector.install()
     if spec.get("final_return_only") and sys.platform == "win32":
         # This acceptance scope has no timing requirement. Bound only the
         # disposable worker's physical residency; Windows can page its full
@@ -264,6 +280,8 @@ try:
         host = get_runtime_host()
         host.execution_cache.clear()
 
+    if stage_observer is not None:
+        stage_observer.reset_for_measurement()
     captured.clear()
     observed_result = None
     boundary_timings.clear()
@@ -285,6 +303,14 @@ try:
             if time.monotonic() >= deadline:
                 raise RuntimeError("Acceptance resource observer did not acknowledge product completion")
             time.sleep(0.005)
+    if stage_observer is not None:
+        evidence = stage_observer.evidence()
+        evidence["collector_sha256"] = spec["stage_observer_sha256"]
+        _write(evidence_path, evidence)
+        captured["stage_telemetry"] = {
+            "contract": evidence["contract"], "collector_sha256": spec["stage_observer_sha256"],
+            "evidence_path": str(evidence_path), "evidence_sha256": hashlib.sha256(evidence_path.read_bytes()).hexdigest(),
+        }
     if observed_result is not None:
         digest, financial_payload = financial_digest_from_result(observed_result)
         _write(payload_path, financial_payload)
@@ -350,6 +376,8 @@ try:
         "network_fallback_attempts": network_attempts,
         "measurement_scope": "complete_product_call_excluding_financial_oracle",
     }
+    if stage_observer is not None:
+        sample["stage_telemetry"] = captured["stage_telemetry"]
     _write(capture_path, sample)
 except Exception as exc:
     _write(capture_path, {
