@@ -110,7 +110,7 @@ def load_profile(path: Path, *, output_root: Path, validate_adapter: bool = True
     if validate_adapter and str(getattr(cfg.panel, "pit_snapshot_root", "") or "").strip():
         raise ValueError("this batch adapter does not bind configured PIT snapshots; use a PIT-capable session adapter")
     from backtest.engines import ENGINE_REGISTRY
-    from core.config_validator import validate_config
+    from core.contracts.config_validation import validate_config
 
     errors, _ = validate_config(cfg, engine_catalog=ENGINE_REGISTRY)
     if errors:
@@ -119,7 +119,7 @@ def load_profile(path: Path, *, output_root: Path, validate_adapter: bool = True
 
 
 def input_identity(cfg):
-    from core.local_data_paths import resolve_local_data_dir
+    from core.runtime.data_paths import resolve_local_data_dir
     from data.batch_panel_inputs import market_input_files, market_input_stamp
     from data.timing_readers import board_member_input_path
 
@@ -362,7 +362,7 @@ class EngineSession:
         from backtest.orchestration import run_prepared_backtest
         from backtest.result import CurvePayload
         from config.app_config import session_config_scope
-        from core.execution_policy import get_execution_policy
+        from core.contracts.execution import get_execution_policy
         from data.timing_readers import frozen_reference_inputs
 
         from .feature_cache import FeatureBank

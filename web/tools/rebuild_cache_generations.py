@@ -18,10 +18,14 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
+from core.contracts.artifacts import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
 from core.strategy_catalog import PUBLISHED_STRATEGIES as DEFAULT_LIBRARY_ROOT
-from web import library_cache, library_cache_publication, library_catalog, library_metadata, library_runtime
-from web.cache_management import inspect_current_web_cache
+from web.cache.management import inspect_current_web_cache
+from web.library import cache as library_cache
+from web.library import cache_publication as library_cache_publication
+from web.library import catalog as library_catalog
+from web.library import metadata as library_metadata
+from web.library import runtime as library_runtime
 
 
 def _utc_now() -> str:

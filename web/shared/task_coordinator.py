@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Literal
 from uuid import uuid4
 
-from web.task_transactions import task_write_transaction
+from web.tasks.transactions import task_write_transaction
 
 ResearchTaskKind = Literal["strategy_backtest", "factor_evaluation"]
 ResearchTaskStatus = Literal["pending", "running", "completed", "failed", "cancelled", "timed_out"]

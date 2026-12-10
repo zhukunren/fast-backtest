@@ -7,7 +7,7 @@ from typing import Any
 
 import pandas as pd
 
-from core.timing_flags import coerce_timing_flag_series
+from core.market.flags import coerce_timing_flag_series
 from data.timing_readers import read_board_index_for_timing, read_index_for_timing
 
 from .protocol import TimingSignalFunction

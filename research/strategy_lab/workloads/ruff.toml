@@ -1,0 +1,5 @@
+extend = "../../../projects/strategy_lab/pyproject.toml"
+
+[lint.isort]
+# The workloads consume the engine's public strategy API as a dependency.
+known-third-party = ["strategies"]

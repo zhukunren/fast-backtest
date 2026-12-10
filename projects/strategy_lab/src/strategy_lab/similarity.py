@@ -155,7 +155,7 @@ def screen_run(
     audit_pair_budget=10000,
     observation_row_budget=100000,
 ):
-    from core.output_lock import output_run_lock
+    from core.runtime.output_lock import output_run_lock
 
     if method not in {"exact", "lsh"} or metric not in {"returns", "events"} or representative not in {"first", "hash"}:
         raise ValueError("unknown similarity metric, method or representative rule")

@@ -11,7 +11,7 @@ from pathlib import Path
 
 import numpy as np
 
-from core.windows_native_kernel import windows_kernel_path
+from core.numerics.windows_kernel import windows_kernel_path
 
 from .native_stock_aot import compatible_stock_ids, load_windows_stock_kernel
 

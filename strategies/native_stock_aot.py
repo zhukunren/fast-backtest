@@ -7,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-from core.windows_native_kernel import load_windows_kernel
+from core.numerics.windows_kernel import load_windows_kernel
 
 
 def load_windows_stock_kernel(path: Path, symbol: str, scalar_count: int) -> Callable[..., None] | None:

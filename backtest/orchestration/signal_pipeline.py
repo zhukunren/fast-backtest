@@ -50,7 +50,7 @@ class SignalDecisionPipeline:
             return
         timing_cache = getattr(self.ctx, "timing_cache", None)
         if timing_cache is None:
-            from core.market_timing import create_index_timing_cache
+            from core.market.timing import create_index_timing_cache
 
             timing_cache = create_index_timing_cache()
         from backtest.panel_native.filters import resolve_index_timing_mask

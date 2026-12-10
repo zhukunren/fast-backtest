@@ -2,6 +2,8 @@
 
 A 股日线策略回测工作区。命令行可以运行单股、交易评估和组合净值回测，Web 工作台用于查看、比较和批量运行策略。
 
+开发工作区在同一仓库中维护[产品文档](docs/README.md)和[研究资料](research/README.md)。策略草稿、历史批量负载和论文复算按研究主题查找。
+
 ## 快速开始
 
 在项目根目录打开 PowerShell，安装依赖并用自带的合成行情跑一次离线回测。需要 Python 3.11 或更高版本。
@@ -32,7 +34,7 @@ python -m web
 - **批量运行**。`python tools/multi_strategy_backtest.py` 新建批次并打印目录。`--output-dir <批次目录> --resume` 从账本续跑，`--worker-memory-mb` 指定每个常驻 worker 的内存预算，默认 6144 MiB。见[多策略并行](docs/parallelization.md#多策略并行)。
 - **复用行情与进程**。反复使用同一行情窗口时可配置[单策略行情快照](docs/parallelization.md#单策略行情快照)。Web 隔离回测支持[一次性待命进程](web/README.md#回测待命进程)。
 - **预编译算子**。Windows x64 可以构建滞后、滚动均值和逐股持仓收益算子，兼容输入自动走预编译路径。 [构建说明](docs/parallelization.md#windows-原生滞后算子)
-- **复核结果**。Web 工作台提供净值、持仓、成交、策略对比和任务记录。研究实验的来源与复算步骤见[论文工作线](docs/paper_submission/current_q2/README.md)。
+- **复核结果**。Web 工作台提供净值、持仓、成交、策略对比和任务记录。研究实验的来源与复算步骤见[论文工作线](research/papers/paper_submission/current_q2/README.md)。
 
 ## 统一策略库
 
@@ -297,7 +299,7 @@ python tools\hotpath_smoke.py --quick
 python tools\check_topn_slice.py --date 2025-05-16 --top 10
 
 # Web owner contract regression
-python -m pytest tests\test_web_strategy_panel_migration.py -q
+python -m pytest tests\web\test_web_strategy_panel_migration.py -q
 ```
 
 **完整质量门禁**
@@ -499,7 +501,7 @@ python tools\smoke_full_public_repo.py
 - **合约基准**：162 样本检测 JSHS 108/108 vs 通用对比器 0/108 建模故障
 - **性能测量**：7 个案例、20 对内部等价性声明的精确输出一致性
 
-冻结协议、终端源码和封存证据的 SHA-256 哈希值见 `docs/paper_submission/supplementary_material.md`。
+冻结协议、终端源码和封存证据的 SHA-256 哈希值见 `research/papers/paper_submission/supplementary_material.md`。
 SoftwareX release 的论文实验、D4 和 panel-native benchmark runner 属于历史工具，当前 checkout 仅保留其
 结果和说明；ESWA V4 使用上文所述的新 protocol runner，不宣称能够重放历史 SoftwareX 结果。
 
@@ -526,7 +528,7 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - `tools/`：验证、基准、authoring 和研究证据工具，数量由 inventory 审计实时统计
 
 **设计原则**
-- 性能优先：panel 一次密封，数组传递，惰性导入；运行时模块上限见 `tests/test_runtime_import_footprint.py`
+- 性能优先：panel 一次密封，数组传递，惰性导入；运行时模块上限见 `tests/architecture/test_runtime_import_footprint.py`
 - 确定性：排序文件列表、稳定 DataFrame 顺序、SHA-256 验证
 - 不可变性：密封 panel、冻结快照、原子 generation 发布
 - 显式合约：类型化 decision/payload、静态引擎注册表、无反射 accessor
@@ -551,10 +553,10 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 - **变更路由**：`docs/CHANGE_RECIPES.md`（变更 → 验证映射）
 - **产品边界**：`docs/PRODUCT_BOUNDARY.md`
 - **工具索引**：`tools/INDEX.md`（按职责分类，清单由登记表派生）
-- **论文材料**：`docs/paper_submission/README.md`
+- **论文材料**：`research/papers/paper_submission/README.md`
 - [JSS 论文子项目](projects/paper_q2_study/README.md)提供统计复算、表图和审稿附件的生成入口。
-- **当前版本论文**。参见 [JSS 主稿与投稿资料](docs/paper_submission/current_q2/jss_submission_review_zh.md)。解压随稿的统计附件后，运行 `python reproduce.py` 可复算主要数字、图 2 和图 3 的数值，以及 120 秒实测结果。[研究记录](docs/paper_submission/current_q2/README.md)
-- **ESWA V4 实验协议**：`docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`
+- **当前版本论文**。参见 [JSS 主稿与投稿资料](research/papers/paper_submission/current_q2/jss_submission_review_zh.md)。解压随稿的统计附件后，运行 `python reproduce.py` 可复算主要数字、图 2 和图 3 的数值，以及 120 秒实测结果。[研究记录](research/papers/paper_submission/current_q2/README.md)
+- **ESWA V4 实验协议**：`research/papers/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md`
 
 ## 配置
 
@@ -567,8 +569,8 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 切换引擎会改变成交数量、现金与费用口径，必须重新回测，不能直接沿用旧绩效。
 
 论文与实验工具是可选消费者，不是生产回测的前置步骤。边界沿用
-`config/module_inventory.json` 的 `experimental` 登记；`tools/paper_q2_study`、
-`tools/eswa_experiments` 和 `factor_runtime` 不应成为核心交易模块的依赖。
+`config/module_inventory.json` 的 `experimental` 登记；`research/paper_q2_study`、
+`research/eswa_experiments` 和 `factor_runtime` 不应成为核心交易模块的依赖。
 `quant_runtime` 是共享核心能力，不在实验隔离范围内。
 
 **关键设置**
@@ -690,7 +692,7 @@ MIT。详见 `LICENSE`
 当前完整 V1 工作区是唯一维护的实现。在提交 PR 前：
 
 1. 运行变更感知验证：`python tools\verify_changed.py --execute`
-2. 确保测试通过：`python -m pytest tests web/tests -q`
+2. 确保测试通过：`python -m pytest tests -q`
 3. 对于策略模板/能力变更：`python tools\llm_authoring_gate.py`
 4. 覆盖率按 `config/coverage-groups-v1.json` 的总量与分组门槛执行。
 5. 遵循 `.editorconfig` 和 `pyproject.toml` 的 Python 规则：4 空格、snake_case、双引号、

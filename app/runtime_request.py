@@ -18,7 +18,7 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, cast
 
 from core.research_identity import stable_hash
-from core.run_metadata import create_run_id
+from core.runtime.metadata import create_run_id
 
 if TYPE_CHECKING:
     from backtest.artifacts import ArtifactPolicy

@@ -62,7 +62,7 @@ npm run build
 
 **配置变更：**
 ```powershell
-pytest tests/test_config_sections.py
+pytest tests/config/test_config_sections.py
 ```
 
 ### 5. 提交清晰的消息

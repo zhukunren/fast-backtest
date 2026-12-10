@@ -7,7 +7,7 @@ import io
 from datetime import datetime
 from typing import Any
 
-from web.library_analysis import _coerce_finite_float
+from web.library.analysis import _coerce_finite_float
 
 
 def render_catalog_csv(catalog: dict[str, Any]) -> str:

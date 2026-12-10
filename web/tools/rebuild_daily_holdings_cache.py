@@ -33,7 +33,7 @@ from backtest.result import (
     compute_curve_metrics,
 )
 from core.strategy_catalog import PUBLISHED_STRATEGIES as LIBRARY_ROOT
-from web.cache_generation import publish_web_cache_generation, resolve_current_web_cache
+from web.cache.generation import publish_web_cache_generation, resolve_current_web_cache
 from web.exporter import build_daily_holdings_payload
 
 

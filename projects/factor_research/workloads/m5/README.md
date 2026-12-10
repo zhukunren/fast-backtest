@@ -20,5 +20,5 @@ python -m projects.factor_research report $run --output "$run/report.json"
 自动化对照使用固定的合成行情，比较检查结果、运行合同、因果性、指标、报告和 Web 版本产物。
 
 ```powershell
-python -m pytest tests/test_codex_factor_runtime.py::test_factor_research_m5_matches_legacy_entry -q
+python -m pytest tests/factors/test_codex_factor_runtime.py::test_factor_research_m5_matches_legacy_entry -q
 ```

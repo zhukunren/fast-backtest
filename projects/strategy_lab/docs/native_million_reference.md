@@ -1,7 +1,7 @@
 # 百万原生模块的工程参考
 
 `scaffold --template native-million` 输出一份自包含模块；当前研究源码为
-[native_million_20261112/module.py](../workloads/native_million_20261112/module.py)。
+[native_million_20261112/module.py](../../../research/strategy_lab/workloads/native_million_20261112/module.py)。
 它用于装配生成、编译、恢复与资源工程验证，未设置市场绩效目标，也没有把生成数量解释成收益独立性。
 模块中的函数、维度和条件数量均可自由重写，框架能力仍以主项目作者合同为准。
 

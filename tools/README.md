@@ -542,28 +542,28 @@ python tools/data_quality_audit.py --target panel-manifest --input data/panel_ca
 
 ## 当前版本论文研究
 
-本轮入口为 [`current_q2/README.md`](../docs/paper_submission/current_q2/README.md)。
+本轮入口为 [`current_q2/README.md`](../research/papers/paper_submission/current_q2/README.md)。
 `paper_q2_study/` 保留冻结、独立盲评、串行评价、同账户语义性能比较、统计复算和稿件生成脚本。
 它只写本轮独立研究目录，不修改生产策略、历史绩效或性能基线。完整命令和排除记录见研究入口。
 `analyze_formal.py` 要求完整候选漏斗，`build_manuscript_assets.py` 要求正式性能系列全部通过精确比较；
 缺失或无效测量不能通过补零生成论文表格。
-大修派生分析用 `python tools/paper_q2_study/revise.py`，数值表/图用
-`python tools/paper_q2_study/build_revision_assets.py`，审稿包用 `build_review_bundle.py`。
+大修派生分析用 `python research/paper_q2_study/revise.py`，数值表/图用
+`python research/paper_q2_study/build_revision_assets.py`，审稿包用 `build_review_bundle.py`。
 完整标签影响与成本比值审计用 `semantic_audit.py`、`semantic_statistics.py`；新候选系列由
 `replication_run.py generate|judge|outcomes` 顺序执行。`analyze_replication.py lock` 在新回测前登记分析身份，
 `audit` 校核冻结核心与输入，`analyze` 采集完整观测并统计，`recompute --input ... --output ...`
 仅用派生观测复算。恢复中断必须有审计记录，未知耗时不补零，失败候选不替换。
-新队列完整本地审计包由 `python tools/paper_q2_study/build_replication_bundle.py` 生成；
+新队列完整本地审计包由 `python research/paper_q2_study/build_replication_bundle.py` 生成；
 其中 `python reproduce.py` 还会从派生成交账本重建旧标签，该包含真实成交价格，对外共享范围待授权文件确认。
-11 月研究归档由 `python tools/paper_q2_study/build_statistical_bundle.py` 生成精简统计层；
+11 月研究归档由 `python research/paper_q2_study/build_statistical_bundle.py` 生成精简统计层；
 解压后运行 `python reproduce_statistical.py`，核对身份并复算原始分析、新复验、补充诊断及派生周期收益的标签投影。
 它不读取原始行情或真实成交价账本，不重复成交到周期的重建，也不因此获得新的共享许可。
 `presubmission_analysis.py` 仅复用冻结观测做选择约束和计时诊断；`build_presubmission_assets.py`
 将其转成表格和按数值坐标绘制的成本/预算图，不新增候选或模型/金融评价。
-主稿整合图表由 `python tools/paper_q2_study/build_replication_assets.py` 从冻结数据生成，之后运行
+主稿整合图表由 `python research/paper_q2_study/build_replication_assets.py` 从冻结数据生成，之后运行
 `render_manuscript.py`。渲染目录按 PDF 身份分开，避免旧版本页面混入新版本的逐页检查。
 `revision_account_checks.py` 保留冻结核心的六个合成账户样例。已完成的 pilot 准备、预热补正和特定
 次序/垃圾回收诊断从工具树移除，原始结果与冻结数值分析源码继续保留；历史脚本从 Git 取回。
 当前正式重放、审计、统计复算、稿件和审稿包入口仍按研究目录维护。
 
-12 月 1 日 JSS 稿的实际截止时间试验使用 `python -m tools.paper_q2_study.deadline_trial freeze` 登记实现与协议，再用同一模块的 `run` 执行 18 个配对计时组次。已完成的组次保留记录。审稿统计附件由 `python -m tools.paper_q2_study.build_jss_materials` 生成，解压并运行 `python reproduce.py` 后可取得数值结果。主要范围和重建论文补充表格的命令见[论文工作线](../docs/paper_submission/current_q2/README.md)。
+12 月 1 日 JSS 稿的实际截止时间试验使用 `python -m tools.paper_q2_study.deadline_trial freeze` 登记实现与协议，再用同一模块的 `run` 执行 18 个配对计时组次。已完成的组次保留记录。审稿统计附件由 `python -m tools.paper_q2_study.build_jss_materials` 生成，解压并运行 `python reproduce.py` 后可取得数值结果。主要范围和重建论文补充表格的命令见[论文工作线](../research/papers/paper_submission/current_q2/README.md)。

@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from backtest.orchestration.mode_runners import StageTimer
-from core.panel_storage import PricePanel
+from core.panel.storage import PricePanel
 
 from strategy_lab.candidates import open_candidates
 from strategy_lab.checks import check_program

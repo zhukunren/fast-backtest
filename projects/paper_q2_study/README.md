@@ -1,7 +1,7 @@
 # JSS 论文复算与审稿材料
 
 从仓库根目录运行 `python -m projects.paper_q2_study`。入口复用现有 JSS 统计、表图和打包实现。
-研究设计、冻结输入位置和投稿材料见[当前论文工作线](../../docs/paper_submission/current_q2/README.md)。
+研究设计、冻结输入位置和投稿材料见[当前论文工作线](../../research/papers/paper_submission/current_q2/README.md)。
 
 ## 复算与表图
 
@@ -9,7 +9,7 @@
 
 ```powershell
 $bundle = 'output/pdf/JSS_Ready_20261201/JSS_Review_Materials.zip'
-$workspace = 'output/tools/paper_q2_study/jss_reproduction'
+$workspace = 'output/research/paper_q2_study/jss_reproduction'
 Expand-Archive -LiteralPath $bundle -DestinationPath $workspace
 python -m projects.paper_q2_study recompute --directory $workspace
 python -m projects.paper_q2_study assets --directory $workspace
@@ -22,7 +22,7 @@ python -m projects.paper_q2_study assets --directory $workspace
 ## 重建审稿附件
 
 ```powershell
-python -m projects.paper_q2_study review-bundle --output output/tools/paper_q2_study/JSS_Review_Materials.zip
+python -m projects.paper_q2_study review-bundle --output output/research/paper_q2_study/JSS_Review_Materials.zip
 ```
 
 打包读取当前研究目录中的冻结观测、协议和候选源码。用两个入口分别重建到新文件，对照 ZIP 成员、

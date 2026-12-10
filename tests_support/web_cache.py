@@ -7,11 +7,11 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
-from web.cache_generation import WEB_CACHE_ARTIFACT_SPECS, publish_web_cache_generation
-from web.library_cache_identity import _build_cache_config_signature
-from web.library_evaluation_identity import _attach_evaluation_identity
-from web.library_metadata import _parse_strategy_config, _resolve_library_strategy_file
+from core.contracts.artifacts import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
+from web.cache.generation import WEB_CACHE_ARTIFACT_SPECS, publish_web_cache_generation
+from web.library.cache_identity import _build_cache_config_signature
+from web.library.evaluation_identity import _attach_evaluation_identity
+from web.library.metadata import _parse_strategy_config, _resolve_library_strategy_file
 
 
 def _normalized_payload(filename: str, payload: Any, generation_id: str) -> dict[str, Any]:

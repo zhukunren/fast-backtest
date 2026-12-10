@@ -148,7 +148,7 @@ def _is_signal_web_owner(root: Path, web_path: str, *, engine_catalog=None) -> b
 
 def _published_report(root: Path, threshold: float, engine_catalog) -> dict[str, Any]:
     from core.strategy_catalog import original_generated_source, publication_directories, resolve_profile_source
-    from web.library_metadata_contract import read_strategy_description_manifest
+    from web.library.metadata_contract import read_strategy_description_manifest
 
     library = root / "strategy_library"
     catalog = default_engine_catalog() if engine_catalog is None else engine_catalog

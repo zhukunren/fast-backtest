@@ -10,7 +10,7 @@ from typing import Literal
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 
 from ..context import BacktestContext
 from ..netvalue.cash_accounting import add_position_and_returns_cash

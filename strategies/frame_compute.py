@@ -15,12 +15,12 @@ from threading import Lock
 import numpy as np
 import pandas as pd
 
-from core.array_ops import sealed_storage
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW, SIGNAL_COLS_ALL
+from core.contracts.signal_intent import coerce_signal_bool_array
 from core.exceptions import StrategyError
-from core.invariants import PANEL_SORTED_ATTR
-from core.panel_contracts import FeatureBatch, PanelView, SignalBatch
-from core.signal_intent import coerce_signal_bool_array
+from core.frames.invariants import PANEL_SORTED_ATTR
+from core.numerics.array_ops import sealed_storage
+from core.panel.contracts import FeatureBatch, PanelView, SignalBatch
 
 FrameBuilder = Callable[[pd.DataFrame], object]
 _BUILDER_COW_LOCK = Lock()

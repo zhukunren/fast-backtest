@@ -14,7 +14,7 @@ from backtest.orchestration import run_prepared_backtest
 from backtest.result import CurvePayload, RunResult
 from config import apply_config_overrides, session_config_scope
 from core.logging import close_run_logger
-from core.runtime_flags import runtime_flags_scope
+from core.runtime.flags import runtime_flags_scope
 from strategies.spec import RiskControlSpec
 
 from .console import WarningCollector

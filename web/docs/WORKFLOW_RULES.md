@@ -12,7 +12,7 @@
 `config.ini` 和唯一的 `strategy.py`，并声明 `strategy.module = strategy.py`；dotted module、目录外
 路径和跨目录源码引用均不允许。维护台上传策略沿用同一目录所有权合同。禁止动态加载或调用其他策略模块，禁止相对导入，也
 禁止在同一策略目录增加第二个 Python 辅助模块。项目内只允许导入 `strategies.api`、
-`backtest.panel_native`、`core.dataframe_utils` 和 `data.timing_readers` 这四类运行框架接口；
+`backtest.panel_native`、`core.frames.utils` 和 `data.timing_readers` 这四类运行框架接口；
 NumPy/Pandas 等基础依赖不受此限制。不得新建公共指标、市场状态、排序或信号模块供多个策略复用。
 维护台上传、策略库健康检查和测试门禁必须共同执行这项约束。
 

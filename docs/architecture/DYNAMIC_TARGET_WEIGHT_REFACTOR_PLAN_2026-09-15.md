@@ -419,7 +419,7 @@ python tools/verify_changed.py --paths strategies/portfolio.py backtest/engines/
 已存在的起始回归组可复用；实施时在对应组加入新行为测试，不能认为这些旧测试已覆盖新功能：
 
 ```powershell
-python -m pytest tests/test_target_weight_contract.py tests/test_engine_registry.py tests/test_fixed_rebalance_runner.py tests/test_static_allocation.py tests/test_static_allocation_execution_edges.py tests/test_execution_state_machine.py -q
+python -m pytest tests/strategies/test_target_weight_contract.py tests/backtest/test_engine_registry.py tests/portfolio/test_fixed_rebalance_runner.py tests/portfolio/test_static_allocation.py tests/portfolio/test_static_allocation_execution_edges.py tests/backtest/test_execution_state_machine.py -q
 python tools/llm_authoring_gate.py
 python tests/test_offline_smoke.py
 python tools/perf_smoke.py --quick
@@ -447,14 +447,14 @@ python tools/full_quality_gate.py --profile full --gate-set all --include-web-bu
 | 工作包 | 代码状态 | 验证状态 | 证据 |
 | --- | --- | --- | --- |
 | W00 | `PARTIAL` | 起始 62 项小型回归通过，规划器无未知路径 | HEAD `57068d22`；既有 Web27 protocol/baseline 仍存在，完整新基线冻结待续 |
-| W01 | `IMPLEMENTED` | 目标/现金/限制/上下文单测 | `tests/test_dynamic_target_weights.py`；实际执行入口使用同一合同 |
-| W02 | `IMPLEMENTED` | 无槽位 provider、互斥、JSON 身份、特征 prefix causality | `tests/test_dynamic_target_weight_plan.py`；descriptor-owned dynamic plan 进入动态 mode runner |
-| W03 | `IMPLEMENTED` | 旧 broker/fixed 路径及新结算/预算单测 | `tests/test_broker_dynamic_settlement.py`；共享 broker 支持动态 T+1 和买入预算 |
-| W04–W05 | `CLI CURVE + ASSESS IMPLEMENTED` | 动态 runner、preflight、离线 CLI 集成 | `tests/test_dynamic_target_runner.py`、`tests/test_dynamic_target_preflight.py`、`tests/test_dynamic_target_cli.py`；标准 CLI 支持 curve/assess，Web reference 仍仅 curve |
+| W01 | `IMPLEMENTED` | 目标/现金/限制/上下文单测 | `tests/portfolio/test_dynamic_target_weights.py`；实际执行入口使用同一合同 |
+| W02 | `IMPLEMENTED` | 无槽位 provider、互斥、JSON 身份、特征 prefix causality | `tests/portfolio/test_dynamic_target_weight_plan.py`；descriptor-owned dynamic plan 进入动态 mode runner |
+| W03 | `IMPLEMENTED` | 旧 broker/fixed 路径及新结算/预算单测 | `tests/portfolio/test_broker_dynamic_settlement.py`；共享 broker 支持动态 T+1 和买入预算 |
+| W04–W05 | `CLI CURVE + ASSESS IMPLEMENTED` | 动态 runner、preflight、离线 CLI 集成 | `tests/portfolio/test_dynamic_target_runner.py`、`tests/portfolio/test_dynamic_target_preflight.py`、`tests/portfolio/test_dynamic_target_cli.py`；标准 CLI 支持 curve/assess，Web reference 仍仅 curve |
 | W06 | `IMPLEMENTED / AUTHORING TOOLS` | 等权/评分/逆波动率、零评分、截断留现金、scaffold 与静态检查 | 同一 helper 被 custom 作者与内置 provider 使用；无假 signal/slot 元数据 |
-| W07 | `IMPLEMENTED / NAV_DD_LIVE_LEDGER` | 原有 T+1、资格、限价及重试覆盖，加实际账户 NAV/DD、逐日观察、冲突买单撤销和新目标恢复 | `tests/test_dynamic_target_risk.py`、标准 CLI curve/assess；未适配的 provider、timing、position_policy 继续拒绝 |
-| W08 | `IMPLEMENTED / LEDGER ASSESS + CURVE ARTIFACTS` | 实际 fills、费用现金流、终端持仓标记、targets/intents/positions/program generation 与缓存身份 | `tests/test_dynamic_target_runner.py`、`tests/test_dynamic_target_cli.py`；Web projection 仍仅 curve，正式容量/性能证据属于 W11 |
-| W09 | `REFERENCE WEB IMPLEMENTED` | `web/tests/test_dynamic_target_weight_web.py`、frontend detail fixture、catalog/loader/cache 合同 | 仅 checked-in reference；非通用动态策略编辑器 |
+| W07 | `IMPLEMENTED / NAV_DD_LIVE_LEDGER` | 原有 T+1、资格、限价及重试覆盖，加实际账户 NAV/DD、逐日观察、冲突买单撤销和新目标恢复 | `tests/portfolio/test_dynamic_target_risk.py`、标准 CLI curve/assess；未适配的 provider、timing、position_policy 继续拒绝 |
+| W08 | `IMPLEMENTED / LEDGER ASSESS + CURVE ARTIFACTS` | 实际 fills、费用现金流、终端持仓标记、targets/intents/positions/program generation 与缓存身份 | `tests/portfolio/test_dynamic_target_runner.py`、`tests/portfolio/test_dynamic_target_cli.py`；Web projection 仍仅 curve，正式容量/性能证据属于 W11 |
+| W09 | `REFERENCE WEB IMPLEMENTED` | `tests/web/test_dynamic_target_weight_web.py`、frontend detail fixture、catalog/loader/cache 合同 | 仅 checked-in reference；非通用动态策略编辑器 |
 | W10 | `PARTIAL / LOCAL GATES` | 定向回归、作者门禁、offline、inventory 与前端 typecheck | required CI/full quality/coverage/release 仍按正式流程 |
 | W11 | `SCOPE_CHANGED / RELEASE_EVIDENCE_SEPARATE` | 历史冻结 Web29 最终累计收益率 29/29 PASS | 2026-10-27 用户停止本轮性能验收；完整金融、容量及性能不据此记为通过，正式发布仍需其适用证据 |
 
@@ -498,7 +498,7 @@ python tools/full_quality_gate.py --profile full --gate-set all --include-web-bu
 
 ### 2026-09-16 W07 边界与清单同步记录
 
-- `tests/test_dynamic_target_orders.py` 追加执行日 PIT 新买资格变化、资格恢复后的剩余买单重试、
+- `tests/portfolio/test_dynamic_target_orders.py` 追加执行日 PIT 新买资格变化、资格恢复后的剩余买单重试、
   非新买资格持仓仍可清仓、跌停卖出受阻后的重试，以及受阻卖出恢复后按真实现金只补未成交数量。
   资格只限制加仓，不绕过已有持仓的减仓/清仓权利；严格开盘路径继续拒绝日终成交量参与率。
 - `config/module_inventory.json` 与迁移清单同步为 77 个 direct strategy owner（75 panel、1 single、

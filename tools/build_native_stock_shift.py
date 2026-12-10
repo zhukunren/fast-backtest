@@ -15,8 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.native_positions_and_returns import POSITIONS_AND_RETURNS_SOURCE, windows_positions_and_returns_path
-from core.output_lock import output_run_lock
+from core.market.positions import POSITIONS_AND_RETURNS_SOURCE, windows_positions_and_returns_path
+from core.runtime.output_lock import output_run_lock
 from strategies.native_stock_rolling_mean import STOCK_ROLLING_MEAN_SOURCE, windows_stock_rolling_mean_path
 from strategies.native_stock_shift import STOCK_SHIFT_SOURCE, windows_stock_shift_path
 
@@ -86,8 +86,8 @@ from itertools import product
 from pathlib import Path
 sys.path.insert(0, sys.argv[1])
 import numpy as np
-from core.native_positions_and_returns import load_windows_positions_and_returns
-from core.returns_calculator import compute_positions_and_returns
+from core.market.positions import load_windows_positions_and_returns
+from core.market.returns import compute_positions_and_returns
 
 kernel = load_windows_positions_and_returns(Path(sys.argv[2]))
 if kernel is None:

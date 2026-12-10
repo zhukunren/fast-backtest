@@ -7,7 +7,7 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 from core.logging import log_info
 
 from .merge_helpers import slot_initial_capital, strategy_fills_without_costs

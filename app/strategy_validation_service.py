@@ -10,8 +10,8 @@ from typing import Any, Callable
 
 from backtest.result import CurvePayload, RunResult
 from config import AppConfig, apply_config_overrides
-from core.panel_identity import DataIdentityError, panel_data_identity
-from core.research_campaign import (
+from core.panel.identity import DataIdentityError, panel_data_identity
+from core.research.campaign import (
     DEFAULT_CAMPAIGN_DB,
     claim_holdout,
     complete_holdout,
@@ -20,7 +20,7 @@ from core.research_campaign import (
     resolve_campaign_db_path,
 )
 from core.research_identity import stable_hash, strategy_source_identity
-from core.run_metadata import create_run_id
+from core.runtime.metadata import create_run_id
 
 from .backtest_session_service import BacktestSessionOutcome, run_backtest_session
 from .diagnostics_service import build_diagnostic_snapshot

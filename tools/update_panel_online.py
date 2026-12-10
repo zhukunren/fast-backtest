@@ -25,7 +25,7 @@ if str(ROOT) not in sys.path:
 
 from config import get_config
 from core.exceptions import DataSourceError, DataValidationError
-from core.output_lock import output_run_lock
+from core.runtime.output_lock import output_run_lock
 from data.tushare_client import create_tushare_client, redact_tushare_error, resolve_required_tushare_token
 from tools._support.panel_build_outputs import normalize_panel_frame
 from tools._support.panel_build_stats import DEFAULT_OUTPUT

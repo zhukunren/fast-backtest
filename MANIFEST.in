@@ -21,6 +21,17 @@ include strategy_library/published/*/config.ini
 include strategy_library/published/*/strategy_description.json
 recursive-include trading *.py
 include web/*.py
+recursive-include web/assistant *.py
+recursive-include web/cache *.py
+recursive-include web/codex *.py
+recursive-include web/exports *.py
+recursive-include web/http *.py
+recursive-include web/library *.py
+recursive-include web/operations *.py
+recursive-include web/research *.py
+recursive-include web/runs *.py
+recursive-include web/strategies *.py
+recursive-include web/tasks *.py
 recursive-include web/domains/library *.py
 recursive-include web/holdings *.py
 recursive-include web/insights *.py
@@ -32,6 +43,13 @@ recursive-include docs/validation *.md
 recursive-include tools *.py *.json
 
 prune output
+prune research
+prune tools/paper_q2_study
+prune tools/eswa_experiments
+exclude tools/eswa_experiment_runner.py
+exclude tools/eswa_freeze.py
+exclude tools/eswa_protocol_audit.py
+exclude tools/eswa_result_extract.py
 prune data/panel_cache
 prune projects
 include factor_runtime/__init__.py

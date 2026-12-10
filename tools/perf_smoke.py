@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.local_artifact_paths import performance_workspace_root  # noqa: E402
+from core.runtime.artifact_paths import performance_workspace_root  # noqa: E402
 
 DEFAULT_RSS_TOLERANCE_PCT = 5.0
 RSS_POLL_INTERVAL_SEC = 0.01

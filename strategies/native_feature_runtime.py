@@ -11,10 +11,10 @@ from threading import Lock
 
 import numpy as np
 
-from core.array_ops import group_offsets, rolling_by_offsets, rolling_parameters, safe_divide, shift_by_offsets
-from core.array_ops import stock_boundaries as _stock_boundaries
 from core.exceptions import DataValidationError
-from core.panel_contracts import FeatureBatch
+from core.numerics.array_ops import group_offsets, rolling_by_offsets, rolling_parameters, safe_divide, shift_by_offsets
+from core.numerics.array_ops import stock_boundaries as _stock_boundaries
+from core.panel.contracts import FeatureBatch
 from core.panel_native import PanelView
 from strategies.api import SharedArrayPanelView as ArrayPanelView
 from strategies.api import SharedBaseRef as BaseRef

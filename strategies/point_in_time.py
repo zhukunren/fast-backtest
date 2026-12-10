@@ -9,7 +9,7 @@ from typing import Any
 
 import pandas as pd
 
-from core.invariants import assert_price_frame_preserved, capture_price_frame_invariants
+from core.frames.invariants import assert_price_frame_preserved, capture_price_frame_invariants
 
 from .advanced import AdvancedStrategySpec, AuxiliaryDataSpec
 

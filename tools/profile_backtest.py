@@ -31,8 +31,8 @@ def _warm_offline_smoke_imports() -> None:
     from backtest.engines import compose_engine
     from backtest.orchestration import run_prepared_backtest  # noqa: F401
     from config import get_config  # noqa: F401
-    from core.execution_policy import get_execution_policy  # noqa: F401
-    from core.models import SignalRecord  # noqa: F401
+    from core.contracts.execution import get_execution_policy  # noqa: F401
+    from core.contracts.models import SignalRecord  # noqa: F401
     from strategies.api import load_strategy_descriptor  # noqa: F401
 
     try:
@@ -219,7 +219,7 @@ def _profile_panel_real(options: dict[str, object]) -> dict[str, object]:
     from backtest.context import prepare_backtest
     from backtest.orchestration import run_prepared_backtest
     from config import apply_config_overrides, get_config
-    from core.execution_policy import get_execution_policy
+    from core.contracts.execution import get_execution_policy
     from runtime_lifecycle.reset import reset_runtime_state
     from strategies.api import load_strategy_descriptor
 

@@ -93,11 +93,11 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
   `assessment_projection` 统一拥有显式 assessment source 到 summary 的分派，以及动态账本的终端持仓
   交易段投影；同一计算结果可生成评估报告，无需再次执行账户。`runner` 保留准备后路由、
   计算编排和直接调用适配。准备后的计算入口不写盘，输出暂存、诊断和最终发布由应用会话编排。
-- `web.library_metadata_contract` 统一拥有本地源码 identity、目录边界和描述 manifest 的
-  schema/hash fail-closed 校验；批量入口统一为 `web.library_queue_runtime.submit_library_backtest`。
-  Web API 的有限队列和全局 worker 槽位由 `web.backtest_queue` 管理，`web.library_queue_runtime`
+- `web.library.metadata_contract` 统一拥有本地源码 identity、目录边界和描述 manifest 的
+  schema/hash fail-closed 校验；批量入口统一为 `web.library.queue_runtime.submit_library_backtest`。
+  Web API 的有限队列和全局 worker 槽位由 `web.tasks.backtest_queue` 管理，`web.library.queue_runtime`
   调度独立进程；worker 在同一请求内复用股票列表和有界 RuntimeHost，每策略有独立 session/context。
-  `web.library_metadata`、`web.library_runtime` 保留目录/单策略 facade、日期预检与发布合同，
+  `web.library.metadata`、`web.library.runtime` 保留目录/单策略 facade、日期预检与发布合同，
   不复制 catalog/detail/health 或 schema-v2 缓存语义。
 - 输入、派生列与借用数组的规则统一维护在[数据与缓存合同](architecture/CURRENT_ARCHITECTURE.md#panel-ownership)。
   调用方行情和作者输出在边界隔离；内部只借用已封存存储。缓存只保留纯节点结果，账户状态归本轮执行。
@@ -289,7 +289,7 @@ panel 不在当前 Git 历史中时，新的 freeze 会开启新的 evidence ser
   保留期清理。
 
 缓存、临时和运维日志根可分别用 `JSHS_CACHE_ROOT`、`JSHS_TMP_ROOT`、`JSHS_LOG_ROOT` 覆盖。路径解析与版本命名由
-`core.local_artifact_paths` 统一拥有；建议使用绝对覆盖路径，相对覆盖值为兼容旧配置仍解析到仓库根目录下。
+`core.runtime.artifact_paths` 统一拥有；建议使用绝对覆盖路径，相对覆盖值为兼容旧配置仍解析到仓库根目录下。
 查看路径、盘点旧 `output` 内容和清理过期临时文件：
 
 ```powershell
@@ -487,7 +487,7 @@ M5 是当前示例：股票池只接受 `300`、`301`、`688` 前缀，排除 `6
 
 S8 Web 策略迁移已经完成，27 个 Web owner 的 typed runtime 和 financial digest 均已通过等价审计。
 迁移捕获、矩阵和一次性证据登记工具已从活动工具面移除；当前 Web owner 合同由
-`tests/test_web_strategy_panel_migration.py` 和日常 Web 回归覆盖。历史迁移报告仍属于发布证据，
+`tests/web/test_web_strategy_panel_migration.py` 和日常 Web 回归覆盖。历史迁移报告仍属于发布证据，
 不再作为日常运行命令。
 
 Web cache 检查、回切、重建和严格健康检查：
@@ -631,7 +631,7 @@ PIT 数据专项审计和期末估值回归：
 
 ```powershell
 python tools/data_quality_audit.py --target pit-dataset --input <pit-dataset.csv>
-python -m pytest tests/test_retired_compatibility_paths.py tests/test_panel_native_selection.py tests/test_offline_accounting_invariants.py tests/test_config_validation.py tests/test_dynamic_target_preflight.py -q
+python -m pytest tests/architecture/test_retired_compatibility_paths.py tests/data/test_panel_native_selection.py tests/backtest/test_offline_accounting_invariants.py tests/config/test_config_validation.py tests/portfolio/test_dynamic_target_preflight.py -q
 ```
 
 前者检查 bitemporal key、有效区间、可见时间和规范行序；后者检查旧协议符号、TopN 实际结果与
@@ -641,7 +641,7 @@ python -m pytest tests/test_retired_compatibility_paths.py tests/test_panel_nati
 
 ```powershell
 python tools/llm_authoring_gate.py
-python -m pytest tests/test_web_strategy_panel_migration.py tests/test_retired_panel_paths.py -q
+python -m pytest tests/web/test_web_strategy_panel_migration.py tests/architecture/test_retired_panel_paths.py -q
 ```
 
 该门禁固定检查 rule/factor/panel scaffold、活动模板、公共作者材料、六个既有 canonical
@@ -652,7 +652,7 @@ python -m pytest tests/test_web_strategy_panel_migration.py tests/test_retired_p
 
 ```powershell
 python tools/factor_research_gate.py
-python -m pytest tests/test_web_strategy_panel_migration.py -q
+python -m pytest tests/web/test_web_strategy_panel_migration.py -q
 ```
 
 前一个命令验证候选因子合同、字段入口和 token-free benchmark；后一个命令验证当前 27 个 Web owner
@@ -715,8 +715,7 @@ TypeScript/Vue 源码并要求 statements `60%`、branches `50%`、functions `55
 两份 coverage 报告分别写入 `output/tools/frontend_coverage/` 和
 `output/tools/frontend_coverage_all/`，不写入受版本控制的源码目录。
 
-裸 `python -m pytest` 的默认收集范围就是 `tests` 与 `web/tests`，与显式传入两棵测试树
-等价。未传 `--basetemp` 时，每个 session 使用仓库 `_pytest_tmp/run_<id>` 下的唯一临时根，
+裸 `python -m pytest` 和显式运行 `python -m pytest tests` 收集同一批按领域组织的测试。未传 `--basetemp` 时，每个 session 使用仓库 `_pytest_tmp/run_<id>` 下的唯一临时根，
 并发 session 相互隔离并在结束时受控清理；显式 `--basetemp` 完全由调用方拥有，不套用
 默认 run 生命周期，也不会回退到用户 Home。删除失败在本地发出 warning，在 CI 中使
 session 失败。
@@ -756,7 +755,7 @@ JSS 论文的统计复算、表图和审稿附件生成从[论文子项目](../p
 Web owner 拥有各自源码、配置和绑定描述，不共享 owner 配置；作者规则见 `strategies/templates/CONTRACT.md`。
 因子保留单独的公式、标签和评估约束，通过 `core.factor_config` 向 Web 提供只读配置合同。
 
-可选的模板列表、脚手架和定义比较路由使用 `core.factor_authoring.FactorAuthoring` 服务合同。
+可选的模板列表、脚手架和定义比较路由使用 `core.contracts.factor_authoring.FactorAuthoring` 服务合同。
 外部 host 调用 `create_template_blueprint(repo_root, authoring=services)` 或
 `create_combined_factor_blueprint(web_root, authoring=services)` 时显式传入实现；
 可使用因子拥有的 `factor_runtime.authoring_tools` 模块。默认主站不挂载模板写入口。

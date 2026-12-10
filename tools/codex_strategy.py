@@ -97,7 +97,7 @@ def _build_fields_parser() -> argparse.ArgumentParser:
 def _build_scaffold_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python tools/codex_strategy.py scaffold",
-        description="Create a neutral strategy module under strategy_library/generated/.",
+        description="Create a neutral strategy module in the workspace's generated strategy directory.",
         allow_abbrev=False,
     )
     parser.add_argument("--name", required=True, help="Generated module name without the .py suffix.")
@@ -129,7 +129,7 @@ def _build_scaffold_parser() -> argparse.ArgumentParser:
         help="Generate schema/programmatic-runtime scaffolds even when the selected runtime cannot execute them.",
     )
     parser.add_argument(
-        "--output", default="", help="Optional explicit output path inside strategy_library/generated/."
+        "--output", default="", help="Optional path in the workspace research or product generated strategy directory."
     )
     parser.add_argument("--json", action="store_true", help="Print the scaffold result as JSON.")
     return parser
@@ -561,7 +561,7 @@ def _scaffold_command(args: list[str]) -> int:
 
 
 def _resolve_repo_source(*, module: str = "", path: str = "") -> Path:
-    from core.strategy_catalog import published_alias, published_source
+    from core.strategy_catalog import generated_source_path, published_alias, published_source
 
     root = ROOT.resolve()
     module_text = str(module or "").strip()
@@ -583,7 +583,7 @@ def _resolve_repo_source(*, module: str = "", path: str = "") -> Path:
         if source is None:
             raise ValueError(f"published strategy source does not exist: {profile.name}")
         candidate = source
-    resolved = candidate.resolve()
+    resolved = generated_source_path(candidate.resolve(), root)
     try:
         resolved.relative_to(root)
     except ValueError:

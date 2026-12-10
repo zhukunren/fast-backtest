@@ -1,7 +1,23 @@
 # Keep data, credentials, outputs and the private engine out of the build context.
 **
 !core/
-!core/*.py
+!core/__init__.py
+!core/_module_aliases.py
+!core/_module_moves.py
+!core/constants.py
+!core/exceptions.py
+!core/numerics/
+!core/numerics/__init__.py
+!core/numerics/array_ops.py
+!core/frames/
+!core/frames/__init__.py
+!core/frames/invariants.py
+!core/panel/
+!core/panel/__init__.py
+!core/panel/contracts.py
+!core/contracts/
+!core/contracts/__init__.py
+!core/contracts/signal_intent.py
 !strategies/
 !strategies/*.py
 !strategies/authoring/

@@ -399,7 +399,7 @@ class DecisionProgramExecutor:
                     signal_columns[name][block] = values
             if not bool(coverage.all()):
                 raise DataValidationError("signal kernel did not cover the full panel row space")
-            from core.panel_contracts import SignalBatch
+            from core.panel.contracts import SignalBatch
 
             buy_raw, sell_raw = store.register_signals(
                 SignalBatch(buy_raw=buy_raw, sell_raw=sell_raw, columns=signal_columns)

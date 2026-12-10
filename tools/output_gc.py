@@ -18,7 +18,7 @@ OUTPUT_ROOT = ROOT / "output"
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.local_artifact_paths import (  # noqa: E402
+from core.runtime.artifact_paths import (  # noqa: E402
     cache_root,
     codex_worker_cache_root,
     comparison_workspace_root,

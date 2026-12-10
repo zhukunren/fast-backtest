@@ -70,7 +70,7 @@ Windows 的进程历史峰值也纳入检查；系统物理余量低于 256 MiB 
 流程发布 generation。Codex 生产任务保留原来的默认资源配置，策略库默认值由
 `WebWorkerSettings.for_library()` 解析。
 
-父子进程采用 `web/library_worker_contract.py` 的 version 1 类型合同；未知版本、非法字段、日期、资源预算
+父子进程采用 `web/library/worker_contract.py` 的 version 1 类型合同；未知版本、非法字段、日期、资源预算
 及错误 task/job/name 归属会被拒绝。worker 通过公开租约 binding 附着，使用
 `run_library_strategy` / `publish_library_failure` 执行；队列面向 `LibraryWorkerHandle` Protocol。
 协议、progressive Mypy 和定向测试说明见 `docs/validation/pydantic.md`。

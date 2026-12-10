@@ -9,8 +9,8 @@ from backtest.artifacts import ArtifactPolicy
 from backtest.context import PreparedBacktest, RunControl, prepare_backtest
 from backtest.engines.registry import EngineCatalog, default_engine_catalog
 from config import AppConfig
-from core.execution_policy import ExecutionPolicy
-from core.run_events import JsonlRunEventLogger
+from core.contracts.execution import ExecutionPolicy
+from core.runtime.events import JsonlRunEventLogger
 from core.universe import UniverseResolution
 from strategies.spec import RiskControlSpec, StrategySpec
 

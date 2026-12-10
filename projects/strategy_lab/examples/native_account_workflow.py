@@ -57,7 +57,7 @@ def compare_paths(batch, profile, output):
     from backtest.context import RunControl, prepare_backtest
     from backtest.orchestration import run_prepared_backtest
     from config.app_config import session_config_scope
-    from core.execution_policy import get_execution_policy
+    from core.contracts.execution import get_execution_policy
     from data.timing_readers import frozen_reference_inputs
     from strategies.api import LoadedStrategyDescriptor
     from tools._support.rewrite_acceptance_projection import financial_digest_from_result
@@ -157,7 +157,9 @@ def main():
     profile = args.profile.resolve() if args.profile else output / "data" / "profile.json"
     if args.profile is None and not profile.exists():
         profile = demo_profile(output / "data")
-    source = Path(__file__).resolve().parents[1] / "workloads" / "native_account_demo" / "module.py"
+    source = (
+        Path(__file__).resolve().parents[3] / "research/strategy_lab/workloads" / "native_account_demo" / "module.py"
+    )
     batch = output / "candidates"
     result = {
         "scope": "synthetic engineering fixture" if args.profile is None else "user-supplied fixed profile",

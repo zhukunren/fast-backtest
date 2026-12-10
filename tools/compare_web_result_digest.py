@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.strategy_catalog import PUBLISHED_STRATEGIES
-from web.cache_generation import resolve_current_web_cache
+from web.cache.generation import resolve_current_web_cache
 
 DIGEST_SCHEMA_VERSION = 2
 _ARTIFACT_FILES = (

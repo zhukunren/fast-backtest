@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from core.local_artifact_paths import pytest_workspace_root as _pytest_workspace_root
+from core.runtime.artifact_paths import pytest_workspace_root as _pytest_workspace_root
 from tests_support.env import ProductEnvironmentIsolation, isolate_product_environment
 from tests_support.pytest_logging import close_file_handlers_under
 from tests_support.pytest_temp import ManagedPytestRun, PytestTempCleanupError, is_ci_environment, start_managed_run

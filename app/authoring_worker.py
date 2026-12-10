@@ -8,7 +8,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from core.local_artifact_paths import codex_worker_cache_dirs
+from core.runtime.artifact_paths import codex_worker_cache_dirs
 
 ROOT = Path(__file__).resolve().parents[1]
 BACKTEST_WORKER_PATH = Path(__file__).with_name("agent_backtest_service.py")
@@ -161,7 +161,7 @@ def _campaign_db_write_paths(args: list[str]) -> list[Path]:
     raw = _option_value(args, "--campaign-db")
     if not campaign_id and not raw:
         return []
-    from core.research_campaign import resolve_campaign_db_path
+    from core.research.campaign import resolve_campaign_db_path
 
     db_path = resolve_campaign_db_path(raw or None, repo_root=ROOT)
     return [db_path, Path(f"{db_path}-journal"), Path(f"{db_path}-shm"), Path(f"{db_path}-wal")]
@@ -393,7 +393,7 @@ def run_trusted_validation(args: list[str], *, worker_path: Path, module_prefixe
     if output_text:
         output_root = _require_run_output_root(Path(output_text))
     else:
-        from core.run_metadata import create_run_id
+        from core.runtime.metadata import create_run_id
 
         output_root = _require_run_output_root(
             ROOT / "output" / "tools" / "strategy_validation" / f"codex_{create_run_id()}"

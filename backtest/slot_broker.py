@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 
 from .ledger_contracts import SLOT_FILL_COLUMNS, validate_ledger_invariants
 

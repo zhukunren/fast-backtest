@@ -10,9 +10,9 @@
 
 ~~~powershell
 python -m strategy_lab brief --output output/strategy_lab/brief.json
-python -m strategy_lab scaffold --template composition --output projects/strategy_lab/workloads/research/batch.py
-python -m strategy_lab check --source projects/strategy_lab/workloads/research/batch.py --profile <固定profile.json>
-python -m strategy_lab generate --source projects/strategy_lab/workloads/research/batch.py --count 1000000 --variants-per-logic 1 --seed 42 --output output/strategy_lab/research_candidates
+python -m strategy_lab scaffold --template composition --output research/strategy_lab/workloads/research/batch.py
+python -m strategy_lab check --source research/strategy_lab/workloads/research/batch.py --profile <固定profile.json>
+python -m strategy_lab generate --source research/strategy_lab/workloads/research/batch.py --count 1000000 --variants-per-logic 1 --seed 42 --output output/strategy_lab/research_candidates
 python -m strategy_lab run --batch output/strategy_lab/research_candidates --profile <固定profile.json> --output output/strategy_lab/research_run
 python -m strategy_lab report --run output/strategy_lab/research_run --csv output/strategy_lab/research_run/summary.csv
 ~~~

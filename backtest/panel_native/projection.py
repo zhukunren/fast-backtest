@@ -16,9 +16,9 @@ from core.constants import (
     SIGNAL_COL_SELL,
     SIGNAL_COL_SELL_RAW,
 )
-from core.panel_contracts import SelectionBatch
+from core.contracts.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
+from core.panel.contracts import SelectionBatch
 from core.panel_native import ColumnStore, PricePanel, QuoteStore
-from core.schema import SIGNAL_NORMALIZED_ATTR, SIGNAL_SORTED_DATE_CODE_ATTR
 
 
 def project_selection_frame(

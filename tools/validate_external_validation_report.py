@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Sequence
 
 from core.exceptions import ValidationError
-from core.external_validation import external_validation_json_schema, validate_external_validation_report
+from core.research.validation import external_validation_json_schema, validate_external_validation_report
 
 
 def _write_json(path: Path, payload: object) -> None:

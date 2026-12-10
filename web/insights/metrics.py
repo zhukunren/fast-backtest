@@ -5,9 +5,9 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from web.cache_generation import WebCacheSnapshot
+from web.cache.generation import WebCacheSnapshot
 from web.domains.library.results import get_library_net_value, get_library_trades
-from web.library_analysis import (
+from web.library.analysis import (
     _build_trade_profile,
     _daily_returns_from_points,
     _display_yyyymmdd,
@@ -18,7 +18,7 @@ from web.library_analysis import (
     _median,
     _round_optional,
 )
-from web.library_cache import _resolve_library_cache_snapshot
+from web.library.cache import _resolve_library_cache_snapshot
 
 
 def _add_trade_metrics(result: dict[str, Any], trades_data: Any) -> list[float]:

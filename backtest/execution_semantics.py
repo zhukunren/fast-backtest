@@ -19,8 +19,8 @@ from core.constants import (
     SIGNAL_COL_SELL,
 )
 from core.exceptions import DataValidationError
-from core.normalizers import normalize_direction_series
-from core.returns_calculator import defer_entry_day_signal_close_exits
+from core.frames.normalizers import normalize_direction_series
+from core.market.returns import defer_entry_day_signal_close_exits
 
 EXIT_RETRY_PRICE_TYPE = "open"
 

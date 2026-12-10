@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 
 _TRADE_COLS = ["stock_code", "买入日", "卖出日", "盈亏", "window_end_mark"]
 

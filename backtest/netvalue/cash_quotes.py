@@ -10,8 +10,8 @@ import numpy as np
 import pandas as pd
 
 from backtest.panel_native import QuoteStore
-from core.array_ops import group_offsets
 from core.constants import COL_UNIVERSE_ELIGIBLE, FLOAT_TOLERANCE
+from core.numerics.array_ops import group_offsets
 
 from .quote_utils import advance_mark_price, build_last_valid_mark_prices
 

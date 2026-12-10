@@ -69,7 +69,7 @@ python tools/profile_backtest.py --case offline_smoke
 
 ```powershell
 $env:PYTHONUTF8 = "1"
-python -m pytest tests/test_documentation_contracts.py -q
+python -m pytest tests/architecture/test_documentation_contracts.py -q
 ```
 
 然后复跑实际失败的测试文件或 node id。环境变量覆盖后续子进程；外层 `-X utf8` 参数不会自行传给子解释器。

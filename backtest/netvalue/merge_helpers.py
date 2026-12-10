@@ -7,7 +7,7 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE, POSITION_UTILIZATION_THRESHOLD
 from core.exceptions import DataValidationError
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 from core.logging import log_warn
 
 from .result import PositionAccountingResult

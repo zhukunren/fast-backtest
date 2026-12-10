@@ -10,7 +10,7 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 
 from ..risk_control import _resolve_effective_position_ratio, run_risk_fsm
 from ..risk_limits import risk_spec_from_config

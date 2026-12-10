@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import pandas as pd
+import pytest
+
+from backtest.engine_one_stock_signals import _apply_single_signal_builder, _build_signal_payload
+from config import get_session_config
+from core.constants import (
+    COL_STOCK_CODE,
+    COL_TRADE_DATE,
+    DIRECTION_BUY,
+    DIRECTION_SELL,
+    SIGNAL_COL_BUY_RAW,
+    SIGNAL_COL_DIRECTION,
+    SIGNAL_COL_SELL_RAW,
+)
+from core.contracts.execution import ExecutionPolicy
+
+pytestmark = pytest.mark.unit
+
+
+def _base_price_df() -> pd.DataFrame:
+    return pd.DataFrame(
+        {
+            COL_TRADE_DATE: pd.to_datetime(["2024-01-01", "2024-01-02", "2024-01-03"]),
+            COL_STOCK_CODE: ["AAA.SZ", "AAA.SZ", "AAA.SZ"],
+            "open": [10.0, 11.0, 12.0],
+            "high": [10.5, 11.5, 12.5],
+            "low": [9.5, 10.5, 11.5],
+            "close": [10.2, 11.2, 12.2],
+            "volume": [1000.0, 1100.0, 1200.0],
+        }
+    )
+
+
+def _signal_builder(df: pd.DataFrame) -> pd.DataFrame:
+    out = df.copy()
+    out[SIGNAL_COL_BUY_RAW] = [True, True, False]
+    out[SIGNAL_COL_SELL_RAW] = [False, False, True]
+    out["score"] = [1.0, 2.0, 3.0]
+    return out
+
+
+def _apply(builder, **overrides):
+    kwargs = {
+        "signal_builder": builder,
+        "spec": SimpleNamespace(sort_spec=[("score", False)], use_index_timing=False),
+        "cfg": SimpleNamespace(marker="single-config"),
+        "stock_code": "AAA.SZ",
+        "offset_days": 0,
+        "start_eval": None,
+        "end_eval": None,
+        "shift_t1_sell": False,
+        "aggregate_t1_stats": False,
+    }
+    kwargs.update(overrides)
+    return _apply_single_signal_builder(_base_price_df(), **kwargs)
+
+
+def test_single_signal_builder_binds_session_config() -> None:
+    cfg = SimpleNamespace(marker="worker-config")
+    seen: list[object] = []
+
+    def builder(df: pd.DataFrame) -> pd.DataFrame:
+        seen.append(get_session_config())
+        return _signal_builder(df)
+
+    out_df, _signal_sec, _state_sec, _t1_stats, skip_reason = _apply(builder, cfg=cfg)
+
+    assert skip_reason is None
+    assert out_df is not None
+    assert seen == [cfg]
+
+
+def test_single_signal_builder_handles_copy_on_write() -> None:
+    if not hasattr(pd.options.mode, "copy_on_write"):
+        pytest.skip("pandas copy_on_write option is unavailable")
+
+    old_copy_on_write = bool(pd.options.mode.copy_on_write)
+    pd.options.mode.copy_on_write = True
+    try:
+        out_df, _signal_sec, _state_sec, _t1_stats, skip_reason = _apply(
+            _signal_builder, offset_days=1, start_eval=pd.Timestamp("2024-01-02"), end_eval=pd.Timestamp("2024-01-03")
+        )
+    finally:
+        pd.options.mode.copy_on_write = old_copy_on_write
+
+    assert skip_reason is None
+    assert out_df is not None
+    assert out_df[COL_TRADE_DATE].dt.strftime("%Y%m%d").tolist() == ["20240102", "20240103"]
+    assert out_df[SIGNAL_COL_DIRECTION].tolist() == [DIRECTION_BUY, DIRECTION_SELL]
+
+
+def test_single_signal_builder_keeps_consecutive_buy_candidates() -> None:
+    out_df, _signal_sec, _state_sec, _t1_stats, skip_reason = _apply(_signal_builder)
+
+    assert skip_reason is None
+    assert out_df is not None
+    assert out_df[SIGNAL_COL_BUY_RAW].tolist() == [True, True, False]
+    assert out_df[SIGNAL_COL_SELL_RAW].tolist() == [False, False, True]
+    assert out_df[SIGNAL_COL_DIRECTION].tolist() == [DIRECTION_BUY, DIRECTION_BUY, DIRECTION_SELL]
+
+
+def test_signal_payload_keeps_buy_candidate_on_buy_and_sell_row() -> None:
+    def builder(df: pd.DataFrame) -> pd.DataFrame:
+        out = df.copy()
+        out[SIGNAL_COL_BUY_RAW] = [True, True, False]
+        out[SIGNAL_COL_SELL_RAW] = [False, True, False]
+        out["score"] = [3.0, 2.0, 1.0]
+        return out
+
+    out_df, _signal_sec, _state_sec, _t1_stats, skip_reason = _apply(builder)
+
+    assert skip_reason is None
+    assert out_df is not None
+    assert out_df[SIGNAL_COL_DIRECTION].tolist() == [DIRECTION_BUY, DIRECTION_SELL, ""]
+
+    _signal_df, payload = _build_signal_payload(out_df, SimpleNamespace(sort_spec=[("score", False)]))
+
+    assert payload[COL_TRADE_DATE].tolist() == [pd.Timestamp("2024-01-01"), pd.Timestamp("2024-01-02")]
+    assert payload[SIGNAL_COL_DIRECTION].tolist() == [DIRECTION_BUY, DIRECTION_BUY]
+
+
+def test_single_signal_builder_keeps_terminal_signal_close_buy() -> None:
+    def builder(df: pd.DataFrame) -> pd.DataFrame:
+        out = df.copy()
+        out[SIGNAL_COL_BUY_RAW] = [False, False, True]
+        out[SIGNAL_COL_SELL_RAW] = [False, False, False]
+        out["score"] = [0.0, 0.0, 1.0]
+        return out
+
+    policy = ExecutionPolicy(
+        buy_timing="signal_close", sell_timing="signal_close", shift_t1_sell=False, allow_intraday=False
+    )
+    out_df, _signal_sec, _state_sec, _t1_stats, skip_reason = _apply(
+        builder,
+        execution_policy=policy,
+        offset_days=1,
+        start_eval=pd.Timestamp("2024-01-02"),
+        end_eval=pd.Timestamp("2024-01-03"),
+    )
+
+    assert skip_reason is None
+    assert out_df is not None
+    assert out_df[SIGNAL_COL_BUY_RAW].tolist() == [False, True]
+    assert out_df[SIGNAL_COL_DIRECTION].tolist() == ["", DIRECTION_BUY]

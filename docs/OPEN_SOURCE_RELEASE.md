@@ -7,6 +7,10 @@ checkout root or its Git history as-is.
 
 ## Public Boundary
 
+The development checkout keeps working strategies, historical batch definitions, papers, and their analysis sources under
+`research/`. The source distribution and public exporter exclude this tree and the legacy ESWA and paper command adapters.
+Published strategy profiles in the development checkout bind their sources inside `strategy_library/`.
+
 JSHS has one maintained implementation and one public source surface: the
 complete V1 workspace. The public candidate contains the V1 Python engine,
 command-line workflow, data adapters, strategy API, Web service, Vue frontend,
@@ -70,7 +74,7 @@ unless a separately reviewed research release explicitly includes them.
 The source-controlled `jshs-strategy-research` plugin is a skills-only companion
 to the complete checkout. It does not contain the engine, data, credentials, or
 run artifacts. Before distributing the plugin, run its validator,
-`python tests/test_codex_plugin_bundle.py`, and the repository authoring gate,
+`python tests/release/test_codex_plugin_bundle.py`, and the repository authoring gate,
 then test installation from a clean complete checkout.
 
 ## Security And Disclaimer

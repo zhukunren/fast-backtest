@@ -7,10 +7,10 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from core.array_ops import group_offsets
 from core.exceptions import DataValidationError
+from core.market.flags import coerce_timing_flag_series
+from core.numerics.array_ops import group_offsets
 from core.panel_native import PanelView
-from core.timing_flags import coerce_timing_flag_series
 
 
 def readonly(values: np.ndarray, *, dtype: np.dtype | None = None) -> np.ndarray:

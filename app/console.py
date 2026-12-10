@@ -5,7 +5,7 @@ import sys
 from dataclasses import dataclass, field
 from typing import Callable
 
-from core.runtime_flags import get_tag_log_path
+from core.runtime.flags import get_tag_log_path
 
 
 @dataclass

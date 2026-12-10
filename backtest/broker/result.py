@@ -9,7 +9,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 
 from ..ledger_contracts import validate_ledger_invariants
 from .execution_contracts import BrokerExecutionState

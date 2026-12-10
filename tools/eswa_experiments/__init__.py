@@ -1,5 +1,9 @@
 """Executable research contracts for the ESWA experiment protocol."""
 
+from pathlib import Path as _Path
+
+__path__.append(str(_Path(__file__).resolve().parents[2] / "research" / "eswa_experiments"))
+
 from .analysis import extract_results
 from .audit import audit_protocol
 from .dsl import DEFAULT_GRAMMAR, StrategyDslSpec, compile_strategy, sample_strategy

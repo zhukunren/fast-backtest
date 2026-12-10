@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from core.constants import COL_UNIVERSE_ELIGIBLE
-from core.invariants import capture_price_frame_invariants
+from core.frames.invariants import capture_price_frame_invariants
 from trading.market_rules import is_st_name
 
 from .pit_primitives import (

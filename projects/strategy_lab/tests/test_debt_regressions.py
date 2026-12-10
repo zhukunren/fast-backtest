@@ -21,7 +21,7 @@ from strategy_lab.native_pool import NativeCompilationPool
 from strategy_lab.selection_source import SelectionSource
 
 PROJECT = Path(__file__).resolve().parents[1]
-SOURCE = PROJECT / "workloads/native_account_demo/module.py"
+SOURCE = PROJECT.parents[1] / "research/strategy_lab/workloads/native_account_demo/module.py"
 
 
 def test_native_uses_existing_check_and_contract_commands(tmp_path, capsys):
@@ -189,7 +189,7 @@ def test_selection_snapshot_stays_on_disk_and_observes_one_transaction(tmp_path)
 
 @pytest.mark.parametrize("caller", ["lab", "modules"])
 def test_both_supervisors_query_commitments_without_working_set_scan(monkeypatch, caller):
-    from core import process_resources
+    from core.runtime import resources as process_resources
     from tools._support import strategy_batch_runner
 
     from strategy_lab import executor

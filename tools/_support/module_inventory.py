@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import subprocess
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
@@ -69,7 +70,7 @@ def tool_entries(payload: object) -> dict[str, dict[str, Any]]:
     for path, entry in entries.items():
         if (
             not isinstance(path, str)
-            or not path.startswith("tools/")
+            or not path.startswith(("tools/", "research/paper_q2_study/", "research/eswa_experiments/"))
             or not path.endswith(".py")
             or "\\" in path
             or ".." in Path(path).parts
@@ -111,10 +112,10 @@ def render_tools_index(root: Path = ROOT, *, inventory: Mapping[str, Any] | None
     )
     sections: dict[str, list[str]] = {name: [] for name in ("public", "automation", "internal", "research")}
     for relative in workspace_python_paths(root):
-        if not relative.startswith("tools/"):
+        if not relative.startswith(("tools/", "research/paper_q2_study/", "research/eswa_experiments/")):
             continue
         path = root / relative
-        name = path.relative_to(root / "tools").as_posix()
+        name = Path(os.path.relpath(path, root / "tools")).as_posix()
         doc = ast.get_docstring(ast.parse(path.read_text(encoding="utf-8-sig"))) or ""
         description = next(
             (

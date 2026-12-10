@@ -22,15 +22,15 @@ if TYPE_CHECKING:
         TradeConstraintConfig,
         TransactionCostConfig,
     )
-    from core.execution_policy import ExecutionPolicy
+    from core.contracts.execution import ExecutionPolicy
     from strategies.spec import RiskControlSpec, StrategySpec
 
 from backtest.decisions import Decision
 from backtest.result import ExecutionArtifacts
 from core.constants import COL_UNIVERSE_ELIGIBLE
+from core.contracts.execution import TARGET_WEIGHT_REQUIREMENTS, TARGET_WEIGHT_RUN_MODES
 from core.enums import EngineId, normalize_portfolio_engine
 from core.exceptions import DataValidationError
-from core.execution_policy import TARGET_WEIGHT_REQUIREMENTS, TARGET_WEIGHT_RUN_MODES
 
 AccountModel = Literal["single_stock", "close_returns", "cash_slots", "shared_cash"]
 CalculationKind = Literal["single", "segments", "aggregate", "ledger", "rebalance"]

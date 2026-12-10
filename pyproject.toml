@@ -57,6 +57,13 @@ packages = [
     "backtest.signal",
     "config",
     "core",
+    "core.contracts",
+    "core.frames",
+    "core.market",
+    "core.numerics",
+    "core.panel",
+    "core.research",
+    "core.runtime",
     "core.caching",
     "data",
     "factor_library",
@@ -81,6 +88,17 @@ packages = [
     "strategy_library.validated",
     "trading",
     "web",
+    "web.assistant",
+    "web.cache",
+    "web.codex",
+    "web.exports",
+    "web.http",
+    "web.library",
+    "web.operations",
+    "web.research",
+    "web.runs",
+    "web.strategies",
+    "web.tasks",
     "web.domains",
     "web.domains.factors",
     "web.domains.library",
@@ -134,7 +152,7 @@ skip-magic-trailing-comma = true
 [tool.ruff.lint]
 extend-select = ["I", "N801", "N802", "N803"]
 # Strategy drafts retain their existing lint exemption; formatting still covers them.
-exclude = ["strategy_library/generated/**", "strategy_library/published/**"]
+exclude = ["strategy_library/generated/**", "strategy_library/published/**", "research/strategies/**"]
 
 [tool.ruff.lint.isort]
 split-on-trailing-comma = false
@@ -145,4 +163,6 @@ split-on-trailing-comma = false
 "tests/**/*.py" = ["E402"]
 "tests_support/**/*.py" = ["E402"]
 "tools/**/*.py" = ["E402"]
+"research/paper_q2_study/*.py" = ["E402"]
+"research/eswa_experiments/*.py" = ["E402"]
 "web/**/*.py" = ["E402"]

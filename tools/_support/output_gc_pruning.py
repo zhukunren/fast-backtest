@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from core.local_artifact_paths import REPOSITORY_ROOT, cache_root, temp_root
+from core.runtime.artifact_paths import REPOSITORY_ROOT, cache_root, temp_root
 from tools._support.output_gc_safety import (
     ACTIVE_NAME,
     PARTIAL_SUFFIXES,

@@ -11,7 +11,7 @@ from flask import Flask, jsonify
 from tests_support.factor_web_fixture import publish_factor
 from web.domains.factors.catalog import FactorLibrary
 from web.domains.factors.routes import create_factor_blueprint
-from web.library_catalog import get_library_catalog_summary
+from web.library.catalog import get_library_catalog_summary
 from web.shared.routes import create_task_blueprint
 from web.shared.task_coordinator import ResearchTaskCoordinator
 

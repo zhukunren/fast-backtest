@@ -10,7 +10,7 @@ import pandas as pd
 from backtest.panel_native import QuoteStore, SelectionBatch
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, DIRECTION_BUY, DIRECTION_SELL, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError, TradeSegmentError
-from core.invariants import assert_sorted_unique, ensure_trade_date_normalized
+from core.frames.invariants import assert_sorted_unique, ensure_trade_date_normalized
 from core.logging import log_info, log_warn
 
 from ..broker.plan import TradePlan, build_trade_plan

@@ -10,6 +10,8 @@ import re
 from pathlib import Path
 from typing import Any, Iterable
 
+from core.strategy_catalog import research_strategy_directory
+
 from .capabilities import (
     REGISTRY_VERSION,
     SUPPORTED_PROFILES,
@@ -21,7 +23,11 @@ from .requirements import STANDARD_RUNTIME_ID, standard_runtime_payload
 
 SCAFFOLD_SCHEMA_VERSION = "2.0"
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
-GENERATED_STRATEGY_DIR = PROJECT_ROOT / "strategy_library" / "generated"
+_PRODUCT_GENERATED_DIR = PROJECT_ROOT / "strategy_library" / "generated"
+_RESEARCH_DIR = research_strategy_directory(PROJECT_ROOT)
+GENERATED_STRATEGY_DIR = (
+    _RESEARCH_DIR if _RESEARCH_DIR.is_dir() and _RESEARCH_DIR.resolve() == _RESEARCH_DIR else _PRODUCT_GENERATED_DIR
+)
 SKELETON_DIR = Path(__file__).resolve().parent / "skeletons"
 
 _SAFE_NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
@@ -40,23 +46,27 @@ def _validate_strategy_name(name: str) -> str:
 
 def _resolve_output_path(name: str, output_path: str | Path | None) -> Path:
     root = Path(GENERATED_STRATEGY_DIR).resolve()
+    product_target = _PRODUCT_GENERATED_DIR / f"{name}.py"
     if output_path is None:
-        target = root / f"{name}.py"
+        target = product_target if root == _RESEARCH_DIR and product_target.is_file() else root / f"{name}.py"
     else:
         requested = Path(output_path)
-        target = requested if requested.is_absolute() else root / requested
+        if requested.parent in (Path("research/strategies"), Path("strategy_library/generated")):
+            target = PROJECT_ROOT / requested
+        else:
+            target = requested if requested.is_absolute() else root / requested
         target = target.resolve()
 
     if target.suffix.casefold() != ".py":
         raise ValueError("Strategy scaffold output must be a .py file")
     if target.name != f"{name}.py":
         raise ValueError(f"Output filename must match the strategy name: {name}.py")
-    try:
-        relative = target.relative_to(root)
-    except ValueError:
-        raise ValueError(f"Strategy scaffold output must stay inside {root}") from None
-    if len(relative.parts) != 1:
-        raise ValueError("Strategy scaffold output must be a direct child of strategy_library/generated")
+    if target.parent != root and not (root == _RESEARCH_DIR and target == product_target):
+        raise ValueError(f"Strategy scaffold output must stay inside {root} as a direct child")
+    if target.resolve() != target:
+        raise ValueError(f"Strategy scaffold output must stay inside {root}")
+    if target.parent == _RESEARCH_DIR and product_target.exists():
+        raise ValueError(f"A product strategy already owns this module: {product_target}")
     return target
 
 

@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from core.panel_storage import PanelIndex, PricePanel, _has_readonly_storage, _readonly_input, array_identity_hash
+from core.panel.storage import PanelIndex, PricePanel, _has_readonly_storage, _readonly_input, array_identity_hash
 from core.research_identity import stable_hash
 
 from .exceptions import ContractError

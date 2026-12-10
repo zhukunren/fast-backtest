@@ -10,7 +10,7 @@ from typing import TypeVar
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 
 T = TypeVar("T")
 

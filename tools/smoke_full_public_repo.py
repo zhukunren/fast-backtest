@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     env = dict(os.environ)
     env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
     _run([sys.executable, "tools/audit_full_public_surface.py"], env=env)
-    _run([sys.executable, "-m", "pytest", "tests/test_offline_smoke.py", "tests/test_basic.py", "-q"], env=env)
+    _run([sys.executable, "-m", "pytest", "tests/test_offline_smoke.py", "tests/backtest/test_basic.py", "-q"], env=env)
     _run(
         [sys.executable, "-m", "compileall", "-q", "app", "backtest", "config", "core", "data", "strategies", "web"],
         env=env,

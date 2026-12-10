@@ -15,7 +15,7 @@ Policy updated: 2026-10-18
 | 圈复杂度超过 30 的受控函数 | 0 | 普通框架硬红线；不含 Codex 策略生产面 |
 | 500 行存量 | 以 `tools/audit_maintainability.py` 的 `LARGE_FILE_*_BUDGET` 为参考 | 超过参考值只告警；改善不要求更新预算；不含 Codex 策略生产面；排版减少不代表复杂度下降 |
 | 复杂度 15 存量 | 以 `tools/audit_complexity.py` 的 `ADVISORY_*_BUDGET` 为参考 | 超过参考值只告警；改善不要求更新预算；不含 Codex 策略生产面 |
-| `legacy + curve` 本地运行时模块数 | 以 `tests/test_runtime_import_footprint.py::LEGACY_RUNTIME_MODULE_BUDGET` 为准 | 模块迁移依据与预算在测试中维护；`assessment_projection` 保持惰性；上限只能下降，可选模式 denylist 为零例外 |
+| `legacy + curve` 本地运行时模块数 | 以 `tests/architecture/test_runtime_import_footprint.py::LEGACY_RUNTIME_MODULE_BUDGET` 为准 | 模块迁移依据与预算在测试中维护；`assessment_projection` 保持惰性；上限只能下降，可选模式 denylist 为零例外 |
 
 2026-10-18 起，维护性总量用于审查趋势，不再要求与历史数字精确相等。硬限违规仍失败；
 已消除的历史例外只保留在报告中提醒清理。模块、工具、测试和公共入口数量由 inventory 审计
@@ -31,7 +31,7 @@ coverage `76.59%`、`identity_stable=true`；维护性和复杂度结构化证�
 `v1-debt-maintainability-3298a3b.json` 与 `v1-debt-complexity-3298a3b.json`。复杂度 excess
 在 `WP-10` 将 batch shared-cache cleanup 分支收口到 owner 后降至 `214`；`WP-13` 将重复的
 logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后，500 行存量总行数降至
-`53,049`；`WP-20` 将 `web/export_holdings.py` 拆为三个低于 500 行的职责模块后，存量降至
+`53,049`；`WP-20` 将 `web/exports/holdings.py` 拆为三个低于 500 行的职责模块后，存量降至
 `67` 个 / `51,948` 行；`WP-21` 将 `web/library_insights.py` 拆为四个低于 500 行的职责
 模块后，存量降至 `66` 个 / `50,919` 行。对应 clean SHA 和验证证据由 Git 历史保存。
 `WP-22` 将 `app/run_protocol_artifacts.py` 拆为四个协议实现模块和稳定编排入口后，存量降至
@@ -41,7 +41,7 @@ logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后�
 
 2026-09-05 完成本轮结构债和技术债治理：将高体积契约测试按 authoring/lazy、precheck 和 execution
 边界拆分，保持测试数量和行为不变；将 `data.catalog_paths` 的 sidecar manifest 读取、记录校验和
-hash 校验，以及 `web.library_curves` 的 benchmark source 选择拆为独立职责；修正 full gate 的
+hash 校验，以及 `web.library.curves` 的 benchmark source 选择拆为独立职责；修正 full gate 的
 progressive/contract Mypy 配置路径。最终受控存量收紧为 large files `25` / `17,068` 行，复杂度
 advisory `24` / excess `69` / max `22`，oversize 和 hard hotspot 均为 `0`。本轮没有提高预算、
 缩小审计范围、复制生产实现或降低 Codex 策略能力；module inventory 为 `324` 个 Python 文件、
@@ -92,7 +92,7 @@ source；5 个 Web-only 策略与 admin uploads 明确不受管理。发布器�
 运行时模块棘轮均未变化。
 
 `WP-42` 的 Agent/OpenClaw/MCP 兼容入口已在本轮破坏性清债中删除；旧 CLI、tool、workflow、HTTP
-route、协议文档和专用合同测试不再属于活动源码面。研究注册表直接归属 `core.experiment_registry`，
+route、协议文档和专用合同测试不再属于活动源码面。研究注册表直接归属 `core.research.experiments`，
 不再通过 integration wrapper 暴露第二套实现。
 
 `WP-43` 为 immutable full-gate 报告增加 opt-in `--require-topn-slice` 校验；启用后缺失
@@ -108,7 +108,7 @@ full-gate 的运行时身份与工作树哈希、TopN summary 输出职责下沉
 500 行集合；当时工作树的 500 行存量同步收紧至 `61` 个 / `47,204` 行。复杂度当时实测为
 `36` 个 / excess `161` / max `29`，工具与本表保持同一精确棘轮。
 
-最终门禁首次执行暴露 `core/run_metadata.py` Git porcelain 状态分支依赖 dirty/clean 套件顺序；
+最终门禁首次执行暴露 `core/runtime/metadata.py` Git porcelain 状态分支依赖 dirty/clean 套件顺序；
 确定性覆盖 `??`、staged、unstaged 和 `MM` 后，本轮 fresh coverage 将精确 floor 收紧为：
 overall `79.88 / 65.75 / 76.21`，contracts `77.33 / 61.93 / 73.46`，data/cache
 `81.12 / 68.71 / 77.86`，execution/netvalue/trading `85.74 / 67.36 / 80.98`，
@@ -168,13 +168,13 @@ Flask 页面/策略/运维/启动编排以及 allocator 选样和 broker 买单�
 收紧为 `48 / 36,089` 与 `38 / excess 134 / max 26`，硬红线仍为零。
 
 2026-08-29 将 Web 净值 artifact 的日期、对齐和数值归一化收口到
-`web.cache_payload_contracts.normalize_net_value_payload`。发布器继续使用 raising validator，
+`web.cache.contracts.normalize_net_value_payload`。发布器继续使用 raising validator，
 读取器改用同一实现并在无效输入时 fail closed，消除了两套规则对可选序列 `null` 的分歧；500 行存量
 在该阶段保持 `48 / 36,088`，复杂度棘轮收紧为 `37 / excess 125 / max 26`，硬红线仍为零。新增合同测试
 覆盖读取/发布边界的一致拒绝行为。
 
-同日随后将 `web.library_catalog.py` 的策略条目、排序、筛选器、概览和评估投影迁入
-`web.library_catalog_entry.py` 与 `web.library_catalog_views.py`；入口降至 235 行，单一职责
+同日随后将 `web.library.catalog.py` 的策略条目、排序、筛选器、概览和评估投影迁入
+`web.library.catalog_entry.py` 与 `web.library.catalog_views.py`；入口降至 235 行，单一职责
 facade 保留缓存和 detail 读取。500 行存量进一步收紧为 `47 / 35,349`，复杂度保持
 `37 / excess 125 / max 26`，并由 catalog/持久化回归覆盖行为等价性。
 
@@ -276,7 +276,7 @@ identity、排序、别名、OHLCV 诊断、manifest 拒绝和日期过滤。定
 owner identity/去重合同测试，既有 broker/assess 回归保持通过。WP-46 的 orchestration owner、正式配对
 性能 A/B 和 WP-45 正式关闭条件仍未完成。
 
-同日完成 WP-47 的两个最小 owner：`web/library_metadata_contract.py` 单一拥有本地源码 identity、
+同日完成 WP-47 的两个最小 owner：`web/library/metadata_contract.py` 单一拥有本地源码 identity、
 目录边界、描述 manifest schema/hash 的 fail-closed 校验，`web/library_runtime_batch.py` 单一拥有批量
 回测的日期预检、progress lease、stock-basic scope、worker 收尾和失败状态发布；
 `library_metadata.py` 与 `library_runtime.py` 只保留目录/单策略 facade 和显式 callback 接线。
@@ -285,8 +285,8 @@ owner identity/去重合同测试，既有 broker/assess 回归保持通过。WP
 收紧为 `122`（hotspots `37`、max `26`），硬热点仍为零。WP-47 的实现与本地回归已完成；正式发布
 证据和跨进程部署隔离仍不属于本轮关闭条件。
 
-2026-11-06 退役上述旧顺序线程链，批量提交与资源调度统一由 `web.library_queue_runtime` 所有，
-股票基础数据 scope 由独立 worker 所有；有效回归迁到现用队列，单策略执行与失败发布继续由 `web.library_runtime` 所有。
+2026-11-06 退役上述旧顺序线程链，批量提交与资源调度统一由 `web.library.queue_runtime` 所有，
+股票基础数据 scope 由独立 worker 所有；有效回归迁到现用队列，单策略执行与失败发布继续由 `web.library.runtime` 所有。
 
 2026-09-01 完成 WP-48 的测试与研究工具收口：保留 Web runtime 的聚焦测试，移除已完成发布流程的
 论文实验、D4 和 panel-native 配对 runner 及其专用测试；历史报告继续由 `output/` 或外部 release
@@ -341,7 +341,7 @@ worker 任务协调，但不是跨主机协调器，更不是不可信策略沙�
 ```powershell
 python tools/audit_maintainability.py
 python tools/audit_complexity.py
-python -m pytest tests/test_runtime_import_footprint.py -q
+python -m pytest tests/architecture/test_runtime_import_footprint.py -q
 ```
 
 硬限不得为消除失败而提高。总量参考预算在专门治理时复核；普通产品改动无需因指标改善

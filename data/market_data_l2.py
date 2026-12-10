@@ -16,8 +16,8 @@ from core.caching.price_l2 import (
     price_l2_cache_enabled_from_env,
     price_l2_cache_write_enabled_from_env,
 )
-from core.dataframe_schema import normalize_price_frame
 from core.exceptions import ConfigurationError, DataValidationError, PriceCacheError
+from core.frames.schema import normalize_price_frame
 
 from .incomplete_ohlcv import DEFAULT_INCOMPLETE_OHLCV_POLICY, IncompleteOhlcvDataError
 from .local_source import _coerce_trade_date_series, _filter_local_trade_date_window, _read_local_daily

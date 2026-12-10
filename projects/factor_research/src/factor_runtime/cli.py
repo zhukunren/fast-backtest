@@ -11,8 +11,8 @@ from typing import Any, Sequence
 
 import pandas as pd
 
-from core.factor_authoring import FactorAuthoring
-from core.local_artifact_paths import REPOSITORY_ROOT
+from core.contracts.factor_authoring import FactorAuthoring
+from core.runtime.artifact_paths import REPOSITORY_ROOT
 from factor_runtime import authoring_tools
 from factor_runtime.authoring import check_factor_source, invoke_factor_factory, resolve_template_path
 from factor_runtime.causality import verify_factor_prefix_causality

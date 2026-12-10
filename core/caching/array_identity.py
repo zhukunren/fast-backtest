@@ -13,7 +13,7 @@ from collections.abc import Mapping
 
 import numpy as np
 
-from core.array_ops import sealed_storage
+from core.numerics.array_ops import sealed_storage
 
 _IMMUTABLE_SCALAR_TYPES = frozenset((type(None), str, bytes, bool, int, float))
 

@@ -124,7 +124,7 @@ try:
         financial_digest_from_result = oracle.financial_digest_from_result
     elif not spec.get("final_return_only"):
         from tools._support.rewrite_acceptance_projection import financial_digest_from_result
-    if (source_root / "web/strategy_execution_trust.py").is_file():
+    if any((source_root / name).is_file() for name in ("web/strategy_execution_trust.py", "web/strategies/execution_trust.py")):
         from web import strategy_execution_trust as execution_trust
         os.environ["WEB_STRATEGY_DEPLOYMENT_MANIFEST"] = str(source_root / "config/strategy-deployment.json")
         original_source = Path(spec["original_source_path"]).resolve()

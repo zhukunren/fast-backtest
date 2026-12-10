@@ -17,7 +17,7 @@ from .program import BatchProgram
 
 
 def generate(source: Path, output: Path, **options):
-    from core.output_lock import output_run_lock
+    from core.runtime.output_lock import output_run_lock
 
     output = Path(output).resolve()
     with output_run_lock(output, purpose="strategy_lab_generation"):

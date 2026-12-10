@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Callable, Optional, TypeVar
 
 from core.exceptions import ConfigurationError
-from core.local_data_paths import local_data_dir_scope
+from core.runtime.data_paths import local_data_dir_scope
 
 from .config_cache import ConfigCache, compute_env_fingerprint, get_global_config_cache
 from .models import AppConfig

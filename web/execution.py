@@ -16,9 +16,9 @@ from app.runtime_request import SessionRequest
 from app.session_metadata import read_session_meta_reason, read_session_meta_status
 from backtest.result import CurvePayload, RunResult
 from config import apply_config_overrides
+from web.operations.logs import log_event
 
 from .exporter import WebPayloadProjection, export_run, use_web_payload_projection
-from .log_service import log_event
 from .runtime_jit import install_shared_jit_dispatchers
 
 
@@ -38,7 +38,7 @@ def _default_runtime_host():
 
 
 def _execution_port(cfg):
-    from web.strategy_execution_trust import strategy_execution_port
+    from web.strategies.execution_trust import strategy_execution_port
 
     return strategy_execution_port(cfg)
 

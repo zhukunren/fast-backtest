@@ -4,12 +4,12 @@ import time
 from pathlib import Path
 
 from config import AppConfig
-from core.config_validator import validate_config
-from core.execution_policy import get_execution_policy
+from core.contracts.config_validation import validate_config
+from core.contracts.execution import get_execution_policy
 from core.logging import close_run_logger, get_run_logger, log_kv
-from core.output_utils import clear_output_files
-from core.run_events import JsonlRunEventLogger, default_run_events_path, run_events_enabled_from_env
-from core.run_metadata import create_run_id
+from core.runtime.events import JsonlRunEventLogger, default_run_events_path, run_events_enabled_from_env
+from core.runtime.metadata import create_run_id
+from core.runtime.output import clear_output_files
 from strategies.api import RuntimeEnvironment, load_strategy_descriptor, preflight_strategy_requirements
 
 from .console import WarningCollector

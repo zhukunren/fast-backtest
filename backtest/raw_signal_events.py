@@ -12,7 +12,7 @@ import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW
 from core.exceptions import DataValidationError
-from core.timing_flags import coerce_timing_flag_series
+from core.market.flags import coerce_timing_flag_series
 from strategies.signals import coerce_signal_bool_array
 
 

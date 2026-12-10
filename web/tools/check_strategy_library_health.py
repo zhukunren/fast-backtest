@@ -15,8 +15,8 @@ if str(ROOT) not in sys.path:
 
 from core.strategy_catalog import PUBLISHED_STRATEGIES as LIBRARY_ROOT
 from strategies.installation_validation import strategy_dependency_diagnostics
-from web import library_cache
-from web.library_metadata import (
+from web.library import cache as library_cache
+from web.library.metadata import (
     _library_strategy_source_issue,
     _parse_strategy_config,
     _resolve_library_strategy_file,

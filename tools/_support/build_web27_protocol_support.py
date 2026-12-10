@@ -98,7 +98,7 @@ def _config_digest(config_path: Path) -> str:
 
 
 def _read_strategy_config(config_path: Path) -> dict[str, str]:
-    from web.library_metadata import _parse_strategy_config
+    from web.library.metadata import _parse_strategy_config
 
     return dict(_parse_strategy_config(config_path))
 
@@ -297,7 +297,7 @@ def _validate_frozen_evidence(freeze_root: Path) -> tuple[dict[str, Any], dict[s
 
 
 def _effective_window(config: Mapping[str, Any]) -> dict[str, str]:
-    from web.library_metadata import _resolve_effective_backtest_window
+    from web.library.metadata import _resolve_effective_backtest_window
 
     return dict(_resolve_effective_backtest_window(dict(config)))
 
@@ -305,8 +305,8 @@ def _effective_window(config: Mapping[str, Any]) -> dict[str, str]:
 def _resolved_config(
     base_config: Any, local_config: Mapping[str, str], *, output_root: Path, effective_window: Mapping[str, str]
 ) -> dict[str, Any]:
-    from web.library_evaluation_identity import _resolved_execution_config
-    from web.run_config import build_library_run_overrides
+    from web.library.evaluation_identity import _resolved_execution_config
+    from web.runs.config import build_library_run_overrides
 
     overrides = build_library_run_overrides(
         dict(local_config), output_root=output_root, date_overrides=dict(effective_window)

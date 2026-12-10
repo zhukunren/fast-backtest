@@ -10,8 +10,8 @@ import numpy as np
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE, SIGNAL_COL_BUY, SIGNAL_COL_DIRECTION, SIGNAL_COL_SELL
+from core.contracts.execution import ExecutionPolicy
 from core.exceptions import DataValidationError
-from core.execution_policy import ExecutionPolicy
 
 from ..execution_semantics import resolve_trade_flags
 from .engine_metrics_stats import (

@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 from urllib.parse import urlsplit
 
-from web.task_coordinator import resolve_task_state_path, task_timing_from_environment
+from web.tasks.coordinator import resolve_task_state_path, task_timing_from_environment
 
 DEFAULT_WEB_THREADS = 4
 MIN_WEB_THREADS = 1

@@ -9,7 +9,7 @@ Last verified: 2026-07-26
 
 ## 报告合同
 
-`core.external_validation.ExternalValidationReport` 使用严格、禁止额外字段的 schema，至少包含：
+`core.research.validation.ExternalValidationReport` 使用严格、禁止额外字段的 schema，至少包含：
 
 - 行情快照的 provider、snapshot ID、市场、日期范围、复权口径、时区、schema ID、SHA-256、
   字节数、行数和 `trusted_external` 标志。

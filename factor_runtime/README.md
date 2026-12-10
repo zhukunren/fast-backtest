@@ -283,9 +283,9 @@ OHLCV 列的不变量。显式日历按 `cal_date`/`trade_date`/`date`/`calendar
 
 ## 测试
 
-- `tests/test_factor_runtime_evaluator.py`: 评价器核心逻辑
-- `tests/test_factor_config.py`: 配置加载和 hash
-- `tests/test_codex_factor_runtime.py`: 端到端因子运行时
+- `tests/factors/test_factor_runtime_evaluator.py`: 评价器核心逻辑
+- `tests/factors/test_factor_config.py`: 配置加载和 hash
+- `tests/factors/test_codex_factor_runtime.py`: 端到端因子运行时
 
 ## 与 quant_runtime 集成
 

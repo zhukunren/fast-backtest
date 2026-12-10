@@ -47,7 +47,7 @@
 | `quant_runtime/planning/` 已有 `FeatureCompiler`、CSE 和 `MemoryPlan`；执行器仍逐节点物化 | 在这些 owner 上扩展，不创建第三套计算运行时 |
 | `strategies/protocol.py` 的 `StrategyPlan` 和 `strategies/feature_graph.py` 是当前策略合同 | 迁移到共享 IR；不存在 `strategies/plan.py`，不要凭旧上下文找文件 |
 | `core/caching/plan_cache.py` 的 `ExecutionCache` 当前只有 feature/signal 阶段缓存 | 节点缓存及其真实消费者均待实现；不是只补 API 名称 |
-| 未跟踪文件 `tests/test_execution_cache_nodes.py` 已有 3 个节点缓存测试 | 保留；L01/L02 实现它需要的合同，不删测试、不改成跳过 |
+| 未跟踪文件 `tests/backtest/test_execution_cache_nodes.py` 已有 3 个节点缓存测试 | 保留；L01/L02 实现它需要的合同，不删测试、不改成跳过 |
 | 当前 `quant_runtime.planning` 不导出 `NodeCacheKey` | 新测试现在不能证明实现完成；L01 接通其公开导入 |
 | `tools/rewrite_acceptance_capture.py` 仍可能将含 failed owner 的总报告标为 captured | L05 修复并测试；旧备份记载的工具修复不能当作当前实现 |
 | 27 个 Web owner 已有 typed StrategyPlan 路径；`quant_runtime` 尚未接入策略生产 | 复用现有交易链，仅替换准备、计算和调度，不把 typed 标签当成可优化 IR |
@@ -169,31 +169,31 @@ G0 通用起手命令是 `python tools/verify_changed.py`；不要把其他人�
 3. 缺少的输入逐项列 `pending_inputs`；来源可重放且未被覆盖即可进入 L01。缺完整基线源码时，先只读冻结当前候选前源码和依赖，不能修改后才把它叫基线。
 4. 不预跑 75 owners，不等 1,000 股校准，不编写通用实验平台；沿用已有冻结脚本的读取/身份能力，新增文件用独占写入。
 
-**精简验收**：`python -m pytest tests/test_web_strategy_panel_migration.py -q -k inventory`；协议 ID 数量和唯一性均为 27。
+**精简验收**：`python -m pytest tests/web/test_web_strategy_panel_migration.py -q -k inventory`；协议 ID 数量和唯一性均为 27。
 **完成证据**：协议路径/hash、源码和输入可用性、明确 pending 列表；性能状态仍为 `NOT_MEASURED`。
 
 ### L01 — 节点身份与参数依赖合同
 
-**文件**：`core/caching/plan_cache.py`、`quant_runtime/planning/__init__.py`、`quant_runtime/features/graph.py`；测试扩展 `tests/test_plan_cache.py`、`tests/test_quant_runtime_contracts.py`。
+**文件**：`core/caching/plan_cache.py`、`quant_runtime/planning/__init__.py`、`quant_runtime/features/graph.py`；测试扩展 `tests/backtest/test_plan_cache.py`、`tests/data/test_quant_runtime_contracts.py`。
 
-1. 实现 frozen `NodeCacheKey`，字段以已有 `tests/test_execution_cache_nodes.py::_node_key` 为最小兼容合同；新增字段有显式版本。
+1. 实现 frozen `NodeCacheKey`，字段以已有 `tests/backtest/test_execution_cache_nodes.py::_node_key` 为最小兼容合同；新增字段有显式版本。
 2. 纳入 snapshot/PIT/sidecar/row space/window、操作版本、参数依赖值、源码闭包、上游 digest、数值语义和输出 schema；递归冻结/规范化，缺必需身份拒绝缓存。
 3. 标准节点参数通过受限 `ParamRef` 解析并由编译器收集依赖；不能只信作者漏报的字符串列表。opaque 未知依赖保守失效、不缓存。
 4. run/plan 完整源码身份与节点依赖身份分开：整个策略源码改变必须重新编译，但不应仅因无关阈值文字变化使纯 rolling key 全部变化。
 
-**精简验收**：`python -m pytest tests/test_plan_cache.py tests/test_quant_runtime_contracts.py -q`；增补每一身份字段变化、字典顺序、未声明参数、未来引用的反例。
+**精简验收**：`python -m pytest tests/backtest/test_plan_cache.py tests/data/test_quant_runtime_contracts.py -q`；增补每一身份字段变化、字典顺序、未声明参数、未来引用的反例。
 **完成证据**：新测试的 NodeCacheKey 导入可解析；只改阈值时 rolling key 不变，改窗口/实现/输入身份时必变。L02 前不宣称整个节点缓存测试通过。
 
 ### L02 — 有界节点缓存与 single-flight
 
-**文件**：`core/caching/plan_cache.py`、现有用户测试 `tests/test_execution_cache_nodes.py`，补充 `tests/test_plan_cache.py`。
+**文件**：`core/caching/plan_cache.py`、现有用户测试 `tests/backtest/test_execution_cache_nodes.py`，补充 `tests/backtest/test_plan_cache.py`。
 
 1. 实现 `max_node_entries`、`get_node`、`get_or_compute_node`、`invalidate_nodes`、`stats`；保留 feature/signal 接口供迁移期调用。
 2. factory 不在全局锁内运行；每 key 独立 single-flight。同 key 同代只计算一次，不同 key 可同时算；命中发布只读数组和只读 mapping。
 3. 每 key 有失效代号；in-flight 被失效后允许新代立即计算，旧调用可拿自己的结果但不得覆盖新缓存。
 4. 异常/取消清理 in-flight 并唤醒等待者，失败结果不发布；增加字节上限、条目上限和可回收统计，为 L07 预算预留唯一接点。
 
-**精简验收**：`python -m pytest tests/test_execution_cache_nodes.py tests/test_plan_cache.py -q`。
+**精简验收**：`python -m pytest tests/backtest/test_execution_cache_nodes.py tests/backtest/test_plan_cache.py -q`。
 **完成证据**：原 3 项测试原样通过；追加不同 key 并行、factory 异常、只读别名、容量逐出/超大值不缓存测试。
 
 ### L03 — 共享 IR 与新策略合同的最小实现
@@ -205,7 +205,7 @@ G0 通用起手命令是 `python tools/verify_changed.py`；不要把其他人�
 3. 旧图到新图的过渡转换放在加载边界，记录退出 owner；不在 executor 捕获异常后回旧路径。不支持的合法能力登记 typed kernel 或显式扩展去向。
 4. 单股与 fixed-rebalance 保留具名计划模式，同一请求/身份/状态机合同；禁止 LabelRef 或研究未来标签进入决策计划。
 
-**精简验收**：`python -m pytest tests/test_quant_runtime_contracts.py tests/test_strategy_runtime_parameters.py tests/test_import_boundaries.py -q`。
+**精简验收**：`python -m pytest tests/data/test_quant_runtime_contracts.py tests/strategies/test_strategy_runtime_parameters.py tests/architecture/test_import_boundaries.py -q`。
 **完成证据**：至少一个小图 compile/explain 导出真实节点及参数依赖；非法依赖、混阶段归属、负 shift、重复输出被拒绝。
 
 ### L04 — 一条真实 Web 垂直链先跑起来
@@ -217,12 +217,12 @@ G0 通用起手命令是 `python tools/verify_changed.py`；不要把其他人�
 3. feature -> 框架 market -> raw signal -> selection -> 原交易引擎 -> FULL 产物真实走通；缺少的比较/布尔原语放在通用 kernels，不按 owner 名特判。
 4. 输出实测阶段计时与节点执行计数；本卡先全量重算，无需先写所有缓存/融合/服务功能。
 
-**精简验收**：`python -m pytest tests/test_web_strategy_panel_migration.py -q -k bulk_0215`；`python tests/test_offline_smoke.py`；运行两项 quick。
+**精简验收**：`python -m pytest tests/web/test_web_strategy_panel_migration.py -q -k bulk_0215`；`python tests/test_offline_smoke.py`；运行两项 quick。
 **完成证据**：该 owner 的金融 fixture 对照通过，真实执行轨迹进入共享 executor；真实大输入未测可记待 L05，不设倍数收益闸门。
 
 ### L05 — 补齐小型 Web 配对工具，不另造门禁平台
 
-**文件**：`tools/rewrite_acceptance.py`、`tools/rewrite_acceptance_capture.py`、`tools/rewrite_acceptance_compare.py`、`tools/rewrite_acceptance_projection.py`；新增 `tests/test_rewrite_acceptance_capture.py`、`tests/test_rewrite_acceptance_compare.py`。
+**文件**：`tools/rewrite_acceptance.py`、`tools/rewrite_acceptance_capture.py`、`tools/rewrite_acceptance_compare.py`、`tools/rewrite_acceptance_projection.py`；新增 `tests/tools/test_rewrite_acceptance_capture.py`、`tests/tools/test_rewrite_acceptance_compare.py`。
 
 1. 先修复总报告 failed/no_signal/digest_stable 判定、字符串 target.path、前后源码身份和退出码；采集异常/取消不被 finally 的第二个异常掩盖。
 2. 在同一 CLI 新增 `--web-protocol`、`--baseline-root`、`--candidate-root`、`--owners`、`--cases`、`--financial-only`；复用现有 `--paired-runs`、`--json-out`。
@@ -233,7 +233,7 @@ G0 通用起手命令是 `python tools/verify_changed.py`；不要把其他人�
 5. 实现第 4.2 节计时边界、交错配对、预算预检/timeout/所属进程树回收、日志持续排空、失败不发布 PASS；报告原始样本，不只打印一个总平均数。
 6. 旧 `--capture-owners` 是小 fixture，不能改名冒充真实 Web 配对；没有 performance 样本只能金融通过。旧报告 schema 解析与新协议具名区分。
 
-**精简验收**：`python -m pytest tests/test_rewrite_acceptance_capture.py tests/test_rewrite_acceptance_compare.py -q`；一个 owner、小 fixture 的完整工具自测，然后有资源时跑 L04 真输入一对。
+**精简验收**：`python -m pytest tests/tools/test_rewrite_acceptance_capture.py tests/tools/test_rewrite_acceptance_compare.py -q`；一个 owner、小 fixture 的完整工具自测，然后有资源时跑 L04 真输入一对。
 **完成证据**：真实 Web 输入/产物合同和反例测试就绪；不在此重复采完 27 × 15 性能样本。
 
 L05 后 G1 可用命令（这些新参数必须在本卡先实现，当前版本尚不可直接执行）：
@@ -244,7 +244,7 @@ python tools/rewrite_acceptance.py --web-protocol <web27_protocol.json> --baseli
 
 ### L06 — 可映射热快照与稳定索引
 
-**文件**：`core/panel_snapshot.py`、`core/panel_native.py`、`data/market_panel.py`；需要时新增实际实现 `data/panel_hot_store.py`；测试扩展 `tests/test_panel_snapshot.py`、`tests/test_panel_native_index.py`。
+**文件**：`core/panel_snapshot.py`、`core/panel_native.py`、`data/market_panel.py`；需要时新增实际实现 `data/panel_hot_store.py`；测试扩展 `tests/data/test_panel_snapshot.py`、`tests/data/test_panel_native_index.py`。
 
 1. 沿用 snapshot identity/READY/current 协议；发布 stock-major 连续 `.npy` 数组及索引 manifest，用 `mmap_mode='r'` 加载，Parquet 仍是权威存储输入。
 2. 热格式包括 row space、完整股票历史边界、日期映射、必需额外列与 PIT/sidecar 身份；热视图按实际 window/universe key 复用，不能忽略过滤条件。
@@ -252,19 +252,19 @@ python tools/rewrite_acceptance.py --web-protocol <web27_protocol.json> --baseli
    完整校验在可信不可变版本首次发布/装载完成，命中只查封存身份；不是对可变路径永久跳过 hash。
 4. 租约计数保护正在使用的映射；Windows 先解除映射再回收无租约版本，仅操作管理目录内核验过的绝对路径。
 
-**精简验收**：`python -m pytest tests/test_panel_snapshot.py tests/test_panel_native_index.py tests/test_panel_native_contracts.py -q`。
+**精简验收**：`python -m pytest tests/data/test_panel_snapshot.py tests/data/test_panel_native_index.py tests/data/test_panel_native_contracts.py -q`。
 **完成证据**：冷/热数组与现有加载 exact；spy 证明第二次不读 Parquet、不重新建索引；旧版本在引用释放前不被删除。
 
 ### L07 — 单进程 RuntimeHost 与统一资源预算
 
-**文件**：新增 `app/runtime_host.py`、`app/runtime_request.py`；接 `app/backtest_session_service.py`、`runtime_lifecycle/reset.py`；新增 `tests/test_runtime_host.py`。
+**文件**：新增 `app/runtime_host.py`、`app/runtime_request.py`；接 `app/backtest_session_service.py`、`runtime_lifecycle/reset.py`；新增 `tests/runtime/test_runtime_host.py`。
 
 1. 实现版本化 `RuntimeRequest`：run id、快照租约身份、descriptor/source closure、独立 config/参数、输出政策与输出根、资源请求。
 2. `RuntimeHost.run(request)` 统一持有热快照、ExecutionCache、编译计划缓存与一个资源预算 owner；session 作为真实消费者，不创建全局可变 strategy/config 单例。
 3. 提供 `close/cancel/stats`；资源 reservation 必须先于分配，失败/取消走 finally 释放；热输入、缓存及所有 active/scratch 不能各自声称独占同一预算。
 4. 初期同一 Host 请求串行，不急于 IPC 或并发。不同源码版本不得用共享 `importlib.reload` 替换在途策略；标准图按闭包编译，扩展按版本隔离。
 
-**精简验收**：`python -m pytest tests/test_runtime_host.py tests/test_backtest_session_service.py tests/test_runtime_flags_isolation.py -q`。
+**精简验收**：`python -m pytest tests/runtime/test_runtime_host.py tests/backtest/test_backtest_session_service.py tests/runtime/test_runtime_flags_isolation.py -q`。
 **完成证据**：连续两请求输入复用但账户/输出不共享；预算不足明确排队/拒绝；关闭后租约、reservation 和自有进程归零。
 
 ### L08 — 节点缓存接真实 executor，验证编辑失效
@@ -276,19 +276,19 @@ python tools/rewrite_acceptance.py --web-protocol <web27_protocol.json> --baseli
 3. 阈值变化重算 signal 下游；窗口变化重算指标下游；TopN/费用根据真实依赖失效，最终策略结果必须重新提交交易，不复用旧 RunResult 充数。
 4. 同一请求只命中同代结果；取消/旧版本完成不污染后续请求。记录 miss reason、计算节点数、命中字节与回收量。
 
-**精简验收**：L02 两组测试 + `tests/test_runtime_host.py`；对 L04 owner 做 G1 的 cold/warm/edit exact；两项 quick。
+**精简验收**：L02 两组测试 + `tests/runtime/test_runtime_host.py`；对 L04 owner 做 G1 的 cold/warm/edit exact；两项 quick。
 **完成证据**：计数证明部分重算而非只改 stats；每个变更与独立关闭缓存的完整重算 exact，opaque 默认不命中。
 
 ### L09 — 让 MemoryPlan 真正释放临时 buffer
 
-**文件**：`quant_runtime/planning/memory_plan.py`、`quant_runtime/planning/execution_plan.py`、`quant_runtime/stores.py`；测试扩展 `tests/test_quant_runtime_contracts.py`。
+**文件**：`quant_runtime/planning/memory_plan.py`、`quant_runtime/planning/execution_plan.py`、`quant_runtime/stores.py`；测试扩展 `tests/data/test_quant_runtime_contracts.py`。
 
 1. 区分导出/审计/选择需要的 outputs 与内部 temporaries，use count 同时包含 alias、市场/信号消费者及验证节点。
 2. 按 last use 释放真正的最后引用；不能仅 `del values` 而 FeatureStore 仍保存所有数组。
 3. 缓存和请求租约持有的数组不原地复用；buffer 池只能复用独占、dtype/shape 相符的临时块，计入唯一预算。
 4. 保留诊断探针取得原声明输出的能力；生产无需物化纯内部列，mandatory validation 仍执行。
 
-**精简验收**：`python -m pytest tests/test_quant_runtime_contracts.py tests/test_panel_native_contracts.py -q`；L04 owner G1。
+**精简验收**：`python -m pytest tests/data/test_quant_runtime_contracts.py tests/data/test_panel_native_contracts.py -q`；L04 owner G1。
 **完成证据**：分叉/alias 图无提前释放；live buffer 计数随 last use 下降，数值和金融结果不变。
 
 ### L10 — 有限保序融合，不重写金融公式
@@ -300,7 +300,7 @@ python tools/rewrite_acceptance.py --web-protocol <web27_protocol.json> --baseli
 3. rolling、递归、跨日期/截面、opaque、mandatory validation 为屏障；导出/多消费者/缓存命中节点不能被盲目内联重算。
 4. 用现有 Numba 生成或复用通用执行块；编译缓存绑定实际表达式、dtype、依赖及数值版本，不生成每 owner 专用框架分支。
 
-**精简验收**：`python -m pytest tests/test_quant_runtime_contracts.py tests/test_native_strategy_profiles.py -q`；fusion on/off 及缓存组合 exact。
+**精简验收**：`python -m pytest tests/data/test_quant_runtime_contracts.py tests/strategies/test_native_strategy_profiles.py -q`；fusion on/off 及缓存组合 exact。
 **完成证据**：真实图减少扫描/临时分配；无法 exact 的块保留同一 executor 的未融合计划，不回旧 runtime。
 
 ### L11 — 大块任务调度与内存保护统一
@@ -312,7 +312,7 @@ python tools/rewrite_acceptance.py --web-protocol <web27_protocol.json> --baseli
 3. auto 以节点类型、行数、历史观测耗时和可用内存选择串行/适度并发；小任务串行。调度完成顺序不参与输出顺序。
 4. 先比较 1/4/auto；8/24 只作为资源许可的诊断。强制请求仍经过保护，报告请求值、实际值及受限原因，不谎报实际用了 24 核。
 
-**精简验收**：`python -m pytest tests/test_parallel_dag.py tests/test_parallel_equivalence.py tests/test_parallel_integration.py -q`；两项 quick。
+**精简验收**：`python -m pytest tests/backtest/test_parallel_dag.py tests/backtest/test_parallel_equivalence.py tests/backtest/test_parallel_integration.py -q`；两项 quick。
 **完成证据**：同图不同调度 exact；低内存拒绝/收敛；成本较大图有实际并行轨迹，吞吐与单次耗时分别报告。
 
 ### L12 — 应用、工具和 Web 先接同一个 Host
@@ -324,7 +324,7 @@ python tools/rewrite_acceptance.py --web-protocol <web27_protocol.json> --baseli
 3. 所有写入重定向独立输出根并复用既有 generation 发布；先保持正确锁范围，确认独立根后才缩小共享发布锁。
 4. backtest 工具保留规定结构化产物与错误信息；取消、失败和导出失败不得被包装成正常完成。
 
-**精简验收**：`python -m pytest tests/test_backtest_session_service.py tests/test_agent_strategy_backtest_tool.py tests/test_web_execution.py web/tests/test_web_session_isolation.py -q`。
+**精简验收**：`python -m pytest tests/backtest/test_backtest_session_service.py tests/authoring/test_agent_strategy_backtest_tool.py tests/web/test_web_execution.py tests/web/test_web_session_isolation.py -q`。
 **完成证据**：CLI/Web/工具轨迹都是同一 executor；相同请求金融 exact；两个 run 的 config、文件、元数据不串线。
 
 ### L13 — 本机常驻 IPC、版本与进程生命周期
@@ -350,12 +350,12 @@ python tools/rewrite_acceptance.py --web-protocol <web27_protocol.json> --baseli
 4. 更新 `strategies/API.md`、模板能力文档、`.agents/skills/strategy-research/SKILL.md` 和需要的工具/使用文档；迁移是等价重写，不是按收益改良策略。
 5. 同步现有作者测试而非删除，增加每种 scaffold -> compile/explain -> offline backtest 的最小闭环；保留完整作者门禁在 L21 执行。
 
-**精简验收**：`python -m pytest tests/test_codex_strategy_runtime.py tests/test_strategy_authoring.py tests/test_strategy_static_check_entrypoints.py tests/test_strategy_template_examples.py -q`。
+**精简验收**：`python -m pytest tests/authoring/test_codex_strategy_runtime.py tests/authoring/test_strategy_authoring.py tests/authoring/test_strategy_static_check_entrypoints.py tests/authoring/test_strategy_template_examples.py -q`。
 **完成证据**：六命令与三 profile 专项覆盖、20 项既有能力迁移表无丢项；完整 `llm_authoring_gate` 状态明确为待最终验收，不冒称替代通过。
 
 ### L15–L18 — 分四组迁移 27 个 Web owner
 
-**文件**：仅当前组 `web/strategy_library/<owner>/strategy.py`、关联源码身份/描述文件、`tests/test_web_strategy_panel_migration.py`；公共原语缺口回到 L03/L10/L14 owner 修复。
+**文件**：仅当前组 `web/strategy_library/<owner>/strategy.py`、关联源码身份/描述文件、`tests/web/test_web_strategy_panel_migration.py`；公共原语缺口回到 L03/L10/L14 owner 修复。
 
 每个 owner 都执行：读旧模块与 config -> 等价改写共享图/typed kernel -> compile/explain 检查路径 -> G1 exact -> 更新进度。
 不修改 `config.ini` 的金融参数、日期、股票池、费用或引擎；接口字段迁移必须提供无损映射。Web 独立拥有源码，不 import 根策略库代替。
@@ -369,7 +369,7 @@ python tools/rewrite_acceptance.py --web-protocol <web27_protocol.json> --baseli
 | L17 / C，7 个 | `codex_2021_now_growth_pullback_rebound_3x2`、`codex_2021_now_index_confirmed_acceleration_3x2`、`codex_2021_now_intraday_repair_reclaim_3x2`、`codex_2021_now_opening_gap_rejection_3x2`、`codex_2021_now_post_burst_flag_reclaim_3x2`、`codex_2021_now_trend_pullback_reentry_3x2`、`codex_2024_2025_shock_reclaim_confirm` |
 | L18 / D，7 个 | `codex_2024_2026_qualified_reclaim_chase`、`codex_2024_now_ret400_win55_2x2`、`codex_chase_dd_control_breakout`、`codex_chase_momentum_breakout`、`codex_focus_medium_frontier_ge2`、`codex_fresh_accel_chase_breakout`、`codex_post_burst_quiet_reclaim` |
 
-**每组精简验收**：`python -m pytest tests/test_web_strategy_panel_migration.py -q -k '<本组 owner 的 or 表达式>'`；L05 CLI 的 `--owners` 只列本组，G1 真实金融对照。
+**每组精简验收**：`python -m pytest tests/web/test_web_strategy_panel_migration.py -q -k '<本组 owner 的 or 表达式>'`；L05 CLI 的 `--owners` 只列本组，G1 真实金融对照。
 **L18 集成验收**：全文件 migration 测试、两项 quick，然后 G2 全 27 个真实结果与性能：
 
 ```powershell
@@ -387,7 +387,7 @@ python tools/rewrite_acceptance.py --web-protocol <web27_protocol.json> --baseli
 3. 根策略和 Web 可以共享框架原语，不改变两者源码所有权；不把其余 48 个 owner 静默删除或长期留旧 runtime。
 4. 小批运行相应 fixture/目标回测；依赖共享 IR 的 factor runtime 做合同回归，避免策略迁移破坏现有只读因子面。
 
-**精简验收**：按模式选 `tests/test_offline_smoke.py`、`tests/test_panel_native_fixed_rebalance_parity.py`、`tests/test_quant_runtime_contracts.py`、`tests/test_codex_factor_runtime.py`；27-Web fixture 回归确认公共修改无漂移。
+**精简验收**：按模式选 `tests/test_offline_smoke.py`、`tests/data/test_panel_native_fixed_rebalance_parity.py`、`tests/data/test_quant_runtime_contracts.py`、`tests/factors/test_codex_factor_runtime.py`；27-Web fixture 回归确认公共修改无漂移。
 **完成证据**：全部活动 owner 可加载并通过对应合同；27 策略是本轮真实金融/性能验收集，不等于允许删其他策略能力。
 
 ### L20 — 删除旧生产计算路径并切换默认入口
@@ -400,7 +400,7 @@ python tools/rewrite_acceptance.py --web-protocol <web27_protocol.json> --baseli
 4. 更新 `CURRENT_ARCHITECTURE.md`、README、API、工具/验证文档及 inventory；只写已实现事实。记录基于完整旧源码/配置的部署回切步骤，不内置旧引擎异常 fallback。
 5. 运行全 27 fixture、两项 quick；L18 后若公共计算/发布/配置变化，对最终源码补 G2。可以复用同身份证据，不能引用切换前报告冒充最终版。
 
-**精简验收**：`python -m pytest tests/test_retired_panel_paths.py tests/test_import_boundaries.py tests/test_web_strategy_panel_migration.py tests/test_runtime_transport.py -q`；G2。
+**精简验收**：`python -m pytest tests/architecture/test_retired_panel_paths.py tests/architecture/test_import_boundaries.py tests/web/test_web_strategy_panel_migration.py tests/test_runtime_transport.py -q`；G2。
 **完成证据**：真实入口只有一套计划/执行器/预算/发布链，旧路径搜索有明确消除记录，27 owner 未退化；状态为 `CODE_COMPLETE_PENDING_FULL_GATE`。
 
 ### L21 — 最后集中全量门禁与完整验收
@@ -476,7 +476,7 @@ python tools/rewrite_acceptance.py --web-protocol <web27_protocol.json> --baseli
 验证：`python tools/build_web27_protocol.py --output-dir output/tools/resident_luna_20260909_l00_001`
 退出码 0；协议生成 27 个唯一 ID、`1441/1441` 源文件 hash、`4/4` 冻结输入 hash，
 sidecar 声明的 Parquet hash 一致，`pending_inputs=0`。`python -m ruff check tools/build_web27_protocol.py`
-通过；`python -m pytest tests/test_web_strategy_panel_migration.py -q -k inventory`
+通过；`python -m pytest tests/web/test_web_strategy_panel_migration.py -q -k inventory`
 为 `1 passed, 103 deselected`；`python tools/verify_changed.py` 退出码 0（仅规划验证，未加 `--execute`）。
 证据：`output/tools/resident_luna_20260909_l00_001/web27_protocol.json`，SHA-256
 `32e3d614a317dd18052e44098c570fe926a60ac4725851cfafae8b73cae31b09`。
@@ -487,7 +487,7 @@ sidecar 声明的 Parquet hash 一致，`pending_inputs=0`。`python -m ruff che
 配置与有效窗口、输入/sidecar hash、依赖、数值口径和资源保护约束，供后续任务重放。
 
 下一步：L01；先读 `core/caching/plan_cache.py`、`quant_runtime/planning/__init__.py`、
-`quant_runtime/features/graph.py` 及 `tests/test_plan_cache.py`、`tests/test_quant_runtime_contracts.py`，
+`quant_runtime/features/graph.py` 及 `tests/backtest/test_plan_cache.py`、`tests/data/test_quant_runtime_contracts.py`，
 实现 `NodeCacheKey` 的公开合同；不重复 L00 的冻结核验。
 
 ### L01 交接记录（2026-09-09）
@@ -496,14 +496,14 @@ sidecar 声明的 Parquet hash 一致，`pending_inputs=0`。`python -m ruff che
 
 实际变更：`core/caching/plan_cache.py` 新增冻结且可哈希的 `NodeCacheKey`、递归 identity
 规范化、schema version 和完整 `to_dict/digest`；`core/caching/__init__.py` 与
-`quant_runtime/planning/__init__.py` 接通公开导出；`tests/test_plan_cache.py` 增加字段变化、
+`quant_runtime/planning/__init__.py` 接通公开导出；`tests/backtest/test_plan_cache.py` 增加字段变化、
 字典顺序、递归冻结、缺失 PIT/窗口/参数摘要反例。接口要求显式 snapshot、PIT、sidecar、row-space、
 window、operation version、parameter digest、source closure、upstream digest、numeric semantics
 和 output schema，未声明/缺失身份不能形成缓存 key。
 
 验证：`python -m ruff check core/caching/__init__.py core/caching/plan_cache.py
-quant_runtime/planning/__init__.py tests/test_execution_cache_nodes.py tests/test_plan_cache.py`
-通过；`python -m pytest tests/test_plan_cache.py tests/test_quant_runtime_contracts.py -q`
+quant_runtime/planning/__init__.py tests/backtest/test_execution_cache_nodes.py tests/backtest/test_plan_cache.py`
+通过；`python -m pytest tests/backtest/test_plan_cache.py tests/data/test_quant_runtime_contracts.py -q`
 为 `32 passed`；`python tools/verify_changed.py` 退出码 0（仅规划验证，未加 `--execute`）。
 节点缓存的完整测试文件已能解析 `NodeCacheKey`，但其 `ExecutionCache` 节点 API 属于 L02，
 本卡不把该文件的整体执行状态标为通过。
@@ -513,7 +513,7 @@ quant_runtime/planning/__init__.py tests/test_execution_cache_nodes.py tests/tes
 未完成/阻塞：尚未提供节点存取、single-flight、失效代号或边界统计；这些是 L02 的实现内容。
 
 下一步：L02；先读 `core/caching/plan_cache.py` 的 `ExecutionCache`、
-`tests/test_execution_cache_nodes.py` 和 `tests/test_plan_cache.py` 的现有 feature/signal 缓存调用，
+`tests/backtest/test_execution_cache_nodes.py` 和 `tests/backtest/test_plan_cache.py` 的现有 feature/signal 缓存调用，
 实现有界节点缓存与 single-flight；保留现有 feature/signal 接口。
 
 ### L02 交接记录（2026-09-09）
@@ -527,9 +527,9 @@ quant_runtime/planning/__init__.py tests/test_execution_cache_nodes.py tests/tes
 可以返回给原调用者但不会覆盖新代；异常会唤醒等待者、清理 in-flight 且不发布失败结果。
 现有 feature/signal cache 接口和统计保留。
 
-验证：`python -m ruff check core/caching/plan_cache.py tests/test_plan_cache.py
-tests/test_execution_cache_nodes.py` 通过；`python -m pytest tests/test_execution_cache_nodes.py
-tests/test_plan_cache.py tests/test_quant_runtime_contracts.py -q` 为 `38 passed`；
+验证：`python -m ruff check core/caching/plan_cache.py tests/backtest/test_plan_cache.py
+tests/backtest/test_execution_cache_nodes.py` 通过；`python -m pytest tests/backtest/test_execution_cache_nodes.py
+tests/backtest/test_plan_cache.py tests/data/test_quant_runtime_contracts.py -q` 为 `38 passed`；
 `python tools/verify_changed.py` 退出码 0（仅规划验证，未加 `--execute`）。
 
 27-owner：本轮未改变 Web 策略；金融 exact 状态：沿用 L00 的未测；性能状态：`NOT_MEASURED`。
@@ -559,12 +559,12 @@ feature/market/raw-signal/selection 输出边界；`strategies/plan_lowering.py`
 验证：`python -m ruff check quant_runtime/features/graph.py quant_runtime/features/__init__.py
 quant_runtime/planning/__init__.py quant_runtime/planning/compiler.py quant_runtime/planning/execution_plan.py
 quant_runtime/__init__.py strategies/protocol.py strategies/feature_graph.py strategies/descriptor.py
-strategies/plan_lowering.py strategies/api.py tests/test_quant_runtime_contracts.py
-tests/test_strategy_runtime_parameters.py` 通过；`python -m pytest
-tests/test_quant_runtime_contracts.py tests/test_strategy_runtime_parameters.py
-tests/test_strategy_panel_contract_inventory.py -q` 为 `93 passed`；其中活动策略 descriptor 加载为
-`80 passed`。`python -m pytest tests/test_quant_runtime_contracts.py tests/test_strategy_runtime_parameters.py
-tests/test_import_boundaries.py -q` 为 `31 passed`；`python tools/verify_changed.py` 退出码 0，
+strategies/plan_lowering.py strategies/api.py tests/data/test_quant_runtime_contracts.py
+tests/strategies/test_strategy_runtime_parameters.py` 通过；`python -m pytest
+tests/data/test_quant_runtime_contracts.py tests/strategies/test_strategy_runtime_parameters.py
+tests/strategies/test_strategy_panel_contract_inventory.py -q` 为 `93 passed`；其中活动策略 descriptor 加载为
+`80 passed`。`python -m pytest tests/data/test_quant_runtime_contracts.py tests/strategies/test_strategy_runtime_parameters.py
+tests/architecture/test_import_boundaries.py -q` 为 `31 passed`；`python tools/verify_changed.py` 退出码 0，
 未使用 `--execute`；`git diff --check` 仅报告既有 CRLF 转换提示，无 whitespace 错误。
 
 证据：每个共享小图的 `CompiledFeaturePlan.explain()` 输出真实节点、字段合同和
@@ -597,12 +597,12 @@ lower 为共享 batch kernel；`quant_runtime/planning/compiler.py` 保留 batch
 路径和旧 hook 的 feature/raw signal exact。
 
 验证：`python -m ruff check quant_runtime/planning/compiler.py
-tests/test_web_strategy_panel_migration.py web/strategy_library/bulk_0215_rsi_reclaim/strategy.py
+tests/web/test_web_strategy_panel_migration.py web/strategy_library/bulk_0215_rsi_reclaim/strategy.py
 backtest/engines/decision_program_executor.py quant_runtime/features/kernels.py
 quant_runtime/planning/execution_plan.py quant_runtime/stores.py strategies/plan_lowering.py`
-通过；`python -m pytest tests/test_web_strategy_panel_migration.py -q -k bulk_0215`
+通过；`python -m pytest tests/web/test_web_strategy_panel_migration.py -q -k bulk_0215`
 退出码 0，为 `4 passed, 101 deselected`；`python -m pytest
-tests/test_quant_runtime_contracts.py tests/test_strategy_runtime_parameters.py -q` 为
+tests/data/test_quant_runtime_contracts.py tests/strategies/test_strategy_runtime_parameters.py -q` 为
 `13 passed`；`python tests/test_offline_smoke.py` 退出码 0。直接调用
 `DecisionProgramExecutor` 的 540 行 fixture 报告 `feature_execution_path=shared`、10 个
 共享节点、10 个 feature 输出，买卖 raw signal 与旧 hook exact；两项
@@ -617,7 +617,7 @@ tests/test_quant_runtime_contracts.py tests/test_strategy_runtime_parameters.py 
 资源阻塞，离线和 fixture 路径可继续推进。L04 quick 仅验证测量链，不作为性能非回退证明。
 
 下一步：L05；先读 `tools/` 中现有 rewrite/capture/compare 入口、L00 生成的 Web27 协议和
-`tests/test_rewrite_acceptance_capture.py`、`tests/test_rewrite_acceptance_compare.py`，补齐
+`tests/tools/test_rewrite_acceptance_capture.py`、`tests/tools/test_rewrite_acceptance_compare.py`，补齐
 真实 Web 产物合同、首个差异定位、金融-only 与资源/失败状态，不重复 L04 的 executor 迁移。
 
 ### L05 交接记录（2026-09-09）
@@ -634,14 +634,14 @@ import 隔离记录、冻结输入 hash 校验、COLD/WARM warmup、EDIT 未配�
 `completed`、稳定 `no_signal`、失败和资源暂缓分开。`tools/rewrite_acceptance_compare.py`
 支持旧报告和具名 Web 报告 schema，严格校验 owner/case 集合、digest 稳定性和样本完整性，
 并在金融差异中补充首个日期、股票和字段位置。`tools/INDEX.md` 同步入口说明；新增
-`tests/test_rewrite_acceptance_capture.py`、`tests/test_rewrite_acceptance_compare.py` 覆盖
+`tests/tools/test_rewrite_acceptance_capture.py`、`tests/tools/test_rewrite_acceptance_compare.py` 覆盖
 选择重复、交错顺序、financial-only 原始样本、no_signal、失败和首差定位。
 
 验证：`ruff check tools/rewrite_acceptance.py tools/rewrite_acceptance_capture.py
-tools/rewrite_acceptance_compare.py tests/test_rewrite_acceptance_capture.py
-tests/test_rewrite_acceptance_compare.py` 通过；`python -m pytest
-tests/test_rewrite_acceptance_capture.py tests/test_rewrite_acceptance_compare.py
-tests/test_plan_cache.py -q` 为 `31 passed`。真实命令：
+tools/rewrite_acceptance_compare.py tests/tools/test_rewrite_acceptance_capture.py
+tests/tools/test_rewrite_acceptance_compare.py` 通过；`python -m pytest
+tests/tools/test_rewrite_acceptance_capture.py tests/tools/test_rewrite_acceptance_compare.py
+tests/backtest/test_plan_cache.py -q` 为 `31 passed`。真实命令：
 `python tools/rewrite_acceptance.py --web-protocol output/tools/resident_luna_20260909_l00_001/web27_protocol.json
 --baseline-root output/tools/resident_runtime_r0_20260909/baseline_source --candidate-root .
 --owners bulk_0215_rsi_reclaim --cases warm --financial-only --json-out
@@ -674,13 +674,13 @@ manifest、READY/current 原子发布、窗口/股票池/PIT/sidecar identity、
 Parquet 继续是权威输入。`data/market_panel.py` 和 `data/__init__.py` 接通显式 hot facade，
 `config/models.py`、`config/sections_runtime.py`、`config/config_cache.py` 和三份示例配置登记
 可选 `hot_root`。`core/panel_snapshot.py` 在已有 READY/current 协议中复制并校验声明的
-`stock_basic.csv`、`trade_calendar.csv` sidecar。新增 `tests/test_panel_hot_store.py` 覆盖冷/热
+`stock_basic.csv`、`trade_calendar.csv` sidecar。新增 `tests/data/test_panel_hot_store.py` 覆盖冷/热
 exact、额外列、窗口/股票池 key、损坏/租约、warm 不读 Parquet/不重建索引和 snapshot root。
 
-验证：`python -m pytest tests/test_panel_snapshot.py tests/test_panel_native_index.py
-tests/test_panel_native_contracts.py tests/test_panel_hot_store.py -q` 为 `29 passed`；
-`python -m pytest tests/test_market_panel.py tests/test_market_panel_contract_matrix.py
-tests/test_config_sections.py tests/test_config_validation.py tests/test_import_boundaries.py -q`
+验证：`python -m pytest tests/data/test_panel_snapshot.py tests/data/test_panel_native_index.py
+tests/data/test_panel_native_contracts.py tests/data/test_panel_hot_store.py -q` 为 `29 passed`；
+`python -m pytest tests/data/test_market_panel.py tests/data/test_market_panel_contract_matrix.py
+tests/config/test_config_sections.py tests/config/test_config_validation.py tests/architecture/test_import_boundaries.py -q`
 为 `117 passed`；panel-native 选择/行情/组合/分区回归为 `53 passed`；相关 Ruff 通过；
 `python tests/test_offline_smoke.py` 通过；`python tools/perf_smoke.py --quick` 和
 `python tools/hotpath_smoke.py --quick` 均通过且未读取或更新 canonical baseline；`git diff --check`
@@ -699,7 +699,7 @@ Web current generation。
 显式可复用存储与 lease，不宣称端到端性能收益。
 
 下一步：L07；先读 `app/backtest_session_service.py`、`runtime_lifecycle/reset.py`、配置/会话
-生命周期边界和 `tests/test_backtest_session_service.py`、`tests/test_runtime_flags_isolation.py`，
+生命周期边界和 `tests/backtest/test_backtest_session_service.py`、`tests/runtime/test_runtime_flags_isolation.py`，
 实现版本化 `RuntimeRequest`、单进程 `RuntimeHost` 与统一 reservation/lease close 合同；不重复
 L06 的热数组和索引验证。
 
@@ -718,20 +718,20 @@ cache、显式 snapshot lease provider 和 cooperative cancellation。reservatio
 RuntimeContext、run id、output root 和 ExecutionCache，已有无 Host 调用保持原行为。
 `app/runtime_bootstrap_service.py` 支持请求 run id/output root 和 Host 路径禁用模块 reload；
 `runtime_lifecycle/reset.py` 新增宿主资源清理边界 `reset_runtime_resources`；`app/runtime.py`
-登记请求/资源上下文。新增 `tests/test_runtime_host.py` 覆盖跨请求输入/计划复用与账户/输出隔离、
+登记请求/资源上下文。新增 `tests/runtime/test_runtime_host.py` 覆盖跨请求输入/计划复用与账户/输出隔离、
 预算不足先拒绝、失败/取消释放、关闭归零和请求参数冻结。
 
 验证：`python -m ruff check app/runtime_request.py app/runtime_host.py app/runtime.py
 app/runtime_bootstrap_service.py app/backtest_session_service.py runtime_lifecycle/reset.py
-tests/test_runtime_host.py` 通过；`python -m pytest tests/test_runtime_host.py
-tests/test_backtest_session_service.py tests/test_runtime_flags_isolation.py tests/test_runtime_reset.py
-tests/test_runtime_bootstrap_service.py -q` 为 `33 passed`；`python -m pytest
-tests/test_import_boundaries.py -q` 为 `18 passed`；`git diff --check` 无 whitespace 错误；
+tests/runtime/test_runtime_host.py` 通过；`python -m pytest tests/runtime/test_runtime_host.py
+tests/backtest/test_backtest_session_service.py tests/runtime/test_runtime_flags_isolation.py tests/runtime/test_runtime_reset.py
+tests/runtime/test_runtime_bootstrap_service.py -q` 为 `33 passed`；`python -m pytest
+tests/architecture/test_import_boundaries.py -q` 为 `18 passed`；`git diff --check` 无 whitespace 错误；
 补充 `python tests/test_offline_smoke.py` 通过，以及入口/会话回归 `44 passed`；
 `python tools/verify_changed.py` 未使用 `--execute`，当前改动路由可解析。未运行 L08/L12 集成点
 quick smoke，符合计划的集成点节奏。
 
-证据：`tests/test_runtime_host.py` 的 budget/lease/cache 统计断言；宿主关闭后
+证据：`tests/runtime/test_runtime_host.py` 的 budget/lease/cache 统计断言；宿主关闭后
 `used_memory_bytes=0`、snapshot lease 数为 0、ExecutionCache 和 compiled-plan cache 均清空；
 现有 session/bootstrap/reset/import 回归保持通过。未触碰原行情、冻结基线或 Web current
 generation。
@@ -763,17 +763,17 @@ miss reason 和回收统计；缓存命中、single-flight、失效代号和失�
 股票分区不复用完整 panel 的节点身份，避免跨 row-space 命中。
 
 验证：`python -m ruff check core/caching/plan_cache.py quant_runtime/planning/execution_plan.py
-backtest/engines/decision_program_executor.py tests/test_execution_cache_nodes.py
-tests/test_web_strategy_panel_migration.py` 通过；`python -m pytest tests/test_execution_cache_nodes.py
-tests/test_plan_cache.py tests/test_runtime_host.py tests/test_quant_runtime_contracts.py -q` 为
-`48 passed`；`python -m pytest tests/test_web_strategy_panel_migration.py -q` 为 `104 passed, 2 skipped`，
+backtest/engines/decision_program_executor.py tests/backtest/test_execution_cache_nodes.py
+tests/web/test_web_strategy_panel_migration.py` 通过；`python -m pytest tests/backtest/test_execution_cache_nodes.py
+tests/backtest/test_plan_cache.py tests/runtime/test_runtime_host.py tests/data/test_quant_runtime_contracts.py -q` 为
+`48 passed`；`python -m pytest tests/web/test_web_strategy_panel_migration.py -q` 为 `104 passed, 2 skipped`，
 其中 bulk owner 的共享 executor cold/warm/输入身份 edit 与无缓存结果 exact；`python tests/test_offline_smoke.py`
 通过；`python tools/perf_smoke.py --quick` 和 `python tools/hotpath_smoke.py --quick` 通过，均未读取或
 更新 canonical baseline；`git diff --check` 无 whitespace 错误；最新 `python tools/verify_changed.py`
 退出码 0，未使用 `--execute`，仅输出改动路由和规划验证命令。
 
 证据：节点专项测试断言部分重算而非仅 stats 变化、命中字节与 miss reason、输入身份变化重新计算、
-opaque 默认不进入节点缓存；`tests/test_web_strategy_panel_migration.py` 的 bulk owner 对比
+opaque 默认不进入节点缓存；`tests/web/test_web_strategy_panel_migration.py` 的 bulk owner 对比
 `DecisionProgramExecutor` 无缓存结果，且 cold/warm/edit 的特征和买卖 raw signal 均 exact。quick
 性能产物为 `output/tools/perf_smoke/perf_smoke_20260909_133143_374621.json`。
 
@@ -785,7 +785,7 @@ opaque 默认不进入节点缓存；`tests/test_web_strategy_panel_migration.py
 L09 尚未完成。缓存统计为节点执行观测，完整 27-owner 证据不由 fixture 替代。
 
 下一步：L09；先读 `quant_runtime/planning/memory_plan.py`、`quant_runtime/planning/execution_plan.py`、
-`quant_runtime/stores.py` 和 `tests/test_quant_runtime_contracts.py`，让 MemoryPlan 按最后一次真实
+`quant_runtime/stores.py` 和 `tests/data/test_quant_runtime_contracts.py`，让 MemoryPlan 按最后一次真实
 消费者释放临时 buffer，先做 G0/G1，不重复 L08 的节点缓存 exact 验证。
 
 ### L09 交接记录（2026-09-09）
@@ -803,14 +803,14 @@ FeatureStore 内部列，批量 kernel 在最后输出后清除临时 batch 结�
 validation 的输出可显式请求保留。
 
 验证：`python -m ruff check quant_runtime/planning/memory_plan.py quant_runtime/planning/compiler.py
-quant_runtime/planning/execution_plan.py quant_runtime/stores.py tests/test_quant_runtime_contracts.py`
-通过；`python -m pytest tests/test_quant_runtime_contracts.py tests/test_panel_native_contracts.py -q`
-为 `19 passed`；L08 节点回归 `43 passed`；`python -m pytest tests/test_web_strategy_panel_migration.py -q`
+quant_runtime/planning/execution_plan.py quant_runtime/stores.py tests/data/test_quant_runtime_contracts.py`
+通过；`python -m pytest tests/data/test_quant_runtime_contracts.py tests/data/test_panel_native_contracts.py -q`
+为 `19 passed`；L08 节点回归 `43 passed`；`python -m pytest tests/web/test_web_strategy_panel_migration.py -q`
 为 `104 passed, 2 skipped`，确认 27-owner inventory 与 bulk shared executor 输出保持 exact；
 `python tests/test_offline_smoke.py` 通过；最新 `python tools/verify_changed.py` 退出码 0，未使用
 `--execute`；`git diff --check` 无 whitespace 错误。
 
-证据：`tests/test_quant_runtime_contracts.py` 的分叉图断言 temporary 在第二个真实消费者后
+证据：`tests/data/test_quant_runtime_contracts.py` 的分叉图断言 temporary 在第二个真实消费者后
 释放、alias 与 canonical 共享同一数组、live buffer 诊断随释放变化、无消费者 internal output
 在自身节点后释放，以及 `requested_outputs` 可恢复原声明列；完整 Web panel migration 回归
 验证金融 feature/signal exact。
@@ -840,15 +840,15 @@ FeatureStore 再复制；请求显式 `requested_outputs` 或注入节点缓存�
 对照，执行诊断记录 fusion blocks；旧策略没有启用新的金融公式或参数路径。
 
 验证：`python -m ruff check quant_runtime/planning/fusion.py quant_runtime/planning/compiler.py
-quant_runtime/planning/execution_plan.py tests/test_quant_runtime_contracts.py` 通过；
-`python -m pytest tests/test_quant_runtime_contracts.py tests/test_native_strategy_profiles.py
-tests/test_execution_cache_nodes.py tests/test_plan_cache.py -q` 为 `72 passed`；
-`python -m pytest tests/test_web_strategy_panel_migration.py -q` 为 `104 passed, 2 skipped`；
+quant_runtime/planning/execution_plan.py tests/data/test_quant_runtime_contracts.py` 通过；
+`python -m pytest tests/data/test_quant_runtime_contracts.py tests/strategies/test_native_strategy_profiles.py
+tests/backtest/test_execution_cache_nodes.py tests/backtest/test_plan_cache.py -q` 为 `72 passed`；
+`python -m pytest tests/web/test_web_strategy_panel_migration.py -q` 为 `104 passed, 2 skipped`；
 `python tests/test_offline_smoke.py` 通过；最新 `python tools/verify_changed.py` 退出码 0，未使用
 `--execute`；`git diff --check` 无 whitespace 错误。未运行 L10 quick smoke，符合计划中
 quick 仅在 L04/L08/L11/L13/L18/L20 集成点运行的节奏。
 
-证据：`tests/test_quant_runtime_contracts.py` 证明融合 on/off、节点缓存组合 exact，NaN/比较
+证据：`tests/data/test_quant_runtime_contracts.py` 证明融合 on/off、节点缓存组合 exact，NaN/比较
 结果不变，rolling barrier 不融合；完整 Web 迁移回归证明共享 executor 的 feature/raw signal
 输出 exact。融合只减少内部 FeatureStore 注册和保留数组，未声称 quick 或 fixture 提供正式
 真实性能非回退结论。
@@ -881,11 +881,11 @@ workers、CPU tokens、scratch bytes 和受限原因；小任务串行、强制 
 链保留 barrier，输出仍按确定 row space 合并，完成顺序不影响结果。新增分区预算收敛和
 低内存合同测试。
 
-验证：`python -m pytest tests/test_parallel_dag.py tests/test_parallel_equivalence.py
-tests/test_parallel_integration.py tests/test_panel_partitioning.py tests/test_runtime_host.py -q`
+验证：`python -m pytest tests/backtest/test_parallel_dag.py tests/backtest/test_parallel_equivalence.py
+tests/backtest/test_parallel_integration.py tests/data/test_panel_partitioning.py tests/runtime/test_runtime_host.py -q`
 为 `49 passed`；新增 Host 计划测试包含实际 worker/scratch reservation、CPU 上限和低内存
-串行收敛。计划要求的 `python -m pytest tests/test_parallel_dag.py
-tests/test_parallel_equivalence.py tests/test_parallel_integration.py -q` 为 `13 passed`
+串行收敛。计划要求的 `python -m pytest tests/backtest/test_parallel_dag.py
+tests/backtest/test_parallel_equivalence.py tests/backtest/test_parallel_integration.py -q` 为 `13 passed`
 （`62.40s`）；`python tools/perf_smoke.py --quick` 退出码 0，输出
 `output/tools/perf_smoke/perf_smoke_20260909_143436_798782.json`；
 `python tools/hotpath_smoke.py --quick` 退出码 0，quick diagnostic 未读取/更新 canonical
@@ -920,17 +920,17 @@ snapshot、compiled-plan 和 execution cache，逐请求的 account/runtime stat
 复用计划后的失败清理，避免 finally 分支删除共享 plan；panel wave 也将 date halo 和非并行安全
 节点作为前后屏障，避免跨分区读取未完成的邻接输出。
 
-验证：`python -m pytest tests/test_backtest_session_service.py tests/test_agent_strategy_backtest_tool.py
-tests/test_web_execution.py web/tests/test_web_session_isolation.py -q` 为 `41 passed, 2 warnings`；
-`python -m pytest tests/test_runtime_host.py tests/test_panel_partitioning.py -q` 为 `40 passed`；
+验证：`python -m pytest tests/backtest/test_backtest_session_service.py tests/authoring/test_agent_strategy_backtest_tool.py
+tests/web/test_web_execution.py tests/web/test_web_session_isolation.py -q` 为 `41 passed, 2 warnings`；
+`python -m pytest tests/runtime/test_runtime_host.py tests/data/test_panel_partitioning.py -q` 为 `40 passed`；
 定向 `python -m ruff check app/runtime_host.py backtest/engines/panel_wave_executor.py
-tests/test_runtime_host.py tests/test_panel_partitioning.py` 通过；`python tools/verify_changed.py`
+tests/runtime/test_runtime_host.py tests/data/test_panel_partitioning.py` 通过；`python tools/verify_changed.py`
 退出码 0，未使用 `--execute`。Web smoke 的两个 warning 仅为离线 fixture manifest 缺少稳定
 `source_config_hash`，不影响测试结果；未把 quick smoke 当作真实性能证明。
 
 证据：L12 四组入口测试验证 Host 执行轨迹、独立 output root、Web session 隔离和结构化错误；
-`tests/test_runtime_host.py` 新增“第一次成功、复用后失败、再次复用”断言，证明失败请求保留
-resident snapshot/plan；`tests/test_panel_partitioning.py` 断言 halo/non-parallel wave 不跨屏障合并。
+`tests/runtime/test_runtime_host.py` 新增“第一次成功、复用后失败、再次复用”断言，证明失败请求保留
+resident snapshot/plan；`tests/data/test_panel_partitioning.py` 断言 halo/non-parallel wave 不跨屏障合并。
 
 27-owner：本卡没有改变策略金融规则、参数、正式窗口或股票池；真实 Web 27-owner exact：
 `DEFERRED_RESOURCE`；逐 owner 真实性能：`NOT_MEASURED`。当前可用内存约 `0.27 GiB`，低于协议
@@ -952,10 +952,10 @@ resident snapshot/plan；`tests/test_panel_partitioning.py` 断言 halo/non-para
 identity、请求边界和鉴权，结构化返回错误，不接收 pickle；shutdown 只停止自身服务并按配置
 释放同一 `RuntimeHost`。补充 transport 专项测试覆盖版本、鉴权、消息边界、取消、失败和退出。
 
-验证：`python -m pytest tests/test_parallel_dag.py tests/test_parallel_equivalence.py
-tests/test_parallel_integration.py tests/test_backtest_session_service.py
-tests/test_agent_strategy_backtest_tool.py tests/test_web_execution.py
-web/tests/test_web_session_isolation.py tests/test_runtime_transport.py -q` 为 `60 passed,
+验证：`python -m pytest tests/backtest/test_parallel_dag.py tests/backtest/test_parallel_equivalence.py
+tests/backtest/test_parallel_integration.py tests/backtest/test_backtest_session_service.py
+tests/authoring/test_agent_strategy_backtest_tool.py tests/web/test_web_execution.py
+tests/web/test_web_session_isolation.py tests/test_runtime_transport.py -q` 为 `60 passed,
 4 warnings`；`python tools/perf_smoke.py --quick` 退出码 0，产物为
 `output/tools/perf_smoke/perf_smoke_20260909_160515_897225.json`；`python tools/hotpath_smoke.py
 --quick` 退出码 0，明确未读取或更新 canonical baseline。
@@ -987,8 +987,8 @@ owner 真实性能：`NOT_MEASURED`。当前可用内存约 `0.27 GiB`，低于�
 约束；模板与作者文档继续声明标准 V1 对高级组合能力 fail closed。没有修改策略金融规则、
 参数含义、数据可见性或交易语义。
 
-验证：`python -m pytest tests/test_codex_strategy_runtime.py tests/test_strategy_authoring.py
-tests/test_strategy_static_check_entrypoints.py tests/test_strategy_template_examples.py -q` 为
+验证：`python -m pytest tests/authoring/test_codex_strategy_runtime.py tests/authoring/test_strategy_authoring.py
+tests/authoring/test_strategy_static_check_entrypoints.py tests/authoring/test_strategy_template_examples.py -q` 为
 `68 passed`；`python tools/llm_authoring_gate.py` 为 `312 passed, 2 skipped`，offline smoke
 通过。完整作者 gate 已运行，但全量质量、coverage、类型、前端、release 和 27-owner 正式
 验收仍按 L21 执行。
@@ -1004,7 +1004,7 @@ owner 真实性能：`NOT_MEASURED`。正式输入仍受可用内存低于协议
 不因作者 gate 通过而提前标记。
 
 下一步：L15；先读 A 组五个 Web owner 的当前源码、独立旧源码/config 身份和
-`tests/test_web_strategy_panel_migration.py` 相关用例，逐 owner 做等价计划迁移。
+`tests/web/test_web_strategy_panel_migration.py` 相关用例，逐 owner 做等价计划迁移。
 
 ### L15 交接记录（2026-09-09）
 
@@ -1017,7 +1017,7 @@ owner 真实性能：`NOT_MEASURED`。正式输入仍受可用内存低于协议
 `FEATURE_GRAPH` 和原始信号阶段进入同一 compiled shared plan；没有改动任何参数、阈值、
 窗口、股票池、费用、引擎或交易规则。迁移测试增加四个 owner 的 shared executor 对照断言。
 
-验证：`python -m pytest tests/test_web_strategy_panel_migration.py -q -k
+验证：`python -m pytest tests/web/test_web_strategy_panel_migration.py -q -k
 "bulk_0215_rsi_reclaim or bulk_0312_rsi_reclaim or bulk_0315_rsi_reclaim or
 bulk_0316_rsi_reclaim or codex_2021_now_star_chinext_3x2"` 为 `20 passed, 90 deselected`。
 五个 owner 均在同一 fixture 上完成 shared feature node、feature columns、raw buy/sell
@@ -1052,7 +1052,7 @@ bulk_0316_rsi_reclaim or codex_2021_now_star_chinext_3x2"` 为 `20 passed, 90 de
 作者 feature hook 的输出顺序；stock/date rolling 的补偿累加顺序与旧 Pandas rolling 对齐，
 消除最后一位浮点差异。迁移测试补充 feature 名称顺序和 NaN-aware bitwise array exact 断言。
 
-验证：`python -m pytest tests/test_web_strategy_panel_migration.py -q -k
+验证：`python -m pytest tests/web/test_web_strategy_panel_migration.py -q -k
 "bulk_0215_rsi_reclaim or bulk_0312_rsi_reclaim or bulk_0315_rsi_reclaim or
 bulk_0316_rsi_reclaim or codex_2021_now_star_chinext_3x2 or
 codex_2021_now_breadth_rotation_leaders_3x2 or codex_2021_now_breadth_thrust_leaders_3x2 or
@@ -1060,15 +1060,15 @@ codex_2021_now_deep_gap_reversal_3x2 or codex_2021_now_dormant_range_breakout_3x
 codex_2021_now_dual_horizon_restart_3x2 or codex_2021_now_failed_floor_reclaim_3x2 or
 codex_2021_now_gap_repair_impulse_3x2 or codex_2021_now_growth_acceptance_3x2"` 为
 `52 passed, 66 deselected`；B 组八个 owner 的 feature columns、feature 顺序、raw buy/sell
-均 exact。`python -m pytest tests/test_native_strategy_profiles.py
-tests/test_strategy_runtime_parameters.py tests/test_quant_runtime_contracts.py -q` 为
+均 exact。`python -m pytest tests/strategies/test_native_strategy_profiles.py
+tests/strategies/test_strategy_runtime_parameters.py tests/data/test_quant_runtime_contracts.py -q` 为
 `43 passed`；`python tools/verify_changed.py` 退出码 0，未使用 `--execute`；定向
 `python -m ruff check backtest/engines/decision_program_executor.py strategies/native_rolling.py
 strategies/plan_lowering.py web/strategy_features/cross_section_profiles.py
 web/strategy_library/codex_2021_now_breadth_rotation_leaders_3x2/strategy.py
-tests/test_web_strategy_panel_migration.py` 通过。
+tests/web/test_web_strategy_panel_migration.py` 通过。
 
-证据：`tests/test_web_strategy_panel_migration.py` 的 B 组参数化迁移用例和严格
+证据：`tests/web/test_web_strategy_panel_migration.py` 的 B 组参数化迁移用例和严格
 `np.array_equal(..., equal_nan=True)` 断言；共享执行器输出边界不再暴露
 `efficiency20`、`gap_pct`、`path20` 中间列，且节点计数仍覆盖完整编译图。G0/G1 未运行
 正式 Web27 真实窗口、逐 owner 性能或 G2；quick smoke 不在本任务重复执行。
@@ -1097,14 +1097,14 @@ tests/test_web_strategy_panel_migration.py` 通过。
 等内部节点参与计算但不越过 owner 输出边界；日期标准差使用与旧 Pandas 分组标准差一致的
 补偿 Welford 顺序。未修改参数、阈值、窗口、股票池、费用、引擎或交易规则。
 
-验证：`python -m pytest tests/test_web_strategy_panel_migration.py -q -k
+验证：`python -m pytest tests/web/test_web_strategy_panel_migration.py -q -k
 "codex_2021_now_growth_pullback_rebound_3x2 or codex_2021_now_index_confirmed_acceleration_3x2 or
 codex_2021_now_intraday_repair_reclaim_3x2 or codex_2021_now_opening_gap_rejection_3x2 or
 codex_2021_now_post_burst_flag_reclaim_3x2 or codex_2021_now_trend_pullback_reentry_3x2 or
 codex_2024_2025_shock_reclaim_confirm"` 为 `28 passed, 97 deselected`；C 组 feature columns、
 feature 顺序、raw buy/sell 均 NaN-aware bitwise exact。`python -m pytest
-tests/test_native_strategy_profiles.py tests/test_strategy_runtime_parameters.py
-tests/test_quant_runtime_contracts.py -q` 为 `43 passed`；`python tools/verify_changed.py` 退出码
+tests/strategies/test_native_strategy_profiles.py tests/strategies/test_strategy_runtime_parameters.py
+tests/data/test_quant_runtime_contracts.py -q` 为 `43 passed`；`python tools/verify_changed.py` 退出码
 0，未使用 `--execute`；当前改动定向 Ruff 与 `git diff --check` 通过。
 
 证据：C 组参数化迁移用例、共享计划 output boundary 及严格数组 exact 断言；共享执行器仍
@@ -1171,13 +1171,13 @@ RSI、divergence、position 状态机。`strategy_library/custom/global_etf_mont
 `SharedStrategyPlan`。`TargetWeightDecision` 及 fixed runner 附带有效 typed target-weight
 plan，原配置权重、归一化、报价、再平衡、费用和五个 engine preset 仍由原执行链负责。
 
-验证：`python -m pytest tests/test_hs300_rsi_index_single.py tests/test_fixed_rebalance_runner.py
-tests/test_panel_native_fixed_rebalance_parity.py tests/test_strategy_runtime_parameters.py
-tests/test_quant_runtime_contracts.py tests/test_offline_smoke.py -q` 退出码 0，`24 passed`；
+验证：`python -m pytest tests/strategies/test_hs300_rsi_index_single.py tests/portfolio/test_fixed_rebalance_runner.py
+tests/data/test_panel_native_fixed_rebalance_parity.py tests/strategies/test_strategy_runtime_parameters.py
+tests/data/test_quant_runtime_contracts.py tests/test_offline_smoke.py -q` 退出码 0，`24 passed`；
 `python -m ruff check strategies/protocol.py strategies/plan_lowering.py
 strategy_library/custom/hs300_rsi_index_single.py strategy_library/custom/global_etf_monthly_rebalance.py
-backtest/decisions/contracts.py backtest/fixed_rebalance_runner.py tests/test_fixed_rebalance_runner.py
-tests/test_strategy_runtime_parameters.py` 通过；`python tools/verify_changed.py` 退出码 0，未使用
+backtest/decisions/contracts.py backtest/fixed_rebalance_runner.py tests/portfolio/test_fixed_rebalance_runner.py
+tests/strategies/test_strategy_runtime_parameters.py` 通过；`python tools/verify_changed.py` 退出码 0，未使用
 `--execute`；`git diff --check` 退出码 0（仅既有 CRLF 转换提示）。
 
 证据：新增测试核对 single/fixed descriptor 的 shared mode contract、single raw signal 边界和
@@ -1206,11 +1206,11 @@ tests/test_strategy_runtime_parameters.py` 通过；`python tools/verify_changed
 `quant_runtime` 节点执行和节点缓存。`quant_runtime/features/graph.py` 增加独立的
 `canonical_topological_nodes()`；native runtime 使用 canonical 节点观察，避免依赖可变 lowering
 对象。`strategies/plan_lowering.py` 按作者声明顺序保留 feature 输出边界，保证多输出 kernel 的
-feature 名称和 signal 输入顺序不变。`tests/test_plan_cache.py` 改为核对节点级缓存身份与命中边界，
+feature 名称和 signal 输入顺序不变。`tests/backtest/test_plan_cache.py` 改为核对节点级缓存身份与命中边界，
 不把整段 feature/signal 缓存当成生产入口。
 
 验证：
-`python -m pytest tests/test_retired_panel_paths.py tests/test_import_boundaries.py tests/test_web_strategy_panel_migration.py tests/test_runtime_transport.py -q`
+`python -m pytest tests/architecture/test_retired_panel_paths.py tests/architecture/test_import_boundaries.py tests/web/test_web_strategy_panel_migration.py tests/test_runtime_transport.py -q`
 退出码 0，`164 passed, 2 skipped`；`python tools/perf_smoke.py --quick` 退出码 0，生成
 `output/tools/perf_smoke/perf_smoke_20260909_230655_857776.json`，明确未读取或更新 canonical
 baseline；`python tools/hotpath_smoke.py --quick` 退出码 0，明确未读取或更新 canonical baseline；
@@ -1224,7 +1224,7 @@ working-set/USS 样本。报告中产生的部分不完整 wall timing 仅供诊
 证据。未缩小正式窗口/股票池、未放宽容差、未关闭内存保护，且未触碰冻结 baseline、原行情和 Web
 current generation。
 
-证据：定向门禁、`tests/test_plan_cache.py` 节点缓存断言、descriptor shared-plan 分支、退休路径和
+证据：定向门禁、`tests/backtest/test_plan_cache.py` 节点缓存断言、descriptor shared-plan 分支、退休路径和
 transport 回归；G2 原始报告位于 `output/tools/resident_luna_20260909_l20_001/web27_g2.json`。
 
 27-owner：L20 公共执行路径覆盖全 27 个 Web owner；fixture/专项 exact：`VERIFIED`；正式真实
@@ -1280,7 +1280,7 @@ Web27 15 对正式配对仍待完成。可离线执行的完整门禁步骤继�
 fail-closed 分类。
 
 验证：`python -m py_compile` 覆盖七个捕获模块通过；`python -m pytest
-tests/test_rewrite_acceptance_capture.py tests/test_plan_cache.py -q` 为 `29 passed`；相关
+tests/tools/test_rewrite_acceptance_capture.py tests/backtest/test_plan_cache.py -q` 为 `29 passed`；相关
 七个模块 Ruff 通过；`python tools/verify_changed.py` 已运行但在清理临时审计 JSON 前报告
 了未映射的临时路径和既有 `tools/build_web27_protocol_support.py`，已分别清理并完成分类，
 待本子任务结束后重跑确认。
@@ -1308,7 +1308,7 @@ financial-only 报告字段；七个新模块均低于 500 行，顶层入口 69
 验证：比较器与捕获相关定向测试 `31 passed`；两个比较模块及捕获模块 `ruff check` 通过；
 相关模块 `py_compile` 通过。比较器主文件 363 行、support 文件 295 行，均低于 500 行。
 
-证据：`tests/test_rewrite_acceptance_compare.py`、`tests/test_rewrite_acceptance_capture.py`
+证据：`tests/tools/test_rewrite_acceptance_compare.py`、`tests/tools/test_rewrite_acceptance_capture.py`
 和计划缓存中的报告合同测试均通过，覆盖 digest mismatch、unstable digest、缺配对样本、
 owner 集合差异、DataFrame 差异位置和 Web 捕获 hook。
 
@@ -1328,7 +1328,7 @@ owner 集合差异、DataFrame 差异位置和 Web 捕获 hook。
 配置入口同步 facade 与共享状态，确保 author hook、日期统计顺序、滚动补偿算法和异常行为
 保持不变。
 
-验证：`python -m pytest tests/test_native_strategy_profiles.py -q` 为 `28 passed`；相关
+验证：`python -m pytest tests/strategies/test_native_strategy_profiles.py -q` 为 `28 passed`；相关
 cross-section 模块 Ruff 通过；模块 `py_compile` 通过。原迁移测试此前已覆盖这些图工厂的
 shared executor exact 输出，当前未改变策略参数或金融规则。
 
@@ -1362,8 +1362,8 @@ universe 失败、nested diagnostics、logger cleanup 和 running metadata callb
 剩余问题：五个超限测试文件仍待拆分，维护性和 advisory complexity 总预算需重跑；完整
 L21 门禁、Web27 真实 exact 与逐策略性能仍未完成。
 
-下一任务：重跑审计确认会话拆分效果，然后拆分 `tests/test_plan_cache.py` 和
-`tests/test_web_strategy_panel_migration.py`，保持测试覆盖内容不变。
+下一任务：重跑审计确认会话拆分效果，然后拆分 `tests/backtest/test_plan_cache.py` 和
+`tests/web/test_web_strategy_panel_migration.py`，保持测试覆盖内容不变。
 
 下一步：L21；按既定 full gate 顺序执行未运行的本地门禁，随后尝试在网络恢复时重跑 Python 依赖审计，
 再执行正式 Web27 15 对配对并绑定最终源码身份。
@@ -1507,7 +1507,7 @@ financial digest exact、性能无回退，才更新本计划的 Web27 状态。
 `backtest_wall_sec` 中位数 `26.0259 -> 54.2888 s`、`wall_sec` `68.5538 -> 111.6143 s`；
 `web:bulk_0312_rsi_reclaim` cold 的 `backtest_wall_sec` `12.0452 -> 13.4406 s`、`wall_sec`
 `13.4732 -> 15.1147 s`，并伴随已完成样本 USS/WSET 增长。资源暂缓样本的启动耗时不再参与
-性能比较，避免把 `deferred_resource` 误报成回退；该修正由 `tests/test_rewrite_acceptance_compare.py`
+性能比较，避免把 `deferred_resource` 误报成回退；该修正由 `tests/tools/test_rewrite_acceptance_compare.py`
 回归覆盖。
 
 证据：`output/tools/resident_luna_20260911_web27_004/web27_g2.json`（原始报告，保留未覆盖），

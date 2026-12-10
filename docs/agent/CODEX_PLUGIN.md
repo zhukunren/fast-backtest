@@ -73,7 +73,7 @@ Before publishing a GitHub repository or plugin archive:
 
 - run `python tools/audit_full_release.py` and the full-public source checks;
 - run the plugin validator from the Codex plugin-creator skill;
-- run `python tests/test_codex_plugin_bundle.py`;
+- run `python tests/release/test_codex_plugin_bundle.py`;
 - inspect the bundle list for secrets, local paths, data, and generated artifacts;
 - test installation from a clean clone, not from the developer's cached plugin.
 

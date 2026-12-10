@@ -22,11 +22,11 @@ import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from core.invariants import PANEL_SORTED_ATTR
-from core.panel_identity import DataIdentityError, canonical_manifest_hash, validate_manifest_identity_contract
+from core.frames.invariants import PANEL_SORTED_ATTR
+from core.panel.identity import DataIdentityError, canonical_manifest_hash, validate_manifest_identity_contract
+from core.panel.snapshot import PanelSnapshotError, resolve_panel_snapshot, snapshot_file_sha256
+from core.panel.snapshot_paths import panel_manifest_path
 from core.panel_native import PricePanel
-from core.panel_snapshot import PanelSnapshotError, resolve_panel_snapshot, snapshot_file_sha256
-from core.panel_snapshot_paths import panel_manifest_path
 from core.research_identity import stable_hash
 
 HOT_PANEL_PROTOCOL_VERSION = 1

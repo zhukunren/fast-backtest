@@ -13,7 +13,7 @@ from contextlib import ExitStack
 from pathlib import Path
 
 import psutil
-from core.process_resources import private_tree_bytes as private_bytes
+from core.runtime.resources import private_tree_bytes as private_bytes
 
 from .candidates import open_candidates
 from .engine import bind_program_config, input_identity, load_profile, safe_config_identity
@@ -272,7 +272,7 @@ def _run_batch(
     ):
         raise ValueError("run output must be empty; use --resume for an existing run")
     from backtest.orchestration.mode_runners import StageTimer
-    from core.output_lock import output_run_lock
+    from core.runtime.output_lock import output_run_lock
     from data.batch_panel_inputs import resolve_batch_market_root
 
     timer = StageTimer(enabled=True)

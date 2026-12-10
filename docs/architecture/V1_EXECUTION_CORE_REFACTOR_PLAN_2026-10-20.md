@@ -72,7 +72,7 @@ Status: done
 Depends on: E00
 
 落点：`app/runtime_request.py`、`app/backtest_session_service.py`、
-`tests/test_session_request.py` 和现有 bootstrap / 会话测试。
+`tests/runtime/test_session_request.py` 和现有 bootstrap / 会话测试。
 
 实施：
 

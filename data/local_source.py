@@ -11,7 +11,7 @@ from typing import Optional
 import pandas as pd
 
 from core.exceptions import DataSourceError, DataValidationError, PriceDataError
-from core.local_data_paths import resolve_local_data_dir as _get_local_data_dir
+from core.runtime.data_paths import resolve_local_data_dir as _get_local_data_dir
 
 from .trade_calendar import _parse_date_yyyymmdd_or_iso
 

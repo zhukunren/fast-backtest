@@ -36,7 +36,7 @@ kernel 1 线程，私有预算 1536 MiB，整批预算 4096 MiB，行情和特�
 
 按用户固定条件执行：2024-01-01 至 2026-11-01，创业板 300/301 与科创板 A 股 688，
 3×3 槽位（TopN=9），legacy/curve。源码为
-[native_1000_star_chinext_3x3/module.py](../workloads/native_1000_star_chinext_3x3/module.py)，
+[native_1000_star_chinext_3x3/module.py](../../../research/strategy_lab/workloads/native_1000_star_chinext_3x3/module.py)，
 数值参数固定 window=20、return_period=10、short_period=5；seed=42。
 实际生成 1000 个规范化去重装配、每装配 1 个实例，并从冻结来源逐条重建编译审计全部通过。
 来源 SHA256 为 `28b395d48136611ffdd9afbe3e27d3b8fbbb71c79c6f7df5e963e2ca1798c1fb`。

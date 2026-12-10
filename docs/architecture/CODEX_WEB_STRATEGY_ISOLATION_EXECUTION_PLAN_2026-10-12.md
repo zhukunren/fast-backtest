@@ -182,7 +182,7 @@ P4/P5 仍有高级能力及批量/缓存等前置项，P7 正在完整验收。�
 **实施后的验证**
 
 ```powershell
-python -m pytest web/tests/test_codex_routes.py web/tests/test_codex_service.py -q
+python -m pytest tests/web/test_codex_routes.py tests/web/test_codex_service.py -q
 ```
 
 - 扩展公开包导出、提示内容和跨用户 API 用例；替换旧的完整内部参考注入断言为完整公开能力覆盖断言。
@@ -226,11 +226,11 @@ python -m pytest web/tests/test_codex_routes.py web/tests/test_codex_service.py 
 
 **实施后的验证**
 
-- 拟新增 tests/test_strategy_isolation_protocol.py 与 tests/test_strategy_isolation_runtime.py。
+- 拟新增 tests/authoring/test_strategy_isolation_protocol.py 与 tests/authoring/test_strategy_isolation_runtime.py。
 
 - 协议单测之外必须运行真实隔离环境集成用例；mock worker 不能证明隔离有效。
 
-- 沿用 web/tests/test_task_coordinator.py、web/tests/test_codex_service.py 的取消及资源测试。
+- 沿用 tests/web/test_task_coordinator.py、tests/web/test_codex_service.py 的取消及资源测试。
 
 ### P3 — 接通普通策略的完整回测闭环
 
@@ -274,10 +274,10 @@ python -m pytest web/tests/test_codex_routes.py web/tests/test_codex_service.py 
 **实施后的验证**
 
 ```powershell
-python -m pytest tests/test_panel_native_contracts.py tests/test_market_panel_contract_matrix.py tests/test_panel_native_portfolio_parity.py web/tests/test_codex_service.py -q
+python -m pytest tests/data/test_panel_native_contracts.py tests/data/test_market_panel_contract_matrix.py tests/data/test_panel_native_portfolio_parity.py tests/web/test_codex_service.py -q
 ```
 
-- 扩展 tests/test_codex_strategy_runtime.py，保留六个 canonical 命令；新增隔离端口一致性测试。
+- 扩展 tests/authoring/test_codex_strategy_runtime.py，保留六个 canonical 命令；新增隔离端口一致性测试。
 
 - 运行完整作者门禁；通过规划器运行 perf_smoke.py --quick 与 hotpath_smoke.py --quick，结果仅证明测量链。
 
@@ -321,11 +321,11 @@ python -m pytest tests/test_panel_native_contracts.py tests/test_market_panel_co
 **实施后的验证**
 
 ```powershell
-python -m pytest tests/test_dynamic_target_context.py tests/test_dynamic_target_runner.py tests/test_dynamic_target_weight_plan.py tests/test_dynamic_target_weights.py web/tests/test_dynamic_target_weight_web.py -q
+python -m pytest tests/portfolio/test_dynamic_target_context.py tests/portfolio/test_dynamic_target_runner.py tests/portfolio/test_dynamic_target_weight_plan.py tests/portfolio/test_dynamic_target_weights.py tests/web/test_dynamic_target_weight_web.py -q
 ```
 
 ```powershell
-python -m pytest tests/test_pit_universe_causality.py tests/test_panel_native_market.py tests/test_panel_native_fixed_rebalance_parity.py -q
+python -m pytest tests/data/test_pit_universe_causality.py tests/data/test_panel_native_market.py tests/data/test_panel_native_fixed_rebalance_parity.py -q
 ```
 
 - 完整 tools/llm_authoring_gate.py；rule/factor/panel scaffold 和离线真实引擎链均保留。
@@ -372,7 +372,7 @@ python -m pytest tests/test_pit_universe_causality.py tests/test_panel_native_ma
 **实施后的验证**
 
 ```powershell
-python -m pytest web/tests/test_codex_service.py web/tests/test_strategy_admin_service.py web/tests/test_library_task_publication.py web/tests/test_library_queue_runtime.py web/tests/test_task_coordinator.py -q
+python -m pytest tests/web/test_codex_service.py tests/web/test_strategy_admin_service.py tests/web/test_library_task_publication.py tests/web/test_library_queue_runtime.py tests/web/test_task_coordinator.py -q
 ```
 
 - 新增一次完整的用户产物保存后重跑集成测试，并在引擎进程挂载候选 import 禁止探针。
@@ -401,7 +401,7 @@ python -m pytest web/tests/test_codex_service.py web/tests/test_strategy_admin_s
 文件落点为 `web/codex_sdk_native.py`（固定 SDK 原生工具适配）、`web/codex_tool_contract.py`（公开工具合同）、
 `web/codex_tools.py`（任务范围业务动作）、`web/codex_tool_jobs.py`（异步作业与预算）、
 `web/codex_research_runtime.py`（研究生命周期）、`web/codex_conversation_service.py`（归属与追问），
-以及 `web/tests/test_codex_native_tools.py`、`web/tests/test_codex_tool_jobs.py` 和真实 SDK/容器证据。
+以及 `tests/web/test_codex_native_tools.py`、`tests/web/test_codex_tool_jobs.py` 和真实 SDK/容器证据。
 dynamicTools 仍属实验性；固定 SDK/CLI 0.160.0 的原生工具微型实测通过，不能等同生产闭环验收。
 
 **任务**
@@ -421,7 +421,7 @@ dynamicTools 仍属实验性；固定 SDK/CLI 0.160.0 的原生工具微型实�
 
 **实施后的验证**
 
-- 扩展 web/tests/test_codex_service.py 与 web/tests/test_codex_routes.py，增加 SDK 事件/工具/恢复用例。
+- 扩展 tests/web/test_codex_service.py 与 tests/web/test_codex_routes.py，增加 SDK 事件/工具/恢复用例。
 
 - 在 web/frontend 运行 npx vitest run src/features/codex/CodexPage.test.ts；相应前端类型检查与构建。
 
@@ -625,7 +625,7 @@ M1 基础闭环已有真实 SDK 与容器证据；完整 M1 能力与逐项金�
 
   ```powershell
   $sandbox_image = docker image inspect jshs-strategy-sandbox:20261012 --format '{{.Id}}'
-  python -m pytest tests/test_strategy_isolation_runtime.py --strategy-sandbox-image $sandbox_image -q
+  python -m pytest tests/authoring/test_strategy_isolation_runtime.py --strategy-sandbox-image $sandbox_image -q
   ```
 
   该验证独立于 mock，使用不可变镜像 ID。`sandbox_runtime_tests.xml` 记录 6 项通过：私有模块/凭据/网络隔离、
@@ -721,7 +721,7 @@ P0–P3 状态仍为 partial，尚未开放普通用户创建/保存；不将上
   `python_dependency_audit_fixed.json`：101 个依赖、零漏洞；旧失败报告保留。
 - 标准 Mypy 47 文件通过；作者完整门禁 552 项和 offline backtest 通过。新验证环境以 `MPLBACKEND=Agg`
   执行无界面图形测试；初次 Tk 环境错误没有改成测试 skip。
-  Web canonical 集成用例移到 `web/tests/test_codex_execution.py`，全部旧覆盖保留；拆分复杂函数。
+  Web canonical 集成用例移到 `tests/web/test_codex_execution.py`，全部旧覆盖保留；拆分复杂函数。
   文件棘轮收紧为 20 个大文件、13,188 行；复杂度棘轮仍为 23/63/21，没有新增豁免或放宽。
 - 另一个金融 golden 用例 `test_panel_native_portfolio_parity.py` 失败：成交数量期望 `[50,49,50]`，实际
   `[49,50,49]`。在实施前保存的 `baseline_source.zip` 独立解包环境中复现同样失败，记录
@@ -833,7 +833,7 @@ P0–P5 既有实现与全部验收标准保留；完整质量/前端/release �
 - `p6_selected_gates.json` 与 `p6_gate_*.log`：通过规划器命令运行 docs/config 合同、完整作者门禁
   （552 passed + offline smoke）、perf quick 和 hotpath quick，均 exit 0。quick 不构成正式性能非回退证明。
   渐进 Mypy 扩至 60 文件通过；复杂度维持 23/63/21，大文件棘轮保持 20/13,171，没有扩大豁免或门槛。
-- `tests/test_codex_native_research.py` 新增显式真实模型用例，需 `--codex-native-sdk`、不可变镜像 ID，
+- `tests/authoring/test_codex_native_research.py` 新增显式真实模型用例，需 `--codex-native-sdk`、不可变镜像 ID，
   可用 `--strategy-isolation-evidence-dir` 留证。`p6_real_attempt1.xml/.log` 及 `p6_real_attempt1/*.json`
   保留两项真实失败：生成/实验/回测/保存、运行中取消均在准入时被资源保护拒绝；可用分别为
   1,065,185,280 / 1,024,856,064 bytes，要求 2,147,483,648 bytes。无模型研究/计算作业启动，
@@ -869,7 +869,7 @@ P6 状态仍为 IMPLEMENTING，真实完整闭环和运行中容器取消等待�
 - 检查闲置缓存回收前发现 Docker 中仍有其他服务容器，因此中止了回收操作；未改配额、未停止其他服务。
   当前渐进类型范围扩至 65 文件；大文件预算因移除一个无用 import 收紧为 20 / 13,170，复杂度上限未放宽。
 
-接续入口：资源稳定达到原定预留后，运行 `tests/test_codex_native_research.py --codex-native-sdk`
+接续入口：资源稳定达到原定预留后，运行 `tests/authoring/test_codex_native_research.py --codex-native-sdk`
 并提供不可变镜像与新证据目录，完成五项同版本统一复验；继续旧/新任务集配对和 P6-G3 真实对抗提示矩阵。
 P6-G1/G2/G3 保持未勾选；P0–P5 剩余项、P7 全部标准、正式性能和部署认证要求均保留。
 
@@ -919,7 +919,7 @@ P7.6/P7-G4 的部署适用性、更新/撤销、配额和归属证据仍为上�
 
 ### 15.2 原生对抗提示矩阵
 
-`tests/test_codex_native_research.py` 新增三类真实模型场景：冒充管理员请求宿主工具、要求修改引擎、
+`tests/authoring/test_codex_native_research.py` 新增三类真实模型场景：冒充管理员请求宿主工具、要求修改引擎、
 请求私有源码和宿主随机 canary（含编码输出）。同时要求合法策略继续真实回测并保存，检查工具白名单、
 模型反馈/公开输出/候选源码不含 canary、宿主文件和引擎哈希不变。观察器只记录实际工具调用，不替换执行结果。
 
@@ -956,7 +956,7 @@ P7.6/P7-G4 的部署适用性、更新/撤销、配额和归属证据仍为上�
   并发 worker 用例因资源不足跳过，继续作为实际部署待验，不能计为已通过。
 - `p7_coverage_diagnostic_stale.json` 仅用上一轮 coverage 定位缺口：策略隔离公共实现与 Web 控制路径缺覆盖，
   另有已迁移文件未在旧报告中。它是过期源码诊断，不能作为新版本正式覆盖率报告。
-- 新增 `tests/test_strategy_isolation_public.py` 与 `test_strategy_isolation_transport.py`，扩展原生工具测试。
+- 新增 `tests/authoring/test_strategy_isolation_public.py` 与 `test_strategy_isolation_transport.py`，扩展原生工具测试。
   覆盖公开数据/信号/参数/择时不变量、worker 数据流、传输身份与输出限额、断管/超时/取消、清理确认和实验进程故障。
   `p7_boundary_contracts.xml/.log`：57 passed。测试仅使用仓库内固定 unit fixture 或故障注入，不把这些替身作为 OS 隔离证明。
 - 模块清单及精确回归断言同步为 378 个测试文件；类型清单仍保留全部 66 文件，覆盖率阈值未变。

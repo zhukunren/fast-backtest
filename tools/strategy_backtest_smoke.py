@@ -146,13 +146,9 @@ def _strategy_file_allowed(path: Path) -> bool:
 
 
 def _path_to_module(path: Path) -> str | None:
-    try:
-        rel = path.resolve().relative_to(ROOT.resolve())
-    except ValueError:
-        return None
-    if rel.suffix.lower() != ".py":
-        return None
-    return ".".join(rel.with_suffix("").parts)
+    from core.strategy_catalog import strategy_module_from_path
+
+    return strategy_module_from_path(path, ROOT)
 
 
 def discover_strategy_library_targets(strategy_dirs: Iterable[Path]) -> list[StrategyTarget]:
@@ -161,13 +157,15 @@ def discover_strategy_library_targets(strategy_dirs: Iterable[Path]) -> list[Str
         strategy_dir = Path(raw_dir)
         if not strategy_dir.is_dir():
             continue
+        sources: Iterable[Path]
         if strategy_dir.resolve() == DEFAULT_STRATEGY_DIR.resolve():
-            from core.strategy_catalog import STRATEGY_FAMILIES
+            from core.strategy_catalog import STRATEGY_FAMILIES, research_strategy_sources
 
-            sources = (path for family in STRATEGY_FAMILIES for path in (strategy_dir / family).glob("*.py"))
+            sources = [path for family in STRATEGY_FAMILIES for path in (strategy_dir / family).glob("*.py")]
+            sources.extend(research_strategy_sources(strategy_dir))
         else:
             sources = strategy_dir.rglob("*.py")
-        for path in sorted(sources, key=lambda p: str(p.relative_to(strategy_dir)).casefold()):
+        for path in sorted(sources, key=lambda p: p.as_posix().casefold()):
             if not _strategy_file_allowed(path):
                 continue
             module = _path_to_module(path)
@@ -407,7 +405,7 @@ def _prepared_target_backtest(
     import config.app_config as app_config_module
     from backtest.context import prepare_backtest
     from config import apply_config_overrides, get_config
-    from core.execution_policy import get_execution_policy
+    from core.contracts.execution import get_execution_policy
     from runtime_lifecycle.reset import reset_runtime_state
 
     reset_runtime_state(clear_strategy_cache=True)
