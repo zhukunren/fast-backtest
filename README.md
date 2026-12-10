@@ -11,7 +11,7 @@ curated public candidate with `python tools\export_full_repo.py --clean`.
 
 **策略开发**
 - Codex 驱动的策略生成工作流，支持规则策略的快速迭代
-- 78 个直接策略源码 owner：76 个完整市场 panel、1 个单股、1 个固定配置；Web catalog 独立拥有 27 个信号策略和 1 个动态目标仓位参考策略
+- 策略覆盖完整市场 panel、单股和固定配置；Web catalog 独立拥有各策略源码与配置，当前数量和模式分布见 [机器清单](config/module_inventory.json)
 - 面板原生执行：完整市场数据作为对齐数组处理，最小化开销
 - 两种作者模式：规则/因子公式（分组 DataFrame）和专家数组路径
 
@@ -63,6 +63,9 @@ NumPy 与 Numba 必须兼容，当前 CI 组合为 NumPy 2.4.6 / Numba 0.68.0 / 
 Python 3.12 也已验证 NumPy 2.5.3 与同一 Numba/llvmlite 组合。CI 保留 NumPy 2.4.6 以支持 Python 3.11。
 `requirements.txt` 限制 NumPy `<2.6`、Numba `>=0.68,<0.69`，完整工作区同时安装 Matplotlib。
 请在项目 `.venv` 中启动 CLI 和 Web；依赖更新后，已运行进程需要重启才能加载新原生后端。
+
+Windows 下若 MiniRacer 0.12.4 报 `snapshot_blob.bin` 加载失败，检查虚拟环境路径是否含中文等
+非 ASCII 字符；可将虚拟环境建在可写的纯英文路径，按同一锁文件安装依赖，并使用该环境的 Python。
 
 **配置**
 
@@ -680,6 +683,14 @@ MIT。详见 `LICENSE`
 
 日线回测入口、Web、因子保留各自的公式和业务逻辑，共用同进程数据、计算、执行及结果服务。
 入口与依赖边界见 [模块所有权](docs/architecture/MODULE_OWNERSHIP.md)。
+
+注入自定义 bootstrap 时，`build_runtime` 必须接受 `run_id/output_root`，
+`load_strategy_or_fail` 必须接受 `reload_module`；包装器应转发这些关键字参数。
+常驻会话显式使用请求身份与输出根，并禁用模块重载；完整合同见
+[当前架构](docs/architecture/CURRENT_ARCHITECTURE.md)。
+
+执行失败按阶段和异常类型统一报告；报告通道故障保留原始异常。完成产物提交后，
+日志或通知故障不会将成功回测改记为失败，产物发布本身仍须通过完整性校验。
 Web 特征公式的旧公共导入迁移见 [策略 API](strategies/API.md#具体-web-特征公式的所有权)。
 
 可选因子模板 host 的两个 Python 工厂现在要求显式传入 `authoring=`；HTTP 路径与默认主站

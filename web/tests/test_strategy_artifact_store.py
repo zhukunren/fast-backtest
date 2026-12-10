@@ -87,6 +87,33 @@ def test_concurrent_save_retries_publish_only_one_artifact(artifacts):
     assert len(store.list_user_strategies(ALICE)) == 1
 
 
+@pytest.mark.parametrize("inside_deployment", [False, True])
+def test_windows_directory_identity_survives_resolve_prefix_changes(artifacts, monkeypatch, inside_deployment):
+    import os
+    from pathlib import Path
+
+    if os.name != "nt":
+        pytest.skip("Windows extended path aliases")
+    base = artifacts / "cache/user-strategies"
+    base.mkdir(parents=True)
+    original = Path.resolve
+
+    def resolve_alias(path, *args, **kwargs):
+        resolved = original(path, *args, **kwargs)
+        if path == base and not str(resolved).startswith("\\\\?\\"):
+            return Path("\\\\?\\" + str(resolved))
+        return resolved
+
+    monkeypatch.setattr(Path, "resolve", resolve_alias)
+    if inside_deployment:
+        monkeypatch.setattr(store, "ROOT", artifacts)
+        with pytest.raises(store.ArtifactUnavailable, match="storage_invalid"):
+            _save()
+    else:
+        saved = _save()
+        assert store.load_strategy_revision(ALICE, saved["strategy_id"])["source"] == "x = 1\n"
+
+
 def test_concurrent_revisions_cannot_both_replace_the_same_expected_revision(artifacts):
     from concurrent.futures import ThreadPoolExecutor
 
