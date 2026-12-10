@@ -1,17 +1,22 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import runpy
+import subprocess
+import sys
 from pathlib import Path
+from textwrap import dedent
 from types import ModuleType
 from xml.etree import ElementTree
+from zipfile import ZipFile
 
 import pandas as pd
 import pytest
 import yaml
 
-from tools.build_codex_plugin import COLLECTOR_FILES, COLLECTOR_TOOL, runtime_member, write_zip
+from tools.build_codex_plugin import COLLECTOR_FILES, COLLECTOR_TOOL, build, runtime_member, write_zip
 
 ROOT = Path(__file__).resolve().parents[2]
 PLUGIN_ROOT = ROOT / "plugins" / "jshs-strategy-research"
@@ -173,6 +178,85 @@ def test_win_rate_uses_sibling_artifacts_for_a_valid_summary_with_separate_metri
     result = read_rate(tmp_path)
     assert (result["module"], result["start_time"], result["end_time"]) == ("sample", "20250102", "20250110")
     assert (result["trade_count"], result["win_rate"]) == (4, 0.25)
+
+
+@pytest.mark.integration
+def test_installed_market_research_reads_prices_and_a_real_strategy_run(tmp_path: Path) -> None:
+    from app.offline_smoke_service import offline_smoke_environment
+
+    release = tmp_path / "release"
+    build(release, {})
+    plugin = tmp_path / "plugin"
+    kit = tmp_path / "kit"
+    for name, destination in (("jshs-strategy-research.zip", plugin), ("jshs-v1-workspace-kit.zip", kit)):
+        with ZipFile(release / name) as archive:
+            archive.extractall(destination)
+    install = runpy.run_path(str(kit / "scripts/setup_workspace.py"))["install_workspace"]
+    workspace = install(kit / "runtime", tmp_path)
+    scripts = plugin / "skills/jshs-market-research/scripts"
+
+    def run_installed(*args: str | Path) -> str:
+        env = {key: value for key, value in os.environ.items() if key.upper() != "PYTHONPATH"}
+        completed = subprocess.run(
+            [sys.executable, "-I", "-B", "-X", "utf8", *args],
+            cwd=workspace,
+            env={**env, "PYTHONUTF8": "1"},
+            capture_output=True,
+            encoding="utf-8",
+            timeout=150,
+        )
+        assert completed.returncode == 0, completed.stderr + completed.stdout
+        return completed.stdout
+
+    sample = json.loads(run_installed(kit / "scripts/sample_backtest.py", workspace).splitlines()[-1])
+    panel = Path(sample["panel"])
+    run_dir = workspace / "output/acceptance"
+    with offline_smoke_environment(panel.parent, panel_path=panel):
+        screen = dedent(
+            """\
+            import runpy, sys
+            from pathlib import Path
+            sys.path.insert(0, str(Path.cwd()))
+            from backtest.runners.batch_support import resolve_backtest_universe
+            from config import get_config
+            from data import read_price_panel_from_parquet
+            cfg = get_config()
+            codes = resolve_backtest_universe(cfg=cfg).stock_code_list
+            bars = read_price_panel_from_parquet(codes, start_date="20250102", end_date="20250106", cfg=cfg)
+            breakout = runpy.run_path(sys.argv[1])["volume_breakouts"]
+            hits = breakout(bars, "20250106", price_days=2, volume_days=2, volume_multiple=1.01)
+            print(hits[["stock_code", "prior_high", "prior_mean_volume"]].to_json(orient="records"))
+            """
+        )
+        matches = json.loads(run_installed("-c", screen, scripts / "screening.py").splitlines()[-1])
+        assert matches == [{"stock_code": "300001.SZ", "prior_high": 12.513, "prior_mean_volume": 1_006_000}]
+        run_installed(
+            "tools/codex_strategy.py",
+            "backtest",
+            "--module",
+            "strategy_library.builtin.offline_smoke",
+            "--allow-outside-generated",
+            "--start-time",
+            "20250102",
+            "--end-time",
+            "20250331",
+            "--panel-path",
+            panel,
+            "--override",
+            "run.run_mode=curve",
+            "--override",
+            "panel.daily_fields=[]",
+            "--output-dir",
+            run_dir,
+            "--worker-timeout",
+            "120",
+        )
+    summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
+    rate = json.loads(run_installed(scripts / "win_rate.py", run_dir))
+    assert summary["run_valid"] is True
+    assert rate["run_id"] == summary["run_id"] and rate["source_sha256"] == summary["source_snapshot"]["sha256"]
+    assert (rate["start_time"], rate["end_time"]) == ("20250102", "20250331")
+    assert (rate["status"], rate["trade_count"], rate["win_rate"]) == ("available", 1, 1.0)
 
 
 def test_reference_skeleton_emits_no_signals_or_indicator_preferences() -> None:
