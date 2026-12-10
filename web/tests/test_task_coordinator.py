@@ -9,9 +9,10 @@ from types import SimpleNamespace
 import pytest
 from flask import Flask
 
-from web import admin_routes, maintenance_common, task_states
+from web import admin_routes, maintenance_common
 from web.backtest_queue import BacktestQueueError, WebBacktestQueue, WebWorkerSettings
-from web.task_coordinator import SharedProgressState, SQLiteTaskStore, resolve_task_state_path
+from web.tasks import states as task_states
+from web.tasks.progress import SharedProgressState, SQLiteTaskStore, resolve_task_state_path
 
 pytestmark = pytest.mark.integration
 
@@ -52,7 +53,7 @@ def test_explicit_task_state_database_override_is_preserved() -> None:
 
 def test_cancel_targets_one_job_and_does_not_renew_a_legacy_heartbeat(tmp_path, monkeypatch):
     now = 100.0
-    monkeypatch.setattr("web.task_store.time", SimpleNamespace(time=lambda: now, sleep=time.sleep))
+    monkeypatch.setattr("web.tasks.store.time", SimpleNamespace(time=lambda: now, sleep=time.sleep))
     store = SQLiteTaskStore(tmp_path / "cancel.sqlite", lease_timeout_sec=10.0)
     state = SharedProgressState(store=store, state_key="chat", current_key="current")
 

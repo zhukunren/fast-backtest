@@ -45,7 +45,7 @@ from web.exporter import (
 )
 from web.library_curves import _build_benchmark_curves
 from web.library_metadata import LIBRARY_ROOT, _local_source_file_name
-from web.task_lease import current_task_lease
+from web.tasks.lease import current_task_lease
 
 _T = TypeVar("_T")
 _OUTPUT_PATH_NAMES = (

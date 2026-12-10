@@ -16,12 +16,12 @@ from core.pit_identity import PitIdentityError, pit_snapshot_from_root, stable_p
 from web import strategy_assistant_service as service
 from web import strategy_assistant_store as store
 from web.cache_generation import publish_web_cache_generation, web_cache_current_pointer_path
-from web.codex_service import CodexRequestError
+from web.domains.codex.service import CodexRequestError
 from web.request_security import apply_security_response_headers
 from web.strategy_assistant_backtest import prepare_run, run_diagnostic
 from web.strategy_assistant_context import assistant_root
 from web.strategy_assistant_routes import create_strategy_assistant_blueprint, diagnostic_files
-from web.task_coordinator import TaskOwnershipError
+from web.tasks.progress import TaskOwnershipError
 
 pytestmark = pytest.mark.unit
 
@@ -384,7 +384,7 @@ def test_expired_analysis_lease_cannot_commit_reply_before_reconciliation(setup,
     lease = args[0]
     lease.stop_heartbeat()
     expiry = time.time() + store.state(lease.task_id).task_store.lease_timeout_sec + 1
-    monkeypatch.setattr("web.task_store.time", SimpleNamespace(time=lambda: expiry, sleep=time.sleep))
+    monkeypatch.setattr("web.tasks.store.time", SimpleNamespace(time=lambda: expiry, sleep=time.sleep))
 
     with pytest.raises(TaskOwnershipError, match="ownership lost"):
         store.update_reply(cid, "customer", "alpha", lease=lease, status="complete", text="晚到回答")

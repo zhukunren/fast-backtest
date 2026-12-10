@@ -100,7 +100,7 @@ def strategy_execution_port(cfg):
     image = os.environ.get("WEB_CODEX_SANDBOX_IMAGE", "")
     from app.strategy_execution import prepare_isolated_strategy, resolve_strategy_execution
     from web.backtest_queue import WebWorkerSettings
-    from web.codex_isolation_lifecycle import library_sandbox_ownership
+    from web.domains.codex.execution.isolation_lifecycle import library_sandbox_ownership
     from web.strategy_execution_plan import StrategyExecutionPlan
 
     settings = WebWorkerSettings.from_environment()

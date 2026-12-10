@@ -11,15 +11,15 @@ from uuid import uuid4
 
 import pytest
 
-import web.codex_project_process as sdk_process
-import web.codex_service as service
+import web.domains.codex.execution.project_process as sdk_process
+import web.domains.codex.service as service
 from strategies.authoring import run_validity
 from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
 from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
 from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
 from tests_support.codex_authoring_fixtures import selected_request
-from web import codex_process_transport
-from web.codex_contract import (
+from web.domains.codex.execution import process_transport as codex_process_transport
+from web.domains.codex.requests.contract import (
     authoring_prompt,
     execution_overrides,
     fixed_candidate,
@@ -43,7 +43,7 @@ TASK = "codex-" + "a" * 32
 def task(monkeypatch, tmp_path, request_data):
     import shutil
 
-    import web.codex_agent_session as agent
+    import web.domains.codex.sessions.agent_session as agent
 
     monkeypatch.setenv("WEB_CODEX_MAX_REPAIRS", "3")
 
@@ -53,7 +53,7 @@ def task(monkeypatch, tmp_path, request_data):
         for directory in ("requests", "responses", "runs"):
             (control / directory).mkdir(parents=True, exist_ok=True)
         (workspace / "strategy_library/generated").mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(ROOT / "web/codex_agent_cli.py", control / "backtest.py")
+        shutil.copyfile(ROOT / "web/domains/codex/execution/agent_cli.py", control / "backtest.py")
         (control / "task.json").write_text(
             json.dumps(
                 {
@@ -465,7 +465,7 @@ def test_cancel_wins_when_target_completion_is_committed(task):
 
 @pytest.mark.parametrize("transition", ["cancel", "replace_owner"])
 def test_project_terminal_activity_uses_the_committed_lease_state(task, request_data, monkeypatch, transition):
-    from web.codex_agent_session import AgentSession
+    from web.domains.codex.sessions.agent_session import AgentSession
 
     lease, _ = task
     finish = service.runs.finish
@@ -509,7 +509,7 @@ def test_account_failure_never_starts_task(monkeypatch, request_data):
 @pytest.mark.parametrize("selected_model,actual_model", [("", "gpt-6-luna"), ("gpt-6-sol", "gpt-6-sol")])
 def test_start_run_freezes_selected_or_default_model(monkeypatch, request_data, selected_model, actual_model):
     saved = {}
-    from web import codex_isolation_lifecycle
+    from web.domains.codex.execution import isolation_lifecycle as codex_isolation_lifecycle
 
     monkeypatch.setattr(codex_isolation_lifecycle, "reconcile_pending_sandboxes", lambda *args: None)
     monkeypatch.setattr(
@@ -600,7 +600,7 @@ def test_web_authoring_runner_produces_real_canonical_summary(task, request_data
             .replace("pd.Series(False, index=out.index, dtype=bool)", 'out["close"].lt(out["close"].shift(1))', 1),
             encoding="utf-8",
         )
-    from web.codex_contract import request_execution
+    from web.domains.codex.requests.contract import request_execution
     from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
 
     settings = CodexWorkerSettings.bind(
@@ -765,7 +765,7 @@ def test_sdk_memory_budget_rejects_invalid_configuration(monkeypatch, value):
 
 
 def test_account_status_releases_worker_but_preserves_pending_login(monkeypatch):
-    from web import codex_sdk_process as account_process
+    from web.domains.codex.execution import sdk_process as account_process
 
     monkeypatch.setattr(account_process, "_account_bridge", None)
     monkeypatch.setattr(account_process, "_account_login_pending", False)
@@ -813,7 +813,7 @@ def test_sdk_transport_dispatches_progress_before_final_result(monkeypatch):
 
 
 def test_public_activity_is_bounded_and_owned_by_task(task):
-    from web.codex_activity import MAX_ACTIVITIES, MAX_HISTORY_TEXT, RunActivity
+    from web.domains.codex.sessions.activity import MAX_ACTIVITIES, MAX_HISTORY_TEXT, RunActivity
 
     lease, _ = task
     activity = RunActivity(lease)
@@ -834,7 +834,7 @@ def test_public_activity_is_bounded_and_owned_by_task(task):
 
 
 def test_conversation_guidance_sent_during_generation_enters_next_round(task, candidate, request_data, summary):
-    from web.codex_conversations import (
+    from web.domains.codex.sessions.conversations import (
         bind_run,
         create_conversation,
         generation_context,

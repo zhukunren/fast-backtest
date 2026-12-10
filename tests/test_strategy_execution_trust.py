@@ -10,12 +10,12 @@ from types import SimpleNamespace
 import pytest
 
 from strategies.isolation.client import IsolationExecutionError
-from web import codex_isolation_lifecycle as lifecycle
 from web import strategy_execution_trust as trust
 from web.backtest_queue import BacktestQueueError, WebBacktestQueue, WebWorkerSettings
-from web.task_coordinator import SharedProgressState
-from web.task_lease import task_lease_scope
-from web.task_store import SQLiteTaskStore
+from web.domains.codex.execution import isolation_lifecycle as lifecycle
+from web.tasks.lease import task_lease_scope
+from web.tasks.progress import SharedProgressState
+from web.tasks.store import SQLiteTaskStore
 
 
 def test_deployment_trust_is_bound_to_actual_path_and_content():
@@ -241,7 +241,7 @@ def test_unconfirmed_library_cleanup_keeps_maintenance_excluded(owned_library_ru
 
 
 def test_worker_connection_loss_denies_success_until_failed_coordinator_finishes(owned_library_run):
-    from web.task_lease import WorkerConnectionLost
+    from web.tasks.lease import WorkerConnectionLost
 
     owner, lease = owned_library_run
     binding = lease.worker_binding()
@@ -266,7 +266,7 @@ def test_worker_connection_loss_denies_success_until_failed_coordinator_finishes
 
 
 def test_failure_publication_does_not_bypass_user_cancellation(owned_library_run):
-    from web.task_lease import TaskOwnershipError
+    from web.tasks.lease import TaskOwnershipError
 
     _owner, lease = owned_library_run
     lease.update_metadata(cancellation_requested=True)
@@ -376,7 +376,7 @@ def test_library_cleanup_rechecks_owner_without_erasing_replacement(owned_librar
             )
 
 
-@pytest.mark.parametrize("value", ["web.codex_service", "../private.py", "C:/private/strategy.py", "os"])
+@pytest.mark.parametrize("value", ["web.domains.codex.service", "../private.py", "C:/private/strategy.py", "os"])
 def test_private_or_arbitrary_server_paths_are_not_admitted_strategy_sources(value):
     with pytest.raises(IsolationExecutionError, match="not_admitted"):
         trust._source_path(value)
@@ -484,7 +484,7 @@ def test_invalid_sandbox_limits_fail_before_library_ownership(tmp_path, monkeypa
     settings = WebWorkerSettings(memory_bytes=64 * 1024**2)
     monkeypatch.setattr(WebWorkerSettings, "from_environment", lambda: settings)
     monkeypatch.setattr(
-        "web.codex_isolation_lifecycle.library_sandbox_ownership",
+        "web.domains.codex.execution.isolation_lifecycle.library_sandbox_ownership",
         lambda _count: pytest.fail("registered a sandbox with invalid limits"),
     )
     cfg = SimpleNamespace(

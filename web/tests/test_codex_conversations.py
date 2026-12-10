@@ -7,9 +7,9 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
-import web.codex_conversations as conversations
-import web.codex_service as service
-from web.task_coordinator import TaskOwnershipError
+import web.domains.codex.service as service
+import web.domains.codex.sessions.conversations as conversations
+from web.tasks.progress import TaskOwnershipError
 
 TASK = "codex-" + "a" * 32
 

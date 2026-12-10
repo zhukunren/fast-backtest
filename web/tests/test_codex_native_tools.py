@@ -3,8 +3,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from web.codex_sdk_native import NativeRequests, denied_request
-from web.codex_sdk_process import CodexBridge
+from web.domains.codex.execution.sdk_native import NativeRequests, denied_request
+from web.domains.codex.execution.sdk_process import CodexBridge
 
 
 def native_request(**changes):
@@ -148,7 +148,8 @@ def test_native_tool_result_limit_clears_pending_call(requests):
 def test_experiment_process_always_cleans_up_and_validates_worker_output(monkeypatch, tmp_path, mode):
     import io
 
-    from web import codex_isolation_lifecycle, codex_worker_process
+    from web.domains.codex.execution import isolation_lifecycle as codex_isolation_lifecycle
+    from web.domains.codex.execution import worker_process as codex_worker_process
 
     events = []
     metadata = {}
@@ -223,7 +224,7 @@ def bridge_peer(monkeypatch, tmp_path):
     """Real pipes and child cleanup, using a fixed peer instead of a model SDK."""
     import sys
 
-    from web import codex_process_transport as transport
+    from web.domains.codex.execution import process_transport as transport
 
     monkeypatch.setenv("WEB_CODEX_PYTHON", sys.executable)
     monkeypatch.setenv("WEB_CODEX_HOME", str(tmp_path / "account"))

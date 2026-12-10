@@ -9,10 +9,11 @@ pytestmark = pytest.mark.external_evidence
 
 def test_saved_source_replays_after_store_reload_without_sdk_or_trusted_install(pytestconfig, monkeypatch, tmp_path):
     from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
-    from web import codex_service, strategy_artifact_store
-    from web.codex_contract import normalize_request, validate_candidate
-    from web.codex_identity import OPERATOR
-    from web.codex_saved_strategies import start_saved_strategy_run
+    from web import strategy_artifact_store
+    from web.domains.codex import service as codex_service
+    from web.domains.codex.requests.contract import normalize_request, validate_candidate
+    from web.domains.codex.requests.identity import OPERATOR
+    from web.domains.codex.sessions.saved_strategies import start_saved_strategy_run
 
     image = pytestconfig.getoption("--strategy-sandbox-image")
     if not image:

@@ -9,9 +9,9 @@ from collections.abc import Callable
 from contextlib import contextmanager
 from typing import Literal
 
-from web.codex_run_state import Cancelled, CodexRequestError
-from web.task_coordinator import TaskOwnershipError, create_web_progress_state
-from web.task_lease import TaskLease
+from web.domains.codex.sessions.run_state import Cancelled, CodexRequestError
+from web.tasks.lease import TaskLease
+from web.tasks.progress import TaskOwnershipError, create_web_progress_state
 
 ID = re.compile(r"^assistant-[0-9a-f]{32}$")
 

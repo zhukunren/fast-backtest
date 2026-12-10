@@ -7,7 +7,7 @@ import pytest
 from flask import Flask
 
 from web import maintenance_common, repository_update, server_restart
-from web.task_coordinator import TaskOwnershipError, create_web_progress_state
+from web.tasks.progress import TaskOwnershipError, create_web_progress_state
 
 pytestmark = pytest.mark.unit
 

@@ -138,8 +138,8 @@ def test_build_plan_routes_common_change_surfaces(path: str, expected_gates: set
 @pytest.mark.parametrize(
     ("source", "expected"),
     [
-        ("web/codex_isolation_lifecycle.py", "tests/test_strategy_execution_trust.py"),
-        ("web/task_store.py", "tests/test_web_task_coordinator.py"),
+        ("web/domains/codex/execution/isolation_lifecycle.py", "tests/test_strategy_execution_trust.py"),
+        ("web/tasks/store.py", "tests/test_web_task_coordinator.py"),
         ("web/strategy_assistant_service.py", "web/tests/test_strategy_assistant.py"),
         ("backtest/slot_broker_risk_primitives.py", "tests/test_slot_broker_shadow_ledger_primitives.py"),
         ("tools/update_panel_online.py", "tests/test_update_panel_online.py"),
@@ -231,7 +231,8 @@ def test_panel_execution_and_batch_owners_keep_hotpath_validation_after_module_s
         "strategies/static_check.py",
         "tools/codex_strategy.py",
         "tools/_support/strategy_batch_runner.py",
-        "web/codex_backtest_worker.py",
+        "web/domains/codex/execution/backtest_worker.py",
+        "web/domains/codex/execution/sdk_process.py",
     ),
 )
 def test_public_authoring_implementations_require_authoring_and_performance_validation(path: str) -> None:

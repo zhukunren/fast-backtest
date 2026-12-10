@@ -14,13 +14,13 @@
 全量价格、股票池、日历和指数输入共享只读冻结快照。金融 exact 与逐场景耗时/内存非回退分别判断，
 3 对原样保留，噪声场景可补至 7 对；原 G3 15 对门槛不变。资源不足保留待验并支持原协议续跑。
 
-Web `/codex` 策略生产由 `web/codex_routes.py`、`codex_service.py` 与独立 SDK worker 所有。
+Web `/codex` 策略生产由 `web/domains/codex/routes.py`、`codex_service.py` 与独立 SDK worker 所有。
 默认 native 模式通过原生工具研究。`codex_service.execute_run` 为两种模式提供同一个固定组合执行入口，
 统一校验候选、执行一次回测并写入反馈和产物。已保存候选复用同一入口，项目模式在开始回测前执行内存准入。
 两种模式使用 `codex_run_state.finalize` 检查取消与租约，
 项目模式的结束活动与终态在同一事务中提交。后端固定条件、预算和 canonical 回测反馈，长实验和回测由后台作业执行。
-`web/codex_request_contract.py` 管理固定请求、引擎选择与配置覆盖，`web/codex_contract.py` 管理候选内容、提示与回测反馈。
-原生研究与项目会话的 SDK 桥共用 `web/codex_process_transport.py` 的响应边界、内存监测、超时与进程关闭，
+`web/domains/codex/requests/request_contract.py` 管理固定请求、引擎选择与配置覆盖，`web/domains/codex/requests/contract.py` 管理候选内容、提示与回测反馈。
+原生研究与项目会话的 SDK 桥共用 `web/domains/codex/execution/process_transport.py` 的响应边界、内存监测、超时与进程关闭，
 各桥处理自己的控制消息和进度事件。
 生成与回测/维护共享 SQLite 互斥和租约。新任务始终隔离，合格组合策略保存到仓库外个人产物库；
 Codex 历史任务只读；旧受信安装分支已删除，保存统一经过隔离产物合同。普通产物的目录/批量/缓存/导出全链还需 P5 验收，使用与权限边界见 `web/README.md`。
@@ -39,7 +39,7 @@ Codex 历史任务只读；旧受信安装分支已删除，保存统一经过�
 P6 原生基础闭环、无效/未达标修复、恢复/追问和取消已有真实证据；实验复用父 EOF 工作进程，输入队列等待 SDK 确认。
 2026-11-14 当前源码真实模型 8 项、真实隔离专项 54 项及已保存产物回放已通过；完整本地门禁
 随后按用户要求暂停，代码完成、专项通过与完整验收状态分别保留。
-任务读取、归属检查、产物路径、取消和终态由 `web/codex_run_state.py` 管理。
+任务读取、归属检查、产物路径、取消和终态由 `web/domains/codex/sessions/run_state.py` 管理。
 删除任务、解除对话关联和绑定已有任务使用 `SQLiteTaskStore` 的记录接口，在各自的写事务中更新任务与对话。
 提交和研究控制器各自接收所需的执行回调和资源设置。页面消费个人产物响应、隔离重跑与追问/继续接口，
 只展示业务能力标志。个人产物写入有进程锁，继续研究以原 revision 为条件更新同一策略；达标自动保存未完成时不能继续。
@@ -73,8 +73,8 @@ V1 逐股批量信号路径已完成破坏性退役；当前运行事实和允�
   仍被拒绝，不能把 M5 的 Diagnostic generation 描述为真实绩效证据。因子 Web owner 的 `config.ini`
   由 `factor_runtime.config` 统一解析，canonical hash 纳入 RunContract；配置与已发布合同不一致时
   catalog/detail/health 必须 fail closed。当前 `web/server.py` 仍同时承载策略研究与因子研究两个只读工作区的
-  入口。策略队列/维护/Codex 使用 `web/task_coordinator.py` 的 progress lease，因子 typed task API 使用
-  `web/shared/task_coordinator.py`；两类持久化模型及其业务状态合同分别保留。
+  入口。策略队列/维护/Codex 使用 `web/tasks/progress.py` 的 progress lease，因子 typed task API 使用
+  `web/shared/research_tasks.py`；两类持久化模型及其业务状态合同分别保留。
 - L15–L20 的策略计算入口已统一到 descriptor-owned `StrategyPlan -> SharedStrategyPlan ->
   quant_runtime` feature nodes -> framework market features -> `SelectionBatch` 链；single 与
   fixed-rebalance 通过同一 descriptor 的 mode contract 进入既有交易执行语义。迁移捕获、矩阵和一次性
@@ -685,7 +685,7 @@ Codex 和回测队列共用 task store 的取消事务。事务核对 task id �
 Web 请求和交易日自动回测在所属进程结束后共用 `WebBacktestQueue.finish()`。该入口通过
 `TaskLease.finalize()` 在同一写事务内检查租约、读取取消标记、保存终态及清零活动 worker 数。
 后台进度由显式任务租约写入。Codex 保存或安装后的元数据更新在同一事务内核对已结束的任务 ID。
-Codex 正式回测与实验通过 `web/codex_worker_process.py` 启动同一种 worker。父端统一结束进程树和关闭管道。
+Codex 正式回测与实验通过 `web/domains/codex/execution/worker_process.py` 启动同一种 worker。父端统一结束进程树和关闭管道。
 具名沙箱先登记再启动，进程启动或写诊断报告失败也会确认回收。策略生产、追问和诊断共用内存等待与取消检查。
 追问的 FIFO/序列与队列上限仍由业务回调判定，存储 owner 执行原子的行更新；隔离恢复先按原顺序
 删除具名容器，再在事务内核对 owner 与名称并清除 pending 标志，冲突不提交空事务。
@@ -739,7 +739,7 @@ Web catalog、详情、缓存身份、健康检查和执行均使用发布配置
 服务进程的文件、网络和凭据权限，因此 token 等价于代码执行凭据。远程维护要求 TLS 或受控 VPN/
 可信反向代理、高熵 token、限速和受保护审计日志；不可信代码执行不在当前产品边界内。
 
-回测/维护进度、owner lease 和互斥记录由 `web.task_coordinator` 持久化到本地 SQLite；
+回测/维护进度、owner lease 和互斥记录由 `web.tasks.progress` 持久化到本地 SQLite；
 队列调度器与独立 worker 只通过
 `TaskLease` 写状态，策略状态读取必须携带提交时返回的 task id，不存在无 task id 的全局进度 API。
 该存储服务本地审计、stale-owner 恢复和写入所有权检查，

@@ -19,7 +19,7 @@ from tests import test_prepared_backtest as preparation_fixtures
 from tests.test_execution_profiles import _assert_exact
 from tests_support.authoring_execution import execution_for_request, execution_for_summary
 from tests_support.run_protocol_artifacts import build_run_protocol_context
-from web import codex_contract
+from web.domains.codex.requests import contract as codex_contract
 
 pytestmark = pytest.mark.unit
 offline_inputs = preparation_fixtures.offline_inputs
@@ -222,7 +222,7 @@ def test_new_preset_keeps_target_weight_validity_checks(renamed_preset):
 
 
 def test_new_preset_keeps_web_worker_and_sandbox_memory_reservations(renamed_preset, monkeypatch):
-    from web import codex_service
+    from web.domains.codex import service as codex_service
 
     original, renamed = renamed_preset
     settings = codex_service.WebWorkerSettings(memory_bytes=100, parent_reserve_bytes=20)

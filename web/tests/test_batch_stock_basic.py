@@ -14,7 +14,7 @@ from web import library_cache_publication, library_metadata, library_runtime, li
 from web.backtest_queue import WebBacktestQueue, WebWorkerSettings
 from web.batch_stock_basic import batch_stock_basic_scope
 from web.library_worker_contract import WorkerJob, WorkerResult, WorkerSetup, WorkerShutdown, parse_message
-from web.task_coordinator import SQLiteTaskStore
+from web.tasks.progress import SQLiteTaskStore
 
 
 @pytest.fixture

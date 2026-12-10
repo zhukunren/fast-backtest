@@ -37,7 +37,12 @@ def _sample(directory):
 def test_real_advanced_mode_uses_the_existing_canonical_runner(image, tmp_path, mode):
     from app.offline_smoke_service import offline_smoke_environment
     from tools.agent_strategy_backtest import run_agent_strategy_backtest
-    from web.codex_contract import execution_overrides, normalize_request, single_template, valid_backtest
+    from web.domains.codex.requests.contract import (
+        execution_overrides,
+        normalize_request,
+        single_template,
+        valid_backtest,
+    )
 
     root = Path(__file__).resolve().parents[1]
     values = {"requirement": "Engineering fixture", "start_date": "20250102", "end_date": "20250331"}
@@ -83,8 +88,8 @@ def test_real_advanced_mode_uses_the_existing_canonical_runner(image, tmp_path, 
 
 def test_fixed_configuration_never_loads_or_executes_source(tmp_path, monkeypatch):
     from app.offline_smoke_service import offline_smoke_environment
-    from web.codex_backtest_worker import run_fixed_configuration
-    from web.codex_contract import fixed_candidate, normalize_request, request_execution
+    from web.domains.codex.execution.backtest_worker import run_fixed_configuration
+    from web.domains.codex.requests.contract import fixed_candidate, normalize_request, request_execution
     from web.strategy_execution_plan import StrategyExecutionPlan
 
     request = normalize_request(

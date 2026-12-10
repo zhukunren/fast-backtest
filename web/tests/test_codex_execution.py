@@ -7,8 +7,14 @@ import pytest
 
 from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
 from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
-from web import codex_service as service
-from web.codex_contract import fixed_candidate, qualified, single_template, valid_backtest, validate_candidate
+from web.domains.codex import service
+from web.domains.codex.requests.contract import (
+    fixed_candidate,
+    qualified,
+    single_template,
+    valid_backtest,
+    validate_candidate,
+)
 from web.tests import test_codex_service as fixtures
 from web.tests.test_codex_service import ROOT, TASK
 
@@ -28,7 +34,7 @@ task = fixtures.task
 def test_web_authoring_runner_produces_real_canonical_summary(task, request_data, candidate, monkeypatch, engine, mode):
     from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
     from web.backtest_queue import WebWorkerSettings
-    from web.codex_contract import request_execution
+    from web.domains.codex.requests.contract import request_execution
     from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
 
     lease, temporary = task

@@ -38,8 +38,8 @@
       "consumers": [
         "main.py",
         "tools/codex_strategy.py",
-        "web/codex_backtest_worker.py",
-        "web/codex_request_contract.py",
+        "web/domains/codex/execution/backtest_worker.py",
+        "web/domains/codex/requests/request_contract.py",
         "web/server.py",
         "web/strategy_execution_trust.py"
       ],

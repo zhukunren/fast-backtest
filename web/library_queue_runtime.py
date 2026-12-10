@@ -8,11 +8,11 @@ import time
 from pathlib import Path
 from typing import Any, Literal
 
-from web import task_states
 from web.backtest_queue import BacktestQueueError, WebBacktestQueue, WebWorkerSettings, available_memory_bytes
 from web.library_worker_process import LibraryWorkerFactory, LibraryWorkerHandle, LibraryWorkerProcess
-from web.task_coordinator import TaskOwnershipError
-from web.task_lease import TaskLease, task_lease_scope
+from web.tasks import states as task_states
+from web.tasks.lease import TaskLease, task_lease_scope
+from web.tasks.progress import TaskOwnershipError
 from web.worker_memory import available_commit_bytes
 
 

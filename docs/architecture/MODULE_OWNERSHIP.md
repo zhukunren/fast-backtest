@@ -78,6 +78,10 @@ broker/分段评估共用加权统计。broker 与现金槽位使用 `ExecutionC
 
 ## 迁移与验证
 
+Web 策略生产从 `web.domains.codex.routes` 进入。`requests/` 管理输入、授权与输出合同，`sessions/` 管理任务状态、会话及研究工具，`execution/` 管理 SDK 与回测子进程。新增子进程入口时同步检查启动模块名和发行包。
+
+`web.tasks.progress` 管理后台任务的进度与互斥租约，同包的 `store`、`lease` 和 `transactions` 负责持久化。`web.shared.research_tasks` 管理具名研究任务及其资源租约。
+
 `web.domains.library` 消费策略配置和已发布结果。基准曲线由 `web.library_cache_publication` 调用
 `web.library_curves` 在发布时生成，读取时使用快照中的 `benchmark.json`。`web.library_queue_runtime` 管理任务准入
 和执行租约。原目录条目、目录投影、结果读取和结果摘要模块提供兼容导入。
@@ -126,7 +130,7 @@ CLI/Web 共享会话入口和三个业务之间的实现隔离；策略 lazy exp
 ## 维护范围与功能保留
 
 `tools/` 根层拥有 CLI 及其专用命令与编排，CLI 私有实现位于 `tools/_support/`。
-`tools/agent_strategy_backtest.py` 保留脚本及其调用接口，`web.codex_backtest_worker` 直接调用应用层。
+`tools/agent_strategy_backtest.py` 保留脚本及其调用接口，`web.domains.codex.execution.backtest_worker` 直接调用应用层。
 曲线摘要与实际成交换手率归 `backtest.metrics.authoring_curve`，候选回测与研究工具使用同一计算。
 研究工作线仍在各自目录；日常操作入口和合并命令见 `tools/README.md`。
 
@@ -162,15 +166,15 @@ Web catalog 在同一 generation snapshot 内复用已读取的 metadata，字�
 既有 client/storage；已移除 runner/runtime 模块及其双向字段同步桥。
 离线 smoke 与 owner 捕获共用现有 smoke owner 的策略加载、配置及准备上下文，各自保留重载、
 动态目标政策、reset 边界、执行控制、产物发布和报告口径。
-`web/codex_run_state.py` 负责 Codex 任务状态、任务归属、产物路径和两种运行模式的终态。
+`web/domains/codex/sessions/run_state.py` 负责 Codex 任务状态、任务归属、产物路径和两种运行模式的终态。
 预算、幂等和终态变更经租约事务提交，项目模式的结束活动随终态写入。
-`web/codex_service.py` 负责固定配置与候选单次回测的校验、反馈和产物。项目模式在回测前提供内存准入回调。
+`web/domains/codex/service.py` 负责固定配置与候选单次回测的校验、反馈和产物。项目模式在回测前提供内存准入回调。
 `SQLiteTaskStore` 管理任务记录、过期判定和租约准入。任务删除、对话绑定和分析助手回复通过其事务保留跨表原子性。
-沙箱名称、同一 worker 的部分回收和已停任务的完整回收由 `web.codex_isolation_lifecycle` 维护。回收前和确认时均核对任务及 owner，外部移除发生在写事务之外。worker 的确认保留原心跳，待清理标记继续占用维护互斥。助手的单轮诊断预算、模型会话和反馈顺序归 `web.strategy_assistant_service`。
+沙箱名称、同一 worker 的部分回收和已停任务的完整回收由 `web.domains.codex.execution.isolation_lifecycle` 维护。回收前和确认时均核对任务及 owner，外部移除发生在写事务之外。worker 的确认保留原心跳，待清理标记继续占用维护互斥。助手的单轮诊断预算、模型会话和反馈顺序归 `web.strategy_assistant_service`。
 回测队列在租约准入事务中检查自己的容量和去重规则，并使用存储层核对槽位对应的在途任务。
 SQLite 持有任务记录，`SharedProgressState` 创建任务、附着已有租约并读取进度。后台执行通过显式
 `TaskLease` 更新进度和提交终态，`progress_state` 提供共用的进度字段构造与更新函数。
-正式回测和实验共用 `web.codex_worker_process` 的进程与管道管理，具名沙箱在启动前由
-`web.codex_isolation_lifecycle` 登记，并在退出时核实回收。策略生产、追问和分析助手共用内存等待逻辑。
+正式回测和实验共用 `web.domains.codex.execution.worker_process` 的进程与管道管理，具名沙箱在启动前由
+`web.domains.codex.execution.isolation_lifecycle` 登记，并在退出时核实回收。策略生产、追问和分析助手共用内存等待逻辑。
 验收比较器在 `rewrite_acceptance_compare` 内拥有报告解析、差异定位和性能结论；汇总表的结构发现、
 DDL 生成与目标结构校验由 `summary_table_schema` 所有，不再分别维护单调用 support/target 模块。

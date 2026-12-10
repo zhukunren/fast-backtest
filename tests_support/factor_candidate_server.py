@@ -12,8 +12,8 @@ from tests_support.factor_web_fixture import publish_factor
 from web.domains.factors.catalog import FactorLibrary
 from web.domains.factors.routes import create_factor_blueprint
 from web.domains.library.catalog import get_library_catalog_summary
+from web.shared.research_tasks import ResearchTaskCoordinator
 from web.shared.routes import create_task_blueprint
-from web.shared.task_coordinator import ResearchTaskCoordinator
 
 
 def build_candidate_app(root: Path) -> Flask:

@@ -23,7 +23,7 @@ from web.maintenance_common import (
     start_maintenance_task,
 )
 from web.server_restart import SERVER_INSTANCE_ID, RestartScheduleError, automatic_restart_enabled, prepare_restart
-from web.task_coordinator import TaskOwnershipError
+from web.tasks.progress import TaskOwnershipError
 
 _REMOTE_NAME = "origin"
 _SAFE_BRANCH = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,199}$")

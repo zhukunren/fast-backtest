@@ -91,7 +91,7 @@ def all_active_v1_strategy_modules(root: Path = ROOT, *, include_session_drafts:
         key=lambda path: str(path).casefold(),
     )
     for source_path in paths:
-        # web.codex_service._paths writes mutable session drafts here, including failed attempts.
+        # web.domains.codex.service._paths writes mutable session drafts here, including failed attempts.
         # Installed strategies are independently owned and always included by config discovery above.
         if (
             not include_session_drafts

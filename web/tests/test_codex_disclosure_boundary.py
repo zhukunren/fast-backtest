@@ -13,9 +13,9 @@ from strategies.authoring.capabilities import capability_payload
 from strategies.authoring.capability_details import capability_details
 from strategies.authoring.public_contract import public_authoring_contract
 from tests_support.authoring_execution import execution_for_request
-from web.codex_contract import normalize_request
-from web.codex_process_environment import sdk_process_environment
-from web.codex_result_projection import candidate_feedback, public_error, public_run, summary_feedback
+from web.domains.codex.execution.process_environment import sdk_process_environment
+from web.domains.codex.requests.contract import normalize_request
+from web.domains.codex.requests.result_projection import candidate_feedback, public_error, public_run, summary_feedback
 
 
 def _request(**values):
@@ -350,7 +350,7 @@ def test_sdk_environment_does_not_inherit_host_secrets_or_plugin_configuration(t
 
 
 def test_account_home_migrates_only_credentials_and_never_legacy_context(tmp_path, monkeypatch):
-    from web import codex_sdk_process as bridge
+    from web.domains.codex.execution import sdk_process as bridge
 
     repository = tmp_path / "repository"
     legacy = repository / ".local_tools" / "codex_home"
@@ -374,7 +374,7 @@ def test_account_home_migrates_only_credentials_and_never_legacy_context(tmp_pat
 
 
 def test_new_candidate_and_durable_artifacts_are_outside_repository(tmp_path, monkeypatch):
-    from web import codex_service as service
+    from web.domains.codex import service
 
     repository = tmp_path / "repository"
     monkeypatch.setattr(service.runs, "ROOT", repository)

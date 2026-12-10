@@ -1,7 +1,7 @@
 """Domain-neutral Web infrastructure for candidate research workspaces."""
 
 from .generations import ArtifactSpec, GenerationError, GenerationSnapshot, GenerationStore
-from .task_coordinator import (
+from .research_tasks import (
     ResearchTask,
     ResearchTaskCoordinator,
     ResourceBusyError,

@@ -4,7 +4,7 @@ from pathlib import Path
 import pytest
 
 from tests_support.codex_input_contract import capability_fixture, extended_catalog
-from web.codex_contract import authoring_capabilities, normalize_request
+from web.domains.codex.requests.contract import authoring_capabilities, normalize_request
 
 FIXTURE = Path(__file__).resolve().parents[1] / "web/frontend/src/features/codex/codexCapabilities.fixture.json"
 

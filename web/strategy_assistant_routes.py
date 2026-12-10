@@ -15,8 +15,8 @@ from backtest.artifacts import ArtifactGenerationError
 from web import strategy_assistant_service as service
 from web import strategy_assistant_store as store
 from web.cache_generation import WEB_CACHE_ARTIFACT_SPECS, resolve_current_web_cache
-from web.codex_run_state import CodexRequestError
-from web.codex_sdk_process import account_operation
+from web.domains.codex.execution.sdk_process import account_operation
+from web.domains.codex.sessions.run_state import CodexRequestError
 from web.request_security import authorize_sensitive_request
 from web.strategy_assistant_context import assistant_root
 

@@ -172,7 +172,7 @@ def test_real_diagnostic_backtest_keeps_original_strategy_and_cache_untouched(tm
     )
     from config import apply_config_overrides, get_config
     from web.backtest_queue import available_memory_bytes
-    from web.task_coordinator import create_web_progress_state
+    from web.tasks.progress import create_web_progress_state
 
     settings = backtest.WebWorkerSettings(
         memory_bytes=512 * 1024**2, parent_reserve_bytes=512 * 1024**2, timeout_sec=60

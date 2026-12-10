@@ -9,8 +9,8 @@ from tests_support.factor_web_fixture import build_factor_artifacts, publish_fac
 from web.domains.factors.catalog import FactorLibrary
 from web.domains.factors.generation import FactorGenerationStore
 from web.domains.factors.routes import create_factor_blueprint
+from web.shared.research_tasks import ResearchTaskCoordinator
 from web.shared.routes import create_task_blueprint
-from web.shared.task_coordinator import ResearchTaskCoordinator
 
 
 def _app(tmp_path: Path) -> tuple[Flask, ResearchTaskCoordinator]:

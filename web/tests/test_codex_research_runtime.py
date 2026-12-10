@@ -8,10 +8,10 @@ import pytest
 from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
 from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
 from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
-from web import codex_service as service
 from web import strategy_artifact_store
-from web.codex_identity import CodexPrincipal
-from web.codex_research_runtime import ResearchSession
+from web.domains.codex import service
+from web.domains.codex.execution.research_runtime import ResearchSession
+from web.domains.codex.requests.identity import CodexPrincipal
 from web.progress_state import start_progress
 
 TASK = "codex-" + "c" * 32
@@ -112,7 +112,7 @@ def test_native_loop_repairs_invalid_or_unmet_then_stops_and_saves_after_cleanup
     assert events == [("turn", None), ("turn", "get_job"), ("close", None)]
     saved = strategy_artifact_store.load_strategy_revision(CodexPrincipal("alice"), task["saved_strategy"])
     assert saved["source_sha256"] == task["source_hash"]
-    from web.codex_saved_strategies import save_run_artifact
+    from web.domains.codex.sessions.saved_strategies import save_run_artifact
 
     service.runs.run_state(TASK).update_terminal_metadata(task_id=TASK, error="previous save failure")
     assert save_run_artifact(TASK, principal=CodexPrincipal("alice"))["revision"] == saved["revision"]
@@ -131,7 +131,7 @@ def test_cancel_after_qualification_before_finish_cannot_save(research, monkeypa
 def test_cleanup_failure_drains_jobs_and_blocks_qualified_publication(
     research, monkeypatch, candidate, request_data, summary, failure
 ):
-    from web.codex_tools import StrategyTools
+    from web.domains.codex.sessions.tools import StrategyTools
 
     events, stopped = [], []
     base_bridge = research_bridge(candidate, events)
@@ -166,7 +166,7 @@ def test_cleanup_failure_drains_jobs_and_blocks_qualified_publication(
 
 @pytest.mark.parametrize("failure", ["bridge_creation", "research_call"])
 def test_research_failure_closes_acquired_resources_and_cannot_save(research, monkeypatch, request_data, failure):
-    from web.codex_tools import StrategyTools
+    from web.domains.codex.sessions.tools import StrategyTools
 
     events = []
     original_stop = StrategyTools.stop
@@ -201,8 +201,8 @@ def test_research_failure_closes_acquired_resources_and_cannot_save(research, mo
 def test_stale_controller_cleans_up_without_finishing_or_saving_successor(
     research, monkeypatch, candidate, request_data, summary, loss_stage
 ):
-    from web.codex_tools import StrategyTools
-    from web.task_lease import TaskOwnershipError
+    from web.domains.codex.sessions.tools import StrategyTools
+    from web.tasks.lease import TaskOwnershipError
 
     events, successors, stopped = [], [], []
     base_bridge = research_bridge(candidate, events)
@@ -276,7 +276,7 @@ def test_unverified_hosted_auth_is_rejected_before_model_access(monkeypatch, tmp
     "change", [{"owner_id": "bob"}, {"native_tools_version": None}, {"native_tools_version": "old"}, {"running": True}]
 )
 def test_resume_cannot_cross_owner_tool_contract_or_running_session(monkeypatch, request_data, change):
-    from web.codex_task_submission import _resume_task
+    from web.domains.codex.requests.task_submission import _resume_task
 
     previous = {
         "owner_id": "alice",
@@ -293,7 +293,7 @@ def test_resume_cannot_cross_owner_tool_contract_or_running_session(monkeypatch,
 
 
 def test_native_steering_is_durable_ordered_and_retried_after_turn_boundary(research, request_data):
-    from web.codex_conversation_service import steer_conversation
+    from web.domains.codex.sessions.conversation_service import steer_conversation
 
     research.update_metadata(status="generating", research_mode="native_tools")
     sent, acknowledgements = [], []
@@ -340,7 +340,7 @@ def test_native_steering_is_durable_ordered_and_retried_after_turn_boundary(rese
 @pytest.mark.parametrize("case", ["success", "running", "invalid_names", "cleanup_failure", "owner_changed"])
 def test_recovery_keeps_pending_until_cleanup_and_ownership_are_confirmed(monkeypatch, tmp_path, case):
     from strategies.isolation.client import IsolationExecutionError
-    from web import codex_isolation_lifecycle as lifecycle
+    from web.domains.codex.execution import isolation_lifecycle as lifecycle
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "recovery.sqlite3"))
     names = ["jshs-strategy-" + "a" * 32, "jshs-strategy-" + "b" * 32]
@@ -380,7 +380,7 @@ def test_recovery_keeps_pending_until_cleanup_and_ownership_are_confirmed(monkey
 @pytest.mark.parametrize("change", ("owner", "names", "running", "deleted", "corrupt_json"))
 def test_recovery_rechecks_current_owner_and_names_after_removal_before_clearing(monkeypatch, tmp_path, change):
     from strategies.isolation.client import IsolationExecutionError
-    from web import codex_isolation_lifecycle as lifecycle
+    from web.domains.codex.execution import isolation_lifecycle as lifecycle
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "recovery-race.sqlite3"))
     names = ["jshs-strategy-" + "a" * 32, "jshs-strategy-" + "b" * 32]
@@ -441,7 +441,7 @@ def test_recovery_rechecks_current_owner_and_names_after_removal_before_clearing
 
 def test_recovery_never_passes_an_unowned_container_identity_to_docker(monkeypatch, tmp_path):
     from strategies.isolation import client as isolation_client
-    from web import codex_isolation_lifecycle as lifecycle
+    from web.domains.codex.execution import isolation_lifecycle as lifecycle
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "recovery-unowned.sqlite3"))
     state = _seed_run_record(
@@ -512,7 +512,7 @@ def test_research_tool_errors_do_not_disclose_private_details_and_deadlines_stil
 def test_saving_rejects_unverified_state_and_changed_artifact_bytes(
     monkeypatch, tmp_path, request_data, candidate, fault
 ):
-    from web.codex_saved_strategies import save_run_artifact
+    from web.domains.codex.sessions.saved_strategies import save_run_artifact
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "save.sqlite3"))
     monkeypatch.setattr(service.runs, "paths", lambda _: (tmp_path / "candidate.py", tmp_path))
@@ -538,8 +538,8 @@ def test_saving_rejects_unverified_state_and_changed_artifact_bytes(
 
 
 def test_native_continuation_waits_for_a_persisted_save_reference(monkeypatch, request_data):
-    from web.codex_result_projection import public_run
-    from web.codex_task_submission import _resume_task
+    from web.domains.codex.requests.result_projection import public_run
+    from web.domains.codex.requests.task_submission import _resume_task
 
     previous = {
         "owner_id": "alice",
@@ -565,8 +565,8 @@ def test_native_continuation_waits_for_a_persisted_save_reference(monkeypatch, r
 def test_submission_preserves_owned_resume_and_strategy_revision_binding(monkeypatch, tmp_path, request_data, native):
     from types import SimpleNamespace
 
-    from web import codex_task_submission as submission
-    from web.codex_identity import OPERATOR
+    from web.domains.codex.requests import task_submission as submission
+    from web.domains.codex.requests.identity import OPERATOR
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "submission.sqlite3"))
     monkeypatch.setenv("WEB_CODEX_DEPLOYMENT_MODE", "local")

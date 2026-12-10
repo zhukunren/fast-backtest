@@ -7,8 +7,13 @@ from pathlib import Path
 
 import pytest
 
-from web.codex_agent_workspace import prepare_workspace, read_task_file, seed_task_files, write_task_json
-from web.codex_contract import authoring_template, normalize_request, validate_candidate
+from web.domains.codex.execution.agent_workspace import (
+    prepare_workspace,
+    read_task_file,
+    seed_task_files,
+    write_task_json,
+)
+from web.domains.codex.requests.contract import authoring_template, normalize_request, validate_candidate
 
 
 @pytest.fixture
@@ -20,7 +25,7 @@ def workspace_repo(tmp_path):
     for relative in (
         "strategies/templates/iterative_template.py",
         "strategy_library/generated/target_weight_reference.py",
-        "web/codex_agent_cli.py",
+        "web/domains/codex/execution/agent_cli.py",
     ):
         destination = root / relative
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -38,7 +43,7 @@ def test_workspace_contains_actual_uncommitted_project_and_preserves_source(tmp_
     (root / "output").mkdir()
     (root / "output/old_result").write_text("not source")
     (root / ".venv").mkdir()
-    (root / "web/codex_agent_cli.py").write_text("task command")
+    (root / "web/domains/codex/execution/agent_cli.py").write_text("task command")
     workspace = prepare_workspace(
         root, output, "task.py", {"iterations": 1, "portfolio_num_j": 3, "portfolio_num_i": 2}, 60
     )
@@ -51,7 +56,7 @@ def test_workspace_contains_actual_uncommitted_project_and_preserves_source(tmp_
     description = workspace / ".codex-task/strategy_description.json"
     source.write_text("agent's strategy")
     description.write_text('{"agent":"description"}')
-    (root / "web/codex_agent_cli.py").write_text("updated submission protocol")
+    (root / "web/domains/codex/execution/agent_cli.py").write_text("updated submission protocol")
     assert (root / "new_source.py").read_text() == "untracked code"
     assert prepare_workspace(root, output, "task.py", {}, 60) == workspace
     assert (workspace / "new_source.py").read_text() == "edited by agent"
@@ -165,7 +170,7 @@ def test_task_files_reject_symlinks_escape_and_oversize(tmp_path):
 
 
 def test_external_runtime_has_its_own_credentials_state_and_readonly_host_skills(tmp_path):
-    from web.codex_agent_runtime import systemd_command, task_codex_home
+    from web.domains.codex.execution.agent_runtime import systemd_command, task_codex_home
 
     host, workspace = tmp_path / "host", tmp_path / "task/workspace"
     host.mkdir()

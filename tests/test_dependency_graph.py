@@ -104,10 +104,12 @@ def test_web_uses_shared_session_services_without_importing_cli_entry() -> None:
         "app.strategy_execution",
     }
     assert "app.runtime_request" in graph["web.execution"]
-    assert {"app.agent_backtest_service", "app.authoring_worker"}.issubset(graph["web.codex_backtest_worker"])
-    assert "app.strategy_execution" in graph["web.codex_request_contract"]
+    assert {"app.agent_backtest_service", "app.authoring_worker"}.issubset(
+        graph["web.domains.codex.execution.backtest_worker"]
+    )
+    assert "app.strategy_execution" in graph["web.domains.codex.requests.request_contract"]
     assert "app.strategy_execution" in graph["web.strategy_execution_trust"]
-    assert "backtest.engines.registry" not in graph["web.codex_request_contract"]
+    assert "backtest.engines.registry" not in graph["web.domains.codex.requests.request_contract"]
     assert "strategies.isolation.adapter" not in graph["web.strategy_execution_trust"]
     runtime_host_consumers = {
         module
@@ -120,7 +122,10 @@ def test_web_uses_shared_session_services_without_importing_cli_entry() -> None:
         for module, deps in graph.items()
         if module.startswith("web.") and ".tests." not in module and "app.authoring_inputs" in deps
     }
-    assert authoring_input_consumers == {"web.codex_contract", "web.codex_result_projection"}
+    assert authoring_input_consumers == {
+        "web.domains.codex.requests.contract",
+        "web.domains.codex.requests.result_projection",
+    }
 
 
 def test_web_library_read_domain_keeps_publication_and_task_ownership_separate() -> None:
@@ -139,7 +144,7 @@ def test_web_library_read_domain_keeps_publication_and_task_ownership_separate()
         "web.library_curves",
         "web.library_queue_runtime",
         "web.library_runtime",
-        "web.shared.task_coordinator",
+        "web.shared.research_tasks",
     }
     violations = [
         (module, dependency)

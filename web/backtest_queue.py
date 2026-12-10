@@ -11,9 +11,9 @@ from uuid import uuid4
 
 from web.memory_admission import MemoryAdmissionSettings, memory_admission
 from web.progress_state import cancel_progress, finish_progress, snapshot_progress
-from web.task_coordinator import DEFAULT_EXCLUSIVE_GROUP, SharedProgressState
-from web.task_lease import TaskLease, TaskOwnershipError
-from web.task_store import SQLiteTaskStore, TaskRecord
+from web.tasks.lease import TaskLease, TaskOwnershipError
+from web.tasks.progress import DEFAULT_EXCLUSIVE_GROUP, SharedProgressState
+from web.tasks.store import SQLiteTaskStore, TaskRecord
 from web.worker_memory import available_memory_bytes as available_memory_bytes
 
 RUN_PREFIX = "backtest-run:"
@@ -104,7 +104,7 @@ class WebBacktestQueue:
 
     def enqueue(self, names: list[str], settings: WebWorkerSettings) -> TaskLease:
         from strategies.isolation.client import IsolationExecutionError
-        from web.codex_isolation_lifecycle import reconcile_pending_sandboxes
+        from web.domains.codex.execution.isolation_lifecycle import reconcile_pending_sandboxes
 
         try:
             reconcile_pending_sandboxes(self.store, RUN_PREFIX, skip_running=True)

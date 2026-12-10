@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from web.codex_contract import execution_overrides, normalize_request
+from web.domains.codex.requests.contract import execution_overrides, normalize_request
 
 ROOT = Path(__file__).resolve().parents[1]
 

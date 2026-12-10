@@ -291,10 +291,10 @@ def test_timer_uses_explicit_timezone_and_service_owns_entire_cgroup():
 @pytest.mark.integration
 def test_real_scheduled_subprocess_publishes_two_strategies_and_reaps_workers(tmp_path, monkeypatch):
     from app.offline_smoke_service import offline_smoke_environment
-    from web import task_states
     from web.backtest_queue import WebBacktestQueue
     from web.cache_generation import resolve_current_web_cache
-    from web.task_coordinator import SQLiteTaskStore
+    from web.tasks import states as task_states
+    from web.tasks.progress import SQLiteTaskStore
     from web.tests.test_library_worker_process import _offline_library
 
     sample, panel, root = _offline_library(tmp_path, monkeypatch)

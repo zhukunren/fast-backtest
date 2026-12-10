@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from core.local_artifact_paths import cache_root
 from core.output_lock import output_run_lock
-from web.codex_identity import CodexPrincipal
+from web.domains.codex.requests.identity import CodexPrincipal
 
 _ID = re.compile(r"strategy-[0-9a-f]{32}\Z")
 _REVISION = re.compile(r"revision-[0-9a-f]{32}\Z")

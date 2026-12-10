@@ -63,11 +63,11 @@ P4/P5 仍有高级能力及批量/缓存等前置项，P7 正在完整验收。�
 
 ## 2. 已核查的当前落点
 
-- [SDK worker](../../web/codex_sdk_worker.py) 使用 `read_only`、`deny_all`、关闭工具和 `ephemeral` 会话，
+- [SDK worker](../../web/domains/codex/execution/sdk_worker.py) 使用 `read_only`、`deny_all`、关闭工具和 `ephemeral` 会话，
   主要返回结构化源码；这不是候选 Python 的隔离环境。
-- [Web 作者合同](../../web/codex_contract.py) 的 `authoring_prompt()` 注入 API、能力地图、完整参考代码与模板；
+- [Web 作者合同](../../web/domains/codex/requests/contract.py) 的 `authoring_prompt()` 注入 API、能力地图、完整参考代码与模板；
   提示允许的部分内部 import 与 [策略 API 合同](../../strategies/API.md) 的唯一公共入口要求存在差异。
-- [Codex 服务](../../web/codex_service.py) 的 `_backtest()` 以项目根目录启动子进程并复制环境；
+- [Codex 服务](../../web/domains/codex/service.py) 的 `_backtest()` 以项目根目录启动子进程并复制环境；
   `_paths()` 将候选写入仓库 generated 目录，`install_run()` 再通过现有维护服务安装。
 - [策略加载器](../../strategies/strategy_loader.py)、[descriptor](../../strategies/descriptor.py) 和
   [StrategyPlan](../../strategies/protocol.py) 在加载、编译时处理实际 Python 对象与 callable。
@@ -76,7 +76,7 @@ P4/P5 仍有高级能力及批量/缓存等前置项，P7 正在完整验收。�
 - [目标仓位上下文](../../backtest/target_weight/context.py) 与 [逐日 runner](../../backtest/target_weight/runner.py)
   使用真实账户反馈；隔离后仍需逐日交互。
 - [敏感请求鉴权](../../web/request_security.py) 使用本机或管理员 token；
-  [任务租约](../../web/task_lease.py) 的 owner_token 是执行者所有权，不是普通用户身份。
+  [任务租约](../../web/tasks/lease.py) 的 owner_token 是执行者所有权，不是普通用户身份。
 - [当前架构](CURRENT_ARCHITECTURE.md) 保留了历史 Web27 未完成、资源不足和性能对照证据，
   不能把历史 L21 门禁视作本次改造已通过。
 
@@ -115,7 +115,7 @@ P4/P5 仍有高级能力及批量/缓存等前置项，P7 正在完整验收。�
 **现有文件落点**
 
 - [web/codex-sdk-requirements.txt](../../web/codex-sdk-requirements.txt)
-- [web/codex_contract.py](../../web/codex_contract.py)
+- [web/domains/codex/requests/contract.py](../../web/domains/codex/requests/contract.py)
 - [strategies/api.py](../../strategies/api.py)
 - [strategies/API.md](../../strategies/API.md)
 - [strategies/descriptor.py](../../strategies/descriptor.py)
@@ -153,18 +153,18 @@ P4/P5 仍有高级能力及批量/缓存等前置项，P7 正在完整验收。�
 
 **现有文件落点**
 
-- [web/codex_contract.py](../../web/codex_contract.py)（规划基线约第 385 行；实施时以函数名定位）
-- [web/codex_sdk_worker.py](../../web/codex_sdk_worker.py)
-- [web/codex_sdk_process.py](../../web/codex_sdk_process.py)
-- [web/codex_routes.py](../../web/codex_routes.py)
-- [web/codex_service.py](../../web/codex_service.py)
+- [web/domains/codex/requests/contract.py](../../web/domains/codex/requests/contract.py)（规划基线约第 385 行；实施时以函数名定位）
+- [web/domains/codex/execution/sdk_worker.py](../../web/domains/codex/execution/sdk_worker.py)
+- [web/domains/codex/execution/sdk_process.py](../../web/domains/codex/execution/sdk_process.py)
+- [web/domains/codex/routes.py](../../web/domains/codex/routes.py)
+- [web/domains/codex/service.py](../../web/domains/codex/service.py)
 - [web/request_security.py](../../web/request_security.py)
-- [web/task_store.py](../../web/task_store.py)
+- [web/tasks/store.py](../../web/tasks/store.py)
 - [web/frontend/src/features/codex/CodexPage.vue](../../web/frontend/src/features/codex/CodexPage.vue)
 
 **拟新增或产出**
 
-拟新增 web/strategy_artifact_store.py、web/codex_result_projection.py；公开作者包按 P0 清单构建，目录在实施前登记到模块清单。
+拟新增 web/strategy_artifact_store.py、web/domains/codex/requests/result_projection.py；公开作者包按 P0 清单构建，目录在实施前登记到模块清单。
 
 **任务**
 
@@ -199,11 +199,11 @@ python -m pytest web/tests/test_codex_routes.py web/tests/test_codex_service.py 
 
 **现有文件落点**
 
-- [web/codex_backtest_worker.py](../../web/codex_backtest_worker.py)
-- [web/codex_service.py](../../web/codex_service.py)（规划基线约第 130 行；实施时以函数名定位）
+- [web/domains/codex/execution/backtest_worker.py](../../web/domains/codex/execution/backtest_worker.py)
+- [web/domains/codex/service.py](../../web/domains/codex/service.py)（规划基线约第 130 行；实施时以函数名定位）
 - [web/backtest_queue.py](../../web/backtest_queue.py)
-- [web/task_coordinator.py](../../web/task_coordinator.py)
-- [web/task_lease.py](../../web/task_lease.py)
+- [web/tasks/progress.py](../../web/tasks/progress.py)
+- [web/tasks/lease.py](../../web/tasks/lease.py)
 - [app/runtime_resources.py](../../app/runtime_resources.py)
 
 **拟新增或产出**
@@ -298,7 +298,7 @@ python -m pytest tests/test_panel_native_contracts.py tests/test_market_panel_co
 - [backtest/engines/decision_program_executor.py](../../backtest/engines/decision_program_executor.py)
 - [backtest/target_weight/context.py](../../backtest/target_weight/context.py)
 - [backtest/target_weight/runner.py](../../backtest/target_weight/runner.py)
-- [web/codex_contract.py](../../web/codex_contract.py)
+- [web/domains/codex/requests/contract.py](../../web/domains/codex/requests/contract.py)
 
 **拟新增或产出**
 
@@ -340,7 +340,7 @@ python -m pytest tests/test_pit_universe_causality.py tests/test_panel_native_ma
 
 **现有文件落点**
 
-- [web/codex_service.py](../../web/codex_service.py)（规划基线约第 345 行；实施时以函数名定位）
+- [web/domains/codex/service.py](../../web/domains/codex/service.py)（规划基线约第 345 行；实施时以函数名定位）
 - [web/strategy_admin_service.py](../../web/strategy_admin_service.py)
 - [web/library_metadata.py](../../web/library_metadata.py)
 - [web/domains/library/catalog.py](../../web/domains/library/catalog.py)
@@ -349,7 +349,7 @@ python -m pytest tests/test_pit_universe_causality.py tests/test_panel_native_ma
 - [web/library_cache_identity.py](../../web/library_cache_identity.py)
 - [web/library_evaluation_identity.py](../../web/library_evaluation_identity.py)
 - [web/library_cache_publication.py](../../web/library_cache_publication.py)
-- [web/task_lease.py](../../web/task_lease.py)
+- [web/tasks/lease.py](../../web/tasks/lease.py)
 
 **拟新增或产出**
 
@@ -388,19 +388,19 @@ python -m pytest web/tests/test_codex_service.py web/tests/test_strategy_admin_s
 
 **现有文件落点**
 
-- [web/codex_sdk_worker.py](../../web/codex_sdk_worker.py)
-- [web/codex_sdk_process.py](../../web/codex_sdk_process.py)
-- [web/codex_service.py](../../web/codex_service.py)
-- [web/codex_routes.py](../../web/codex_routes.py)
-- [web/codex_contract.py](../../web/codex_contract.py)
+- [web/domains/codex/execution/sdk_worker.py](../../web/domains/codex/execution/sdk_worker.py)
+- [web/domains/codex/execution/sdk_process.py](../../web/domains/codex/execution/sdk_process.py)
+- [web/domains/codex/service.py](../../web/domains/codex/service.py)
+- [web/domains/codex/routes.py](../../web/domains/codex/routes.py)
+- [web/domains/codex/requests/contract.py](../../web/domains/codex/requests/contract.py)
 - [web/frontend/src/features/codex/CodexPage.vue](../../web/frontend/src/features/codex/CodexPage.vue)
 - [web/frontend/src/features/codex/CodexPage.test.ts](../../web/frontend/src/features/codex/CodexPage.test.ts)
 
 **拟新增或产出**
 
-文件落点为 `web/codex_sdk_native.py`（固定 SDK 原生工具适配）、`web/codex_tool_contract.py`（公开工具合同）、
-`web/codex_tools.py`（任务范围业务动作）、`web/codex_tool_jobs.py`（异步作业与预算）、
-`web/codex_research_runtime.py`（研究生命周期）、`web/codex_conversation_service.py`（归属与追问），
+文件落点为 `web/domains/codex/execution/sdk_native.py`（固定 SDK 原生工具适配）、`web/domains/codex/requests/tool_contract.py`（公开工具合同）、
+`web/domains/codex/sessions/tools.py`（任务范围业务动作）、`web/domains/codex/sessions/tool_jobs.py`（异步作业与预算）、
+`web/domains/codex/execution/research_runtime.py`（研究生命周期）、`web/domains/codex/sessions/conversation_service.py`（归属与追问），
 以及 `web/tests/test_codex_native_tools.py`、`web/tests/test_codex_tool_jobs.py` 和真实 SDK/容器证据。
 dynamicTools 仍属实验性；固定 SDK/CLI 0.160.0 的原生工具微型实测通过，不能等同生产闭环验收。
 
@@ -594,11 +594,11 @@ M1 基础闭环已有真实 SDK 与容器证据；完整 M1 能力与逐项金�
 
 - `strategies/authoring/public_contract.py`、`public_examples.py` 由 Web 作者提示调用；显式去掉 recipe 路径、
   框架实现 surface 与 runtime overrides，保留能力、字段、业务前置条件和可执行公共例子。
-- `web/codex_result_projection.py` 被生成循环和 routes 使用；反馈、旧任务历史、异常、SDK thread ID 和进程 owner
+- `web/domains/codex/requests/result_projection.py` 被生成循环和 routes 使用；反馈、旧任务历史、异常、SDK thread ID 和进程 owner
   均通过字段投影，原始 summary/traceback 不返回模型或浏览器。
-- `web/codex_identity.py` 由 Codex blueprint 使用，`WEB_CODEX_USERS_FILE` 提供只含用户 ID 与 token SHA-256 的
+- `web/domains/codex/requests/identity.py` 由 Codex blueprint 使用，`WEB_CODEX_USERS_FILE` 提供只含用户 ID 与 token SHA-256 的
   严格配置；每次请求重新检查。用户身份与 SQLite 执行租约分开。其他敏感 API 继续要求管理权限。
-- `web/codex_process_environment.py`、`codex_sdk_process.py` 提供仓库外的独立 SDK 工作目录、最小继承环境和 `-I`
+- `web/domains/codex/execution/process_environment.py`、`codex_sdk_process.py` 提供仓库外的独立 SDK 工作目录、最小继承环境和 `-I`
   启动；保持原 SDK 与账号 home。候选在隔离预览中另存于仓库外，普通管理员旧流程的候选迁移尚未统一。
 - 实际隔离 owner 放在 `strategies/isolation/`，复用已有策略模块家族，替代 P2 拟定的独立根包路径。
   `protocol.py` 是有界 JSON/数值数组协议；`client.py` 控制不可变镜像与独立容器；
@@ -609,7 +609,7 @@ M1 基础闭环已有真实 SDK 与容器证据；完整 M1 能力与逐项金�
   源码 hash 与沙箱加载版本绑定，后续变更拒绝运行。仍使用同一会话、交易、费用、评估与 summary 产物链。
 - `app/runtime_host.py` 不缓存绑定活跃沙箱的计划；隔离节点禁止跨请求缓存、融合与自报并行安全。
   传统平台计算图仍保留原有路径。
-- `web/codex_backtest_worker.py` 接入隔离预览；父进程知道其容器名称并在取消/结束时清理。
+- `web/domains/codex/execution/backtest_worker.py` 接入隔离预览；父进程知道其容器名称并在取消/结束时清理。
   pipe EOF 回调先清理守护进程拥有的容器，再清理 worker 进程树。清理无法确认时阻止新 Codex 任务。
 - `config/change-impact.json`、`module_inventory.json`、`mypy-v1-progressive.ini` 与 setuptools 包清单已登记实际模块；
   没有删除覆盖率、类型或 required CI 门槛。

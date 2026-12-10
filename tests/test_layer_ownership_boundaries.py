@@ -25,7 +25,7 @@ def test_strategy_layer_does_not_depend_on_backtest() -> None:
 
 
 def test_web_authoring_worker_does_not_depend_on_tool_entrypoints() -> None:
-    imports = _imported_modules(ROOT / "web" / "codex_backtest_worker.py")
+    imports = _imported_modules(ROOT / "web" / "domains" / "codex" / "execution" / "backtest_worker.py")
 
     assert sorted((name for name in imports if name.split(".")[0] == "tools"), key=str.casefold) == []
 

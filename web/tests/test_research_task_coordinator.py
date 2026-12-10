@@ -8,12 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from web.shared.task_coordinator import (
-    ResearchTaskCoordinator,
-    ResourceBusyError,
-    TaskNotFoundError,
-    TaskOwnershipError,
-)
+from web.shared.research_tasks import ResearchTaskCoordinator, ResourceBusyError, TaskNotFoundError, TaskOwnershipError
 
 
 def test_typed_tasks_share_one_panel_resource_and_keep_task_identity(tmp_path: Path) -> None:
@@ -57,7 +52,7 @@ def test_cancel_and_expired_lease_produce_structured_terminal_states(tmp_path: P
 
 def test_rejected_owner_write_rolls_back_expiry_and_lookup_commits_it(tmp_path, monkeypatch):
     now = 100.0
-    monkeypatch.setattr("web.shared.task_coordinator._now", lambda: now)
+    monkeypatch.setattr("web.shared.research_tasks._now", lambda: now)
     database = tmp_path / "tasks.sqlite3"
     coordinator = ResearchTaskCoordinator(database, lease_timeout_sec=10)
     task = coordinator.submit(kind="factor_evaluation", target_names=["alpha"], run_contract_hash="a")

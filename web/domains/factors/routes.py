@@ -8,7 +8,7 @@ from pathlib import Path
 from flask import Blueprint, jsonify, request
 
 from core.factor_authoring import FactorAuthoring
-from web.shared.task_coordinator import ResearchTaskCoordinator, ResourceBusyError
+from web.shared.research_tasks import ResearchTaskCoordinator, ResourceBusyError
 
 from .catalog import FactorLibrary
 from .templates import create_template_blueprint

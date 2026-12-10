@@ -13,7 +13,7 @@ from backtest.artifacts import ArtifactGenerationError
 from config import get_config
 from core.pit_identity import PitIdentityError, pit_snapshot_from_root
 from web.cache_generation import WEB_CACHE_ARTIFACT_SPECS, resolve_current_web_cache, resolve_web_cache_generation
-from web.codex_agent_workspace import read_task_file
+from web.domains.codex.execution.agent_workspace import read_task_file
 from web.library_metadata import _parse_strategy_config, _resolve_library_strategy_file
 from web.library_metadata_contract import read_strategy_description_manifest
 from web.research_history import generation_summary

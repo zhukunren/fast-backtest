@@ -85,7 +85,7 @@ def test_runtime_compatibility_aliases_stay_removed() -> None:
     assert "__getattr__" not in _module_functions("data/market_data.py")
     assert "_resolve_tushare_runtime" not in _module_functions("data/trade_calendar.py")
     assert {"factor_config_hash", "config_hash"}.isdisjoint(_class_methods("quant_runtime/contracts.py", "RunContract"))
-    assert "start" not in _class_methods("web/task_coordinator.py", "SharedProgressState")
+    assert "start" not in _class_methods("web/tasks/progress.py", "SharedProgressState")
     assert "check" not in _class_methods("backtest/constraints.py", "HardRuleConstraint")
 
 

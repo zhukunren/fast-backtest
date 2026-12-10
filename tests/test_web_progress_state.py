@@ -11,9 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from web import progress_state, task_store
+from web import progress_state
 from web.progress_state import cancel_progress, empty_progress, finish_progress, snapshot_progress, start_progress
-from web.task_coordinator import SharedProgressState, SQLiteTaskStore, TaskOwnershipError
+from web.tasks import store as task_store
+from web.tasks.progress import SharedProgressState, SQLiteTaskStore, TaskOwnershipError
 
 pytestmark = pytest.mark.unit
 

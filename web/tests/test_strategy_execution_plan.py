@@ -9,8 +9,9 @@ import pytest
 from backtest.engines.contracts import ENGINE_DEFINITIONS, resolve_execution
 from backtest.engines.registry import ENGINE_REGISTRY, EngineCatalog, EngineRegistration
 from backtest.engines.target_weight import TargetWeightPreset
-from web import codex_backtest_worker, codex_service
 from web.backtest_queue import WebWorkerSettings
+from web.domains.codex import service as codex_service
+from web.domains.codex.execution import backtest_worker as codex_backtest_worker
 from web.strategy_execution_plan import StrategyExecutionPlan
 
 pytestmark = pytest.mark.unit
@@ -62,7 +63,7 @@ def command(tmp_path, monkeypatch):
     )
     source = tmp_path / "candidate.py"
     source.write_text("# transport fixture\n", encoding="utf-8")
-    from web.codex_worker_process import build_backtest_worker_command
+    from web.domains.codex.execution.worker_process import build_backtest_worker_command
 
     payload = build_backtest_worker_command(source, tmp_path, request, settings)
     names = [payload["isolated"][role] for role in ("container_name", "decision_container_name")]
@@ -182,7 +183,7 @@ def test_trusted_worker_forwards_only_the_verified_policy(monkeypatch):
 
 
 def test_cleanup_attempts_every_owned_session_even_if_one_fails(monkeypatch):
-    from web import codex_isolation_lifecycle
+    from web.domains.codex.execution import isolation_lifecycle as codex_isolation_lifecycle
 
     names = ["jshs-strategy-" + "a" * 32, "jshs-strategy-" + "b" * 32]
     attempts, metadata = [], {}

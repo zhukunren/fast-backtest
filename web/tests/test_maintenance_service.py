@@ -12,7 +12,7 @@ import web.maintenance_common as maintenance_common
 import web.maintenance_data as maintenance_data
 import web.repository_update as repository_update
 from web.maintenance_common import MaintenanceRequestError
-from web.task_coordinator import create_web_progress_state
+from web.tasks.progress import create_web_progress_state
 
 
 @pytest.fixture(autouse=True)

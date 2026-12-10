@@ -25,7 +25,7 @@ from web.library_worker_contract import (
     encode_message,
     parse_message,
 )
-from web.task_lease import TaskLeaseBinding
+from web.tasks.lease import TaskLeaseBinding
 
 
 def _exit_worker(code: int) -> None:
@@ -100,7 +100,7 @@ def _read_commands(commands: queue.Queue[WorkerCommand], *, stop_worker=None, on
 
 
 def _watch_lease(binding: TaskLeaseBinding, stop: threading.Event, *, stop_worker=None) -> None:
-    from web.task_store import SQLiteTaskStore
+    from web.tasks.store import SQLiteTaskStore
 
     stop_worker = stop_worker or _exit_worker
     try:
@@ -130,9 +130,9 @@ def _serve(setup: WorkerSetup, commands: queue.Queue[WorkerCommand]) -> None:
     from config import get_config
     from web import library_cache_publication, library_metadata, library_runtime
     from web.batch_stock_basic import batch_stock_basic_scope
-    from web.codex_isolation_lifecycle import library_sandbox_job
-    from web.task_coordinator import SharedProgressState, TaskOwnershipError
-    from web.task_lease import task_lease_scope
+    from web.domains.codex.execution.isolation_lifecycle import library_sandbox_job
+    from web.tasks.lease import task_lease_scope
+    from web.tasks.progress import SharedProgressState, TaskOwnershipError
 
     library_root = setup.library_root.resolve()
     for module in (library_metadata, library_runtime, library_cache_publication):
@@ -208,7 +208,7 @@ def _reap_children() -> None:
 
 
 def main() -> None:
-    from web.codex_isolation_lifecycle import cleanup_library_sandboxes, library_sandbox_names
+    from web.domains.codex.execution.isolation_lifecycle import cleanup_library_sandboxes, library_sandbox_names
 
     commands: queue.Queue[WorkerCommand] = queue.Queue(maxsize=2)
     ownership = {"binding": None, "worker_id": None, "job_id": 0}
@@ -224,7 +224,7 @@ def main() -> None:
         try:
             if ownership["binding"] is not None and ownership["job_id"]:
                 binding = ownership["binding"]
-                from web.task_store import SQLiteTaskStore
+                from web.tasks.store import SQLiteTaskStore
 
                 store = SQLiteTaskStore(binding.state_db, lease_timeout_sec=binding.lease_timeout_sec)
                 store.fail_worker_connection(

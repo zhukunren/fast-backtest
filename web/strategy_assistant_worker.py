@@ -9,8 +9,8 @@ import threading
 import tomllib
 from pathlib import Path
 
-from web.codex_project_worker import stream_generation
-from web.codex_worker_input import read_commands
+from web.domains.codex.execution.project_worker import stream_generation
+from web.domains.codex.execution.worker_input import read_commands
 from web.strategy_assistant_prompt import context_instructions
 
 

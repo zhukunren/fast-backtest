@@ -21,9 +21,11 @@ include strategy_library/published/*/config.ini
 include strategy_library/published/*/strategy_description.json
 recursive-include trading *.py
 include web/*.py
-recursive-include web/domains/library *.py
+recursive-include web/domains *.py
 recursive-include web/holdings *.py
 recursive-include web/insights *.py
+recursive-include web/shared *.py
+recursive-include web/tasks *.py
 recursive-include web/tools *.py
 recursive-include web/templates *.html
 recursive-include web/static *.css *.js *.json

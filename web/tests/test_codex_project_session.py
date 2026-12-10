@@ -9,7 +9,7 @@ from uuid import uuid4
 
 import pytest
 
-import web.codex_service as service
+import web.domains.codex.service as service
 from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
 from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
 from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
@@ -221,7 +221,7 @@ def test_waiting_memory_preserves_request_without_spending_repair_budget(
 ):
     from dataclasses import replace
 
-    from web.codex_agent_session import AgentSession
+    from web.domains.codex.sessions.agent_session import AgentSession
 
     lease, _ = task
     executions = []
@@ -266,7 +266,7 @@ def test_waiting_memory_preserves_request_without_spending_repair_budget(
 
 
 def test_resume_finishes_legacy_pending_submission_before_starting_sdk(task, candidate, request_data, summary):
-    from web.codex_agent_session import AgentSession
+    from web.domains.codex.sessions.agent_session import AgentSession
 
     lease, _ = task
     session = AgentSession(
@@ -288,7 +288,7 @@ def test_resume_finishes_legacy_pending_submission_before_starting_sdk(task, can
 def test_resume_does_not_repeat_backtest_after_result_was_committed(
     task, candidate, request_data, summary, monkeypatch
 ):
-    import web.codex_agent_session as agent
+    import web.domains.codex.sessions.agent_session as agent
 
     lease, _ = task
     executions = []
@@ -434,7 +434,7 @@ def test_resume_after_session_memory_limit_supplies_feedback_to_same_thread(
 def test_backtest_resource_failures_clean_up_owned_worker(task, request_data, monkeypatch, outcome):
     from io import BytesIO
 
-    from web import codex_worker_process
+    from web.domains.codex.execution import worker_process as codex_worker_process
 
     lease, temporary = task
     output = temporary / "probe"
@@ -456,7 +456,7 @@ def test_backtest_resource_failures_clean_up_owned_worker(task, request_data, mo
     monkeypatch.setattr(codex_worker_process, "terminate_worker_tree", lambda p: killed.append(p))
     monkeypatch.setattr(codex_worker_process, "worker_tree_rss", lambda p: 513 * 1024**2)
     monkeypatch.setattr(service.runs, "checkpoint", checkpoint)
-    from web.codex_contract import request_execution
+    from web.domains.codex.requests.contract import request_execution
     from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
 
     settings = CodexWorkerSettings.bind(
@@ -483,8 +483,9 @@ def test_backtest_resource_failures_clean_up_owned_worker(task, request_data, mo
 def test_worker_failure_releases_registered_sandboxes(task, request_data, monkeypatch, failure):
     from io import BytesIO
 
-    from web import codex_isolation_lifecycle, codex_worker_process
-    from web.codex_contract import request_execution
+    from web.domains.codex.execution import isolation_lifecycle as codex_isolation_lifecycle
+    from web.domains.codex.execution import worker_process as codex_worker_process
+    from web.domains.codex.requests.contract import request_execution
     from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
 
     lease, root = task
@@ -527,7 +528,7 @@ def test_agent_memory_feedback_skips_identical_retry_and_allows_repair(
 ):
     from dataclasses import replace
 
-    from web.codex_agent_session import AgentSession
+    from web.domains.codex.sessions.agent_session import AgentSession
 
     lease, _ = task
     request_data["iterations"] = 1
@@ -641,7 +642,7 @@ def test_agent_memory_guard_remains_terminal(task, candidate, request_data):
 def test_project_session_budget_covers_diagnostics_and_preserves_backtest_limit(
     task, candidate, request_data, summary, monkeypatch, rss_mib, expected_status
 ):
-    import web.codex_agent_session as agent
+    import web.domains.codex.sessions.agent_session as agent
 
     lease, _ = task
     monkeypatch.setenv("WEB_CODEX_WORKER_RESERVE_MB", "1536")

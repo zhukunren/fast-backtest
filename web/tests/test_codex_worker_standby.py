@@ -7,8 +7,9 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
-from web import codex_worker_process, codex_worker_standby
-from web.codex_worker_input import BACKTEST_STANDBY_READY
+from web.domains.codex.execution import worker_process as codex_worker_process
+from web.domains.codex.execution import worker_standby as codex_worker_standby
+from web.domains.codex.execution.worker_input import BACKTEST_STANDBY_READY
 
 
 def _wait_until_ready(pool):

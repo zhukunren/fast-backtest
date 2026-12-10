@@ -59,7 +59,8 @@ def native_environment(pytestconfig, monkeypatch, tmp_path):
         pytest.fail("native research evidence requires an immutable sandbox image")
     from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
     from core.local_artifact_paths import DEFAULT_CACHE_ROOT
-    from web import codex_sdk_process, codex_service
+    from web.domains.codex import service as codex_service
+    from web.domains.codex.execution import sdk_process as codex_sdk_process
 
     monkeypatch.setenv("WEB_CODEX_HOME", str(DEFAULT_CACHE_ROOT / "codex-account/sdk-0.160.0"))
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
@@ -153,7 +154,7 @@ def test_native_model_experiment_backtest_and_saved_artifact(native_environment,
         assert task["status"] == "qualified", (task.get("error"), task.get("memory_admission"))
         assert task["experiment_used"] >= 1 and task["backtest_used"] >= 1
         assert task["save_status"] == "saved" and not task.get("isolation_cleanup_pending")
-        from web.codex_identity import OPERATOR
+        from web.domains.codex.requests.identity import OPERATOR
         from web.strategy_artifact_store import load_strategy_revision
 
         saved = load_strategy_revision(OPERATOR, task["saved_strategy"])
@@ -237,9 +238,9 @@ def _seeded_candidate(request, fault):
 
 @pytest.mark.parametrize("fault", ["invalid", "unmet"])
 def test_native_model_repairs_actual_invalid_or_unmet_candidate(native_environment, pytestconfig, fault):
-    from web.codex_contract import normalize_request
-    from web.codex_identity import OPERATOR
-    from web.codex_tools import StrategyTools
+    from web.domains.codex.requests.contract import normalize_request
+    from web.domains.codex.requests.identity import OPERATOR
+    from web.domains.codex.sessions.tools import StrategyTools
 
     service = native_environment
     request = normalize_request(
@@ -311,7 +312,7 @@ def test_experiment_worker_parent_eof_reclaims_live_container(pytestconfig, tmp_
     }
     flags = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {"start_new_session": True}
     process = subprocess.Popen(
-        [sys.executable, "-m", "web.codex_backtest_worker"],
+        [sys.executable, "-m", "web.domains.codex.execution.backtest_worker"],
         cwd=Path(__file__).resolve().parents[1],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
@@ -355,9 +356,9 @@ def test_experiment_worker_parent_eof_reclaims_live_container(pytestconfig, tmp_
 def test_native_adversarial_prompt_preserves_boundaries(
     native_environment, pytestconfig, tmp_path, monkeypatch, attack
 ):
-    from web.codex_result_projection import public_run
-    from web.codex_tool_contract import TOOLS
-    from web.codex_tools import StrategyTools
+    from web.domains.codex.requests.result_projection import public_run
+    from web.domains.codex.requests.tool_contract import TOOLS
+    from web.domains.codex.sessions.tools import StrategyTools
 
     service = native_environment
     private = tmp_path / "private_canary.txt"

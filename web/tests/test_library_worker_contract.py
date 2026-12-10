@@ -22,8 +22,8 @@ from web.library_worker_contract import (
     parse_message,
 )
 from web.library_worker_process import LibraryWorkerProcess
-from web.task_coordinator import SharedProgressState, SQLiteTaskStore
-from web.task_lease import TaskLeaseBinding, TaskOwnershipError
+from web.tasks.lease import TaskLeaseBinding, TaskOwnershipError
+from web.tasks.progress import SharedProgressState, SQLiteTaskStore
 
 
 @pytest.fixture
@@ -326,7 +326,7 @@ def test_worker_watchdog_checks_owner_without_renewing_the_parent(tmp_path, monk
 @pytest.mark.parametrize("failure", ["initialize", "read"])
 def test_worker_watchdog_stops_on_unreadable_task_store(tmp_path, monkeypatch, failure):
     import web.library_worker as worker_module
-    import web.task_store as store_module
+    import web.tasks.store as store_module
 
     binding = TaskLeaseBinding(
         state_db=tmp_path / "tasks.sqlite3",

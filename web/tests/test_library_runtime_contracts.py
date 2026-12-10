@@ -19,10 +19,11 @@ import web.run_config as run_config
 import web.server as server_module
 from tests_support.library_owners import library, patch_library
 from tests_support.run_result_factory import curve_result
-from web import library_cache_publication, library_metadata, library_queue_runtime, library_runtime, task_states
+from web import library_cache_publication, library_metadata, library_queue_runtime, library_runtime
 from web.backtest_queue import BacktestQueueError, WebBacktestQueue, WebWorkerSettings
 from web.server import app
-from web.task_coordinator import SQLiteTaskStore
+from web.tasks import states as task_states
+from web.tasks.progress import SQLiteTaskStore
 
 
 @pytest.fixture

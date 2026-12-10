@@ -20,8 +20,8 @@ from web.backtest_queue import WebBacktestQueue, WebWorkerSettings, available_me
 from web.cache_generation import resolve_current_web_cache
 from web.library_queue_runtime import run_queued_library_task
 from web.library_worker_process import LibraryWorkerProcess
-from web.task_coordinator import SharedProgressState, SQLiteTaskStore
-from web.task_lease import task_lease_scope
+from web.tasks.lease import task_lease_scope
+from web.tasks.progress import SharedProgressState, SQLiteTaskStore
 
 pytestmark = pytest.mark.integration
 

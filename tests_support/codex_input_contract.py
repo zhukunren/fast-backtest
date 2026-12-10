@@ -1,7 +1,7 @@
 from dataclasses import replace
 
 from backtest.engines.registry import ENGINE_REGISTRY, EngineCatalog, EngineRegistration
-from web.codex_contract import ENGINE_LABELS, authoring_capabilities
+from web.domains.codex.requests.contract import ENGINE_LABELS, authoring_capabilities
 
 
 def extended_catalog():

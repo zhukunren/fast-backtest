@@ -18,8 +18,8 @@ from web.cache_generation import (
     read_web_cache_state,
     resolve_current_web_cache,
 )
-from web.task_coordinator import SharedProgressState, SQLiteTaskStore, TaskOwnershipError
-from web.task_lease import task_lease_scope
+from web.tasks.lease import task_lease_scope
+from web.tasks.progress import SharedProgressState, SQLiteTaskStore, TaskOwnershipError
 
 pytestmark = pytest.mark.integration
 

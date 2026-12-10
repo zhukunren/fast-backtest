@@ -23,7 +23,7 @@ from web.maintenance_common import (
     set_last_task_kind,
     start_maintenance_task,
 )
-from web.task_coordinator import TaskOwnershipError
+from web.tasks.progress import TaskOwnershipError
 
 
 def _as_bool(value: Any, *, default: bool = False) -> bool:

@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import AbstractSet, Any, Literal, Mapping, TypeAlias, cast
 from uuid import uuid4
 
-from web.task_lease import TaskLeaseBinding
+from web.tasks.lease import TaskLeaseBinding
 
 WORKER_PROTOCOL_VERSION = 2
 RunStatus: TypeAlias = Literal["completed", "cached", "no_signal", "failed", "config_failed", "error"]

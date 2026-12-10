@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-import web.codex_project_worker as worker
+import web.domains.codex.execution.project_worker as worker
 
 
 def run_worker(monkeypatch, tmp_path, capsys, account_type, selected_model=None, *, op="generate", thread_id=None):

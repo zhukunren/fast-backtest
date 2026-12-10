@@ -1,0 +1,188 @@
+"""Isolated copies of the actual working tree, including uncommitted source."""
+
+from __future__ import annotations
+
+import ast
+import json
+import os
+import shutil
+import stat
+import subprocess
+from pathlib import Path
+from pprint import pformat
+
+from web.domains.codex.requests.contract import PROFILE_FIELDS, authoring_template, request_execution, single_template
+
+
+def read_task_file(path: Path, workspace: Path, limit: int = 500000) -> str:
+    if path.is_symlink() or not path.resolve().is_relative_to(workspace.resolve()):
+        raise ValueError("任务文件不能指向工作区外部")
+    descriptor = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
+    with os.fdopen(descriptor, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("任务交付必须是普通文件")
+        content = stream.read(limit + 1)
+    if len(content) > limit:
+        raise ValueError("任务文件超过大小限制")
+    return content.decode("utf-8")
+
+
+def write_task_json(path: Path, payload: dict, workspace: Path) -> None:
+    if path.is_symlink() or not path.parent.resolve().is_relative_to(workspace.resolve()):
+        raise ValueError("任务文件不能指向工作区外部")
+    temporary = path.with_suffix(".tmp")
+    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+    with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+        json.dump(payload, stream, ensure_ascii=False, indent=2)
+    temporary.replace(path)
+
+
+def initialize_repository(workspace: Path) -> None:
+    """Keep git commands inside the snapshot instead of discovering its parent."""
+    if (workspace / ".git").exists():
+        return
+    subprocess.run(["git", "init", "-q", str(workspace)], check=True, capture_output=True)
+    (workspace / ".git/info/exclude").write_text("/.venv\n/.codex-task/\n", encoding="utf-8")
+    subprocess.run(["git", "add", "."], cwd=workspace, check=True, capture_output=True)
+    subprocess.run(
+        [
+            "git",
+            "-c",
+            "user.name=Codex Workspace",
+            "-c",
+            "user.email=workspace@localhost",
+            "-c",
+            "core.hooksPath=/dev/null",
+            "-c",
+            "commit.gpgsign=false",
+            "commit",
+            "-qm",
+            "Project snapshot",
+        ],
+        cwd=workspace,
+        check=True,
+        capture_output=True,
+    )
+
+
+def initial_strategy_source(root: Path, source_name: str, request: dict) -> str:
+    """Use the maintained interface and bind only server-owned task settings."""
+    template = authoring_template(request)
+    source = (root / template).read_text(encoding="utf-8") if template else single_template()
+    node = next(
+        node
+        for node in ast.parse(source).body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "STRATEGY_META" for target in node.targets)
+    )
+    meta = ast.literal_eval(node.value)
+    meta["name"] = Path(source_name).stem
+    if request_execution(request).uses_strategy_weights:
+        meta["feature_scope"] = "stock"
+        meta.pop("validation", None)
+        meta["hypothesis"] = "待实现用户要求；当前仅为接口骨架。"
+        meta["portfolio_construction"].update(
+            {key: request[key] for key in ("target_exposure", "max_positions", "rebalance_frequency")}
+        )
+        # The reference's prose describes a fixed 30% allocation, not this task.
+        description = next(
+            item
+            for item in ast.parse(source).body
+            if isinstance(item, ast.Assign)
+            and any(isinstance(target, ast.Name) and target.id == "STRATEGY_DESCRIPTION" for target in item.targets)
+        )
+        lines = source.splitlines(keepends=True)
+        lines[description.lineno - 1 : description.end_lineno] = ["STRATEGY_DESCRIPTION = {}\n"]
+        source = "".join(lines)
+    else:
+        for key in ("portfolio_num_j", "portfolio_num_i"):
+            meta[key] = 1 if request.get("run_mode") == "single" else request[key]
+    lines = source.splitlines(keepends=True)
+    lines[node.lineno - 1 : node.end_lineno] = ["STRATEGY_META = " + pformat(meta, sort_dicts=False) + "\n"]
+    return "".join(lines)
+
+
+def seed_task_files(workspace: Path, source_name: str, request: dict) -> None:
+    """Pre-fill file structure; blank descriptions must still fail validation."""
+    if Path(source_name).name != source_name or not source_name.endswith(".py"):
+        raise ValueError("策略文件名必须是当前 generated 目录内的 Python 文件")
+    source = workspace / "strategy_library/generated" / source_name
+    if source.exists():
+        read_task_file(source, workspace)
+    else:
+        content = initial_strategy_source(workspace, source_name, request)
+        with source.open("x", encoding="utf-8", newline="\n") as stream:
+            stream.write(content)
+    description = workspace / ".codex-task/strategy_description.json"
+    if description.exists():
+        read_task_file(description, workspace)
+    else:
+        payload = {
+            "profile": dict.fromkeys(PROFILE_FIELDS, ""),
+            "runtime": {},
+            "buy": [],
+            "sell": [],
+            "indicators": [{"name": "", "formula": ""}],
+            "investor_explanation": {
+                side: {"summary": "", "groups": [{"title": "", "items": [{"title": "", "description": ""}]}]}
+                for side in ("buy", "sell")
+            },
+        }
+        with description.open("x", encoding="utf-8") as stream:
+            json.dump(payload, stream, ensure_ascii=False, indent=2)
+
+
+def prepare_workspace(root: Path, run_root: Path, source_name: str, request: dict, timeout: int) -> Path:
+    workspace = run_root / "workspace"
+    marker = workspace / ".codex-task" / "task.json"
+    if marker.is_file():
+        read_task_file(marker, workspace)
+        # Refresh only the host-owned submission command on resume. Preserve
+        # the agent's strategy, diagnostics, source snapshot and thread state.
+        command = workspace / ".codex-task/backtest.py"
+        descriptor = os.open(command, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+            stream.write((root / "web/domains/codex/execution/agent_cli.py").read_text(encoding="utf-8"))
+        initialize_repository(workspace)
+        return workspace
+    workspace.mkdir(parents=True, exist_ok=True)
+    paths = (
+        subprocess.check_output(["git", "ls-files", "--cached", "--others", "--exclude-standard", "-z"], cwd=root)
+        .decode()
+        .split("\0")
+    )
+    for name in sorted(set(paths), key=str.casefold):
+        relative = Path(name)
+        if not name or relative.is_absolute() or ".." in relative.parts:
+            continue
+        if relative.parts[0] in {".git", ".local_tools", ".venv", "output"}:
+            continue
+        if name.startswith("web/data/") or relative.name.startswith(".env"):
+            continue
+        source, destination = root / relative, workspace / relative
+        if source.is_file() and not source.is_symlink():
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(source, destination)
+    # Runtime dependencies are shared read-only under the workspace sandbox.
+    if (root / ".venv").is_dir() and not (workspace / ".venv").exists():
+        (workspace / ".venv").symlink_to(root / ".venv", target_is_directory=True)
+    control = workspace / ".codex-task"
+    for directory in ("requests", "responses", "runs"):
+        (control / directory).mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(root / "web/domains/codex/execution/agent_cli.py", control / "backtest.py")
+    (workspace / "strategy_library/generated").mkdir(parents=True, exist_ok=True)
+    seed_task_files(workspace, source_name, request)
+    write_task_json(
+        marker,
+        {
+            "source": "strategy_library/generated/" + source_name,
+            "description": ".codex-task/strategy_description.json",
+            "template": authoring_template(request),
+            "backtest_command": ".venv/bin/python .codex-task/backtest.py",
+            "request": request,
+            "command_timeout_sec": timeout,
+        },
+        workspace,
+    )
+    initialize_repository(workspace)
+    return workspace

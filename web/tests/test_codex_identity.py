@@ -8,11 +8,11 @@ from types import SimpleNamespace
 
 import pytest
 
-import web.codex_routes as routes
-import web.codex_service as service
-from web import task_store
-from web.codex_identity import CodexPrincipal
+import web.domains.codex.routes as routes
+import web.domains.codex.service as service
+from web.domains.codex.requests.identity import CodexPrincipal
 from web.server import app
+from web.tasks import store as task_store
 
 ALICE_TOKEN = "alice-test-token-" + "a" * 48
 BOB_TOKEN = "bob-test-token-" + "b" * 48

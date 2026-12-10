@@ -18,8 +18,8 @@ from pathlib import Path
 from typing import Any
 
 from web.log_service import log_event
-from web.task_coordinator import TaskLease, TaskOwnershipError
-from web.task_states import MAINTENANCE_PROGRESS
+from web.tasks.progress import TaskLease, TaskOwnershipError
+from web.tasks.states import MAINTENANCE_PROGRESS
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 OUTPUT_TAIL_BYTES = 12_000

@@ -14,7 +14,7 @@ from pathlib import Path
 from core.pit_identity import pit_snapshot_from_root
 from web.backtest_queue import WebWorkerSettings
 from web.cache_generation import resolve_current_web_cache
-from web.codex_agent_workspace import read_task_file
+from web.domains.codex.execution.agent_workspace import read_task_file
 from web.library_worker_contract import WorkerSetup
 from web.library_worker_process import LibraryWorkerProcess
 from web.memory_admission import wait_for_worker_memory as _wait_for_memory

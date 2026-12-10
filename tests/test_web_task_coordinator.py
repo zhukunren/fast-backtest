@@ -13,9 +13,10 @@ from types import SimpleNamespace
 
 import pytest
 
-from web import progress_state, task_store
+from web import progress_state
 from web.progress_state import finish_progress
-from web.task_coordinator import (
+from web.tasks import store as task_store
+from web.tasks.progress import (
     SharedProgressState,
     SQLiteTaskStore,
     TaskOwnershipError,
@@ -42,7 +43,7 @@ def lease_clock(monkeypatch: pytest.MonkeyPatch):
 
 def test_production_task_call_sites_do_not_restore_process_local_state() -> None:
     root = Path(__file__).resolve().parents[1]
-    task_states = (root / "web" / "task_states.py").read_text(encoding="utf-8")
+    task_states = (root / "web" / "tasks" / "states.py").read_text(encoding="utf-8")
     assert "create_web_progress_state" in task_states
     for relative in ("web/library_runtime.py", "web/maintenance_common.py"):
         source = (root / relative).read_text(encoding="utf-8")
@@ -205,7 +206,7 @@ def test_exclusive_group_start_is_atomic_across_python_processes(tmp_path: Path)
         [
             "import json, sys, time",
             "from pathlib import Path",
-            "from web.task_coordinator import SQLiteTaskStore, SharedProgressState",
+            "from web.tasks.progress import SQLiteTaskStore, SharedProgressState",
             "path, gate, state_key = map(Path, sys.argv[1:4])",
             "deadline = time.time() + 20.0",
             "while not gate.exists():",
@@ -259,7 +260,7 @@ def test_shared_progress_is_visible_from_another_python_process(tmp_path: Path) 
         [
             "import json, sys",
             "from pathlib import Path",
-            "from web.task_coordinator import SQLiteTaskStore, SharedProgressState",
+            "from web.tasks.progress import SQLiteTaskStore, SharedProgressState",
             "state = SharedProgressState(",
             "    store=SQLiteTaskStore(Path(sys.argv[1]), lease_timeout_sec=30.0),",
             "    state_key='backtest', current_key='current',",

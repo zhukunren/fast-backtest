@@ -14,15 +14,15 @@ from uuid import uuid4
 
 from web import strategy_assistant_store as store
 from web.backtest_queue import WebWorkerSettings
-from web.codex_agent_workspace import read_task_file
-from web.codex_project_process import CodexBridge
-from web.codex_run_state import Cancelled, CodexRequestError
-from web.codex_sdk_process import account_operation, codex_worker_memory_bytes
+from web.domains.codex.execution.agent_workspace import read_task_file
+from web.domains.codex.execution.project_process import CodexBridge
+from web.domains.codex.execution.sdk_process import account_operation, codex_worker_memory_bytes
+from web.domains.codex.sessions.run_state import Cancelled, CodexRequestError
 from web.memory_admission import wait_for_worker_memory as _wait_for_memory
 from web.strategy_assistant_backtest import run_diagnostic, validate_dates
 from web.strategy_assistant_context import ROOT, assistant_root, freeze_context
-from web.task_coordinator import TaskOwnershipError
-from web.task_lease import TaskLease
+from web.tasks.lease import TaskLease
+from web.tasks.progress import TaskOwnershipError
 
 MAX_TEXT = 12000
 MAX_HISTORY = 96000

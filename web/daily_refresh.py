@@ -118,7 +118,7 @@ def wait_for_owner(acquire: Callable, timeout: float):
 
 
 def _finish_owned(lease, *, error: str = "") -> None:
-    from web.task_lease import TaskOwnershipError
+    from web.tasks.lease import TaskOwnershipError
 
     try:
         if error:
@@ -262,7 +262,7 @@ class DailyRefresh:
     def backtest_once(self, names: list[str], dates: dict) -> tuple[dict, dict]:
         from web.backtest_queue import WebWorkerSettings
         from web.library_metadata import LIBRARY_ROOT
-        from web.task_states import BACKTEST_QUEUE
+        from web.tasks.states import BACKTEST_QUEUE
 
         if _market_date() < self.day:
             raise RuntimeError("Market data changed and no longer reaches target day")

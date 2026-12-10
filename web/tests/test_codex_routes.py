@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-import web.codex_routes as routes
+import web.domains.codex.routes as routes
 from web.server import app
 
 
@@ -123,7 +123,7 @@ def test_capabilities_only_advertises_registered_mode_pairs(monkeypatch):
 @pytest.mark.parametrize("engine", ["slot", "broker", "legacy"])
 @pytest.mark.parametrize("mode", ["curve", "assess"])
 def test_registered_historical_engines_still_accept_valid_requests(engine, mode):
-    from web.codex_contract import authoring_capabilities, normalize_request
+    from web.domains.codex.requests.contract import authoring_capabilities, normalize_request
 
     request = normalize_request(
         {
@@ -167,7 +167,7 @@ def test_conversation_round_trip_has_auth_and_no_store(monkeypatch, tmp_path):
 
 
 def test_delete_record_round_trip_is_authenticated_and_no_store(monkeypatch, tmp_path):
-    from web import codex_service
+    from web.domains.codex import service as codex_service
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
     monkeypatch.setenv("WEB_ADMIN_TOKEN", "secret")

@@ -34,7 +34,7 @@ def image(pytestconfig):
 def test_invalid_financial_behavior_never_qualifies_an_isolated_draft(image, tmp_path, fault):
     from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
     from tools.agent_strategy_backtest import run_agent_strategy_backtest
-    from web.codex_contract import execution_overrides, normalize_request, qualified
+    from web.domains.codex.requests.contract import execution_overrides, normalize_request, qualified
 
     root = Path(__file__).resolve().parents[1]
     source = (root / "strategy_library/builtin/offline_smoke.py").read_text(encoding="utf-8")

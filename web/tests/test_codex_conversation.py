@@ -6,9 +6,10 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from web import codex_conversation_service as conversations
-from web import codex_sdk_events, codex_service
-from web.codex_identity import CodexPrincipal
+from web.domains.codex import service as codex_service
+from web.domains.codex.execution import sdk_events as codex_sdk_events
+from web.domains.codex.requests.identity import CodexPrincipal
+from web.domains.codex.sessions import conversation_service as conversations
 
 
 @pytest.fixture

@@ -8,14 +8,14 @@ from unittest.mock import patch
 
 import pytest
 
-import web.codex_service as service
+import web.domains.codex.service as service
 from strategies.authoring import run_validity
 from tests_support.authoring_execution import execution_for_request
 from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
 from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
 from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
 from tests_support.codex_authoring_fixtures import selected_request
-from web.codex_contract import (
+from web.domains.codex.requests.contract import (
     authoring_prompt,
     execution_overrides,
     normalize_request,
@@ -130,7 +130,7 @@ def test_explicit_stock_selection_cannot_bypass_st_or_catalog_admission(monkeypa
     import pandas as pd
 
     import data
-    from web.codex_backtest_worker import validate_selected_stocks
+    from web.domains.codex.execution.backtest_worker import validate_selected_stocks
 
     catalog = pd.DataFrame({"stock_code": ["300001.SZ", "300002.SZ"], "stock_name": ["普通股票", "*ST股票"]})
     monkeypatch.setattr(data, "get_all_stocks", lambda **kwargs: catalog)

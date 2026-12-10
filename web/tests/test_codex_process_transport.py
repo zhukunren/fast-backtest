@@ -8,9 +8,11 @@ from types import SimpleNamespace
 import psutil
 import pytest
 
-from web import codex_process_transport, codex_project_process, codex_sdk_process
-from web.codex_process_resources import worker_tree_rss
-from web.codex_run_state import Cancelled
+from web.domains.codex.execution import process_transport as codex_process_transport
+from web.domains.codex.execution import project_process as codex_project_process
+from web.domains.codex.execution import sdk_process as codex_sdk_process
+from web.domains.codex.execution.process_resources import worker_tree_rss
+from web.domains.codex.sessions.run_state import Cancelled
 
 
 @pytest.fixture(params=[codex_sdk_process, codex_project_process], ids=["native", "project"])
@@ -97,7 +99,7 @@ def test_native_closes_the_worker_when_sending_interrupt_also_fails():
 
 
 def test_project_closes_worker_and_pipes_when_stopping_unit_fails(monkeypatch):
-    from web import codex_agent_runtime
+    from web.domains.codex.execution import agent_runtime as codex_agent_runtime
 
     bridge = codex_project_process.CodexBridge()
     bridge.external_unit = "task.service"

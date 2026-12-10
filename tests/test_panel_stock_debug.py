@@ -9,8 +9,8 @@ import pytest
 from backtest.reporting.panel_debug import project_panel_stock, write_panel_debug
 from core.panel_native import ColumnStore, PricePanel
 from strategies.cross_section import apply_cross_section
-from web.codex_contract import normalize_request
-from web.codex_result_projection import project_panel_debug
+from web.domains.codex.requests.contract import normalize_request
+from web.domains.codex.requests.result_projection import project_panel_debug
 
 
 def test_stock_projection_keeps_full_cross_section_and_never_mutates_inputs(tmp_path):

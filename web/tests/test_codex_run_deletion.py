@@ -9,11 +9,11 @@ from types import SimpleNamespace
 
 import pytest
 
-import web.codex_conversation_store as conversation_store
-import web.codex_conversations as conversations
-import web.codex_service as service
-from web.task_coordinator import SharedProgressState, TaskOwnershipError
-from web.task_store import SQLiteTaskStore
+import web.domains.codex.service as service
+import web.domains.codex.sessions.conversation_store as conversation_store
+import web.domains.codex.sessions.conversations as conversations
+from web.tasks.progress import SharedProgressState, TaskOwnershipError
+from web.tasks.store import SQLiteTaskStore
 
 TASK = "codex-" + "a" * 32
 

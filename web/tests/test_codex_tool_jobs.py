@@ -9,9 +9,9 @@ from strategies.authoring import run_validity
 from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
 from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
 from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
-from web import codex_service as service
-from web.codex_identity import CodexPrincipal
-from web.codex_tools import StrategyTools
+from web.domains.codex import service
+from web.domains.codex.requests.identity import CodexPrincipal
+from web.domains.codex.sessions.tools import StrategyTools
 
 TASK = "codex-" + "b" * 32
 
@@ -24,7 +24,7 @@ def tools(monkeypatch, tmp_path, request_data, candidate):
     lease.update_metadata(
         request=request_data, owner_id="alice", execution_backend="isolated_preview", cancellation_requested=False
     )
-    from web.codex_contract import request_execution
+    from web.domains.codex.requests.contract import request_execution
     from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
 
     settings = CodexWorkerSettings.bind(

@@ -82,11 +82,16 @@ packages = [
     "trading",
     "web",
     "web.domains",
+    "web.domains.codex",
+    "web.domains.codex.execution",
+    "web.domains.codex.requests",
+    "web.domains.codex.sessions",
     "web.domains.factors",
     "web.domains.library",
     "web.holdings",
     "web.insights",
     "web.shared",
+    "web.tasks",
     "web.tools",
 ]
 

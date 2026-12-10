@@ -21,7 +21,7 @@ from web.library_worker_contract import (
     encode_message,
     parse_message,
 )
-from web.task_lease import TaskLease
+from web.tasks.lease import TaskLease
 from web.worker_memory import available_commit_bytes
 
 
@@ -266,7 +266,10 @@ class LibraryWorkerProcess:
             terminate_worker_tree(self.process)
             stopped = True
             if self.job_number:
-                from web.codex_isolation_lifecycle import cleanup_library_sandboxes, library_sandbox_names
+                from web.domains.codex.execution.isolation_lifecycle import (
+                    cleanup_library_sandboxes,
+                    library_sandbox_names,
+                )
 
                 cleanup_library_sandboxes(
                     self.binding, library_sandbox_names(self.binding, self.worker_id, self.job_number)

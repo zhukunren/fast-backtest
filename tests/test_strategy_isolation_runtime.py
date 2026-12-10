@@ -178,8 +178,8 @@ def test_real_broken_link_fails_closed_and_owned_container_is_removed(image):
 
 
 def test_expired_control_lease_recovers_only_its_persisted_sandbox(image, monkeypatch, tmp_path):
-    from web.codex_isolation_lifecycle import reconcile_pending_sandboxes
-    from web.codex_run_state import PREFIX, run_state
+    from web.domains.codex.execution.isolation_lifecycle import reconcile_pending_sandboxes
+    from web.domains.codex.sessions.run_state import PREFIX, run_state
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
     with DockerStrategySession(image=image) as survivor, DockerStrategySession(image=image) as orphan:
@@ -311,9 +311,9 @@ def test_actual_web_worker_isolation_cleanup_and_cancellation(image, monkeypatch
     import threading
 
     from app.offline_smoke_service import materialize_offline_smoke_data, offline_smoke_environment
-    from web import codex_service as service
     from web.backtest_queue import WebWorkerSettings
-    from web.codex_contract import normalize_request, qualified, request_execution, valid_backtest
+    from web.domains.codex import service
+    from web.domains.codex.requests.contract import normalize_request, qualified, request_execution, valid_backtest
     from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
@@ -423,7 +423,7 @@ def test_parent_eof_removes_the_daemon_owned_container(image, tmp_path):
     )
     with (tmp_path / "worker.log").open("wb") as log:
         process = subprocess.Popen(
-            [sys.executable, "-m", "web.codex_backtest_worker"],
+            [sys.executable, "-m", "web.domains.codex.execution.backtest_worker"],
             cwd=root,
             stdin=subprocess.PIPE,
             stdout=log,

@@ -1,7 +1,7 @@
 import pytest
 
 from web import strategy_artifact_store as store
-from web.codex_identity import CodexPrincipal
+from web.domains.codex.requests.identity import CodexPrincipal
 
 ALICE = CodexPrincipal("alice")
 BOB = CodexPrincipal("bob")
@@ -141,8 +141,8 @@ def test_completed_continuation_updates_the_same_owned_strategy_id(artifacts, mo
     import hashlib
     import json
 
-    from web import codex_service as service
-    from web.codex_saved_strategies import save_run_artifact
+    from web.domains.codex import service
+    from web.domains.codex.sessions.saved_strategies import save_run_artifact
 
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(artifacts / "tasks.sqlite3"))
     monkeypatch.setattr(service.runs, "paths", lambda _: (artifacts / "candidate.py", artifacts))

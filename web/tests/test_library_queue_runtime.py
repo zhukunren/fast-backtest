@@ -7,10 +7,11 @@ from types import SimpleNamespace
 
 import pytest
 
-from web import library_queue_runtime, library_runtime, task_states
+from web import library_queue_runtime, library_runtime
 from web.backtest_queue import RUN_PREFIX, BacktestQueueError, WebBacktestQueue, WebWorkerSettings
 from web.domains.library import catalog as library_catalog
-from web.task_coordinator import DEFAULT_EXCLUSIVE_GROUP, SharedProgressState, SQLiteTaskStore, TaskOwnershipError
+from web.tasks import states as task_states
+from web.tasks.progress import DEFAULT_EXCLUSIVE_GROUP, SharedProgressState, SQLiteTaskStore, TaskOwnershipError
 
 pytestmark = pytest.mark.integration
 
@@ -98,7 +99,7 @@ def test_admission_is_shared_bounded_and_preserves_older_task_ids(owner):
 def test_queue_admission_observes_repository_restart_barrier(owner, monkeypatch):
     restarting = threading.Event()
     restarting.set()
-    monkeypatch.setattr("web.task_store.RESTART_PENDING", restarting)
+    monkeypatch.setattr("web.tasks.store.RESTART_PENDING", restarting)
 
     with pytest.raises(BacktestQueueError, match="repository_restart_pending"):
         owner.enqueue(["alpha"], WebWorkerSettings())
@@ -350,7 +351,7 @@ def test_expired_slot_is_pruned_and_cancellation_cannot_revive_the_lease(owner):
 @pytest.mark.parametrize("first_observer", ["get", "slots", "cancel", "worker", "admission"])
 def test_expiry_persists_the_same_terminal_status_from_every_entry(owner, monkeypatch, first_observer):
     now = 100.0
-    monkeypatch.setattr("web.task_store.time", SimpleNamespace(time=lambda: now, sleep=time.sleep))
+    monkeypatch.setattr("web.tasks.store.time", SimpleNamespace(time=lambda: now, sleep=time.sleep))
     task_id = "web-run-expiring"
     key = RUN_PREFIX + task_id
     assert owner.store.try_start(
@@ -394,7 +395,7 @@ def test_expiry_persists_the_same_terminal_status_from_every_entry(owner, monkey
 def test_queue_cancel_does_not_renew_a_legacy_row_heartbeat(owner, monkeypatch):
     now = 100.0
     clock = SimpleNamespace(time=lambda: now, sleep=time.sleep)
-    monkeypatch.setattr("web.task_store.time", clock)
+    monkeypatch.setattr("web.tasks.store.time", clock)
     monkeypatch.setattr("web.backtest_queue.time", clock)
     task_id = "web-run-legacy"
     assert owner.store.try_start(

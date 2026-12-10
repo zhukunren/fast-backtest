@@ -8,7 +8,7 @@ import pytest
 
 from web import memory_admission as admission
 from web.backtest_queue import WebBacktestQueue, WebWorkerSettings
-from web.task_store import SQLiteTaskStore
+from web.tasks.store import SQLiteTaskStore
 
 pytestmark = pytest.mark.unit
 MIB = 1024**2
@@ -199,7 +199,7 @@ def test_swap_mode_has_one_global_queue_slot_even_for_manual_settings(memory_sta
 
 
 def test_project_memory_wait_uses_bounded_credit_and_recovers_after_pressure(memory_state, monkeypatch):
-    from web import codex_service
+    from web.domains.codex import service as codex_service
 
     updates = []
     lease = SimpleNamespace(update_metadata=lambda **data: updates.append(data), set_current=updates.append)

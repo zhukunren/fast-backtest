@@ -10,7 +10,7 @@ from web.maintenance_data import start_data_update
 from web.repository_update import get_repository_status, start_version_update
 from web.request_security import authorize_sensitive_request
 from web.strategy_admin_service import delete_strategy, install_uploaded_strategy, rename_strategy
-from web.task_gate import exclusive_maintenance_task, reject_maintenance_submission_if_busy
+from web.tasks.gate import exclusive_maintenance_task, reject_maintenance_submission_if_busy
 
 admin_api = Blueprint("admin_api", __name__, url_prefix="/api/admin")
 

@@ -244,13 +244,13 @@ def test_dynamic_configuration_fields_match_the_canonical_parser():
 
 
 def test_web_queries_use_the_same_details_and_reject_foreign_arguments(monkeypatch):
-    from web.codex_run_state import CodexRequestError
-    from web.codex_tools import StrategyTools
+    from web.domains.codex.sessions.run_state import CodexRequestError
+    from web.domains.codex.sessions.tools import StrategyTools
 
     task = {"request": _request()}
     inventory = _inventory()
     monkeypatch.setattr(
-        "web.codex_contract.task_authoring_contract",
+        "web.domains.codex.requests.contract.task_authoring_contract",
         lambda request, *, execution: public_authoring_contract(request, data_inventory=inventory, execution=execution),
     )
     detail = StrategyTools._capability_read("get_capability", {"id": "cross_section"}, task)
@@ -284,7 +284,7 @@ def test_cli_capability_and_composition_share_web_contract(monkeypatch, capsys):
 
 def test_literal_metadata_fragments_work_without_executing_candidate_code():
     from strategies.static_check import _literal_meta
-    from web.codex_contract import _source_meta
+    from web.domains.codex.requests.contract import _source_meta
 
     tree = ast.parse(
         "SAMPLE = {'population':'eligible'}\nBASE = {'feature_scope':'stock'}\nSTRATEGY_META = {**BASE, 'cross_section_specs':[{'method':'rank','sample':SAMPLE}]}\nclass Strategy:\n    STRATEGY_META = STRATEGY_META\n"
@@ -317,7 +317,7 @@ class Strategy:
 
 def test_class_owned_literal_metadata_has_the_same_local_and_web_meaning():
     from strategies.static_check import _literal_meta
-    from web.codex_contract import _source_meta
+    from web.domains.codex.requests.contract import _source_meta
 
     tree = ast.parse(
         "RISK={'enable_nv': False}\nclass Strategy:\n    STRATEGY_META={'execution_mode':'panel', 'risk_control':RISK}\n"

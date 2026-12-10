@@ -24,7 +24,7 @@ if str(_project_root) not in sys.path:
 
 from web.admin_routes import admin_api
 from web.cache_generation import resolve_web_cache_generation
-from web.codex_routes import codex_api
+from web.domains.codex.routes import codex_api
 from web.domains.factors.routes import create_factor_library_blueprint
 from web.domains.library.catalog import get_library_catalog, get_library_catalog_summary, get_library_detail
 from web.domains.library.reports import (
@@ -63,11 +63,11 @@ from web.run_event_service import list_run_event_files, read_run_events_for_web
 from web.server_restart import reject_during_restart
 from web.server_runtime import serve_web_app
 from web.server_startup import cleanup_stale_server_processes as _cleanup_stale_server_processes
+from web.shared.research_tasks import ResearchTaskCoordinator
 from web.shared.routes import DYNAMIC_API_PREFIXES, create_task_blueprint
-from web.shared.task_coordinator import ResearchTaskCoordinator
 from web.strategy_assistant_routes import create_strategy_assistant_blueprint
 from web.strategy_routes import StrategyRouteServices, create_strategy_blueprint
-from web.task_gate import reject_backtest_submission_if_busy
+from web.tasks.gate import reject_backtest_submission_if_busy
 
 _SAFE_NAME = re.compile(r"^[a-zA-Z0-9_\-]+$")
 
@@ -220,7 +220,7 @@ app = create_app()
 
 def main() -> None:
     _cleanup_stale_server_processes()
-    from web.codex_worker_process import prime_backtest_standby
+    from web.domains.codex.execution.worker_process import prime_backtest_standby
 
     prime_backtest_standby()
     serve_web_app(app, event_logger=log_event)

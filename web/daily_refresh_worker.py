@@ -30,9 +30,9 @@ def run_backtests(request: dict) -> None:
     from web.backtest_queue import WebBacktestQueue, WebWorkerSettings
     from web.library_queue_runtime import run_queued_library_task
     from web.library_runtime import _preflight_library_backtest_windows
-    from web.task_coordinator import SharedProgressState
-    from web.task_lease import TaskLeaseBinding
-    from web.task_store import SQLiteTaskStore
+    from web.tasks.lease import TaskLeaseBinding
+    from web.tasks.progress import SharedProgressState
+    from web.tasks.store import SQLiteTaskStore
 
     for module in (library_metadata, library_runtime, library_cache_publication):
         module.LIBRARY_ROOT = Path(request["library_root"]).resolve()

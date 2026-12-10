@@ -26,7 +26,7 @@ from web.library_metadata import (
 )
 from web.log_service import log_event
 from web.run_config import build_library_run_overrides
-from web.task_coordinator import TaskOwnershipError
+from web.tasks.progress import TaskOwnershipError
 
 
 def _build_library_cache_meta(
