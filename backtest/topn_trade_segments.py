@@ -7,7 +7,7 @@ from __future__ import annotations
 import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 
 from .evaluation.trade_segment_summary import build_trade_segments_summary_df
 

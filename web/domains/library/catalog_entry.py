@@ -6,12 +6,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from web import library_cache, library_cache_identity
-from web.cache_payload_contracts import meta_error, meta_status
-from web.library_analysis import _coerce_finite_float as parse_metric
-from web.library_analysis import derive_comparable_metrics, normalize_drawdown_metric
-from web.library_cache_identity import CacheEnvironmentSignature
-from web.library_metadata import (
+from web.cache.contracts import meta_error, meta_status
+from web.library import cache as library_cache
+from web.library import cache_identity as library_cache_identity
+from web.library.analysis import _coerce_finite_float as parse_metric
+from web.library.analysis import derive_comparable_metrics, normalize_drawdown_metric
+from web.library.cache_identity import CacheEnvironmentSignature
+from web.library.metadata import (
     _STATUS_LABELS,
     _WEB_BACKTEST_END,
     _WEB_BACKTEST_START,

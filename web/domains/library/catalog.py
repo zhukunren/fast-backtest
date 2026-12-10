@@ -11,9 +11,8 @@ from pathlib import Path
 from typing import Any, cast
 
 from core.strategy_catalog import publication_directories
-from web import library_cache
-from web.cache_generation import WebCacheSnapshot, web_cache_current_pointer_path
-from web.cache_payload_contracts import meta_status
+from web.cache.contracts import meta_status
+from web.cache.generation import WebCacheSnapshot, web_cache_current_pointer_path
 from web.domains.library.catalog_entry import build_library_entry as _build_library_entry
 from web.domains.library.catalog_entry import scan_library_entries as _scan_library_entries_impl
 from web.domains.library.catalog_entry import (
@@ -25,10 +24,11 @@ from web.domains.library.catalog_views import (
 from web.domains.library.catalog_views import build_catalog_filters as _build_catalog_filters
 from web.domains.library.catalog_views import build_catalog_overview as _build_catalog_overview
 from web.domains.library.catalog_views import build_catalog_summary
-from web.library_analysis import _round_optional
-from web.library_analysis import derive_curve_metrics as _derive_curve_metrics
-from web.library_analysis import normalize_drawdown_metric as _normalize_drawdown_metric
-from web.library_metadata import (
+from web.library import cache as library_cache
+from web.library.analysis import _round_optional
+from web.library.analysis import derive_curve_metrics as _derive_curve_metrics
+from web.library.analysis import normalize_drawdown_metric as _normalize_drawdown_metric
+from web.library.metadata import (
     LIBRARY_ROOT,
     StrategyConfigSnapshot,
     _read_strategy_config_snapshot,

@@ -13,7 +13,7 @@ from typing import Any
 import pandas as pd
 
 from core.caching.price_frame import normalize_price_cache_code, normalized_price_cache_codes
-from core.local_data_paths import resolve_local_data_dir
+from core.runtime.data_paths import resolve_local_data_dir
 
 PRICE_L2_CACHE_SCHEMA_VERSION = 1
 

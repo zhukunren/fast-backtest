@@ -62,10 +62,10 @@
       "docs/CHANGE_RECIPES.md"
     ],
     "eswa_experiment": [
-      "docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md",
-      "docs/paper_submission/eswa_experiment_protocol_pilot.json",
-      "docs/paper_submission/current_q2/README.md",
-      "docs/paper_submission/current_q2/experiment_plan.md",
+      "research/papers/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md",
+      "research/papers/paper_submission/eswa_experiment_protocol_pilot.json",
+      "research/papers/paper_submission/current_q2/README.md",
+      "research/papers/paper_submission/current_q2/experiment_plan.md",
       "docs/handbook.md",
       "docs/CHANGE_RECIPES.md"
     ],
@@ -88,7 +88,7 @@
     {
       "id": "strategy_lab",
       "label": "in-repository reusable batch research and authoring",
-      "patterns": ["projects/strategy_lab/**"],
+      "patterns": ["projects/strategy_lab/**", "research/strategy_lab/workloads/**"],
       "local_gates": [
         "ruff", "python_format", "strategy_lab", "authoring", "offline_smoke", "perf", "hotpath"
       ],
@@ -99,7 +99,7 @@
       "label": "factor research workloads",
       "patterns": ["projects/factor_research/workloads/**"],
       "local_gates": ["ruff", "python_format", "changed_tests"],
-      "test_files": ["tests/test_codex_factor_runtime.py"],
+      "test_files": ["tests/factors/test_codex_factor_runtime.py"],
       "notes": "Evaluate the workload on its fixed inputs and check CLI and Web artifact compatibility."
     },
     {
@@ -107,7 +107,7 @@
       "label": "JSS reproduction and review material entrypoints",
       "patterns": ["projects/paper_q2_study/**"],
       "local_gates": ["ruff", "python_format", "changed_tests", "docs_contract"],
-      "test_files": ["tests/test_paper_q2_workspace.py"],
+      "test_files": ["tests/research/test_paper_q2_workspace.py"],
       "notes": "Compare both entrypoints on the frozen observations and run the archived reproduction package."
     },
     {
@@ -115,6 +115,7 @@
       "label": "generated strategy implementation",
       "patterns": [
         "strategy_library/generated/*.py",
+        "research/strategies/*.py",
         "strategy_library/builtin/*.py",
         "strategy_library/custom/*.py",
         "strategy_library/validated/*.py",
@@ -140,6 +141,9 @@
         "backtest/metrics/authoring_curve.py",
         "docs/FACTOR_RESEARCH_QUICKSTART.md",
         "plugins/jshs-strategy-research/**",
+        "projects/plugin_workspace/**",
+        "tools/build_codex_plugin.py",
+        "tools/collect_plugin_market_data.py",
         "projects/factor_research/__main__.py",
         "projects/factor_research/README.md",
         "projects/factor_research/src/factor_library/templates/**",
@@ -151,10 +155,10 @@
         "strategies/isolation/**",
         "strategies/templates/**",
         "strategies/*.py",
-        "core/factor_authoring.py",
-        "core/panel_contracts.py",
-        "core/signal_intent.py",
-        "core/iteration_diagnostics.py",
+        "core/contracts/factor_authoring.py",
+        "core/panel/contracts.py",
+        "core/contracts/signal_intent.py",
+        "core/research/diagnostics.py",
         "factor_runtime/authoring_tools.py",
         "tools/_support/agent_backtest_feedback.py",
         "web/domains/factors/templates.py",
@@ -167,12 +171,12 @@
         "web/domains/codex/execution/sdk_process.py",
         "web/domains/codex/sessions/tool_jobs.py",
         "web/domains/codex/execution/worker_process.py",
-        "tests/test_codex_strategy*.py",
-        "tests/test_strategy_authoring*.py",
-        "tests/test_authoring_capability_guidance.py",
-        "tests/test_strategy_static_check*.py",
-        "tests/test_strategy_template*.py",
-        "tests/test_strategy_validation_service.py",
+        "tests/authoring/test_codex_strategy*.py",
+        "tests/authoring/test_strategy_authoring*.py",
+        "tests/authoring/test_authoring_capability_guidance.py",
+        "tests/authoring/test_strategy_static_check*.py",
+        "tests/authoring/test_strategy_template*.py",
+        "tests/authoring/test_strategy_validation_service.py",
         "tools/strategy_authoring/**"
       ],
       "local_gates": [
@@ -204,11 +208,11 @@
         "backtest/engine_batch*.py",
         "backtest/orchestration/**",
         "core/caching/**",
-        "core/array_ops.py",
+        "core/numerics/array_ops.py",
         "core/panel_native.py",
-        "core/panel_contracts.py",
-        "core/panel_storage*.py",
-        "core/panel_views.py",
+        "core/panel/contracts.py",
+        "core/panel/storage*.py",
+        "core/panel/views.py",
         "quant_runtime/**",
         "strategies/cross_section_ops.py",
         "strategies/native*.py",
@@ -232,13 +236,13 @@
         "tools/_support/data/panel_daily_*.py",
         "tools/_support/data/panel_name_history.py",
         "tools/_support/data/panel_online_stream.py",
-        "web/cache_*.py",
+        "web/cache/*.py",
         "web/*cache*.py",
         "web/tasks/*.py",
-        "web/library_metadata.py",
-        "web/library_metadata_contract.py",
-        "web/library_runtime.py",
-        "web/library_queue_runtime.py"
+        "web/library/metadata.py",
+        "web/library/metadata_contract.py",
+        "web/library/runtime.py",
+        "web/library/queue_runtime.py"
       ],
       "local_gates": [
         "ruff",
@@ -261,9 +265,9 @@
       ],
       "local_gates": ["changed_tests", "hotpath"],
       "test_files": [
-        "tests/test_codex_factor_runtime.py",
-        "tests/test_factor_prefix_causality.py",
-        "tests/test_factor_runtime_evaluator.py"
+        "tests/factors/test_codex_factor_runtime.py",
+        "tests/factors/test_factor_prefix_causality.py",
+        "tests/factors/test_factor_runtime_evaluator.py"
       ]
     },
     {
@@ -271,28 +275,28 @@
       "label": "slot quote projection and risk replay",
       "patterns": ["backtest/slot_broker.py", "backtest/slot_broker_risk_fills.py", "backtest/slot_broker_risk_primitives.py"],
       "local_gates": ["changed_tests"],
-      "test_files": ["tests/test_execution_reference_prices.py", "tests/test_slot_broker_engine.py", "tests/test_slot_broker_shadow_ledger_primitives.py", "tests/test_slot_broker_shadow_ledger_tradability.py"]
+      "test_files": ["tests/backtest/test_execution_reference_prices.py", "tests/portfolio/test_slot_broker_engine.py", "tests/portfolio/test_slot_broker_shadow_ledger_primitives.py", "tests/portfolio/test_slot_broker_shadow_ledger_tradability.py"]
     },
     {
       "id": "panel_collection_contracts",
       "label": "daily panel collection, cancellation and publication",
       "patterns": ["tools/update_panel_online.py", "tools/_support/data/panel_daily_*.py", "tools/_support/data/panel_online_io.py"],
       "local_gates": ["changed_tests", "offline_smoke", "perf", "hotpath"],
-      "test_files": ["tests/test_update_panel_online.py", "tests/test_server_panel_online.py"]
+      "test_files": ["tests/data/test_update_panel_online.py", "tests/web/test_server_panel_online.py"]
     },
     {
       "id": "assistant_turn_contracts",
       "label": "assistant diagnosis budget, cancellation and reply ownership",
-      "patterns": ["web/strategy_assistant_service.py", "web/strategy_assistant_store.py"],
+      "patterns": ["web/assistant/service.py", "web/assistant/store.py"],
       "local_gates": ["changed_tests"],
-      "test_files": ["web/tests/test_strategy_assistant.py", "web/tests/test_strategy_assistant_runtime.py"]
+      "test_files": ["tests/web/test_strategy_assistant.py", "tests/web/test_strategy_assistant_runtime.py"]
     },
     {
       "id": "task_ownership_contracts",
       "label": "worker ownership and cleanup acknowledgement",
       "patterns": ["web/tasks/lease.py", "web/tasks/progress.py", "web/tasks/store.py", "web/domains/codex/execution/isolation_lifecycle.py"],
       "local_gates": ["changed_tests"],
-      "test_files": ["tests/test_strategy_execution_trust.py", "tests/test_web_task_coordinator.py"]
+      "test_files": ["tests/authoring/test_strategy_execution_trust.py", "tests/web/test_web_task_coordinator.py"]
     },
     {
       "id": "execution_rules",
@@ -315,9 +319,9 @@
         "backtest/static_allocation*.py",
         "backtest/target_weight/**",
         "backtest/trade_state_machine.py",
-        "core/execution_policy.py",
-        "core/panel_contracts.py",
-        "core/panel_storage.py",
+        "core/contracts/execution.py",
+        "core/panel/contracts.py",
+        "core/panel/storage.py",
         "data/batch_panel_inputs.py",
         "data/universe_utils.py",
         "trading/**"
@@ -385,10 +389,9 @@
         "web/insights/**",
         "web/holdings/**",
         "web/shared/**",
-        "web/tasks/**",
         "web/tools/**",
         "web/systemd/**",
-        "web/cache_compatibility.py",
+        "web/cache/compatibility.py",
         "strategy_library/published/**",
         "web/strategy_library/**",
         "web/docs/**",
@@ -428,6 +431,8 @@
       "patterns": [
         "README.md",
         "docs/**",
+        "research/README.md",
+        "research/papers/**",
         "projects/factor_research/**/*.md",
         "web/README.md",
         "web/docs/**",
@@ -452,7 +457,6 @@
       "patterns": [
         "tests/**",
         "tests_support/**",
-        "web/tests/**",
         "conftest.py"
       ],
       "local_gates": [
@@ -468,9 +472,11 @@
       "patterns": [
         "tools/eswa_experiments/**",
         "tools/paper_q2_study/**",
-        "docs/paper_submission/current_q2/**",
-        "docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md",
-        "docs/paper_submission/eswa_experiment_protocol_pilot.json"
+        "research/eswa_experiments/**",
+        "research/paper_q2_study/**",
+        "research/papers/paper_submission/current_q2/**",
+        "research/papers/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md",
+        "research/papers/paper_submission/eswa_experiment_protocol_pilot.json"
       ],
       "local_gates": [
         "ruff",
@@ -537,7 +543,7 @@
         "tools/strategy_migration_equivalence.py",
         "tools/rewrite_acceptance_*.py",
         "tools/_support/performance/rewrite_acceptance_*.py",
-        "core/pit_data_quality.py",
+        "core/frames/pit_quality.py",
         "data/pit_primitives.py",
         "data/pit_providers.py",
         "data/pit_snapshot.py",

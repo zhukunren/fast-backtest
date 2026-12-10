@@ -43,11 +43,19 @@ REQUIRED_FILES = (
 )
 
 FORBIDDEN_PREFIXES = (
+    "tools/build_codex_plugin.py",
+    "tools/collect_plugin_market_data.py",
     "output/",
     "research/",
     "docs/paper_submission/",
     "docs/chinese_journal_submission/",
     "tools/paper_experiments/",
+    "tools/paper_q2_study/",
+    "tools/eswa_experiments/",
+    "tools/eswa_experiment_runner.py",
+    "tools/eswa_freeze.py",
+    "tools/eswa_protocol_audit.py",
+    "tools/eswa_result_extract.py",
     "tools/benchmark_v1_",
     "tools/v1_d4_",
     "tools/updata_data.py",

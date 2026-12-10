@@ -19,10 +19,10 @@ from core.constants import (
     SIGNAL_COL_SELL,
     SIGNAL_COL_SELL_RAW,
 )
+from core.contracts.schema import PRICE_NORMALIZED_ATTR
 from core.exceptions import ConfigurationError
+from core.frames.normalizers import is_empty_value
 from core.logging import log_info, log_warn
-from core.normalizers import is_empty_value
-from core.schema import PRICE_NORMALIZED_ATTR
 from strategies.protocol import StrategyPlan
 from strategies.runtime_resolver import resolve_strategy
 

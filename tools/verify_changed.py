@@ -58,22 +58,22 @@ GATE_ORDER = (
 
 PYTHON_FORMAT_CONFIG_PATHS = frozenset({".editorconfig", "pyproject.toml"})
 EXECUTION_CONTRACT_TEST_PATHS = (
-    "tests/test_batch_panel_inputs.py",
-    "tests/test_broker_execution_accounting_edges.py",
-    "tests/test_broker_order_execution.py",
-    "tests/test_corporate_action_accounts.py",
-    "tests/test_execution_quote_contract.py",
-    "tests/test_prepared_backtest.py",
-    "tests/test_quote_exhaustion.py",
-    "tests/test_risk_recovery_eligibility.py",
+    "tests/data/test_batch_panel_inputs.py",
+    "tests/portfolio/test_broker_execution_accounting_edges.py",
+    "tests/portfolio/test_broker_order_execution.py",
+    "tests/portfolio/test_corporate_action_accounts.py",
+    "tests/backtest/test_execution_quote_contract.py",
+    "tests/backtest/test_prepared_backtest.py",
+    "tests/portfolio/test_quote_exhaustion.py",
+    "tests/portfolio/test_risk_recovery_eligibility.py",
 )
 GOVERNANCE_TEST_PATHS = (
-    "tests/test_full_quality_gate_runtime.py",
-    "tests/test_maintainability_ratchets.py",
-    "tests/test_module_inventory.py",
-    "tests/test_public_surface_metrics.py",
-    "tests/test_tool_entrypoints.py",
-    "tests/test_verify_changed.py",
+    "tests/release/test_full_quality_gate_runtime.py",
+    "tests/architecture/test_maintainability_ratchets.py",
+    "tests/architecture/test_module_inventory.py",
+    "tests/release/test_public_surface_metrics.py",
+    "tests/architecture/test_tool_entrypoints.py",
+    "tests/architecture/test_verify_changed.py",
 )
 GATE_DESCRIPTIONS = {
     "ruff": "python -m ruff check --force-exclude <changed Python files>",
@@ -81,12 +81,12 @@ GATE_DESCRIPTIONS = {
     "frontend_format": "npm --prefix web/frontend run format:check",
     "changed_tests": "python -m pytest <changed and mapped test files> -q",
     "execution_contract": "python -m pytest " + " ".join(EXECUTION_CONTRACT_TEST_PATHS) + " -q",
-    "docs_contract": "python -m pytest tests/test_documentation_contracts.py -q",
-    "config_contract": "python -m pytest tests/test_app_config.py tests/test_config_sections.py tests/test_config_validation.py -q",
-    "strategy_catalog": "python -m pytest tests/test_strategy_inventory.py web/tests/test_strategy_description_contract.py -q",
+    "docs_contract": "python -m pytest tests/architecture/test_documentation_contracts.py -q",
+    "config_contract": "python -m pytest tests/config/test_app_config.py tests/config/test_config_sections.py tests/config/test_config_validation.py -q",
+    "strategy_catalog": "python -m pytest tests/strategies/test_strategy_inventory.py tests/web/test_strategy_description_contract.py -q",
     "offline_smoke": "python tests/test_offline_smoke.py",
     "strategy_lab": "python -m pytest projects/strategy_lab/tests -q",
-    "web_tests": "python -m pytest web/tests -q",
+    "web_tests": "python -m pytest tests/web -q",
     "frontend_unit": "npm --prefix web/frontend run test:unit",
     "authoring": "python tools/llm_authoring_gate.py",
     "perf": "python tools/perf_smoke.py --quick",
@@ -147,7 +147,8 @@ def _rule_test_files(raw: dict, rule_id: str, local_gates: tuple[str, ...]) -> t
     files = raw.get("test_files", [])
     if not isinstance(files, list) or any(
         not isinstance(path, str)
-        or not path.startswith(("tests/test_", "web/tests/test_"))
+        or not path.startswith("tests/")
+        or not Path(path).name.startswith("test_")
         or not path.endswith(".py")
         or normalize_repo_path(path) != path
         or ".." in Path(path).parts
@@ -417,7 +418,7 @@ def _changed_test_paths(paths: Iterable[str], *, existing_only: bool = True) -> 
     result: list[str] = []
     for path in _sorted_unique(paths):
         lowered = path.casefold()
-        if (lowered.startswith("tests/") or lowered.startswith("web/tests/")) and lowered.endswith(".py"):
+        if lowered.startswith("tests/") and lowered.endswith(".py"):
             if not existing_only or _is_file_or_unreadable(path):
                 result.append(path)
     return tuple(result)
@@ -427,7 +428,7 @@ def _is_generated_strategy(path: str) -> bool:
     lowered = normalize_repo_path(path).casefold()
     return lowered.startswith(
         tuple(f"strategy_library/{name}/" for name in ("generated", "custom", "builtin", "validated"))
-    ) or lowered.startswith(("strategy_library/published/", "web/strategy_library/"))
+    ) or lowered.startswith(("strategy_library/published/", "web/strategy_library/", "research/strategies/"))
 
 
 def _deleted_strategy_paths() -> set[str]:
@@ -500,15 +501,18 @@ def _runnable_gate(gate: str, paths: Iterable[str]) -> tuple[list[str], Path] | 
             ROOT / "web" / "frontend",
         ),
         "execution_contract": ([sys.executable, "-m", "pytest", *EXECUTION_CONTRACT_TEST_PATHS, "-q"], ROOT),
-        "docs_contract": ([sys.executable, "-m", "pytest", "tests/test_documentation_contracts.py", "-q"], ROOT),
+        "docs_contract": (
+            [sys.executable, "-m", "pytest", "tests/architecture/test_documentation_contracts.py", "-q"],
+            ROOT,
+        ),
         "config_contract": (
             [
                 sys.executable,
                 "-m",
                 "pytest",
-                "tests/test_app_config.py",
-                "tests/test_config_sections.py",
-                "tests/test_config_validation.py",
+                "tests/config/test_app_config.py",
+                "tests/config/test_config_sections.py",
+                "tests/config/test_config_validation.py",
                 "-q",
             ],
             ROOT,
@@ -518,15 +522,15 @@ def _runnable_gate(gate: str, paths: Iterable[str]) -> tuple[list[str], Path] | 
                 sys.executable,
                 "-m",
                 "pytest",
-                "tests/test_strategy_inventory.py",
-                "web/tests/test_strategy_description_contract.py",
+                "tests/strategies/test_strategy_inventory.py",
+                "tests/web/test_strategy_description_contract.py",
                 "-q",
             ],
             ROOT,
         ),
         "offline_smoke": ([sys.executable, "tests/test_offline_smoke.py"], ROOT),
         "strategy_lab": ([sys.executable, "-m", "pytest", "projects/strategy_lab/tests", "-q"], ROOT),
-        "web_tests": ([sys.executable, "-m", "pytest", "web/tests", "-q"], ROOT),
+        "web_tests": ([sys.executable, "-m", "pytest", "tests/web", "-q"], ROOT),
         "frontend_unit": (
             ["npm.cmd" if sys.platform == "win32" else "npm", "run", "test:unit"],
             ROOT / "web" / "frontend",
@@ -541,11 +545,37 @@ def _runnable_gate(gate: str, paths: Iterable[str]) -> tuple[list[str], Path] | 
     return commands.get(gate)
 
 
+def _ruff_commands(prefix: Sequence[str], paths: Iterable[str]) -> list[list[str]]:
+    """Split file arguments at the same UTF-16 limit for hooks and planned gates."""
+    base_size = len(subprocess.list2cmdline(prefix).encode("utf-16-le"))
+    commands: list[list[str]] = []
+    batch: list[str] = []
+    size = base_size
+    for path in paths:
+        argument_size = 2 + len(subprocess.list2cmdline([path]).encode("utf-16-le"))
+        if batch and size + argument_size > 32000:
+            commands.append([*prefix, *batch])
+            batch = []
+            size = base_size
+        batch.append(path)
+        size += argument_size
+    if batch:
+        commands.append([*prefix, *batch])
+    return commands
+
+
 def execute_plan(plan: ValidationPlan, *, heartbeat_seconds: float = DEFAULT_HEARTBEAT_SECONDS) -> int:
     heartbeat_interval(heartbeat_seconds)
     resolved = [(gate, _runnable_gate(gate, plan.paths_for_gate(gate))) for gate in plan.local_gates]
     manual = [gate for gate, command in resolved if command is None]
-    runnable = [(gate, command) for gate, command in resolved if command is not None]
+    runnable = []
+    for gate, command in resolved:
+        if command is not None:
+            argv, cwd = command
+            batches = (
+                _ruff_commands(argv[:5], argv[5:]) if gate in {"ruff", "python_format"} and len(argv) > 5 else [argv]
+            )
+            runnable.extend((gate, (batch, cwd)) for batch in batches)
     started = perf_counter()
     for number, (gate, command) in enumerate(runnable, 1):
         argv, cwd = command
@@ -666,16 +696,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if not python_paths:
             return 0
         prefix = [sys.executable, "-m", "ruff", "check", "--force-exclude"]
-        batch: list[str] = []
-        for path in python_paths:
-            command = [*prefix, *batch, path]
-            if batch and len(subprocess.list2cmdline(command).encode("utf-16-le")) > 32000:
-                result = subprocess.run([*prefix, *batch], cwd=ROOT, check=False)
-                if result.returncode:
-                    return result.returncode
-                batch = []
-            batch.append(path)
-        return subprocess.run([*prefix, *batch], cwd=ROOT, check=False).returncode
+        for command in _ruff_commands(prefix, python_paths):
+            result = subprocess.run(command, cwd=ROOT, check=False)
+            if result.returncode:
+                return result.returncode
+        return 0
 
     plan = build_plan(paths)
     payload = plan_payload(plan)

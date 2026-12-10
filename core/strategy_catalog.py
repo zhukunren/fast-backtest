@@ -14,6 +14,61 @@ STRATEGY_FAMILIES = ("builtin", "custom", "generated", "validated")
 _MODULE = re.compile(r"strategy_library\.(builtin|custom|generated|validated)\.([A-Za-z][A-Za-z0-9_]*)")
 
 
+def research_strategy_directory(repo_root: Path) -> Path:
+    """Location of working research sources in a development checkout."""
+    return repo_root / "research" / "strategies"
+
+
+def is_research_strategy(path: Path, repo_root: Path) -> bool:
+    """Recognize a regular, directly owned research module in this checkout."""
+    directory = research_strategy_directory(repo_root.resolve())
+    return (
+        path.parent == directory
+        and path.suffix == ".py"
+        and path.stem.isidentifier()
+        and path.resolve() == path
+        and path.is_file()
+    )
+
+
+def generated_source_path(path: Path, repo_root: Path) -> Path:
+    """Resolve an existing generated strategy, giving the product library priority."""
+    root = repo_root.resolve()
+    if path.parent == root / "strategy_library" / "generated" and not path.exists():
+        research = research_strategy_directory(root) / path.name
+        if is_research_strategy(research, root):
+            return research
+    return path
+
+
+def research_strategy_sources(library: Path) -> list[Path]:
+    root = library.resolve().parent
+    return sorted(
+        (
+            source
+            for source in research_strategy_directory(root).glob("*.py")
+            if not source.stem.startswith("_")
+            and source.stem != "common"
+            and is_research_strategy(source, root)
+            and not (library / "generated" / source.name).exists()
+        ),
+        key=lambda source: source.name.casefold(),
+    )
+
+
+def strategy_module_from_path(path: Path, repo_root: Path) -> str | None:
+    """Map a local source back to its public Python name, including workspace drafts."""
+    try:
+        relative = path.resolve().relative_to(repo_root.resolve())
+    except (OSError, RuntimeError, ValueError):
+        return None
+    if relative.suffix.casefold() != ".py":
+        return None
+    if len(relative.parts) == 3 and relative.parts[:2] == ("research", "strategies"):
+        return f"strategy_library.generated.{relative.stem}"
+    return ".".join(relative.with_suffix("").parts)
+
+
 def published_alias(ref: str, repo_root: Path) -> Path | None:
     """Old Web module/file names and published module names identify a profile."""
     if "strategy_library" not in ref:
@@ -151,6 +206,7 @@ def original_generated_source(profile: Path, source: Path, *, library: Path) -> 
 def library_sources(library: Path = STRATEGY_LIBRARY) -> list[Path]:
     """Enumerate the unified library once for an explicit whole-library CLI run."""
     sources = _family_sources(library)
+    sources.update(research_strategy_sources(library))
     for profile in publication_directories(library / "published"):
         source = published_source(profile, library=library)
         if source is None:

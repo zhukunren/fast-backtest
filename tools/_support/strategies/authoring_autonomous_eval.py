@@ -190,7 +190,7 @@ def _agent_environment(inputs: Path, workspace: Path) -> dict[str, str]:
 
 
 def run_agent(command: list[str], prompt: str, *, directory: Path, workspace: Path, env: dict, timeout: int) -> dict:
-    from web.library_worker_process import terminate_worker_tree
+    from web.library.worker_process import terminate_worker_tree
 
     started = time.monotonic()
     with (

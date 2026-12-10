@@ -31,7 +31,7 @@ def _attach_universe_to_meta(ctx: RuntimeContext) -> None:
             or resolution.source == "config.fixed_rebalance"
         ):
             return
-        from core.panel_identity import panel_data_identity
+        from core.panel.identity import panel_data_identity
 
         universe["metadata"]["st_filter_source"] = "panel.stock_name"
         data_identity["panel_identity_hash"] = panel_data_identity(ctx.cfg, verify_content=False)["identity_hash"]

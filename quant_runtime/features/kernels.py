@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from core.array_ops import rolling_by_offsets, shift_by_offsets
+from core.numerics.array_ops import rolling_by_offsets, shift_by_offsets
 
 from ..exceptions import ContractError
 

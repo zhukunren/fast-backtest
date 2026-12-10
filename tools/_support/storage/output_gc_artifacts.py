@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from core.output_lock import _try_lock, _unlock
+from core.runtime.output_lock import _try_lock, _unlock
 from tools._support.storage.output_gc_safety import is_inside, is_link
 
 _RUN_NAME = re.compile(r"(?:codex-|test_)[0-9a-f]{32}\Z")

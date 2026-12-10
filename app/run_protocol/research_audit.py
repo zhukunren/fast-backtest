@@ -7,7 +7,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from core.artifact_schema import RESEARCH_AUDIT_SCHEMA_VERSION, artifact_schema_fields
+from core.contracts.artifacts import RESEARCH_AUDIT_SCHEMA_VERSION, artifact_schema_fields
 
 from ..runtime import RuntimeContext
 from .experiment_record import _run_result_metrics

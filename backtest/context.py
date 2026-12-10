@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from core.exceptions import DataValidationError
-from core.run_metadata import create_run_id
+from core.runtime.metadata import create_run_id
 
 if TYPE_CHECKING:
     from backtest.artifacts import ArtifactPolicy
@@ -21,8 +21,8 @@ if TYPE_CHECKING:
     from backtest.trade_state_machine import TradeStateRuntime
     from config.models import AppConfig
     from core.caching.plan_cache import ExecutionCache
-    from core.execution_policy import ExecutionPolicy
-    from core.market_timing import BoardMemberCache, IndexTimingCache
+    from core.contracts.execution import ExecutionPolicy
+    from core.market.timing import BoardMemberCache, IndexTimingCache
     from core.universe import UniverseResolution
     from data.batch_panel_inputs import BatchPanelInputs
     from data.pit_contract import PitSnapshot
@@ -58,7 +58,7 @@ class PreparedBacktest:
 
     def __post_init__(self) -> None:
         from backtest.trade_calendar import normalize_trade_date_bound
-        from core.config_validator import panel_price_adjustment_errors, portfolio_operation_errors
+        from core.contracts.config_validation import panel_price_adjustment_errors, portfolio_operation_errors
 
         if self.execution_policy is None:
             raise DataValidationError("prepared backtest requires an execution policy")
@@ -319,7 +319,7 @@ def create_prepared_context(
     from backtest.netvalue.positions import create_net_value_runtime
     from backtest.signal.board_cache import create_board_time_cache
     from backtest.trade_state_machine import create_trade_state_runtime
-    from core.market_timing import create_index_timing_cache
+    from core.market.timing import create_index_timing_cache
     from data.timing_readers import create_board_member_cache
     from data.trade_calendar import create_trade_calendar_cache
 

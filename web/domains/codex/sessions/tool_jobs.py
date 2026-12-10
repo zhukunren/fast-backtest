@@ -168,8 +168,8 @@ class ToolJobs:
         return WorkerLease()
 
     def _experiment(self, directory):
-        from web.backtest_queue import WebWorkerSettings
         from web.domains.codex.execution.worker_process import run_experiment_process
+        from web.tasks.backtest_queue import WebWorkerSettings
 
         name = "jshs-strategy-" + uuid4().hex
         settings = WebWorkerSettings.from_environment()

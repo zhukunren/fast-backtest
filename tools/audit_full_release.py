@@ -58,9 +58,9 @@ EXCLUDED_PARTS = {"__pycache__", "cache", "node_modules", "run_meta"}
 BINARY_SUFFIXES = {".docx", ".gif", ".gz", ".jpg", ".jpeg", ".parquet", ".png", ".whl", ".xls", ".xlsx", ".zip"}
 
 TEXT_SCAN_ALLOWLIST = {
-    "tests/test_full_release_audit.py",
-    "tests/test_market_data_no_database.py",
-    "tests/test_run_metadata_git.py",
+    "tests/release/test_full_release_audit.py",
+    "tests/data/test_market_data_no_database.py",
+    "tests/runtime/test_run_metadata_git.py",
 }
 
 SECRET_PATTERNS = (

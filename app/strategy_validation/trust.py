@@ -7,6 +7,10 @@ from core.research_identity import resolve_strategy_source
 
 
 def _is_generated_source(path: Path, *, repo_root: Path) -> bool:
+    from core.strategy_catalog import is_research_strategy
+
+    if is_research_strategy(path, repo_root):
+        return True
     generated_root = (repo_root / "strategy_library" / "generated").resolve()
     try:
         path.resolve().relative_to(generated_root)

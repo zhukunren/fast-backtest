@@ -5,8 +5,8 @@ from __future__ import annotations
 import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
-from core.dataframe_utils import normalize_columns, parse_trade_date, validate_no_duplicate_dates
-from core.signal_intent import coerce_signal_bool_array, finalize_signals
+from core.contracts.signal_intent import coerce_signal_bool_array, finalize_signals
+from core.frames.utils import normalize_columns, parse_trade_date, validate_no_duplicate_dates
 
 from .validation import validate_sort_spec_columns
 

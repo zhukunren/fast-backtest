@@ -40,7 +40,7 @@ def generate_native(
     variants_per_assembly=1,
     compile_scratch=None,
 ):
-    from core.output_lock import output_run_lock
+    from core.runtime.output_lock import output_run_lock
 
     if type(count) is not int or count < 1 or type(seed) is not int:
         raise ValueError("count must be positive and seed must be an integer")
@@ -322,7 +322,7 @@ def _generate(
 
 
 def audit_native(directory, *, workers=1, memory_budget_mb=8192, min_free_memory_mb=512, compile_scratch=None):
-    from core.output_lock import output_run_lock
+    from core.runtime.output_lock import output_run_lock
 
     directory = Path(directory).resolve()
     budget = NativeMemoryBudget(memory_budget_mb, min_free_memory_mb)

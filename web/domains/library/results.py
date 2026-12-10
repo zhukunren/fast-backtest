@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from typing import Any
 
-from web.cache_generation import WebCacheSnapshot
-from web.cache_payload_contracts import normalize_benchmark_fields, normalize_net_value_payload
-from web.library_cache import _cache_current_for_config, _read_snapshot_artifact, _resolve_library_cache_snapshot
+from web.cache.contracts import normalize_benchmark_fields, normalize_net_value_payload
+from web.cache.generation import WebCacheSnapshot
+from web.library.cache import _cache_current_for_config, _read_snapshot_artifact, _resolve_library_cache_snapshot
 
 
 def _read_snapshot_net_value(snapshot: WebCacheSnapshot) -> dict[str, Any] | None:

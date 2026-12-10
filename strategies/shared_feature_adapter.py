@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from core.panel_contracts import FeatureBatch
+from core.panel.contracts import FeatureBatch
 from core.panel_native import PanelView
 from strategies.api import SharedArrayBatchKernel as ArrayBatchKernel
 from strategies.api import SharedBaseRef as BaseRef

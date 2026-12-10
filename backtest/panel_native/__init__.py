@@ -7,13 +7,13 @@ from typing import Any
 
 _EXPORTS = {
     "ColumnStore": ("core.panel_native", "ColumnStore"),
-    "FeatureBatch": ("core.panel_contracts", "FeatureBatch"),
+    "FeatureBatch": ("core.panel.contracts", "FeatureBatch"),
     "PanelIndex": ("core.panel_native", "PanelIndex"),
     "PanelView": ("core.panel_native", "PanelView"),
     "PricePanel": ("core.panel_native", "PricePanel"),
     "QuoteStore": ("core.panel_native", "QuoteStore"),
-    "SelectionBatch": ("core.panel_contracts", "SelectionBatch"),
-    "SignalBatch": ("core.panel_contracts", "SignalBatch"),
+    "SelectionBatch": ("core.panel.contracts", "SelectionBatch"),
+    "SignalBatch": ("core.panel.contracts", "SignalBatch"),
     "apply_cross_section": ("strategies.cross_section", "apply_cross_section"),
     "build_basic_stock_summaries": ("backtest.panel_native.projection", "build_basic_stock_summaries"),
     "build_selection": ("backtest.panel_native.selection", "build_selection"),

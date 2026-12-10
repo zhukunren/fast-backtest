@@ -10,8 +10,8 @@ from typing import BinaryIO
 
 from web.domains.codex.execution.process_resources import ROOT, worker_tree_rss
 from web.domains.codex.execution.worker_input import BACKTEST_STANDBY_READY
-from web.library_worker_process import terminate_worker_tree
-from web.worker_memory import available_commit_bytes, available_memory_bytes
+from web.library.worker_process import terminate_worker_tree
+from web.tasks.worker_memory import available_commit_bytes, available_memory_bytes
 
 _STARTUP_LIMIT = 256 * 1024**2
 _STARTUP_TIMEOUT = 20.0

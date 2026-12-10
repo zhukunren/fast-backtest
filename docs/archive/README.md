@@ -4,6 +4,8 @@
 `docs/handbook.md`、`docs/PRODUCT_BOUNDARY.md` 和
 `docs/architecture/CURRENT_ARCHITECTURE.md` 为准。
 
+[历史架构证据](ARCHITECTURE_EVIDENCE.md)按日期保存从现状说明中移出的 Web 发布、隔离专项、依赖升级与覆盖率记录。
+
 ## 取回方法
 
 先查原路径历史，再读取仍包含该文件的提交：
@@ -38,13 +40,13 @@ git show <commit>^:<original-path>
 | `docs/claude改进计划/PRACTICAL_IMPROVEMENT_PLAN_2026-08-24.md` | `docs/README.md`、`docs/CHANGE_RECIPES.md`、`docs/handbook.md` |
 | `docs/claude改进计划/REFACTORING_INDEX.md` | `docs/README.md` |
 | `CLEANUP_GUIDE.md` | `tools/output_gc.py`、`docs/handbook.md` |
-| `docs/chinese_journal_submission/cas_zone3_manuscript.md` | `docs/chinese_journal_submission/chinese_journal_manuscript.md` |
-| `docs/chinese_journal_submission/DELIVERY_CHECKLIST.md` | `docs/chinese_journal_submission/submission_checklist.md` |
+| `research/papers/chinese_journal_submission/cas_zone3_manuscript.md` | `research/papers/chinese_journal_submission/chinese_journal_manuscript.md` |
+| `research/papers/chinese_journal_submission/DELIVERY_CHECKLIST.md` | `research/papers/chinese_journal_submission/submission_checklist.md` |
 | `.cleanup_plan.md` | `tools/output_gc.py`、`docs/handbook.md` |
 | `docs/architecture/V2_V3_ISOLATION_POLICY_2026-04-12.md` | `docs/PRODUCT_BOUNDARY.md`、sibling `engine_v2`/`engine_v3` 项目 |
-| `docs/chinese_journal_submission/systematic_publication_plan.md` | `docs/chinese_journal_submission/submission_guide.md` |
+| `research/papers/chinese_journal_submission/systematic_publication_plan.md` | `research/papers/chinese_journal_submission/submission_guide.md` |
 | `docs/architecture/V1_PANEL_NATIVE_PERFORMANCE_BREAKING_REFACTOR_PLAN_2026-08-05.md` | `docs/architecture/CURRENT_ARCHITECTURE.md` |
-| `docs/paper_llm_agent_strategy_engine_draft.md` | `docs/paper_submission/softwarex_manuscript.md`、`docs/chinese_journal_submission/chinese_journal_manuscript.md` |
+| `docs/paper_llm_agent_strategy_engine_draft.md` | `research/papers/paper_submission/softwarex_manuscript.md`、`research/papers/chinese_journal_submission/chinese_journal_manuscript.md` |
 | `web/frontend/UI_IMPROVEMENTS.md` | `web/frontend/` 当前实现和 `web/README.md` |
 
 ## 2026-11-10 清理的历史材料
@@ -59,12 +61,12 @@ git show <commit>^:<original-path>
 - 因子研究的增强总结、两份任务完成报告、旧新功能速查与完整演示。当前操作集中于
   [因子研究快速入门](../FACTOR_RESEARCH_QUICKSTART.md)、[模板说明](../../factor_library/templates/README.md)
   和[运行时说明](../../factor_runtime/README.md)。根目录历史 CHANGELOG 中的旧文档路径按 Git 历史查询。
-- `docs/paper_submission/` 中旧 ESWA V1/V3 投稿计划、旧启动指南和执行清单、V2 实验蓝图、
+- `research/papers/paper_submission/` 中旧 ESWA V1/V3 投稿计划、旧启动指南和执行清单、V2 实验蓝图、
   SoftwareX Current-Version V2 设计与待补证据草稿，以及被当前论文路线替代的 CAS Q2 V2/V3 计划和交接。
-  已发布快照的正文、图表、复现协议与声明继续保留；当前入口见 [论文索引](../paper_submission/README.md)。
+  已发布快照的正文、图表、复现协议与声明继续保留；当前入口见 [论文索引](../../research/papers/paper_submission/README.md)。
 - `current_q2` 中已完成的写作大纲与大修任务计划。结果和补充分析边界由
-  [主稿](../paper_submission/current_q2/manuscript.tex)、[修订回复](../paper_submission/current_q2/revision_response.md)
-  与[冻结实验设计](../paper_submission/current_q2/experiment_plan.md)维护。
+  [主稿](../../research/papers/paper_submission/current_q2/manuscript.tex)、[修订回复](../../research/papers/paper_submission/current_q2/revision_response.md)
+  与[冻结实验设计](../../research/papers/paper_submission/current_q2/experiment_plan.md)维护。
 
 仍在实施或待正式验收的计划，以及冻结实验设计、复算包输入、持久证据合同不按完成报告清理。
 文档清理不改变原始记录、正式报告、证据标签、金融不变量或 required CI。

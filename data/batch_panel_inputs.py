@@ -22,9 +22,9 @@ import pandas as pd
 from core.caching.price_frame import normalize_price_cache_code
 from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.exceptions import DataValidationError
-from core.output_lock import OutputRunLockTimeout, output_run_lock
 from core.panel_native import PricePanel
 from core.research_identity import stable_hash
+from core.runtime.output_lock import OutputRunLockTimeout, output_run_lock
 from data.catalog_paths import resolve_stock_basic_path, resolve_trade_calendar_path
 from data.market_panel import resolve_panel_path
 from data.panel_contract import PANEL_CONTRACT

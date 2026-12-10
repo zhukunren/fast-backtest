@@ -7,7 +7,7 @@ from typing import Iterable
 
 import numpy as np
 
-from core.array_ops import rank_values
+from core.numerics.array_ops import rank_values
 
 from ..exceptions import ContractError
 

@@ -20,8 +20,8 @@ from backtest.artifacts.keys import DIAGNOSTICS, RUN_METADATA
 from backtest.artifacts.runtime import project_run_result_artifacts
 from backtest.reporting.iteration_observations import build_result_observations
 from backtest.result import RunDiagnostics, RunResult
-from core.run_events import build_run_event_snapshot
-from core.run_metadata import build_run_metadata, write_run_metadata
+from core.runtime.events import build_run_event_snapshot
+from core.runtime.metadata import build_run_metadata, write_run_metadata
 
 from .run_protocol_artifacts import write_artifact_manifest, write_completed_run_protocol_artifacts
 from .runtime import RuntimeContext

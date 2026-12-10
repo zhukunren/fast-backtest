@@ -383,7 +383,7 @@ UNIVERSE_PREFIXES = ("688",)
 
 ```powershell
 # 运行所有因子测试
-python -m pytest tests/test_codex_factor_runtime.py tests/test_factor_runtime_evaluator.py -v
+python -m pytest tests/factors/test_codex_factor_runtime.py tests/factors/test_factor_runtime_evaluator.py -v
 
 # 运行因子研究 gate
 python tools/factor_research_gate.py

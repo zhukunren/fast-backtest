@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import re
 
-from core.iteration_diagnostics import normalize_iteration_metrics, project_iteration_diagnostics
+from core.research.diagnostics import normalize_iteration_metrics, project_iteration_diagnostics
 from web.domains.codex.requests.contract import request_execution
 from web.domains.codex.sessions.run_state import pending_strategy_save
 

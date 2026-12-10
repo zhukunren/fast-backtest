@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Iterable, Mapping
 
-from core.array_ops import topological_order
+from core.numerics.array_ops import topological_order
 from core.research_identity import stable_hash
 
 from ..exceptions import CausalityError, ContractError

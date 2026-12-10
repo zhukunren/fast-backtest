@@ -9,7 +9,7 @@ from types import MappingProxyType
 
 import numpy as np
 
-from core.panel_contracts import FeatureBatch, SignalBatch
+from core.panel.contracts import FeatureBatch, SignalBatch
 from strategies.api import BaseStrategy, SharedBaseRef, SharedFeatureGraph, build_shared_panel_feature_graph
 from strategies.descriptor import LoadedStrategyDescriptor
 
@@ -113,7 +113,7 @@ class _ExecutionPort:
         if set(result) != {"frame"}:
             raise IsolationExecutionError("candidate_single_result_invalid")
         output = received_frame(result["frame"], expected_rows=len(frame))
-        from core.invariants import assert_price_frame_preserved, capture_price_frame_invariants
+        from core.frames.invariants import assert_price_frame_preserved, capture_price_frame_invariants
 
         assert_price_frame_preserved(
             capture_price_frame_invariants(frame), output, source="isolated_single", error_cls=ValueError

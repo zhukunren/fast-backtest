@@ -9,16 +9,16 @@ def _runtime_reset_callbacks(*, clear_strategy_cache: bool) -> tuple[tuple[str, 
     """Resolve the explicit reset surface only when a reset is requested."""
     from backtest.netvalue.positions import reset_net_value_jit_warning
     from backtest.trade_state_machine import reset_state_machine_cache, reset_t1_stats
-    from core.dataframe_schema import clear_dataframe_schema_cache
-    from core.validation import clear_validation_cache
+    from core.contracts.validation import clear_validation_cache
+    from core.frames.schema import clear_dataframe_schema_cache
     from data.trade_calendar import clear_trade_calendar_cache
 
     callbacks: list[tuple[str, ResetCallback]] = [
         ("backtest.netvalue.positions.reset_net_value_jit_warning", reset_net_value_jit_warning),
-        ("core.dataframe_schema.clear_dataframe_schema_cache", clear_dataframe_schema_cache),
+        ("core.frames.schema.clear_dataframe_schema_cache", clear_dataframe_schema_cache),
         ("backtest.trade_state_machine.reset_state_machine_cache", reset_state_machine_cache),
         ("backtest.trade_state_machine.reset_t1_stats", reset_t1_stats),
-        ("core.validation.clear_validation_cache", clear_validation_cache),
+        ("core.contracts.validation.clear_validation_cache", clear_validation_cache),
         ("data.trade_calendar.clear_trade_calendar_cache", clear_trade_calendar_cache),
     ]
     if clear_strategy_cache:

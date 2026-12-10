@@ -88,7 +88,7 @@ def run_trusted(command: dict) -> int:
     from app.authoring_worker import run_trusted_backtest
     from app.strategy_execution import resolve_strategy_execution
     from backtest.engines.contracts import ResolvedExecution
-    from web.strategy_execution_plan import StrategyExecutionPlan
+    from web.strategies.execution_plan import StrategyExecutionPlan
 
     transfer = command["execution_plan"]
     received = ResolvedExecution.from_dict(transfer["execution"])
@@ -134,7 +134,7 @@ def run_isolated(command: dict, *, engine_catalog=None) -> int:
     from app.strategy_execution import prepare_isolated_strategy
     from strategies.isolation.client import SandboxLimits
     from web.domains.codex.requests.contract import execution_overrides, request_execution
-    from web.strategy_execution_plan import StrategyExecutionPlan
+    from web.strategies.execution_plan import StrategyExecutionPlan
 
     isolated = command["isolated"]
     source_path = Path(isolated["source_path"])
@@ -180,7 +180,7 @@ def run_fixed_configuration(configuration: dict, *, execution_plan, engine_catal
     from app.agent_backtest_service import run_agent_strategy_backtest
     from strategies.isolation.adapter import fixed_configuration_descriptor
     from web.domains.codex.requests.contract import execution_overrides, fixed_candidate, request_execution
-    from web.strategy_execution_plan import StrategyExecutionPlan
+    from web.strategies.execution_plan import StrategyExecutionPlan
 
     request = configuration["request"]
     execution = request_execution(request, engine_catalog=engine_catalog)

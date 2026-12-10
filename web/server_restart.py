@@ -9,8 +9,8 @@ from uuid import uuid4
 
 from flask import jsonify, request
 
-from web.log_service import log_event
-from web.restart_state import RESTART_PENDING as _PENDING
+from web.operations.logs import log_event
+from web.operations.restart import RESTART_PENDING as _PENDING
 
 _PENDING_LOCK = Lock()
 _PENDING_TOKEN: object | None = None

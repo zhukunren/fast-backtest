@@ -9,7 +9,7 @@ from typing import Any
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 
 from .constraints import RiskQuotePolicy
 from .risk_execution import constrained_risk_qty

@@ -7,7 +7,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
-from core.factor_authoring import FactorAuthoring
+from core.contracts.factor_authoring import FactorAuthoring
 
 
 class _TemplateRouteHandlers:

@@ -11,7 +11,7 @@ import pandas as pd
 
 from backtest.decisions import SignalDecisionArtifacts
 from backtest.result import CurvePayload, LedgerExecutionArtifacts, RunResult, VectorizedExecutionArtifacts
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 
 from .capacity import build_capacity_diagnostics
 from .diagnostic_projection import (

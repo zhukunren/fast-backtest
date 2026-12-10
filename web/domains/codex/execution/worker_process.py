@@ -14,13 +14,13 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
-from web.backtest_queue import WebWorkerSettings, available_memory_bytes
 from web.domains.codex.execution.isolation_lifecycle import codex_sandbox_ownership
 from web.domains.codex.execution.process_resources import ROOT, worker_tree_rss
 from web.domains.codex.execution.worker_standby import StandbyWorkerPool
 from web.domains.codex.requests.contract import execution_overrides
-from web.library_worker_process import terminate_worker_tree
-from web.strategy_execution_plan import CodexWorkerSettings
+from web.library.worker_process import terminate_worker_tree
+from web.strategies.execution_plan import CodexWorkerSettings
+from web.tasks.backtest_queue import WebWorkerSettings, available_memory_bytes
 
 _standby_workers = StandbyWorkerPool()
 atexit.register(_standby_workers.close)

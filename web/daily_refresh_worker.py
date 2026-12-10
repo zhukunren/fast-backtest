@@ -26,10 +26,12 @@ def check_trading_day(day: str) -> bool:
 
 
 def run_backtests(request: dict) -> None:
-    from web import library_cache_publication, library_metadata, library_runtime
-    from web.backtest_queue import WebBacktestQueue, WebWorkerSettings
-    from web.library_queue_runtime import run_queued_library_task
-    from web.library_runtime import _preflight_library_backtest_windows
+    from web.library import cache_publication as library_cache_publication
+    from web.library import metadata as library_metadata
+    from web.library import runtime as library_runtime
+    from web.library.queue_runtime import run_queued_library_task
+    from web.library.runtime import _preflight_library_backtest_windows
+    from web.tasks.backtest_queue import WebBacktestQueue, WebWorkerSettings
     from web.tasks.lease import TaskLeaseBinding
     from web.tasks.progress import SharedProgressState
     from web.tasks.store import SQLiteTaskStore

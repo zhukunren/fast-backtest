@@ -8,6 +8,7 @@ from tools._support.module_inventory import load_tool_entries, workspace_python_
 STRATEGY_IMPLEMENTATION_EXEMPTION_PATTERNS = (
     "strategy_library/{builtin,custom,generated,validated}/**",
     "strategy_library/published/**/strategy.py",
+    "research/strategies/*.py",
 )
 STRATEGY_IMPLEMENTATION_EXEMPTION_REASON = (
     "Concrete strategy implementations are not constrained by file-size or cyclomatic-complexity budgets."
@@ -29,15 +30,15 @@ CODEX_STRATEGY_PRODUCTION_EXEMPTION_PATTERNS = (
     "strategies/spec.py",
     "strategies/static_check.py",
     "tools/strategy_authoring/**",
-    "tests/test_agent_strategy_backtest*.py",
-    "tests/test_authoring_capability_guidance.py",
-    "tests/test_codex_strategy*.py",
-    "tests/test_strategy_authoring*.py",
-    "tests/test_strategy_backtest_smoke_tool.py",
-    "tests/test_strategy_static_check*.py",
-    "tests/test_strategy_synthetic_semantics.py",
-    "tests/test_strategy_template*.py",
-    "tests/test_strategy_validation_service.py",
+    "tests/authoring/test_agent_strategy_backtest*.py",
+    "tests/authoring/test_authoring_capability_guidance.py",
+    "tests/authoring/test_codex_strategy*.py",
+    "tests/authoring/test_strategy_authoring*.py",
+    "tests/tools/test_strategy_backtest_smoke_tool.py",
+    "tests/authoring/test_strategy_static_check*.py",
+    "tests/strategies/test_strategy_synthetic_semantics.py",
+    "tests/authoring/test_strategy_template*.py",
+    "tests/authoring/test_strategy_validation_service.py",
 ) + tuple(
     sorted(
         (path for path, entry in load_tool_entries().items() if entry.get("maintainability_exempt")), key=str.casefold
@@ -74,6 +75,8 @@ def normalize_repo_path(path: str | Path) -> str:
 
 def is_strategy_implementation_path(path: str | Path) -> bool:
     parts = tuple(part.casefold() for part in PurePosixPath(normalize_repo_path(path)).parts)
+    if len(parts) == 3 and parts[:2] == ("research", "strategies"):
+        return parts[-1].endswith(".py")
     if len(parts) >= 3 and parts[0] == "strategy_library" and parts[1] in _STRATEGY_FAMILIES:
         return parts[-1].endswith(".py")
     return len(parts) >= 4 and parts[:2] == ("strategy_library", "published") and parts[-1] == "strategy.py"
@@ -92,9 +95,9 @@ def is_codex_strategy_production_path(path: str | Path) -> bool:
     if any(parts[: len(prefix)] == prefix for prefix in _CODEX_STRATEGY_PRODUCTION_DIRS):
         return True
     return (
-        len(parts) == 2
+        len(parts) >= 2
         and parts[0] == "tests"
-        and any(parts[1].startswith(prefix) for prefix in _CODEX_STRATEGY_PRODUCTION_TEST_PREFIXES)
+        and any(parts[-1].startswith(prefix) for prefix in _CODEX_STRATEGY_PRODUCTION_TEST_PREFIXES)
     )
 
 

@@ -22,8 +22,8 @@ _frontend_dist_root = _frontend_root / "dist"
 if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
-from web.admin_routes import admin_api
-from web.cache_generation import resolve_web_cache_generation
+from web.assistant.routes import create_strategy_assistant_blueprint
+from web.cache.generation import resolve_web_cache_generation
 from web.domains.codex.routes import codex_api
 from web.domains.factors.routes import create_factor_library_blueprint
 from web.domains.library.catalog import get_library_catalog, get_library_catalog_summary, get_library_detail
@@ -35,6 +35,16 @@ from web.domains.library.reports import (
 from web.domains.library.results import get_library_daily_holdings, get_library_net_value, get_library_trades
 from web.domains.library.summary_views import get_library_daily_holdings_summary, get_library_trades_summary
 from web.frontend_entry import resolve_vue_entry
+from web.http.admin import admin_api
+from web.http.compression import compress_response
+from web.http.lifecycle import configure_cors, log_api_error_response, log_unhandled_request_exception
+from web.http.pages import PageRouteServices, create_page_blueprint
+from web.http.security import (
+    SENSITIVE_API_ENDPOINTS,
+    apply_security_response_headers,
+    authorize_sensitive_request,
+    redact_ini_secrets,
+)
 from web.insights.health import get_library_health
 from web.insights.holding_review import compute_library_holding_trade_review
 from web.insights.metrics import compute_derived_metrics
@@ -43,30 +53,20 @@ from web.insights.strategy_analysis import (
     compute_library_market_state_analysis,
     compute_library_strategy_analysis,
 )
-from web.library_metadata import LIBRARY_ROOT, _parse_strategy_config
-from web.library_queue_runtime import cancel_library_run, get_library_run_progress
-from web.library_queue_runtime import submit_library_backtest as start_library_backtest
-from web.library_runtime import clear_library_cache
-from web.log_service import get_log_dir, list_log_files, log_event, read_log_tail
-from web.operations_routes import OperationsRouteServices, create_operations_blueprint
-from web.page_routes import PageRouteServices, create_page_blueprint
-from web.request_lifecycle import configure_cors, log_api_error_response, log_unhandled_request_exception
-from web.request_security import (
-    SENSITIVE_API_ENDPOINTS,
-    apply_security_response_headers,
-    authorize_sensitive_request,
-    redact_ini_secrets,
-)
-from web.research_routes import create_research_blueprint
-from web.response_compression import compress_response
-from web.run_event_service import list_run_event_files, read_run_events_for_web
+from web.library.metadata import LIBRARY_ROOT, _parse_strategy_config
+from web.library.queue_runtime import cancel_library_run, get_library_run_progress
+from web.library.queue_runtime import submit_library_backtest as start_library_backtest
+from web.library.runtime import clear_library_cache
+from web.operations.logs import get_log_dir, list_log_files, log_event, read_log_tail
+from web.operations.routes import OperationsRouteServices, create_operations_blueprint
+from web.research.routes import create_research_blueprint
+from web.runs.events import list_run_event_files, read_run_events_for_web
 from web.server_restart import reject_during_restart
 from web.server_runtime import serve_web_app
 from web.server_startup import cleanup_stale_server_processes as _cleanup_stale_server_processes
 from web.shared.research_tasks import ResearchTaskCoordinator
 from web.shared.routes import DYNAMIC_API_PREFIXES, create_task_blueprint
-from web.strategy_assistant_routes import create_strategy_assistant_blueprint
-from web.strategy_routes import StrategyRouteServices, create_strategy_blueprint
+from web.strategies.routes import StrategyRouteServices, create_strategy_blueprint
 from web.tasks.gate import reject_backtest_submission_if_busy
 
 _SAFE_NAME = re.compile(r"^[a-zA-Z0-9_\-]+$")

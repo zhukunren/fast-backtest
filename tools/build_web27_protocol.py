@@ -234,7 +234,7 @@ def build_protocol(*, freeze_root: Path, candidate_root: Path, output_dir: Path)
             "rolling_shift_order": "sort by trade_date within stock before shift or rolling",
         },
         "output_policy": {
-            "executor": "web.library_runtime._run_single via web.execution.execute_web_backtest",
+            "executor": "web.library.runtime._run_single via web.execution.execute_web_backtest",
             "semantic_overrides": {
                 "run.run_mode": "curve",
                 "run.quiet": True,

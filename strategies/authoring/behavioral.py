@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any, Callable
 
 import pandas as pd
 
-from core.invariants import assert_price_frame_preserved, capture_price_frame_invariants
+from core.frames.invariants import assert_price_frame_preserved, capture_price_frame_invariants
 from core.panel_native import ColumnStore, PanelView, PricePanel
 from strategies.cross_section import apply_cross_section
 from strategies.point_in_time import StrategyDataInputs, apply_declared_data_inputs

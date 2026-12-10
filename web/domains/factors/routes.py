@@ -7,7 +7,7 @@ from pathlib import Path
 
 from flask import Blueprint, jsonify, request
 
-from core.factor_authoring import FactorAuthoring
+from core.contracts.factor_authoring import FactorAuthoring
 from web.shared.research_tasks import ResearchTaskCoordinator, ResourceBusyError
 
 from .catalog import FactorLibrary

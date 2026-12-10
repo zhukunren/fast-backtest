@@ -67,7 +67,7 @@ AkShare，或在 `LOCAL_DATA_DIR` 中提供确定性指数 fixture。
 | 引擎入口、成交报价与交易约束 | `execution_contract` 检查注册表覆盖、报价、批量行情、待卖重试与风控回补 | required pytest 回归 |
 | PIT snapshot、股票池、行业、公司行为或辅助数据合同 | PIT truth-table + `data_quality_audit --target pit-dataset` + offline smoke；选择/净值变化追加 TopN | required 产品 CI；新 snapshot 需独立 data identity/evidence |
 | 其他 V1 框架或数据运行时代码 | 定向测试 + offline smoke + `perf_smoke --quick` | required 产品 CI；additional canonical 性能协议 |
-| Web 后端/API/catalog | `web/tests`；metadata/runtime 还需 `perf_smoke --quick`、`hotpath_smoke --quick` | full CI；前端发布时包含 build |
+| Web 后端/API/catalog | `tests/web`；metadata/runtime 还需 `perf_smoke --quick`、`hotpath_smoke --quick` | full CI；前端发布时包含 build |
 | `web/frontend` | frontend unit | full CI；发布时包含 coverage/build/bundle audit |
 | 配置、schema、依赖约束 | 配置合同 + offline smoke | full CI |
 | active docs、handbook、架构和索引 | 文档合同测试 | full CI |
@@ -105,7 +105,7 @@ ST 过滤时，运行身份记录 panel 的历史名称口径和行情版本。P
 
 规则的可选 `test_files` 声明对应的 pytest 文件。规划器把命中的专项与本次改动的测试去重，一起交给 `changed_tests`，JSON 计划中的 `test_files` 列出实际选择。专项文件缺失会导致规划失败。只改槽位报价投影、在线行情采集或 Web 租约实现也会触发这些测试。助手会话和净值图手势分别由 Web 与前端测试覆盖。
 
-`core/array_ops.py`、`core/panel_native.py` 及拆分后的 `panel_contracts`、`panel_storage*`、
+`core/numerics/array_ops.py`、`core/panel_native.py` 及拆分后的 `panel_contracts`、`panel_storage*`、
 `panel_views`、策略 native 计算、`quant_runtime/**`、
 风险执行/费用和 Web 特征公式同属热路径。共享数值变化须比对两侧输出。引擎风险变化须覆盖注册表中
 与该规则适用的模式及费用、风险组合。完整作者门禁不由这些定向检查替代。
@@ -114,16 +114,15 @@ ST 过滤时，运行身份记录 panel 的历史名称口径和行情版本。P
 调度/worker/账本也按热路径选择 offline、perf/hotpath quick 和 TopN 验证，不能因模块拆分后
 只命中通用框架或作者规则而遗漏。公共作者实现、模板和单点登记的作者工具同时选择完整
 authoring 与 perf quick；generated 策略普通迭代仍以本轮真实目标回测为验证。
-`tests/test_verify_changed.py` 按这些实际职责逐路径检查必要门禁，并保留未知路径、工具登记和
+`tests/architecture/test_verify_changed.py` 按这些实际职责逐路径检查必要门禁，并保留未知路径、工具登记和
 generated 策略不额外触发性能 smoke 的回归。
-Web 策略生产位于 `web/domains/codex/`，后台任务位于 `web/tasks/`，策略库的 Web 用例位于 `web/tests/library/`。迁移工具实现时同时更新 `config/module_inventory.json` 与对应的专项路径规则，再用 `verify_changed.py --paths <新路径>` 核对门禁。
 
-`core/factor_authoring.py`、因子 authoring 实现和可选 Web 模板/组合工厂属于公共作者能力，
+`core/contracts/factor_authoring.py`、因子 authoring 实现和可选 Web 模板/组合工厂属于公共作者能力，
 规划器必须选择完整 `llm_authoring_gate`；Web 工厂同时执行 Web 回归。完整作者门禁与
 `factor_research_gate` 共用因子测试清单，覆盖模板 HTTP、脚手架和定义比较。
 
 新增代码边界时先修改 `config/change-impact.json`，再补充
-`tests/test_verify_changed.py`。公共 CLI、facade 或 compatibility 的入口归类和路径变化还必须同步
+`tests/architecture/test_verify_changed.py`。公共 CLI、facade 或 compatibility 的入口归类和路径变化还必须同步
 `config/module_inventory.json`；route 等对外行为变化由对应 surface 合同测试验证，数量自动生成。文档入口同步更新 `docs/README.md`；涉及使用方式时同步更新根目录
 `README.md` 和 `docs/handbook.md`。
 

@@ -35,6 +35,19 @@ def sha256_file(path: str | Path) -> str:
     return sha.hexdigest()
 
 
+def _existing_source(candidate: Path, repo_root: Path) -> Path | None:
+    path = candidate.resolve()
+    if path.is_file():
+        return path
+    if path.parent == repo_root.resolve() / "strategy_library" / "generated":
+        from core.strategy_catalog import generated_source_path
+
+        archived = generated_source_path(path, repo_root)
+        if archived.is_file():
+            return archived
+    return None
+
+
 def resolve_strategy_source(module: str, *, repo_root: Path) -> Path | None:
     raw = str(module or "").strip()
     if not raw:
@@ -48,10 +61,9 @@ def resolve_strategy_source(module: str, *, repo_root: Path) -> Path | None:
             return published_source(profile, library=repo_root / "strategy_library")
     if path.suffix.casefold() == ".py" or "/" in raw or "\\" in raw:
         resolved = path if path.is_absolute() else repo_root / path
-        resolved = resolved.resolve()
-        return resolved if resolved.is_file() else None
-    candidate = (repo_root / Path(*raw.split("."))).with_suffix(".py").resolve()
-    if candidate.is_file():
+        return _existing_source(resolved, repo_root)
+    candidate = _existing_source((repo_root / Path(*raw.split("."))).with_suffix(".py"), repo_root)
+    if candidate is not None:
         return candidate
     try:
         spec = importlib.util.find_spec(raw)
@@ -78,7 +90,14 @@ def strategy_source_identity(module: str, *, repo_root: Path) -> dict[str, Any]:
         }
     stat = source_path.stat()
     try:
-        stable_path = source_path.relative_to(resolved_root).as_posix()
+        relative = source_path.relative_to(resolved_root)
+        stable_path = relative.as_posix()
+        if (
+            len(relative.parts) == 3
+            and relative.parts[:2] == ("research", "strategies")
+            and source_path.suffix == ".py"
+        ):
+            stable_path = f"strategy_library/generated/{source_path.name}"
     except ValueError:
         # Keep external source locations as provenance only.  The module name
         # and source hash remain the stable identity for those sources.

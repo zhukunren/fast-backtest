@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.local_artifact_paths import public_repo_workspace_root
+from core.runtime.artifact_paths import public_repo_workspace_root
 from tools._support.module_inventory import factor_project_source_path
 
 DEFAULT_TARGET = public_repo_workspace_root("full_public_repo")
@@ -82,6 +82,14 @@ SOURCE_ROOTS = {
 DOC_PREFIXES = ("docs/full/", "docs/validation/")
 
 TOOL_EXCLUDES = (
+    "tools/build_codex_plugin.py",
+    "tools/collect_plugin_market_data.py",
+    "tools/paper_q2_study/",
+    "tools/eswa_experiments/",
+    "tools/eswa_experiment_runner.py",
+    "tools/eswa_freeze.py",
+    "tools/eswa_protocol_audit.py",
+    "tools/eswa_result_extract.py",
     "tools/benchmarks/",
     "tools/paper_experiments/",
     "tools/benchmark_v1_",
@@ -132,7 +140,7 @@ PUBLIC_STRATEGY_FILES = {
     "strategy_library/validated/__init__.py",
 }
 
-PUBLIC_TEST_FILES = {"tests/test_basic.py", "tests/test_offline_smoke.py"}
+PUBLIC_TEST_FILES = {"tests/backtest/test_basic.py", "tests/test_offline_smoke.py"}
 
 PUBLIC_DOC_FILES = {"docs/README.md", "docs/PRODUCT_BOUNDARY.md", "docs/strategy_field_dictionary.md"}
 
@@ -190,6 +198,7 @@ def export_full_repo(*, target: Path, clean: bool = False) -> list[str]:
 
     committed_set = set(committed)
     release_texts = {
+        "docs/full/README.md": target / "docs" / "README.md",
         "docs/full/public_release.md": target / "docs" / "full" / "public_release.md",
         "docs/full/public_readme.md": target / "README.md",
         "docs/full/public_readme_zh.md": target / "README_CN.md",
@@ -221,6 +230,14 @@ def export_full_repo(*, target: Path, clean: bool = False) -> list[str]:
 
     for relative, destination in release_texts.items():
         _copy_release_text(relative, destination, committed_contents, failures)
+    for family in ("generated", "validated"):
+        initializer = target / "strategy_library" / family / "__init__.py"
+        if initializer.is_file():
+            initializer.write_text(
+                f'"""{family.capitalize()} strategies in this public workspace."""\n\n__all__: list[str] = []\n',
+                encoding="utf-8",
+                newline="\n",
+            )
     _write_public_config(target, failures)
     _write_public_web_strategy(target, failures)
     _write_manifest(target, copied, failures, untracked_release_inputs=untracked_release_inputs)
@@ -279,6 +296,8 @@ def check_export(target: Path) -> list[str]:
 
 def _include(relative: str) -> bool:
     normalized = relative.replace("\\", "/")
+    if normalized.startswith("research/"):
+        return False
     if normalized.startswith("projects/"):
         return factor_project_source_path(normalized) is not None
     if normalized in ROOT_FILES or normalized in PUBLIC_WORKFLOW_FILES:
@@ -314,7 +333,9 @@ def _include(relative: str) -> bool:
             "factor_library/README.md",
         } or normalized.startswith("factor_library/templates/")
     if normalized.startswith("tests/"):
-        return normalized in PUBLIC_TEST_FILES or normalized.startswith("tests/test_public_")
+        return normalized in PUBLIC_TEST_FILES or (
+            Path(normalized).name.startswith("test_public_") and normalized.endswith(".py")
+        )
     if normalized.startswith("tests_support/"):
         return normalized.endswith(".py") or normalized.endswith(".md")
     if normalized.startswith(("tools/", "web/")):

@@ -100,9 +100,9 @@ python tools/codex_factor.py report output/factor_runs/my_momentum_10 --output o
 
 ## 测试
 
-因子定义测试见 `tests/test_codex_factor_runtime.py` 和 `tests/test_factor_runtime_evaluator.py`。
+因子定义测试见 `tests/factors/test_codex_factor_runtime.py` 和 `tests/factors/test_factor_runtime_evaluator.py`。
 
-Web 因子库测试见 `web/tests/test_factor_library_catalog.py`。
+Web 因子库测试见 `tests/web/test_factor_library_catalog.py`。
 
 ## 当前限制
 

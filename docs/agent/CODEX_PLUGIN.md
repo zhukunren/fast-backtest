@@ -62,11 +62,13 @@ Treat strategies as trusted local Python code.
 
 ## Release Checklist
 
+From a committed checkout, run `python tools/build_codex_plugin.py --output <new-directory>`. The report records each ZIP's SHA-256 and the source revision. Submit `jshs-strategy-research.zip` for the desktop plugin. The separately installable [workspace kit](../../projects/plugin_workspace/README.md) and [terminal collector](../full/plugin_local_market_data.md) are companion artifacts.
+
 Before submitting the plugin archive:
 
 - make an audited V1 public source release available using the
   [open-source release guide](../OPEN_SOURCE_RELEASE.md);
-- run `python -m pytest tests/test_codex_plugin_bundle.py -q` and run
+- run `python -m pytest tests/release/test_codex_plugin_bundle.py -q` and run
   `tools/smoke_full_public_repo.py` in the exported source;
 - validate the plugin manifest, verify the ZIP has `.codex-plugin/plugin.json`
   at its root, include the referenced icon and skills with the MIT license,

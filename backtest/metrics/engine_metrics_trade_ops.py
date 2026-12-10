@@ -11,12 +11,12 @@ import numpy as np
 import pandas as pd
 
 from core.constants import COL_TRADE_DATE, DIRECTION_SELL, SIGNAL_COL_DIRECTION, STOP_LOSS_THRESHOLD
+from core.contracts.execution import ExecutionPolicy
+from core.contracts.validation import maybe_validate_trade_records
 from core.exceptions import DataValidationError
-from core.execution_policy import ExecutionPolicy
-from core.invariants import assert_sorted_unique_index
+from core.frames.invariants import assert_sorted_unique_index
 from core.logging import log_warn
-from core.returns_calculator import compute_positions_and_returns
-from core.validation import maybe_validate_trade_records
+from core.market.returns import compute_positions_and_returns
 
 from ..execution_semantics import (
     ResolvedExecutionSemantics,

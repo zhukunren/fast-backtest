@@ -6,7 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
 
-from core.array_ops import topological_order
+from core.numerics.array_ops import topological_order
 from core.research_identity import stable_hash
 
 from ..exceptions import CausalityError, ContractError

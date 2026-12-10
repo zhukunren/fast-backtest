@@ -10,9 +10,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from core.array_ops import group_offsets
 from core.constants import COL_TRADE_DATE, FLOAT_TOLERANCE
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
+from core.numerics.array_ops import group_offsets
 
 
 def is_valid_quote_price(value: object) -> bool:

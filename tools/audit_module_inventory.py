@@ -31,6 +31,7 @@ STATUS_VALUES = frozenset({"core", "optional", "experimental", "retired"})
 MAIN_GUARD_RE = re.compile(r"if __name__\s*==\s*[\"']__main__[\"']")
 INVENTORY_SOURCE_ROOTS = frozenset(
     {
+        "research",
         "app",
         "backtest",
         "config",
@@ -54,6 +55,7 @@ V1_CORE_IMPORT_ROOTS = frozenset(
     {"app", "backtest", "config", "core", "data", "runtime_lifecycle", "strategies", "strategy_library", "trading"}
 )
 EXPERIMENTAL_IMPORT_PREFIXES = (
+    "research",
     "factor_library",
     "factor_runtime",
     "projects.factor_research",
@@ -212,17 +214,19 @@ def _strategy_contract(path: str, root: Path) -> tuple[str, tuple[str, ...]] | N
 
 
 def _workspace_counts(paths: list[str], root: Path, *, tool_entrypoints: list[str]) -> dict[str, Any]:
-    tool_paths = [path for path in paths if path == "tools" or path.startswith("tools/")]
+    tool_paths = [
+        path for path in paths if path.startswith(("tools/", "research/paper_q2_study/", "research/eswa_experiments/"))
+    ]
     direct = len(tool_entrypoints)
     from core.strategy_catalog import publication_directories
 
-    strategy_paths = [path for path in paths if path.startswith("strategy_library/")]
+    strategy_paths = [path for path in paths if path.startswith(("strategy_library/", "research/strategies/"))]
     strategy_contracts = [
         (path, contract) for path in strategy_paths if (contract := _strategy_contract(path, root)) is not None
     ]
     modes = [contract[0] for _, contract in strategy_contracts]
     capabilities = Counter(capability for _, contract in strategy_contracts for capability in contract[1])
-    test_paths = [path for path in paths if path.startswith("tests/") or path.startswith("web/tests/")]
+    test_paths = [path for path in paths if path.startswith("tests/")]
     return {
         "tools": {
             "python_files": len(tool_paths),
@@ -239,8 +243,8 @@ def _workspace_counts(paths: list[str], root: Path, *, tool_entrypoints: list[st
         },
         "tests": {
             "python_files": len(test_paths),
-            "root_tests": sum(path.startswith("tests/") for path in test_paths),
-            "web_tests": sum(path.startswith("web/tests/") for path in test_paths),
+            "root_tests": sum(not path.startswith("tests/web/") for path in test_paths),
+            "web_tests": sum(path.startswith("tests/web/") for path in test_paths),
         },
     }
 
@@ -332,7 +336,14 @@ def audit_inventory(inventory_path: str | Path = DEFAULT_INVENTORY, *, root: Pat
     python_paths = [path for path in workspace_python_paths(root) if _is_audited_python_path(path)]
     failures.extend(_validate_path_ownership(payload, python_paths))
     failures.extend(_validate_experimental_import_boundaries(python_paths, root))
-    tool_entrypoints = _tool_entrypoints([path for path in python_paths if path.startswith("tools/")], root)
+    tool_entrypoints = _tool_entrypoints(
+        [
+            path
+            for path in python_paths
+            if path.startswith(("tools/", "research/paper_q2_study/", "research/eswa_experiments/"))
+        ],
+        root,
+    )
     actual_counts = _workspace_counts(python_paths, root, tool_entrypoints=tool_entrypoints)
     failures.extend(_validate_tool_entrypoint_policy(payload, tool_entrypoints=tool_entrypoints))
     try:

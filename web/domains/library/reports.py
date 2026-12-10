@@ -5,13 +5,13 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from web.cache_generation import WebCacheSnapshot
+from web.cache.generation import WebCacheSnapshot
 from web.domains.library.catalog import get_library_catalog, read_library_detail_with_snapshot
 from web.domains.library.report_views import render_catalog_csv, render_strategy_markdown
 from web.insights.health import get_library_health
 from web.insights.metrics import compute_derived_metrics
 from web.insights.strategy_analysis import compute_library_strategy_analysis
-from web.library_cache_identity import _cached_meta_window
+from web.library.cache_identity import _cached_meta_window
 
 
 def build_library_export_payload() -> dict[str, Any]:

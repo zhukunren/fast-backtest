@@ -24,7 +24,7 @@
         "operator"
       ],
       "tests": [
-        "tests/test_app_entrypoint.py"
+        "tests/runtime/test_app_entrypoint.py"
       ],
       "notes": "The single supported V1 process entrypoint."
     },
@@ -41,18 +41,18 @@
         "web/domains/codex/execution/backtest_worker.py",
         "web/domains/codex/requests/request_contract.py",
         "web/server.py",
-        "web/strategy_execution_trust.py"
+        "web/strategies/execution_trust.py"
       ],
       "tests": [
-        "tests/test_agent_strategy_backtest_tool.py",
-        "tests/test_app_entrypoint.py",
-        "tests/test_application_diagnostics.py",
-        "tests/test_backtest_session_service.py",
-        "tests/test_codex_strategy_runtime.py",
-        "tests/test_runtime_host.py",
-        "tests/test_strategy_execution_trust.py",
-        "web/tests/test_codex_execution.py",
-        "web/tests/test_strategy_execution_plan.py"
+        "tests/authoring/test_agent_strategy_backtest_tool.py",
+        "tests/runtime/test_app_entrypoint.py",
+        "tests/runtime/test_application_diagnostics.py",
+        "tests/backtest/test_backtest_session_service.py",
+        "tests/authoring/test_codex_strategy_runtime.py",
+        "tests/runtime/test_runtime_host.py",
+        "tests/authoring/test_strategy_execution_trust.py",
+        "tests/web/test_codex_execution.py",
+        "tests/web/test_strategy_execution_plan.py"
       ],
       "notes": "CLI and Web share the runtime host and the packaged authoring backtest service. The application resolves Web execution profiles and binds admitted sandbox sessions to strategy descriptors. Web owns admission and leases. The authoring worker owns the protected subprocess and failure artifacts."
     },
@@ -68,15 +68,15 @@
         "strategies.api"
       ],
       "tests": [
-        "tests/test_run_modes.py",
-        "tests/test_broker_execution_accounting_edges.py",
-        "tests/test_broker_dynamic_settlement.py",
-        "tests/test_panel_native_contracts.py",
-        "tests/test_dynamic_target_weight_plan.py",
-        "tests/test_dynamic_target_runner.py",
-        "tests/test_dynamic_target_risk.py",
-        "tests/test_dynamic_target_cli.py",
-        "tests/test_diagnostic_projection_owner.py"
+        "tests/runtime/test_run_modes.py",
+        "tests/portfolio/test_broker_execution_accounting_edges.py",
+        "tests/portfolio/test_broker_dynamic_settlement.py",
+        "tests/data/test_panel_native_contracts.py",
+        "tests/portfolio/test_dynamic_target_weight_plan.py",
+        "tests/portfolio/test_dynamic_target_runner.py",
+        "tests/portfolio/test_dynamic_target_risk.py",
+        "tests/portfolio/test_dynamic_target_cli.py",
+        "tests/backtest/test_diagnostic_projection_owner.py"
       ],
       "notes": "Panel-native decisions, execution engines, accounting, evaluation, reporting, and artifacts. engine_batch_support resolves worker configuration once; engine_batch_parallel_common owns planning, frame memory estimates, and reservations. engine_batch_parallel_support executes partitions directly without the retired parallel_plan/runtime facades. context owns panel validation; netvalue.merge calls accounting and risk owners directly. The registered target_weight preset runs descriptor-owned dynamic panel programs through the standard curve/assess session/CLI path, with target, intent, fill, position, daily-account, and program artifacts. Assess reconstructs actual-ledger trade segments from fills plus final marks for open inventory; both modes are restricted to the documented after_close/next_open T+1 contract."
     },
@@ -94,9 +94,9 @@
         "web"
       ],
       "tests": [
-        "tests/test_app_config.py",
-        "tests/test_config_sections.py",
-        "tests/test_config_validation.py"
+        "tests/config/test_app_config.py",
+        "tests/config/test_config_sections.py",
+        "tests/config/test_config_validation.py"
       ],
       "notes": "Configuration and schema contracts are runtime inputs, not documentation-only data."
     },
@@ -119,14 +119,14 @@
         "tools/agent_strategy_backtest.py"
       ],
       "tests": [
-        "tests/test_core_invariants.py",
-        "tests/test_import_boundaries.py",
-        "tests/test_local_artifact_paths.py",
-        "tests/test_dependency_graph.py",
-        "tests/test_agent_strategy_backtest_tool.py",
-        "web/tests/test_codex_disclosure_boundary.py"
+        "tests/runtime/test_core_invariants.py",
+        "tests/architecture/test_import_boundaries.py",
+        "tests/runtime/test_local_artifact_paths.py",
+        "tests/architecture/test_dependency_graph.py",
+        "tests/authoring/test_agent_strategy_backtest_tool.py",
+        "tests/web/test_codex_disclosure_boundary.py"
       ],
-      "notes": "Shared contracts, identities, paths, logging, validation, and infrastructure primitives; core/iteration_diagnostics.py owns bounded authoring observations and canonical metric aliases."
+      "notes": "Shared contracts, identities, paths, logging, validation, and infrastructure primitives; core/research/diagnostics.py owns bounded authoring observations and canonical metric aliases."
     },
     {
       "id": "v1.data",
@@ -142,9 +142,9 @@
         "web"
       ],
       "tests": [
-        "tests/test_read_ohlcv_fallback.py",
-        "tests/test_data_quality.py",
-        "tests/test_pit_coverage_contracts.py"
+        "tests/data/test_read_ohlcv_fallback.py",
+        "tests/data/test_data_quality.py",
+        "tests/data/test_pit_coverage_contracts.py"
       ],
       "notes": "Panel, local/MySQL readers, calendars, PIT providers, and data quality contracts."
     },
@@ -165,10 +165,10 @@
         "tests"
       ],
       "tests": [
-        "tests/test_codex_factor_runtime.py",
-        "tests/test_factor_runtime_evaluator.py",
-        "tests/test_quant_runtime_contracts.py",
-        "web/tests/test_factor_routes.py"
+        "tests/factors/test_codex_factor_runtime.py",
+        "tests/factors/test_factor_runtime_evaluator.py",
+        "tests/data/test_quant_runtime_contracts.py",
+        "tests/web/test_factor_routes.py"
       ],
       "notes": "Factor templates, scoring, evaluation, and reporting with stable factor_runtime and factor_library import names."
     },
@@ -187,11 +187,11 @@
         "tests"
       ],
       "tests": [
-        "tests/test_quant_runtime_contracts.py",
-        "tests/test_plan_cache.py",
-        "tests/test_web_strategy_panel_migration.py",
-        "tests/test_shared_feature_parallel.py",
-        "tests/test_import_boundaries.py"
+        "tests/data/test_quant_runtime_contracts.py",
+        "tests/backtest/test_plan_cache.py",
+        "tests/web/test_web_strategy_panel_migration.py",
+        "tests/backtest/test_shared_feature_parallel.py",
+        "tests/architecture/test_import_boundaries.py"
       ],
       "notes": "Descriptor-owned shared feature plans, canonical graph nodes, typed stores, node cache contracts, and resident strategy execution support."
     },
@@ -207,8 +207,8 @@
         "batch tools"
       ],
       "tests": [
-        "tests/test_runtime_reset.py",
-        "tests/test_import_boundaries.py"
+        "tests/runtime/test_runtime_reset.py",
+        "tests/architecture/test_import_boundaries.py"
       ],
       "notes": "Explicit process reset boundaries only; no import-time registration."
     },
@@ -227,15 +227,15 @@
         "tools/codex_strategy.py"
       ],
       "tests": [
-        "tests/test_cross_section_contract.py",
-        "tests/test_dynamic_target_weight_plan.py",
-        "tests/test_dynamic_target_weights.py",
-        "tests/test_panel_stock_debug.py",
-        "tests/test_retired_panel_paths.py",
-        "tests/test_strategy_authoring.py",
-        "tests/test_strategy_template_contract.py",
-        "tests/test_strategy_validation_service.py",
-        "web/tests/test_codex_disclosure_boundary.py"
+        "tests/strategies/test_cross_section_contract.py",
+        "tests/portfolio/test_dynamic_target_weight_plan.py",
+        "tests/portfolio/test_dynamic_target_weights.py",
+        "tests/data/test_panel_stock_debug.py",
+        "tests/architecture/test_retired_panel_paths.py",
+        "tests/authoring/test_strategy_authoring.py",
+        "tests/authoring/test_strategy_template_contract.py",
+        "tests/authoring/test_strategy_validation_service.py",
+        "tests/web/test_codex_disclosure_boundary.py"
       ],
       "notes": "The only public strategy authoring contract and its static/runtime validation. ResolvedPortfolioPolicy and allocate_target_weights are public absolute-weight authoring helpers; dynamic plans compile without signal or slot metadata and run only through the documented target_weight curve/assess contract. Cross-sectional declarations use CrossSectionSpec and a single FeatureGraph date stage; sample policy, OLS/WLS, rank outputs and panel stock projection are covered by dedicated contract tests."
     },
@@ -248,16 +248,16 @@
       "owner": "strategy_library owners",
       "consumers": [
         "app",
-        "web/library_runtime.py",
+        "web/library/runtime.py",
         "tools/codex_strategy.py",
         "tests"
       ],
       "tests": [
-        "tests/test_strategy_panel_contract_inventory.py",
-        "tests/test_strategy_independence_gate.py",
-        "tests/test_unified_strategy_library.py",
-        "web/tests/library/test_strategy_library_catalog.py",
-        "tests/test_strategy_backtest_smoke_tool.py"
+        "tests/strategies/test_strategy_panel_contract_inventory.py",
+        "tests/authoring/test_strategy_independence_gate.py",
+        "tests/strategies/test_unified_strategy_library.py",
+        "tests/web/library/test_strategy_library_catalog.py",
+        "tests/tools/test_strategy_backtest_smoke_tool.py"
       ],
       "notes": "One strategy source library for CLI and Web. Only registered publication profiles in strategy_library/published are visible in the Web catalog."
     },
@@ -268,23 +268,25 @@
         "tools/eswa_protocol_audit.py",
         "tools/eswa_freeze.py",
         "tools/eswa_result_extract.py",
-        "tools/eswa_experiments/**"
+        "tools/eswa_experiments/**",
+        "research/eswa_experiments/**"
       ],
       "status": "experimental",
       "owner": "tools.eswa_experiments",
       "consumers": [
         "research operator",
-        "docs/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md"
+        "research/papers/paper_submission/ESWA_EXECUTABLE_PROTOCOL.md"
       ],
       "tests": [
-        "tests/test_eswa_experiments.py"
+        "tests/research/test_eswa_experiments.py"
       ],
       "notes": "Matched-budget research evidence layer isolated from default V1 runtime."
     },
     {
       "id": "research.current_q2",
       "paths": [
-        "tools/paper_q2_study/**"
+        "tools/paper_q2_study/**",
+        "research/paper_q2_study/**"
       ],
       "status": "experimental",
       "owner": "tools.paper_q2_study",
@@ -294,11 +296,56 @@
         "research operator"
       ],
       "tests": [
-        "tests/test_module_inventory.py",
-        "tests/test_paper_q2_evidence.py",
-        "tests/test_paper_q2_workspace.py"
+        "tests/architecture/test_module_inventory.py",
+        "tests/research/test_paper_q2_evidence.py",
+        "tests/research/test_paper_q2_workspace.py"
       ],
       "notes": "Current-version paper evidence, retained formal and replication audits, analysis and manuscript/statistical packaging. Completed pilot preparation and one-off timing probes are retired. Frozen numerical analysis sources and result records are preserved; no production imports."
+    },
+    {
+      "id": "research.strategy_sources",
+      "paths": [
+        "research/strategies/**"
+      ],
+      "status": "experimental",
+      "owner": "Research strategy authors",
+      "consumers": [
+        "research workspace"
+      ],
+      "tests": [
+        "tests/release/test_research_partition.py"
+      ],
+      "notes": "Versioned development research outside product distributions."
+    },
+    {
+      "id": "research.strategy_workloads",
+      "paths": [
+        "research/strategy_lab/workloads/**"
+      ],
+      "status": "experimental",
+      "owner": "Strategy Lab researchers",
+      "consumers": [
+        "research workspace"
+      ],
+      "tests": [
+        "tests/release/test_research_partition.py"
+      ],
+      "notes": "Versioned development research outside product distributions."
+    },
+    {
+      "id": "research.paper_materials",
+      "paths": [
+        "research/papers/**"
+      ],
+      "status": "experimental",
+      "owner": "Paper authors",
+      "consumers": [
+        "research workspace"
+      ],
+      "tests": [
+        "tests/release/test_research_partition.py"
+      ],
+      "notes": "Versioned development research outside product distributions."
     },
     {
       "id": "governance.research_archive",
@@ -311,7 +358,7 @@
         "research operator"
       ],
       "tests": [
-        "tests/test_archive_research_evidence.py"
+        "tests/research/test_archive_research_evidence.py"
       ],
       "notes": "Explicit archive/retention operation; never part of the V1 execution path."
     },
@@ -337,17 +384,17 @@
         "release operators"
       ],
       "tests": [
-        "tests/test_full_release_tools.py",
-        "tests/test_generate_dependency_diagram.py",
-        "tests/test_public_surface_metrics.py",
-        "tests/test_rewrite_acceptance_capture.py",
-        "tests/test_rewrite_acceptance_compare.py",
-        "tests/test_test_run_metrics.py",
-        "tests/test_tool_entrypoints.py",
-        "tests/test_tools_index.py",
-        "tests/test_verify_changed.py",
-        "tests/test_web_final_returns_acceptance.py",
-        "tests/test_web_strategy_drift.py"
+        "tests/release/test_full_release_tools.py",
+        "tests/architecture/test_generate_dependency_diagram.py",
+        "tests/release/test_public_surface_metrics.py",
+        "tests/tools/test_rewrite_acceptance_capture.py",
+        "tests/tools/test_rewrite_acceptance_compare.py",
+        "tests/architecture/test_test_run_metrics.py",
+        "tests/architecture/test_tool_entrypoints.py",
+        "tests/architecture/test_tools_index.py",
+        "tests/architecture/test_verify_changed.py",
+        "tests/web/test_web_final_returns_acceptance.py",
+        "tests/web/test_web_strategy_drift.py"
       ],
       "notes": "Operational and quality tooling, including independent-source acceptance freeze, replay and exact/per-case non-regression checks; top-level commands are not imported by the application layer."
     },
@@ -363,8 +410,8 @@
         "strategies"
       ],
       "tests": [
-        "tests/test_market_timing.py",
-        "tests/test_broker_edge_regressions.py"
+        "tests/data/test_market_timing.py",
+        "tests/portfolio/test_broker_edge_regressions.py"
       ],
       "notes": "A-share market rules and signal guardrails."
     },
@@ -385,14 +432,14 @@
         "systemd daily refresh"
       ],
       "tests": [
-        "web/tests/test_server_runtime.py",
-        "web/tests/library/test_library_runtime_contracts.py",
-        "web/tests/library/test_library_summary_views.py",
-        "web/tests/test_product_boundary.py",
-        "web/tests/library/test_library_queue_runtime.py",
-        "web/tests/library/test_library_worker_process.py",
-        "web/tests/library/test_strategy_library_catalog.py",
-        "web/tests/test_daily_refresh.py"
+        "tests/web/test_server_runtime.py",
+        "tests/web/library/test_library_runtime_contracts.py",
+        "tests/web/library/test_library_summary_views.py",
+        "tests/web/test_product_boundary.py",
+        "tests/web/library/test_library_queue_runtime.py",
+        "tests/web/library/test_library_worker_process.py",
+        "tests/web/library/test_strategy_library_catalog.py",
+        "tests/web/test_daily_refresh.py"
       ],
       "notes": "Flask composition, API, catalog, bounded resident worker queue, task coordination, artifact projection, maintenance, and the Linux daily_refresh supervisor/private worker boundary. web.domains.library owns catalog scans, published result reads, and report rendering. Strategy production exposes configuration only at /api/codex/runs/<task_id>/config; the former source endpoint is removed. Valid backtest budgets default to 20 and are capped at 40."
     },
@@ -408,16 +455,19 @@
         "developers"
       ],
       "tests": [
-        "tests/test_basic.py",
-        "tests/test_import_boundaries.py",
-        "tests/test_tools_index.py"
+        "tests/backtest/test_basic.py",
+        "tests/architecture/test_import_boundaries.py",
+        "tests/architecture/test_tools_index.py"
       ],
-      "notes": "Python unit, integration, e2e, contract, and governance tests."
+      "notes": "Python unit, integration, e2e, contract, and governance tests.",
+      "exclude_paths": [
+        "tests/web/**"
+      ]
     },
     {
       "id": "test.web",
       "paths": [
-        "web/tests/**"
+        "tests/web/**"
       ],
       "status": "core",
       "owner": "Web test suite",
@@ -426,8 +476,8 @@
         "developers"
       ],
       "tests": [
-        "web/tests/test_server_runtime.py",
-        "web/tests/library/test_library_regressions.py"
+        "tests/web/test_server_runtime.py",
+        "tests/web/library/test_library_regressions.py"
       ],
       "notes": "Web backend and catalog regression tests."
     },
@@ -444,8 +494,8 @@
         "pytest"
       ],
       "tests": [
-        "tests/test_pytest_collection_and_temp_contract.py",
-        "tests/test_pytest_temp_lifecycle.py"
+        "tests/architecture/test_pytest_collection_and_temp_contract.py",
+        "tests/architecture/test_pytest_temp_lifecycle.py"
       ],
       "notes": "Deterministic fixtures, environment isolation, and pytest lifecycle helpers."
     },
@@ -460,7 +510,7 @@
         "plugin installer"
       ],
       "tests": [
-        "tests/test_codex_plugin_bundle.py"
+        "tests/release/test_codex_plugin_bundle.py"
       ],
       "notes": "Optional companion packaging; it is not imported by the V1 runtime."
     }
@@ -479,20 +529,18 @@
       "data/market_data.py",
       "data/pit_contract.py",
       "web/domains/library/catalog.py",
-      "web/library_metadata.py",
-      "web/library_runtime.py"
+      "web/library/metadata.py",
+      "web/library/runtime.py"
     ],
     "compatibility_entries": [
       "config/models.py",
       "config/sections_trading.py",
-      "core/config_validator.py",
-      "web/cache_compatibility.py",
-      "web/library_catalog.py",
-      "web/library_catalog_entry.py",
-      "web/library_catalog_views.py",
-      "web/library_curves.py",
-      "web/library_reports.py",
-      "web/library_summary_views.py"
+      "core/contracts/config_validation.py",
+      "web/cache/compatibility.py",
+      "web/library/catalog_entry.py",
+      "web/library/catalog_views.py",
+      "web/library/curves.py",
+      "web/library/summary_views.py"
     ]
   },
   "tool_entrypoint_policy": {
@@ -502,6 +550,193 @@
       "Removing a direct entrypoint requires a replacement call path and focused regression evidence."
     ],
     "entries": {
+      "research/paper_q2_study/analyze_formal.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/analyze_replication.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/benchmark_fixture.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/benchmark_worker.py": {
+        "category": "worker"
+      },
+      "research/paper_q2_study/build_jss_materials.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/build_manuscript_assets.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/build_presubmission_assets.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/build_replication_assets.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/build_replication_bundle.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/build_review_bundle.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/build_revision_assets.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/build_statistical_bundle.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/deadline_trial.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/evaluate_formal.py": {
+        "category": "worker"
+      },
+      "research/paper_q2_study/formal_models.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/formal_protocol.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/freeze.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/persistent_model.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/prepare_pilot.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/presubmission_analysis.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/render_manuscript.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/replication_model_worker.py": {
+        "category": "worker"
+      },
+      "research/paper_q2_study/replication_outcome_worker.py": {
+        "category": "worker"
+      },
+      "research/paper_q2_study/replication_preflight.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/replication_protocol.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/replication_run.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/resume_formal.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/review_statistics.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/revise.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/revision_account_checks.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/run_benchmarks.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/run_formal_outcomes.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/run_model.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/semantic_audit.py": {
+        "category": "automation"
+      },
+      "research/paper_q2_study/semantic_statistics.py": {
+        "category": "automation"
+      },
+      "tools/_support/__init__.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/_support/data/panel_daily_catalog.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/data/panel_daily_checkpoint.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/data/panel_daily_sink.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/data/panel_daily_sources.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/data/panel_name_history.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/data/panel_online_io.py": {
+        "category": "internal",
+        "change_rule": "framework_runtime"
+      },
+      "tools/_support/module_inventory.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/_support/performance/build_web27_protocol_support.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/_support/performance/hotpath_protocol.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/_support/strategies/authoring_autonomous_eval.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
+      "tools/_support/strategies/authoring_model_probe.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface",
+        "maintainability_exempt": true
+      },
+      "tools/_support/strategies/strategy_batch_ledger.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface"
+      },
+      "tools/_support/strategies/strategy_batch_runner.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface"
+      },
+      "tools/_support/strategies/strategy_batch_worker.py": {
+        "category": "worker",
+        "change_rule": "authoring_surface"
+      },
+      "tools/_support/strategies/strategy_publish_client.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface"
+      },
+      "tools/_support/strategies/strategy_publish_package.py": {
+        "category": "internal",
+        "change_rule": "authoring_surface"
+      },
+      "tools/_support/validation/coverage_grouping.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/_support/validation/maintainability_scope.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
+      "tools/_support/validation/public_surface_metrics.py": {
+        "category": "internal",
+        "change_rule": "governance"
+      },
       "tools/agent_strategy_backtest.py": {
         "category": "worker",
         "change_rule": "authoring_surface",
@@ -552,16 +787,6 @@
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
       },
-      "tools/_support/strategies/authoring_model_probe.py": {
-        "category": "internal",
-        "change_rule": "authoring_surface",
-        "maintainability_exempt": true
-      },
-      "tools/_support/strategies/authoring_autonomous_eval.py": {
-        "category": "internal",
-        "change_rule": "authoring_surface",
-        "maintainability_exempt": true
-      },
       "tools/benchmark_parallel.py": {
         "category": "public",
         "change_rule": "governance"
@@ -569,6 +794,10 @@
       "tools/benchmark_quant_runtime.py": {
         "category": "public",
         "change_rule": "governance"
+      },
+      "tools/build_codex_plugin.py": {
+        "category": "automation",
+        "change_rule": "authoring_surface"
       },
       "tools/build_factor_research.py": {
         "category": "public",
@@ -588,10 +817,6 @@
       },
       "tools/build_web27_protocol.py": {
         "category": "public",
-        "change_rule": "governance"
-      },
-      "tools/_support/performance/build_web27_protocol_support.py": {
-        "category": "internal",
         "change_rule": "governance"
       },
       "tools/change_surface_metrics.py": {
@@ -616,12 +841,12 @@
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
       },
+      "tools/collect_plugin_market_data.py": {
+        "category": "public",
+        "change_rule": "authoring_surface"
+      },
       "tools/compare_web_result_digest.py": {
         "category": "public",
-        "change_rule": "governance"
-      },
-      "tools/_support/validation/coverage_grouping.py": {
-        "category": "internal",
         "change_rule": "governance"
       },
       "tools/data_quality_audit.py": {
@@ -644,6 +869,10 @@
         "category": "public",
         "change_rule": "eswa_experiment"
       },
+      "tools/experiments.py": {
+        "category": "public",
+        "change_rule": "governance"
+      },
       "tools/export_full_repo.py": {
         "category": "public",
         "change_rule": "governance"
@@ -660,10 +889,6 @@
         "category": "automation",
         "change_rule": "governance"
       },
-      "tools/_support/performance/hotpath_protocol.py": {
-        "category": "internal",
-        "change_rule": "governance"
-      },
       "tools/hotpath_smoke.py": {
         "category": "automation",
         "change_rule": "governance"
@@ -677,20 +902,12 @@
         "change_rule": "authoring_surface",
         "maintainability_exempt": true
       },
-      "tools/_support/validation/maintainability_scope.py": {
-        "category": "internal",
-        "change_rule": "governance"
-      },
       "tools/manage_artifact_generations.py": {
         "category": "public",
         "change_rule": "governance"
       },
       "tools/manage_panel_snapshots.py": {
         "category": "public",
-        "change_rule": "governance"
-      },
-      "tools/_support/module_inventory.py": {
-        "category": "internal",
         "change_rule": "governance"
       },
       "tools/multi_strategy_backtest.py": {
@@ -700,115 +917,6 @@
       },
       "tools/output_gc.py": {
         "category": "public"
-      },
-      "tools/_support/data/panel_online_io.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/paper_q2_study/analyze_formal.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/analyze_replication.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/benchmark_fixture.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/benchmark_worker.py": {
-        "category": "worker"
-      },
-      "tools/paper_q2_study/build_jss_materials.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/build_manuscript_assets.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/build_presubmission_assets.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/build_replication_assets.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/build_replication_bundle.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/build_review_bundle.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/build_revision_assets.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/build_statistical_bundle.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/deadline_trial.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/review_statistics.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/evaluate_formal.py": {
-        "category": "worker"
-      },
-      "tools/paper_q2_study/formal_models.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/formal_protocol.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/freeze.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/persistent_model.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/prepare_pilot.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/presubmission_analysis.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/render_manuscript.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/replication_model_worker.py": {
-        "category": "worker"
-      },
-      "tools/paper_q2_study/replication_outcome_worker.py": {
-        "category": "worker"
-      },
-      "tools/paper_q2_study/replication_preflight.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/replication_protocol.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/replication_run.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/resume_formal.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/revise.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/revision_account_checks.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/run_benchmarks.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/run_formal_outcomes.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/run_model.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/semantic_audit.py": {
-        "category": "automation"
-      },
-      "tools/paper_q2_study/semantic_statistics.py": {
-        "category": "automation"
       },
       "tools/perf_smoke.py": {
         "category": "automation",
@@ -822,9 +930,9 @@
         "category": "public",
         "change_rule": "framework_runtime"
       },
-      "tools/_support/validation/public_surface_metrics.py": {
-        "category": "internal",
-        "change_rule": "governance"
+      "tools/publish_strategy.py": {
+        "category": "public",
+        "change_rule": "authoring_surface"
       },
       "tools/retired_panel_path_gate.py": {
         "category": "automation",
@@ -848,6 +956,10 @@
       },
       "tools/smoke_full_public_repo.py": {
         "category": "automation",
+        "change_rule": "governance"
+      },
+      "tools/stage_strategy_migration.py": {
+        "category": "public",
         "change_rule": "governance"
       },
       "tools/strategy_backtest_smoke.py": {
@@ -893,82 +1005,6 @@
       "tools/verify_changed.py": {
         "category": "public",
         "change_rule": "governance"
-      },
-      "tools/experiments.py": {
-        "category": "public",
-        "change_rule": "governance"
-      },
-      "tools/_support/__init__.py": {
-        "category": "internal",
-        "change_rule": "governance"
-      },
-      "tools/_support/data/__init__.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/_support/performance/__init__.py": {
-        "category": "internal",
-        "change_rule": "governance"
-      },
-      "tools/_support/storage/__init__.py": {
-        "category": "internal",
-        "change_rule": "governance"
-      },
-      "tools/_support/strategies/__init__.py": {
-        "category": "internal",
-        "change_rule": "authoring_surface"
-      },
-      "tools/_support/validation/__init__.py": {
-        "category": "internal",
-        "change_rule": "governance"
-      },
-      "tools/_support/data/panel_daily_catalog.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/_support/data/panel_daily_checkpoint.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/_support/data/panel_daily_sink.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/_support/data/panel_daily_sources.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/_support/data/panel_name_history.py": {
-        "category": "internal",
-        "change_rule": "framework_runtime"
-      },
-      "tools/_support/strategies/strategy_publish_client.py": {
-        "category": "internal",
-        "change_rule": "authoring_surface"
-      },
-      "tools/_support/strategies/strategy_batch_worker.py": {
-        "category": "worker",
-        "change_rule": "authoring_surface"
-      },
-      "tools/_support/strategies/strategy_publish_package.py": {
-        "category": "internal",
-        "change_rule": "authoring_surface"
-      },
-      "tools/publish_strategy.py": {
-        "category": "public",
-        "change_rule": "authoring_surface"
-      },
-      "tools/stage_strategy_migration.py": {
-        "category": "public",
-        "change_rule": "governance"
-      },
-      "tools/_support/strategies/strategy_batch_ledger.py": {
-        "category": "internal",
-        "change_rule": "authoring_surface"
-      },
-      "tools/_support/strategies/strategy_batch_runner.py": {
-        "category": "internal",
-        "change_rule": "authoring_surface"
       }
     }
   },
@@ -983,7 +1019,7 @@
       "command": "python tools/audit_dependency_graph.py",
       "max_cycles": 0
     },
-    "full_suite_command": "python -m pytest tests web/tests -m \"not external_evidence\" -q",
+    "full_suite_command": "python -m pytest tests -m \"not external_evidence\" -q",
     "required_gate_command": "python tools/full_quality_gate.py --profile ci --gate-set required --include-web-build",
     "last_full_non_external_run": {
       "date": "2026-09-03",

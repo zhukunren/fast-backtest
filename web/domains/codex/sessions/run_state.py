@@ -11,7 +11,7 @@ from pathlib import Path
 from sqlite3 import Connection
 from typing import TYPE_CHECKING
 
-from core.local_artifact_paths import cache_root, temporary_workspace_dir
+from core.runtime.artifact_paths import cache_root, temporary_workspace_dir
 from web.domains.codex.execution.process_resources import ROOT
 from web.domains.codex.requests.identity import OPERATOR, CodexPrincipal
 from web.domains.codex.sessions.conversation_store import unlink_run_from_conversations
@@ -147,7 +147,7 @@ def checkpoint(lease) -> None:
     if task.get("cancellation_requested"):
         raise Cancelled("用户取消了策略生成")
     if task.get("strategy_id"):
-        from web.strategy_artifact_store import current_revision
+        from web.strategies.artifact_store import current_revision
 
         if current_revision(CodexPrincipal(task["owner_id"]), task["strategy_id"]) != task.get("strategy_revision"):
             raise Cancelled("策略版本已变化，本轮结果不再发布。")

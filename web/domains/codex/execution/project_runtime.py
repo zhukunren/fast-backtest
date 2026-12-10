@@ -5,12 +5,12 @@ from __future__ import annotations
 import hashlib
 from functools import partial
 
-from web.backtest_queue import WebWorkerSettings
 from web.domains.codex.requests.contract import fixed_candidate, installation_config, request_execution
 from web.domains.codex.sessions import run_state as runs
 from web.domains.codex.sessions.activity import RunActivity
 from web.domains.codex.sessions.run_state import Cancelled, CodexRequestError
-from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
+from web.strategies.execution_plan import CodexWorkerSettings, StrategyExecutionPlan
+from web.tasks.backtest_queue import WebWorkerSettings
 from web.tasks.progress import TaskOwnershipError
 
 
@@ -63,7 +63,7 @@ def execute_project(
 
 
 def install_project(task_id: str, *, principal) -> dict:
-    from web.strategy_admin_service import install_generated_strategy
+    from web.strategies.admin_service import install_generated_strategy
 
     if not principal.operator:
         raise CodexRequestError("仅服务器授权身份可安装项目策略", 403)

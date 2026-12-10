@@ -16,7 +16,7 @@ from backtest.engines import EngineResult
 from backtest.pipeline_result import SignalPipelineResult, TradeSegmentsBuildResult
 from backtest.result import AssessPayload, CurvePayload, RunResult, compute_curve_metrics
 from core.exceptions import DataValidationError
-from core.profile_measurements import profile_unit, stock_coverage
+from core.runtime.measurements import profile_unit, stock_coverage
 
 
 @dataclass(slots=True)

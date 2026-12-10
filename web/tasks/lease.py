@@ -12,7 +12,7 @@ from pathlib import Path
 from sqlite3 import Connection
 from typing import Any, Callable, Protocol
 
-from web.progress_state import cancel_progress, finish_progress, snapshot_progress
+from web.tasks.projection import cancel_progress, finish_progress, snapshot_progress
 
 _LOGGER = logging.getLogger(__name__)
 

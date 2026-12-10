@@ -10,7 +10,7 @@ from typing import Any
 
 import pandas as pd
 
-from core.pit_identity import pit_snapshot_from_root, pit_snapshot_identity_from_config
+from core.frames.pit_identity import pit_snapshot_from_root, pit_snapshot_identity_from_config
 
 from .pit_primitives import PITContractError, PITDatasetSpec, validate_pit_frame
 from .pit_providers import CorporateActionProvider, IndustryProvider, PITDataProvider, UniverseProvider

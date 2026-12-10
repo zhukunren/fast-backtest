@@ -8,14 +8,14 @@ from typing import Any
 
 from flask import jsonify, make_response
 
-from web.log_service import log_event
-from web.maintenance_common import (
+from web.operations.common import (
     finish_task,
     get_maintenance_progress,
     is_maintenance_running,
     set_last_task_kind,
     start_maintenance_task,
 )
+from web.operations.logs import log_event
 from web.tasks import states as task_states
 
 

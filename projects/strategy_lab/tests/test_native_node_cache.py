@@ -18,8 +18,8 @@ from projects.strategy_lab.tests.test_native_generation import probe_frame
 from strategy_lab.native_module import NativeModuleProgram
 
 PROJECT = Path(__file__).resolve().parents[1]
-ORIGINAL = PROJECT / "workloads/native_1000_star_chinext_3x3/module.py"
-OPTIMIZED = PROJECT / "workloads/native_1000_star_chinext_3x3_cached/module.py"
+ORIGINAL = PROJECT.parents[1] / "research/strategy_lab/workloads/native_1000_star_chinext_3x3/module.py"
+OPTIMIZED = PROJECT.parents[1] / "research/strategy_lab/workloads/native_1000_star_chinext_3x3_cached/module.py"
 
 
 def identity(panel):
@@ -270,7 +270,7 @@ def test_native_scheduler_reads_bound_feature_dependencies():
 
 
 def test_same_source_cross_section_cache_preserves_direction_sample_and_custom_transforms():
-    p = NativeModuleProgram(PROJECT / "workloads/native_account_demo/module.py")
+    p = NativeModuleProgram(PROJECT.parents[1] / "research/strategy_lab/workloads/native_account_demo/module.py")
     panel = PricePanel.from_frame(probe_frame())
     cache = SourceNodeCache(16 * 1024**2, owner=p.owner, source_sha256=p.source_sha256)
     for transform in ("rank", "reverse_rank", "neutralize", "custom"):

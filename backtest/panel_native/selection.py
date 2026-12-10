@@ -9,10 +9,10 @@ from concurrent.futures import Executor
 import numpy as np
 import pandas as pd
 
+from core.contracts.schema import normalize_sort_spec
 from core.exceptions import DataValidationError
-from core.panel_contracts import SelectionBatch
+from core.panel.contracts import SelectionBatch
 from core.panel_native import ColumnStore, PanelView, PricePanel
-from core.schema import normalize_sort_spec
 
 from .selection_helpers import buy_timing as _buy_timing
 from .selection_helpers import coerce_aligned_flag as _coerce_aligned_flag

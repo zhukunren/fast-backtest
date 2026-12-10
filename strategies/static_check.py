@@ -61,6 +61,7 @@ COMPLETED_STRATEGY_NAMESPACES = (
     "strategy_library.builtin",
     "strategy_library.generated",
     "strategy_library.validated",
+    "research.strategies",
     "web.strategy_library",
 )
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
@@ -69,6 +70,7 @@ INDEPENDENCE_REFERENCE_ROOTS = (
     REPOSITORY_ROOT / "strategy_library" / "generated",
     REPOSITORY_ROOT / "strategy_library" / "validated",
     REPOSITORY_ROOT / "strategy_library" / "published",
+    REPOSITORY_ROOT / "research" / "strategies",
 )
 
 

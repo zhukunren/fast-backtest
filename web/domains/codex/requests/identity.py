@@ -12,7 +12,7 @@ from pathlib import Path
 
 from flask import g, jsonify, request
 
-from web.request_security import _validate_browser_origin, authorize_sensitive_request
+from web.http.security import _validate_browser_origin, authorize_sensitive_request
 
 _ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}\Z")
 _DIGEST = re.compile(r"[0-9a-f]{64}\Z")

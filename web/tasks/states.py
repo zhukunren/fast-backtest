@@ -1,6 +1,6 @@
 """Process-local handles for the shared Web task coordinator."""
 
-from web.backtest_queue import WebBacktestQueue
+from web.tasks.backtest_queue import WebBacktestQueue
 from web.tasks.progress import create_web_progress_state
 
 MAINTENANCE_PROGRESS = create_web_progress_state(state_key="maintenance", current_key="current", include_error=True)

@@ -77,7 +77,7 @@ rejections 表另存参数静态拒绝。候选表移除了 assembly_id/proposal
 - 账户风险状态不是纯特征，不共享策略实例或账户决策。参数变化只复用依赖没有变化的纯计算。
   不新增会改变 NaN、并列或浮点顺序的“等价”化简。
 
-[native_account_demo](../workloads/native_account_demo/module.py) 用 BLOCK_NOTES 描述现有函数，
+[native_account_demo](../../../research/strategy_lab/workloads/native_account_demo/module.py) 用 BLOCK_NOTES 描述现有函数，
 并实际接通样本前筛、正反向排名、中性化、自定义截面、市场准入/显式退出及回撤声明。
 这些 notes 本身不授予缓存资格；普通 hook 逐候选计算，显式纯图和截面节点按实际拥有的合同决定缓存资格。
 

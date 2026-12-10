@@ -10,7 +10,6 @@ from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
-from web.backtest_queue import WebWorkerSettings, available_memory_bytes
 from web.domains.codex.execution.sdk_process import CodexBridge
 from web.domains.codex.execution.sdk_process import account_operation as account_operation
 from web.domains.codex.execution.worker_process import run_backtest_worker
@@ -30,8 +29,9 @@ from web.domains.codex.sessions.run_state import cancel_run as cancel_run
 from web.domains.codex.sessions.run_state import delete_run as delete_run
 from web.domains.codex.sessions.run_state import get_run as get_run
 from web.domains.codex.sessions.run_state import list_runs as list_runs
-from web.memory_admission import wait_for_worker_memory
-from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
+from web.strategies.execution_plan import CodexWorkerSettings, StrategyExecutionPlan
+from web.tasks.backtest_queue import WebWorkerSettings, available_memory_bytes
+from web.tasks.memory_admission import wait_for_worker_memory
 from web.tasks.progress import TaskOwnershipError
 
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from web.library_analysis import _coerce_finite_float as parse_metric
-from web.library_metadata import _FAMILY_FILTER_ORDER, _STATUS_LABELS, _normalize_yyyymmdd_text
+from web.library.analysis import _coerce_finite_float as parse_metric
+from web.library.metadata import _FAMILY_FILTER_ORDER, _STATUS_LABELS, _normalize_yyyymmdd_text
 
 # Keep full strategy descriptions on the detail endpoint so list refreshes stay small.
 _CATALOG_SUMMARY_EXCLUDED_FIELDS = frozenset(

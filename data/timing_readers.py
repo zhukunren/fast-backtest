@@ -9,7 +9,7 @@ import pandas as pd
 
 from core.constants import COL_TRADE_DATE
 from core.exceptions import DataValidationError
-from core.market_timing import BoardMemberCache
+from core.market.timing import BoardMemberCache
 
 from .local_source import _get_local_data_dir, _read_local_daily, _read_local_daily_path, _resolve_local_price_path
 

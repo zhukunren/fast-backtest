@@ -14,13 +14,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.strategy_catalog import PUBLISHED_STRATEGIES as DEFAULT_LIBRARY_ROOT
-from web.cache_generation import (
+from web.cache.generation import (
     activate_web_cache_generation,
     list_web_cache_generations,
     resolve_current_web_cache,
     resolve_web_cache_generation,
 )
-from web.cache_management import inspect_current_web_cache, prune_web_cache_generations
+from web.cache.management import inspect_current_web_cache, prune_web_cache_generations
 
 _SAFE_NAME = re.compile(r"[A-Za-z0-9_-]+\Z")
 

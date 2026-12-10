@@ -8,7 +8,7 @@ import pandas as pd
 
 from backtest.netvalue.plot import show_plotly_figure
 from backtest.result import SinglePayload
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 from core.logging import log_warn
 
 

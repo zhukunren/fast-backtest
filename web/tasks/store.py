@@ -12,7 +12,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from web.restart_state import RESTART_PENDING
+from web.operations.restart import RESTART_PENDING
 from web.tasks.transactions import task_write_transaction
 
 # Filter definite terminal rows. Legacy payloads that SQLite cannot classify

@@ -250,10 +250,10 @@ definition = FactorDefinition(
 python -m pytest tests/test_factor*.py tests/test_codex_factor*.py -v
 
 # 运行作者工具测试
-python -m pytest tests/test_factor_authoring_tools.py -v
+python -m pytest tests/factors/test_factor_authoring_tools.py -v
 
 # 运行工作流测试
-python -m pytest tests/test_factor_workflow.py -v
+python -m pytest tests/factors/test_factor_workflow.py -v
 
 # 运行完整因子研究 gate
 python tools/factor_research_gate.py

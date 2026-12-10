@@ -8,7 +8,7 @@ from typing import Any
 
 import pandas as pd
 
-from core.invariants import assert_price_frame_preserved
+from core.frames.invariants import assert_price_frame_preserved
 from core.research_identity import stable_hash
 
 PIT_CONTRACT_SCHEMA_VERSION = 1

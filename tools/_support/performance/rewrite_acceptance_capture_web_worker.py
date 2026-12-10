@@ -127,7 +127,7 @@ try:
             from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
         else:
             from tools._support.rewrite_acceptance_projection import financial_digest_from_result
-    if (source_root / "web/strategy_execution_trust.py").is_file():
+    if any((source_root / name).is_file() for name in ("web/strategy_execution_trust.py", "web/strategies/execution_trust.py")):
         from web import strategy_execution_trust as execution_trust
         os.environ["WEB_STRATEGY_DEPLOYMENT_MANIFEST"] = str(source_root / "config/strategy-deployment.json")
         original_source = Path(spec["original_source_path"]).resolve()
@@ -197,11 +197,7 @@ try:
             "resident_memory_policy": "win32_hard_max_1_gib" if sys.platform == "win32" else "system_default",
         })
         raise SystemExit(0)
-    from web import library_cache, library_cache_publication, library_metadata
-    if (source_root / "web/domains/library/catalog.py").is_file():
-        from web.domains.library import catalog as library_catalog
-    else:
-        from web import library_catalog
+    from web import library_cache, library_cache_publication, library_catalog, library_metadata
     from web import execution as web_execution, library_runtime
     from web import exporter as web_exporter
     web_exporter._web_data_dir = lambda run_id: stage_root / "web" / "data" / run_id

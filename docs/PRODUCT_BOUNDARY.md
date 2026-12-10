@@ -37,7 +37,7 @@ Last verified: 2026-10-28
 主体提供共享数据、数值、执行、结果与必要运行服务；A 股日线入口、Web、因子是独立业务。
 具体策略、因子公式、页面计算属于各业务；只共享具有真实消费者的同进程 API 与数据合同。
 实际模块归属、显式因子服务合同与六种引擎差异见 `docs/architecture/MODULE_OWNERSHIP.md`。
-可选 Web 因子模板 host 通过 `core.factor_authoring.FactorAuthoring` 显式注入服务；
+可选 Web 因子模板 host 通过 `core.contracts.factor_authoring.FactorAuthoring` 显式注入服务；
 Web 不导入因子 authoring 实现，主体合同也不负责发现或加载业务实现。
 
 - 不为单个策略向 engine、reader 或 cache 增加例外分支。
@@ -83,7 +83,7 @@ Web 不导入因子 authoring 实现，主体合同也不负责发现或加载�
 边界或文档入口变化至少运行：
 
 ```powershell
-python -m pytest tests/test_documentation_contracts.py tests/test_import_boundaries.py -q
+python -m pytest tests/architecture/test_documentation_contracts.py tests/architecture/test_import_boundaries.py -q
 ```
 
 代码或架构变化还必须遵守 `AGENTS.md` 和 `docs/handbook.md` 的性能、热路径及完整门禁要求。

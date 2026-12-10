@@ -9,8 +9,8 @@ from pathlib import Path
 from typing import Callable
 
 from core.exceptions import ConfigurationError, DataValidationError
-from core.local_data_paths import resolve_local_data_dir
-from core.panel_snapshot_paths import panel_manifest_path
+from core.panel.snapshot_paths import panel_manifest_path
+from core.runtime.data_paths import resolve_local_data_dir
 
 ConfigLoader = Callable[[], object]
 STOCK_BASIC_FILENAME = "stock_basic.csv"

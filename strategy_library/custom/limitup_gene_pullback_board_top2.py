@@ -4,7 +4,7 @@ import numpy as np
 import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
+from core.frames.utils import normalize_columns, parse_trade_date, validate_required_columns
 from data.timing_readers import read_index_for_timing
 from strategies.api import (
     BaseStrategy,

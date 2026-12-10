@@ -72,7 +72,7 @@ Status: done
 Depends on: E00
 
 落点：`app/runtime_request.py`、`app/backtest_session_service.py`、
-`tests/test_session_request.py` 和现有 bootstrap / 会话测试。
+`tests/runtime/test_session_request.py` 和现有 bootstrap / 会话测试。
 
 实施：
 
@@ -387,7 +387,7 @@ Depends on: E07
   当前依赖图为 807 模块、2520 条边、零环；维护性/复杂度硬限通过，24 个大文件与 22 处复杂度
   advisory 保留。计数包含工作区中其他任务新增的策略，E07 没有新增生产模块或改写策略公式。
 - 原规划器全仓 `python_format` 检查仍失败：11 个其他任务新增的生成策略/研究辅助文件与
-  `web/tasks/store.py` 尚未格式化。原失败日志保留，未改这些文件或缩小仓库检查范围。
+  `web/task_store.py` 尚未格式化。原失败日志保留，未改这些文件或缩小仓库检查范围。
   随后继续由同一规划器执行 perf/hotpath quick 及既有 2025-05-16 TopN 切片，均通过；这些仅为诊断，
   不构成全市场性能或正式发布证明。全仓格式问题、真实 Docker 证据及完整 CI/release 留待 E08 收口。
 - E07 证据位于 `output/tools/execution_core_refactor_20261020/e07/`：`contracts_final.xml`、

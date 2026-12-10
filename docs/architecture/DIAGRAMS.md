@@ -240,9 +240,9 @@ flowchart TD
     end
 
     subgraph WEB["Web 策略回测汇入同一 session facade"]
-        f_submit["web.strategy_routes::_submit_run()"] --> f_start["web.library_queue_runtime::submit_library_backtest()"]
+        f_submit["web.strategies.routes::_submit_run()"] --> f_start["web.library.queue_runtime::submit_library_backtest()"]
         f_start --> f_batch_web["run_queued_library_task() → LibraryWorkerProcess"]
-        f_batch_web --> f_run_single["web.library_runtime::run_library_strategy()"]
+        f_batch_web --> f_run_single["web.library.runtime::run_library_strategy()"]
         f_run_single --> f_web_execute["web.execution::execute_web_backtest()"]
         f_web_execute --> f_override["run_backtest_session_with_overrides()"]
         f_override --> f_session

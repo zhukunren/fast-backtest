@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 
 DEFAULT_TARGET_PARTICIPATION_RATES = (0.01, 0.02, 0.05)
 DEFAULT_IMPACT_K_BPS = 20.0

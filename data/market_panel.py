@@ -76,7 +76,7 @@ def resolve_panel_path(raw_path: str | os.PathLike[str] | None, *, cfg) -> Path:
         path = base / path
     resolved = path.resolve()
     if resolved.is_dir() and (resolved / "current.json").is_file():
-        from core.panel_snapshot import resolve_panel_snapshot
+        from core.panel.snapshot import resolve_panel_snapshot
 
         return resolve_panel_snapshot(resolved).panel_path
     return resolved

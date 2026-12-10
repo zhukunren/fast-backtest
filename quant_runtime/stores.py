@@ -9,7 +9,7 @@ from typing import Iterable
 
 import numpy as np
 
-from core.panel_storage import _has_readonly_storage
+from core.panel.storage import _has_readonly_storage
 
 from .exceptions import ContractError, OwnershipError
 

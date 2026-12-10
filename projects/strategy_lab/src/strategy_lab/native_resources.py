@@ -151,7 +151,7 @@ def supervise_native(
     min_free_memory_mb=512,
     variants_per_assembly=1,
 ):
-    from core.output_lock import output_run_lock
+    from core.runtime.output_lock import output_run_lock
 
     NativeMemoryBudget(memory_budget_mb, min_free_memory_mb)
     if type(workers) is not int or not 1 <= workers <= 64:

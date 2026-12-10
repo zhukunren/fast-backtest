@@ -20,7 +20,7 @@ from app.offline_smoke_service import (
     run_offline_smoke_backtest,
 )
 from backtest.result import CurvePayload
-from core.panel_identity import validate_manifest_identity_contract
+from core.panel.identity import validate_manifest_identity_contract
 
 pytestmark = [pytest.mark.e2e, pytest.mark.slow]
 

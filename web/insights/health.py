@@ -5,9 +5,9 @@ from __future__ import annotations
 from typing import Any
 
 from core.strategy_catalog import publication_directories
-from web.library_cache import _diagnose_library_cache, _resolve_library_cache_context, _snapshot_artifact_path
-from web.library_cache_identity import _build_strategy_version_summary
-from web.library_metadata import (
+from web.library.cache import _diagnose_library_cache, _resolve_library_cache_context, _snapshot_artifact_path
+from web.library.cache_identity import _build_strategy_version_summary
+from web.library.metadata import (
     LIBRARY_ROOT,
     _library_strategy_source_issue,
     _parse_strategy_config,

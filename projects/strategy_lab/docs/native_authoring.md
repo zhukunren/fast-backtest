@@ -40,7 +40,7 @@ signal engines 执行。动态目标权重有独立引擎且拒绝若干择时�
 
 ## 自由设计模块
 
-先运行 `python -m strategy_lab scaffold --template native --output projects/strategy_lab/workloads/<研究名>/module.py`
+先运行 `python -m strategy_lab scaffold --template native --output research/strategy_lab/workloads/<研究名>/module.py`
 创建 [中性模块模板](../src/strategy_lab/templates/native_module.py) 的自包含副本，保持 `draft`。
 所有自定义指标、辅助计算和装配逻辑写在该文件中；依赖 NumPy、pandas 和主框架
 `strategies.api` 的公开接口，不导入其他策略公式或系统算子库。

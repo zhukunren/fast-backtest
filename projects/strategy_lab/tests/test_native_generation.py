@@ -17,6 +17,20 @@ from strategy_lab.native_module import NativeModuleProgram
 PROJECT = Path(__file__).resolve().parents[1]
 
 
+def test_cli_finds_a_relocated_workload_and_prefers_an_existing_source(tmp_path):
+    from strategy_lab.cli import parser
+
+    name = "native_account_demo/module.py"
+    before = tmp_path / "projects" / "strategy_lab" / "workloads" / name
+    after = tmp_path / "research/strategy_lab/workloads" / name
+    after.parent.mkdir(parents=True)
+    after.write_bytes(b"example")
+    assert parser().parse_args(["check", "--source", str(before)]).source == after
+    before.parent.mkdir(parents=True)
+    before.write_bytes(b"local experiment")
+    assert parser().parse_args(["check", "--source", str(before)]).source == before
+
+
 @pytest.fixture(autouse=True)
 def fixed_runtime(monkeypatch):
     # Runtime drift is tested explicitly below; production/CLI measurements use
@@ -25,8 +39,10 @@ def fixed_runtime(monkeypatch):
 
 
 def authored(tmp_path, *, reference=False):
-    source = PROJECT / (
-        "proposals/native_module/reference_module.py" if reference else "workloads/native_1000/module.py"
+    source = (
+        PROJECT / "proposals/native_module/reference_module.py"
+        if reference
+        else PROJECT.parents[1] / "research/strategy_lab/workloads/native_1000/module.py"
     )
     target = tmp_path / "module.py"
     target.write_bytes(source.read_bytes())

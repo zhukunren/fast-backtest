@@ -7,8 +7,8 @@ from collections.abc import Mapping
 import numpy as np
 import pandas as pd
 
-from core.array_ops import group_offsets, rank_values
 from core.exceptions import DataValidationError
+from core.numerics.array_ops import group_offsets, rank_values
 from quant_runtime.cross_section.kernels import least_squares_coefficients
 from strategies.cross_section_contract import CrossSectionSpec
 from strategies.cross_section_policy import category_valid, cross_section_sample_mask

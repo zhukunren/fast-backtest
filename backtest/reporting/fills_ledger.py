@@ -13,7 +13,7 @@ from backtest.result import (
     RunResult,
     VectorizedExecutionArtifacts,
 )
-from core.artifact_schema import FILLS_LEDGER_SCHEMA_VERSION, artifact_schema_fields
+from core.contracts.artifacts import FILLS_LEDGER_SCHEMA_VERSION, artifact_schema_fields
 
 FILLS_LEDGER_COLUMNS = [
     "trade_date",

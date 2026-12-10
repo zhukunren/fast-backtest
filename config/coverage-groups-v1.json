@@ -29,10 +29,6 @@
       {
         "pattern": "strategy_library/generated/**",
         "reason": "Generated strategy outputs are audited by publication/static checks, not product coverage."
-      },
-      {
-        "pattern": "web/tests/**",
-        "reason": "The Web test tree is an input to coverage and is not product source."
       }
     ]
   },
@@ -54,7 +50,14 @@
       "patterns": [
         "config/**",
         "core/*.py",
-        "runtime_lifecycle/**"
+        "runtime_lifecycle/**",
+        "core/contracts/**",
+        "core/frames/**",
+        "core/market/**",
+        "core/numerics/**",
+        "core/panel/**",
+        "core/research/**",
+        "core/runtime/**"
       ],
       "floors": {
         "branch": 72.5,

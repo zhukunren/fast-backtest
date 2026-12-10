@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 from uuid import uuid4
 
-from core.local_artifact_paths import cache_root, temporary_workspace_dir
+from core.runtime.artifact_paths import cache_root, temporary_workspace_dir
 from web.domains.codex.execution.process_environment import sdk_process_environment
 from web.domains.codex.execution.process_resources import ROOT
 from web.domains.codex.execution.process_resources import codex_worker_memory_bytes as codex_worker_memory_bytes

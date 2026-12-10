@@ -8,13 +8,13 @@ Last verified: 2026-11-10
 
 ## 测试组织
 
-- `tests/`：配置、策略、行情、账户、执行、工具、文档与研究协议回归。
-- `web/tests/`：Web 服务、任务生命周期、维护台、缓存和业务接口回归。
+- `tests/` 按配置、行情、策略、账户、执行、研究、发布和架构等职责分组。`tests/test_offline_smoke.py` 同时保留为可直接运行的脚本。
+- `tests/web/` 收集 Web 服务、任务生命周期、维护台、缓存和业务接口回归。
 - `tests_support/`：共享合成输入、策略清单与跨测试辅助；具体 fixture 也可位于测试文件内。
 - 根 `conftest.py`：测试运行环境隔离与公共 fixture。
 - `web/frontend/`：前端单元测试、类型和构建，命令见其 [README](../web/frontend/README.md)。
 
-`pytest.ini` 的 `testpaths` 为 `tests web/tests`。标记包含 unit、integration、e2e、slow 和 external_evidence；
+`pytest.ini` 的 `testpaths` 为 `tests`。标记包含 unit、integration、e2e、slow 和 external_evidence；
 标记不承诺固定耗时，也不由文件名后缀决定。普通 required 产品验证与外部证据的分工由 CI/门禁配置拥有。
 
 ## 默认本地流程
@@ -25,15 +25,15 @@ Last verified: 2026-11-10
 文档合同和无需外部行情的执行链可分别运行：
 
 ```powershell
-python -m pytest tests/test_documentation_contracts.py -q
+python -m pytest tests/architecture/test_documentation_contracts.py -q
 python tests/test_offline_smoke.py
 ```
 
 定位具体失败时使用测试文件或完整 node id：
 
 ```powershell
-python -m pytest tests/test_update_panel_online.py -q
-python -m pytest tests/test_server_panel_online.py::test_dry_run_needs_neither_credentials_nor_an_online_request -q
+python -m pytest tests/data/test_update_panel_online.py -q
+python -m pytest tests/web/test_server_panel_online.py::test_dry_run_needs_neither_credentials_nor_an_online_request -q
 ```
 
 测试名称以当前源码为准；可用 `--collect-only -q` 查看，不根据历史测试数量裁剪覆盖。
@@ -41,11 +41,11 @@ python -m pytest tests/test_server_panel_online.py::test_dry_run_needs_neither_c
 
 ## 当前专项入口
 
-- 行情更新：`tests/test_update_panel_online.py`、`tests/test_panel_daily_cache.py`、
-  `tests/test_panel_online_stream.py`、`tests/test_server_panel_online.py`。
-- 数据和账户：`tests/test_panel_snapshot.py`、`tests/test_pit_universe_causality.py`、
-  `tests/test_offline_accounting_invariants.py`、`tests/test_quote_exhaustion.py`。
-- 验证路由与登记：`tests/test_verify_changed.py`、`tests/test_module_inventory.py`。
+- 行情更新：`tests/data/test_update_panel_online.py`、`tests/data/test_panel_daily_cache.py`、
+  `tests/data/test_panel_online_stream.py`、`tests/web/test_server_panel_online.py`。
+- 数据和账户：`tests/data/test_panel_snapshot.py`、`tests/data/test_pit_universe_causality.py`、
+  `tests/backtest/test_offline_accounting_invariants.py`、`tests/portfolio/test_quote_exhaustion.py`。
+- 验证路由与登记：`tests/architecture/test_verify_changed.py`、`tests/architecture/test_module_inventory.py`。
 - 作者能力：完整 `tools/llm_authoring_gate.py` 拥有其测试清单及 offline 步骤，单个 compile 或回测不能替代。
 - 前端：在 `web/frontend` 运行 `npm run test:unit`；发布时同时完成该目录规定的类型、构建和 bundle 检查。
 
@@ -68,7 +68,7 @@ python -m pytest tests/test_server_panel_online.py::test_dry_run_needs_neither_c
 
 ```powershell
 $env:PYTHONUTF8 = "1"
-python -m pytest tests/test_documentation_contracts.py -q
+python -m pytest tests/architecture/test_documentation_contracts.py -q
 ```
 
 只给外层解释器加 `-X utf8` 不会自动把该命令行参数传给子解释器；进程环境变量会由子进程继承。

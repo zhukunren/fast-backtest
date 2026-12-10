@@ -53,7 +53,7 @@ def _reap_children() -> None:
 def main() -> int:
     setup = json.loads(sys.stdin.buffer.readline())
     cfg = pickle.loads(base64.b64decode(setup["config"]))  # trusted parent-owned anonymous pipe
-    from core.execution_policy import get_execution_policy
+    from core.contracts.execution import get_execution_policy
     from data.batch_panel_inputs import BatchPanelInputs, market_input_stamp
     from tools import multi_strategy_backtest as batch
     from tools._support.strategies.strategy_batch_ledger import source_hash

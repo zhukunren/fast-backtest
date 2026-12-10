@@ -8,8 +8,8 @@ from types import MappingProxyType
 import pandas as pd
 
 from backtest.decisions import DecisionIdentity, TargetWeightProgramDecision
+from core.contracts.execution import TARGET_WEIGHT_REQUIREMENTS
 from core.exceptions import DataValidationError
-from core.execution_policy import TARGET_WEIGHT_REQUIREMENTS
 from strategies.advanced import PortfolioConstructionSpec
 from strategies.target_weights import ResolvedPortfolioPolicy
 

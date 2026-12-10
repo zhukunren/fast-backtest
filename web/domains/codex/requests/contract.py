@@ -18,7 +18,7 @@ from web.domains.codex.requests.request_contract import authoring_capabilities a
 from web.domains.codex.requests.request_contract import authoring_input_policy as authoring_input_policy
 from web.domains.codex.requests.request_contract import execution_overrides, request_execution
 from web.domains.codex.requests.request_contract import normalize_request as normalize_request
-from web.library_metadata_contract import (
+from web.library.metadata_contract import (
     validate_indicators,
     validate_investor_explanation,
     validate_profile,

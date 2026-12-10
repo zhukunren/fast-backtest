@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Any
 
 from web.domains.codex.execution.process_resources import worker_tree_rss
-from web.library_worker_process import terminate_worker_tree
+from web.library.worker_process import terminate_worker_tree
 
 MAX_RESPONSE_BYTES = 4 * 1024**2
 

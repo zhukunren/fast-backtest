@@ -9,7 +9,12 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from core.strategy_catalog import STRATEGY_FAMILIES, resolve_profile_source
+from core.strategy_catalog import (
+    STRATEGY_FAMILIES,
+    research_strategy_sources,
+    resolve_profile_source,
+    strategy_module_from_path,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -90,16 +95,19 @@ def all_active_v1_strategy_modules(root: Path = ROOT, *, include_session_drafts:
         (p for family in STRATEGY_FAMILIES for p in (root / "strategy_library" / family).glob("*.py")),
         key=lambda path: str(path).casefold(),
     )
-    for source_path in paths:
+    paths.extend(research_strategy_sources(root / "strategy_library"))
+    for source_path in sorted(paths, key=lambda path: path.as_posix().casefold()):
         # web.domains.codex.service._paths writes mutable session drafts here, including failed attempts.
         # Installed strategies are independently owned and always included by config discovery above.
         if (
             not include_session_drafts
-            and source_path.parent == root / "strategy_library" / "generated"
+            and source_path.parent in (root / "strategy_library" / "generated", root / "research" / "strategies")
             and re.fullmatch(r"web_[0-9a-f]{32}", source_path.stem)
         ):
             continue
         tree = ast.parse(source_path.read_text(encoding="utf-8"), filename=str(source_path))
         if any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
-            modules.add(".".join(source_path.relative_to(root).with_suffix("").parts))
+            module = strategy_module_from_path(source_path, root)
+            assert module is not None, source_path
+            modules.add(module)
     return tuple(sorted(modules, key=str.casefold))

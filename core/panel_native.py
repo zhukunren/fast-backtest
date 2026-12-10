@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from .panel_contracts import PanelView
-from .panel_storage import PanelIndex, PricePanel
-from .panel_views import ColumnStore, QuoteStore
+from core.panel.contracts import PanelView
+from core.panel.storage import PanelIndex, PricePanel
+from core.panel.views import ColumnStore, QuoteStore
 
 __all__ = ["ColumnStore", "PanelIndex", "PanelView", "PricePanel", "QuoteStore"]

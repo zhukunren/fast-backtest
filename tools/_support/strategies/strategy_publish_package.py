@@ -14,7 +14,7 @@ from pathlib import Path, PurePosixPath
 
 from core.strategy_catalog import bind_profile_module
 from strategies.installation_validation import StrategyInstallationValidationError, validate_strategy_package
-from web.library_metadata_contract import read_strategy_description_manifest, resolve_library_strategy_file
+from web.library.metadata_contract import read_strategy_description_manifest, resolve_library_strategy_file
 
 MAX_SOURCE_BYTES = 200_000
 MAX_PACKAGE_BYTES = 50 * 1024 * 1024

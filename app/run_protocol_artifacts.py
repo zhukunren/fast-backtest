@@ -11,7 +11,7 @@ from typing import Any
 
 from backtest.artifacts import ArtifactGenerationError, ArtifactSource, artifact_source_from_output_path
 from backtest.artifacts.keys import ARTIFACT_MANIFEST, COMPILED_PLAN, EXPERIMENTS, RESEARCH_AUDIT, ROBUSTNESS_REPORT
-from core.artifact_schema import ARTIFACT_MANIFEST_SCHEMA_VERSION, artifact_schema_fields
+from core.contracts.artifacts import ARTIFACT_MANIFEST_SCHEMA_VERSION, artifact_schema_fields
 
 from .run_protocol.compiled_plan import _json_safe, build_compiled_plan
 from .run_protocol.experiment_record import build_robustness_report, record_run_experiment

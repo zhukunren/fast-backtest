@@ -9,7 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from core.artifact_schema import COMPILED_PLAN_SCHEMA_VERSION, artifact_schema_fields
+from core.contracts.artifacts import COMPILED_PLAN_SCHEMA_VERSION, artifact_schema_fields
 
 from ..runtime import RuntimeContext
 
@@ -45,7 +45,7 @@ def _runtime_universe_payload(ctx: RuntimeContext) -> dict[str, Any]:
 
 
 def build_compiled_plan(ctx: RuntimeContext, meta: dict[str, Any]) -> dict[str, Any]:
-    from core.panel_identity import panel_data_identity
+    from core.panel.identity import panel_data_identity
     from core.research_identity import strategy_source_identity
 
     config = meta.get("config") if isinstance(meta, dict) else {}

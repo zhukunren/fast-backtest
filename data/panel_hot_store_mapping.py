@@ -13,8 +13,8 @@ from uuid import uuid4
 import numpy as np
 
 from core.exceptions import DataValidationError
+from core.panel.snapshot import snapshot_file_sha256
 from core.panel_native import PricePanel
-from core.panel_snapshot import snapshot_file_sha256
 
 from .panel_hot_file_identity import file_revision
 from .panel_hot_store_support import (

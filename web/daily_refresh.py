@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from web.maintenance_common import PROJECT_ROOT, MaintenanceTask, run_command
+from web.operations.common import PROJECT_ROOT, MaintenanceTask, run_command
 
 STATE_ROOT = PROJECT_ROOT / "output" / "daily-refresh"
 SHANGHAI = ZoneInfo("Asia/Shanghai")
@@ -54,8 +54,8 @@ def write_json(path: Path, payload: Any) -> None:
 
 def strategy_dates(day: str) -> dict[str, dict[str, str]]:
     from core.strategy_catalog import publication_directories
-    from web.cache_generation import resolve_current_web_cache, web_cache_current_pointer_path
-    from web.library_metadata import _WEB_BACKTEST_START, LIBRARY_ROOT, _parse_strategy_config
+    from web.cache.generation import resolve_current_web_cache, web_cache_current_pointer_path
+    from web.library.metadata import _WEB_BACKTEST_START, LIBRARY_ROOT, _parse_strategy_config
 
     result = {}
     for directory in publication_directories(LIBRARY_ROOT):
@@ -73,14 +73,14 @@ def strategy_dates(day: str) -> dict[str, dict[str, str]]:
 
 
 def _market_date() -> str:
-    from web.maintenance_common import _latest_market_trade_date
+    from web.operations.common import _latest_market_trade_date
 
     return str(_latest_market_trade_date() or "").replace("-", "")
 
 
 def strategy_versions(names: list[str]) -> dict[str, str]:
     from core.strategy_catalog import published_source
-    from web.library_metadata import LIBRARY_ROOT
+    from web.library.metadata import LIBRARY_ROOT
 
     versions = {}
     for name in names:
@@ -97,7 +97,7 @@ def strategy_versions(names: list[str]) -> dict[str, str]:
 
 
 def wait_for_owner(acquire: Callable, timeout: float):
-    from web.backtest_queue import BacktestQueueError
+    from web.tasks.backtest_queue import BacktestQueueError
 
     deadline = time.monotonic() + timeout
     announced = False
@@ -194,8 +194,8 @@ class DailyRefresh:
         raise RuntimeError("Exchange calendar unavailable after three attempts")
 
     def update_once(self) -> dict:
-        from web.maintenance_common import start_maintenance_task
-        from web.maintenance_data import build_data_update_tasks
+        from web.operations.common import start_maintenance_task
+        from web.operations.data import build_data_update_tasks
 
         lease = wait_for_owner(lambda: start_maintenance_task(total=1), self.settings.busy_wait)
         try:
@@ -260,8 +260,8 @@ class DailyRefresh:
         raise RuntimeError("Market update failed; backtests were not started")
 
     def backtest_once(self, names: list[str], dates: dict) -> tuple[dict, dict]:
-        from web.backtest_queue import WebWorkerSettings
-        from web.library_metadata import LIBRARY_ROOT
+        from web.library.metadata import LIBRARY_ROOT
+        from web.tasks.backtest_queue import WebWorkerSettings
         from web.tasks.states import BACKTEST_QUEUE
 
         if _market_date() < self.day:

@@ -8,9 +8,9 @@ import pandas as pd
 from backtest.signal.board_cache import get_board_time_series_cached
 from core.exceptions import DataValidationError
 from core.logging import log_warn
-from core.market_timing import build_timing_cache_scope
+from core.market.flags import coerce_timing_flag_series
+from core.market.timing import build_timing_cache_scope
 from core.panel_native import ColumnStore, PanelView, PricePanel
-from core.timing_flags import coerce_timing_flag_series
 from data.timing_readers import get_all_board_codes, get_board_members
 from strategies.spec import validate_board_timing_config
 

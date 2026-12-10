@@ -13,7 +13,7 @@ from backtest.artifacts.keys import TARGET_WEIGHT_PROGRAM
 from backtest.decisions import SignalDecisionArtifacts, TargetWeightProgramArtifacts
 from backtest.pipeline_result import TradeSegmentsBuildResult
 from backtest.result import AssessPayload, CurvePayload, RunResult, SinglePayload, TargetWeightExecutionArtifacts
-from core.artifact_schema import ARTIFACT_SCHEMA_VERSION, MARKET_STATE_SCHEMA_VERSION, artifact_schema_fields
+from core.contracts.artifacts import ARTIFACT_SCHEMA_VERSION, MARKET_STATE_SCHEMA_VERSION, artifact_schema_fields
 from core.exceptions import DataValidationError
 from core.logging import log_info
 

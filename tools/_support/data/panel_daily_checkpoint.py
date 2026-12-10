@@ -10,8 +10,8 @@ from pathlib import Path
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from core.output_utils import write_json_atomic
 from core.research_identity import sha256_file, stable_hash
+from core.runtime.output import write_json_atomic
 from tools._support.data.panel_online_io import atomic_write_frame
 
 

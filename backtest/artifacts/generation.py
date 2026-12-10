@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any, Iterable, Mapping
 from uuid import uuid4
 
-from core.output_utils import write_json_atomic as _write_json_atomic
+from core.runtime.output import write_json_atomic as _write_json_atomic
 
 from .catalog import ArtifactSpec, validate_catalog_path
 from .protocols import GENERATION_PROTOCOL_VERSION, RELEASE_ID

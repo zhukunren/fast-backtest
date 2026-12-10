@@ -9,10 +9,10 @@ from threading import Lock
 
 import numpy as np
 
-from core.array_ops import group_offsets, shift_by_offsets
-from core.array_ops import grouped_rows as _date_row_groups
-from core.array_ops import rank_values as _rank_values
-from core.panel_contracts import FeatureBatch
+from core.numerics.array_ops import group_offsets, shift_by_offsets
+from core.numerics.array_ops import grouped_rows as _date_row_groups
+from core.numerics.array_ops import rank_values as _rank_values
+from core.panel.contracts import FeatureBatch
 from core.panel_native import PanelView
 
 _NUMBA_LOCK = Lock()

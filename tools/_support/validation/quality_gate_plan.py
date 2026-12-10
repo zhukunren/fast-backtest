@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 from uuid import uuid4
 
-from core.local_artifact_paths import pytest_workspace_root
+from core.runtime.artifact_paths import pytest_workspace_root
 from tools._support.validation.coverage_grouping import coverage_sources_from_manifest
 from tools._support.validation.quality_gate_runtime import GateCommand
 
@@ -78,16 +78,16 @@ def _required_base_commands(gate_tmp_root: Path) -> list[GateCommand]:
                 sys.executable,
                 "-m",
                 "pytest",
-                "tests/test_import_boundaries.py",
-                "tests/test_runtime_import_footprint.py",
-                "tests/test_layer_ownership_boundaries.py",
-                "tests/test_panel_native_contracts.py",
-                "tests/test_retired_panel_paths.py",
-                "tests/test_retired_compatibility_paths.py",
-                "tests/test_runtime_artifact_boundaries.py",
-                "tests/test_artifact_generation.py",
-                "tests/test_run_protocol_artifacts.py",
-                "tests/test_documentation_contracts.py",
+                "tests/architecture/test_import_boundaries.py",
+                "tests/architecture/test_runtime_import_footprint.py",
+                "tests/architecture/test_layer_ownership_boundaries.py",
+                "tests/data/test_panel_native_contracts.py",
+                "tests/architecture/test_retired_panel_paths.py",
+                "tests/architecture/test_retired_compatibility_paths.py",
+                "tests/runtime/test_runtime_artifact_boundaries.py",
+                "tests/runtime/test_artifact_generation.py",
+                "tests/runtime/test_run_protocol_artifacts.py",
+                "tests/architecture/test_documentation_contracts.py",
                 "-q",
             ),
         ),
@@ -97,9 +97,9 @@ def _required_base_commands(gate_tmp_root: Path) -> list[GateCommand]:
                 sys.executable,
                 "-m",
                 "pytest",
-                "tests/test_basic.py",
+                "tests/backtest/test_basic.py",
                 "tests/test_offline_smoke.py",
-                "web/tests/test_strategy_description_contract.py",
+                "tests/web/test_strategy_description_contract.py",
                 "-q",
             ),
         ),
@@ -143,7 +143,6 @@ def _coverage_commands(gate_tmp_root: Path) -> list[GateCommand]:
                 "-m",
                 "pytest",
                 "tests",
-                "web/tests",
                 "-m",
                 "not external_evidence",
                 "-q",
@@ -204,8 +203,7 @@ def _additional_commands(profile: str, gate_tmp_root: Path) -> list[GateCommand]
         ),
         GateCommand("hotpath_smoke", (sys.executable, "tools/hotpath_smoke.py")),
         GateCommand(
-            "external_evidence_tests",
-            (sys.executable, "-m", "pytest", "tests", "web/tests", "-m", "external_evidence", "-q"),
+            "external_evidence_tests", (sys.executable, "-m", "pytest", "tests", "-m", "external_evidence", "-q")
         ),
     ]
 
@@ -245,7 +243,7 @@ def build_gate_commands(
     required = _required_base_commands(gate_tmp_root)
     additional = _additional_commands(profile, gate_tmp_root)
     if profile == "quick":
-        required.append(GateCommand("web_backend_regressions", (sys.executable, "-m", "pytest", "web/tests", "-q")))
+        required.append(GateCommand("web_backend_regressions", (sys.executable, "-m", "pytest", "tests/web", "-q")))
     if profile in {"ci", "full"}:
         required.extend(_coverage_commands(gate_tmp_root))
     if include_topn_slice:

@@ -7,10 +7,10 @@ from types import MappingProxyType, SimpleNamespace
 
 import numpy as np
 
-from core.array_ops import group_offsets, rolling_by_offsets, rolling_parameters, safe_divide, shift_by_offsets
-from core.invariants import PANEL_SORTED_ATTR
-from core.panel_contracts import FeatureBatch, PanelView, SignalBatch
-from core.signal_intent import finalize_signals
+from core.contracts.signal_intent import finalize_signals
+from core.frames.invariants import PANEL_SORTED_ATTR
+from core.numerics.array_ops import group_offsets, rolling_by_offsets, rolling_parameters, safe_divide, shift_by_offsets
+from core.panel.contracts import FeatureBatch, PanelView, SignalBatch
 from strategies.advanced import resolve_declared_parameters
 from strategies.base import BaseStrategy
 from strategies.frame_compute import compute_feature_batch, compute_signal_batch, frame_from_view

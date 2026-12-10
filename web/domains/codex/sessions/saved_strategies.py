@@ -6,7 +6,7 @@ import json
 from web.domains.codex.requests.result_projection import public_error, summary_feedback
 from web.domains.codex.sessions import run_state as runs
 from web.domains.codex.sessions.run_state import CodexRequestError
-from web.strategy_artifact_store import save_user_strategy
+from web.strategies.artifact_store import save_user_strategy
 
 
 def save_completed_run(task_id, principal):
@@ -62,7 +62,7 @@ def start_saved_strategy_run(strategy_id, *, principal, execute_run):
 
     from web.domains.codex.execution.isolation_lifecycle import reconcile_pending_sandboxes
     from web.domains.codex.requests.contract import normalize_request
-    from web.strategy_artifact_store import load_strategy_revision
+    from web.strategies.artifact_store import load_strategy_revision
 
     if not principal.operator:
         raise CodexRequestError("个人策略重跑尚在内部验收。", 503)

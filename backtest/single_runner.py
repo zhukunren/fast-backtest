@@ -8,7 +8,7 @@ import pandas as pd
 
 from backtest.result import SinglePayload
 from core.exceptions import DataValidationError
-from core.invariants import ensure_trade_date_normalized
+from core.frames.invariants import ensure_trade_date_normalized
 from strategies.protocol import SingleSignalStrategyLike, StrategyPlan
 
 from .engine_one_stock import backtest_one_stock

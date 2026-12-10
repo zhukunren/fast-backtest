@@ -10,8 +10,8 @@ import numpy as np
 import pandas as pd
 
 from core.constants import FLOAT_TOLERANCE
-from core.execution_policy import ExecutionPolicy
-from core.returns_calculator import compute_positions_and_returns
+from core.contracts.execution import ExecutionPolicy
+from core.market.returns import compute_positions_and_returns
 
 from ..execution_semantics import iterate_trade_windows_from_flags, resolve_execution_semantics, resolve_trade_flags
 from ..netvalue.quote_utils import build_last_valid_mark_prices

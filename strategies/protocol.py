@@ -12,9 +12,9 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 import numpy as np
 import pandas as pd
 
-from core.array_ops import reuse_rolling_windows
 from core.exceptions import StrategyError
-from core.panel_contracts import FeatureBatch, SignalBatch
+from core.numerics.array_ops import reuse_rolling_windows
+from core.panel.contracts import FeatureBatch, SignalBatch
 from core.panel_native import PanelView
 from core.research_identity import stable_hash
 

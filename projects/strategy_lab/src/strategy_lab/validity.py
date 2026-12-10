@@ -11,7 +11,7 @@ from weakref import ReferenceType, ref
 
 import numpy as np
 from core.caching.array_identity import ArrayFingerprintMemo, InputFingerprintUnavailable, sealed_storage
-from core.panel_storage import PanelIndex, PricePanel
+from core.panel.storage import PanelIndex, PricePanel
 
 if TYPE_CHECKING:
     from backtest.orchestration.mode_runners import StageTimer

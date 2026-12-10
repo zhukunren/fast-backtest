@@ -9,18 +9,16 @@ from __future__ import annotations
 
 from typing import Any
 
-from web import (
-    library_cache,
-    library_cache_identity,
-    library_cache_publication,
-    library_curves,
-    library_metadata,
-    library_runtime,
-)
 from web.domains.library import catalog as library_catalog
 from web.domains.library import reports as library_reports
 from web.domains.library import results
 from web.insights import health, holding_review, metrics, strategy_analysis
+from web.library import cache as library_cache
+from web.library import cache_identity as library_cache_identity
+from web.library import cache_publication as library_cache_publication
+from web.library import curves as library_curves
+from web.library import metadata as library_metadata
+from web.library import runtime as library_runtime
 
 _OWNER_BY_NAME: dict[str, tuple[Any, str]] = {
     "_build_benchmark_curves": (library_curves, "_build_benchmark_curves"),

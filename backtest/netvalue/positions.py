@@ -17,9 +17,9 @@ from core.constants import (
     SIGNAL_COL_DIRECTION,
 )
 from core.exceptions import ConfigurationError, DataValidationError
+from core.frames.normalizers import normalize_direction_series
 from core.logging import log_warn
-from core.normalizers import normalize_direction_series
-from core.returns_calculator import compute_positions_and_returns
+from core.market.returns import compute_positions_and_returns
 
 from ..constraints import check_execution_quote_at
 from ..costs import get_tc, is_cost_enabled

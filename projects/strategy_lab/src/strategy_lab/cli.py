@@ -30,6 +30,18 @@ def scaffold(template: str, output: Path) -> dict:
     return {"source": str(output.resolve()), "template": template, "status": "created"}
 
 
+def _workload_source(value: str) -> Path:
+    source = Path(value)
+    if not source.exists():
+        resolved = source.resolve()
+        for parent in resolved.parents:
+            if parent.parts[-3:] == ("projects", "strategy_lab", "workloads"):
+                candidate = parent.parents[2] / "research/strategy_lab/workloads" / resolved.relative_to(parent)
+                if candidate.is_file():
+                    return candidate
+    return source
+
+
 def fixture(output: Path) -> dict:
     if output.exists() and any(sorted(output.iterdir(), key=lambda p: p.name.casefold())):
         raise ValueError("fixture output must be new/empty")
@@ -84,14 +96,14 @@ def parser():
     p = commands.add_parser("fixture")
     p.add_argument("--output", type=Path, required=True)
     p = commands.add_parser("check")
-    p.add_argument("--source", type=Path, required=True)
+    p.add_argument("--source", type=_workload_source, required=True)
     p.add_argument("--profile", type=Path)
     p.add_argument("--samples", type=int, default=8)
     p = commands.add_parser("contract")
-    p.add_argument("--source", type=Path, required=True)
+    p.add_argument("--source", type=_workload_source, required=True)
     p.add_argument("--profile", type=Path, required=True)
     p = commands.add_parser("generate")
-    p.add_argument("--source", type=Path, required=True)
+    p.add_argument("--source", type=_workload_source, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--count", type=int, required=True)
     p.add_argument("--seed", type=int, default=0)
@@ -174,7 +186,7 @@ def parser():
         help="Maximum return+event rows per candidate; oversized candidates remain retained and unassessed.",
     )
     p = commands.add_parser("generate-module", help="Freeze and compile distinct native MODULE_SPEC assemblies.")
-    p.add_argument("--source", type=Path, required=True)
+    p.add_argument("--source", type=_workload_source, required=True)
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--count", type=int, required=True)
     p.add_argument(

@@ -19,9 +19,9 @@ from typing import Any
 from uuid import uuid4
 
 from backtest.orchestration.mode_runners import StageTimer
-from core.output_lock import output_run_lock
-from core.process_resources import private_tree_bytes
 from core.research_identity import stable_hash
+from core.runtime.output_lock import output_run_lock
+from core.runtime.resources import private_tree_bytes
 from tools._support.strategies.strategy_batch_ledger import SUCCESSFUL_BATCH_STATUSES, BatchLedger
 
 
@@ -437,7 +437,7 @@ def run_resident_batch(cli, targets: list[str], output_dir: Path, *, batch_api: 
 
     from backtest.engines import ENGINE_REGISTRY
     from config import get_config
-    from core.config_validator import validate_config
+    from core.contracts.config_validation import validate_config
     from data.batch_panel_inputs import market_input_files, market_input_stamp, resolve_batch_market_root
 
     timer = StageTimer(enabled=True)

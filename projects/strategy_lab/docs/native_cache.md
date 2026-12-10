@@ -10,7 +10,7 @@ descriptor 和账户上下文；跨候选缓存只持有只读纯计算输出，
 `SharedArrayBatchKernel`，在策略实例的 `FEATURE_GRAPH` 提供图。
 原生函数、装配选择、信号和账户政策保持各自职责，无需翻译任意 Python。
 完整自包含示例为
-[同候选缓存工作负载](../workloads/native_1000_star_chinext_3x3_cached/module.py)。
+[同候选缓存工作负载](../../../research/strategy_lab/workloads/native_1000_star_chinext_3x3_cached/module.py)。
 
 节点声明实际输入、输出、参数、计算作用域、预热、观察时点、来源闭包和数值语义。
 只有 pure、deterministic 且拥有完整来源和输入身份的节点可以缓存。
@@ -92,7 +92,7 @@ RSS 是含共享页重复计费的进程树上界。
 本轮范围是 2024-01-01 至 2026-11-01、创业板和科创板、3×3 槽位。
 
 ```powershell
-python -m strategy_lab generate-module --source projects/strategy_lab/workloads/native_1000_star_chinext_3x3_cached/module.py --count 1000 --seed 42 --output <新的冻结候选目录>
+python -m strategy_lab generate-module --source research/strategy_lab/workloads/native_1000_star_chinext_3x3_cached/module.py --count 1000 --seed 42 --output <新的冻结候选目录>
 python -m strategy_lab audit-module --batch <新的冻结候选目录>
 python -m strategy_lab run --batch <新的冻结候选目录> --profile <固定真实行情profile.json> --output <新的账户目录> --workers 6 --worker-memory-mb 1024 --memory-budget-mb 8192 --raw-cache-mb 384 --feature-cache-mb 192 --export-observations
 python -m strategy_lab resume --batch <同一冻结候选目录> --profile <同一profile.json> --output <同一账户目录> --workers 6 --worker-memory-mb 1024 --memory-budget-mb 8192 --raw-cache-mb 384 --feature-cache-mb 192 --export-observations --retry-failed
@@ -115,7 +115,7 @@ oracle 还比较完整金融 digest，覆盖四个支持的账户引擎和风控
 
 ```powershell
 python projects/strategy_lab/examples/native_cache_comparison.py --implementation-root <保存的旧实现根目录> --source <原冻结module_source.py> --catalog <原candidates.sqlite> --profile <同一真实行情profile.json> --output <旧实现对照目录>
-python projects/strategy_lab/examples/native_cache_comparison.py --implementation-root . --source projects/strategy_lab/workloads/native_1000_star_chinext_3x3_cached/module.py --catalog <原candidates.sqlite> --profile <同一真实行情profile.json> --feature-cache-mb 192 --raw-cache-mb 384 --output <新实现对照目录>
+python projects/strategy_lab/examples/native_cache_comparison.py --implementation-root . --source research/strategy_lab/workloads/native_1000_star_chinext_3x3_cached/module.py --catalog <原candidates.sqlite> --profile <同一真实行情profile.json> --feature-cache-mb 192 --raw-cache-mb 384 --output <新实现对照目录>
 ```
 
 默认选定 16 个确定性序号；`--indices ""` 执行全部。对照程序的 wall 包含金融投影和 SQLite

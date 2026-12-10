@@ -21,7 +21,7 @@ from strategy_lab.native_module import NativeModuleProgram
 from strategy_lab.similarity import screen_run
 
 PROJECT = Path(__file__).resolve().parents[1]
-SOURCE = PROJECT / "workloads/native_account_demo/module.py"
+SOURCE = PROJECT.parents[1] / "research/strategy_lab/workloads/native_account_demo/module.py"
 
 
 def candidate_rows(batch):
@@ -67,7 +67,7 @@ def direct_framework(cfg, program, selection, values):
     from backtest.context import RunControl, prepare_backtest
     from backtest.orchestration import run_prepared_backtest
     from config.app_config import config_cache_scope
-    from core.execution_policy import get_execution_policy
+    from core.contracts.execution import get_execution_policy
     from strategies.api import LoadedStrategyDescriptor
 
     cfg = bind_program_config(cfg, program)

@@ -12,12 +12,12 @@ from sqlite3 import Connection
 from typing import Any
 from uuid import uuid4
 
-from web.progress_state import empty_progress, snapshot_progress, start_progress
 from web.tasks.lease import TaskLease, TaskLeaseBinding, TaskOwnershipError, WorkerConnectionLost
+from web.tasks.projection import cancel_progress, empty_progress, finish_progress, snapshot_progress, start_progress
 from web.tasks.store import SQLiteTaskStore, TaskRecord
 
+PROJECT_ROOT = Path(__file__).resolve().parents[1].parent
 WEB_ROOT = Path(__file__).resolve().parents[1]
-PROJECT_ROOT = WEB_ROOT.parent
 # Keep the default coordination database inside the Web subsystem.  The
 # repository-level ``output`` directory may be read-only in packaged or
 # sandboxed launches, while task coordination must be writable before any
@@ -289,6 +289,11 @@ def create_web_progress_state(
 
 
 __all__ = [
+    "cancel_progress",
+    "empty_progress",
+    "finish_progress",
+    "snapshot_progress",
+    "start_progress",
     "DEFAULT_EXCLUSIVE_GROUP",
     "DEFAULT_HEARTBEAT_SEC",
     "DEFAULT_LEASE_TIMEOUT_SEC",

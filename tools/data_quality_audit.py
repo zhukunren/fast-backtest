@@ -17,13 +17,13 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.data_quality import (  # noqa: E402
+from core.frames.pit_quality import check_pit_dataset_frame
+from core.frames.quality import (  # noqa: E402
     audit_panel_manifest_payload,
     check_point_in_time_frame,
     check_price_frame_quality,
     read_panel_manifest,  # noqa: E402
 )
-from core.pit_data_quality import check_pit_dataset_frame
 from core.research_identity import sha256_file  # noqa: E402
 
 
@@ -44,35 +44,35 @@ def build_audit_command(*, target: str) -> list[str]:
             sys.executable,
             "-m",
             "pytest",
-            "tests/test_local_source.py",
-            "tests/test_thsindex_local_source.py",
+            "tests/data/test_local_source.py",
+            "tests/data/test_thsindex_local_source.py",
             "-q",
         ],
         "trade-calendar": [
             sys.executable,
             "-m",
             "pytest",
-            "tests/test_trade_calendar_tushare.py",
-            "tests/test_trade_calendar_offsets.py",
+            "tests/data/test_trade_calendar_tushare.py",
+            "tests/data/test_trade_calendar_offsets.py",
             "-q",
         ],
-        "stock-basic": [sys.executable, "-m", "pytest", "tests/test_stock_basic_local.py", "-q"],
+        "stock-basic": [sys.executable, "-m", "pytest", "tests/data/test_stock_basic_local.py", "-q"],
         "market-data-boundary": [
             sys.executable,
             "-m",
             "pytest",
-            "tests/test_market_data_no_database.py",
-            "tests/test_read_daily_aliases.py",
-            "tests/test_read_ohlcv_fallback.py",
+            "tests/data/test_market_data_no_database.py",
+            "tests/data/test_read_daily_aliases.py",
+            "tests/data/test_read_ohlcv_fallback.py",
             "-q",
         ],
         "panel-native-storage": [
             sys.executable,
             "-m",
             "pytest",
-            "tests/test_market_panel.py",
-            "tests/test_panel_native_index.py",
-            "tests/test_panel_native_quote_store.py",
+            "tests/data/test_market_panel.py",
+            "tests/data/test_panel_native_index.py",
+            "tests/data/test_panel_native_quote_store.py",
             "-q",
         ],
         "price-frame-quality": [],

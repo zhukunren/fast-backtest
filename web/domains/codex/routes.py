@@ -30,8 +30,8 @@ from web.domains.codex.sessions.conversations import (
     list_conversations,
     send_message,
 )
-from web.maintenance_common import MaintenanceRequestError
-from web.strategy_artifact_store import ArtifactUnavailable
+from web.operations.common import MaintenanceRequestError
+from web.strategies.artifact_store import ArtifactUnavailable
 from web.tasks.gate import exclusive_maintenance_task
 
 codex_api = Blueprint("codex_api", __name__, url_prefix="/api/codex")
@@ -99,7 +99,7 @@ def capabilities():
 @codex_api.post("/login")
 def login():
     # Account ownership belongs to the host operator, even in remote deployments.
-    from web.request_security import _is_loopback_request, _is_loopback_request_host
+    from web.http.security import _is_loopback_request, _is_loopback_request_host
 
     if not current_principal().operator or not _is_loopback_request() or not _is_loopback_request_host():
         return jsonify({"error": "请联系管理员在服务器本机连接策略研究服务"}), 403
@@ -149,14 +149,14 @@ def install(task_id: str):
 
 @codex_api.get("/strategies")
 def saved_strategies():
-    from web.strategy_artifact_store import list_user_strategies
+    from web.strategies.artifact_store import list_user_strategies
 
     return jsonify({"strategies": list_user_strategies(current_principal())})
 
 
 @codex_api.get("/strategies/<strategy_id>")
 def saved_strategy(strategy_id):
-    from web.strategy_artifact_store import load_strategy_revision, public_strategy
+    from web.strategies.artifact_store import load_strategy_revision, public_strategy
 
     return jsonify({"strategy": public_strategy(load_strategy_revision(current_principal(), strategy_id))})
 

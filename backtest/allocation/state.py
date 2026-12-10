@@ -11,8 +11,8 @@ import pandas as pd
 from backtest.panel_native import QuoteStore
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
+from core.frames.normalizers import is_empty_value
 from core.logging import log_info
-from core.normalizers import is_empty_value
 
 from ..pipeline_result import AllocationBuildResult
 

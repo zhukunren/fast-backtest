@@ -9,7 +9,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from core.local_artifact_paths import log_root
+from core.runtime.artifact_paths import log_root
 from tools._support.storage.output_gc_safety import (
     ACTIVE_NAME,
     has_pinned_ancestor,

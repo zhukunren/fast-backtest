@@ -99,7 +99,7 @@ def build_node_cache_identity(
     if cache is None or not callable(getattr(cache, "get_or_compute_node", None)):
         return None
 
-    from core.panel_identity import panel_data_identity
+    from core.panel.identity import panel_data_identity
     from core.research_identity import stable_hash
 
     try:

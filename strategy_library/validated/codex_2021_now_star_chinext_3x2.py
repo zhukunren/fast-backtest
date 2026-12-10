@@ -4,8 +4,8 @@ import numpy as np
 import pandas as pd
 
 from backtest.panel_native import FeatureBatch, PanelView, SignalBatch
-from core.dataframe_utils import normalize_columns, parse_trade_date, validate_required_columns
-from core.invariants import PANEL_SORTED_ATTR
+from core.frames.invariants import PANEL_SORTED_ATTR
+from core.frames.utils import normalize_columns, parse_trade_date, validate_required_columns
 from strategies.api import BaseStrategy, build_shared_panel_feature_graph, compute_feature_batch, compute_signal_batch
 
 STRATEGY_META = {

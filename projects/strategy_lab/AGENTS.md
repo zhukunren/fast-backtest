@@ -3,8 +3,8 @@
 本项目位于主仓库内，沿用根 AGENTS.md。批量作者先读 AUTHORING.md，
 再按需读 docs/README.md 和 src/strategy_lab/templates/。
 
-- 用户要求自包含原生可组合模块时，在 workloads/<研究名>/module.py 创建源码；
-  明确使用既有 BATCH_SPEC 时，在 workloads/<研究名>/batch.py 创建批次定义。
+- 用户要求自包含原生可组合模块时，在仓库根目录的 `research/strategy_lab/workloads/<研究名>/module.py` 创建源码。
+  明确使用既有 BATCH_SPEC 时，在同一研究目录的 `batch.py` 创建批次定义。
   不为每个参数组合创建 Python 模块，不重写执行器、账户、费用或净值代码。
 - 固定用户的日期、股票池、引擎、交易时点、费用和组合约束；运行配置放在独立 profile 中。
 - 原生模块先读 docs/native_authoring.md，使用 scaffold --template native、MODULE_SPEC

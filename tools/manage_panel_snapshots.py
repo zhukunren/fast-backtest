@@ -12,14 +12,14 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from core.panel_snapshot import (  # noqa: E402
+from core.panel.snapshot import (  # noqa: E402
     PanelSnapshot,
     PanelSnapshotError,
     activate_panel_snapshot,
     publish_panel_snapshot,
     resolve_panel_snapshot,
 )
-from core.panel_snapshot_paths import panel_manifest_path  # noqa: E402
+from core.panel.snapshot_paths import panel_manifest_path  # noqa: E402
 
 
 def _snapshot_payload(snapshot: PanelSnapshot) -> dict[str, object]:

@@ -296,9 +296,9 @@ def cancel_reply(conversation_id):
 
 
 def execute_chat(lease, conversation_id, model, prompt, *, bridge_factory=CodexBridge):
-    from web.backtest_queue import WebWorkerSettings
     from web.domains.codex.sessions.run_state import Cancelled
-    from web.memory_admission import wait_for_worker_memory
+    from web.tasks.backtest_queue import WebWorkerSettings
+    from web.tasks.memory_admission import wait_for_worker_memory
 
     job = lease.task_id
     bridge = None

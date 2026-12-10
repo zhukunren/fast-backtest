@@ -15,7 +15,8 @@ Codex 编写策略只从本目录开始。默认读本页、[作者合同](CONTR
 在同一组固定条件下分别验收。例如，“生产 20 个策略”就按此流程交付 20 个各自达标的模块。
 
 1. 保留用户给定的日期、数据、股票池、引擎、费用、组合设置、目标指标及定义，形成固定回测命令。
-2. 继续已有策略，或只创建一个 `strategy_library/generated/<name>.py`。根据假设和实际输入选择
+2. 继续已有策略，或在开发工作区的 `research/strategies/<name>.py` 创建一个候选。模块名沿用
+   `strategy_library.generated.<name>`。产品包没有研究目录时，脚手架写入 `strategy_library/generated/<name>.py`。根据假设和实际输入选择
    特征、截面处理、市场信息与决策用途；在现有描述中简述选择及一个适用替代方案，没有可用替代时说明限制。
 3. 自由编写/重写模块的因果规则、辅助函数和代码结构；只实现所选模式的入口。直接数组和 DataFrame
    helper 都可使用；动态目标按其 feature/target 合同编写或按需 scaffold，不从 TopN 信号拼接账户逻辑。

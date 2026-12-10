@@ -111,16 +111,16 @@ python -m pytest projects/strategy_lab/tests/test_native_module_reference.py -q
 
 ```powershell
 # 新研究从中性模板编写；完成实现与接线、规划容量后标记 ready，再实际编译与生成核验
-python -m strategy_lab scaffold --template native --output projects/strategy_lab/workloads/my_native/module.py
+python -m strategy_lab scaffold --template native --output research/strategy_lab/workloads/my_native/module.py
 
 # 规模接线参考：可在新目录实际生成与审计 1000 组
-python -m strategy_lab scaffold --template native-reference --output projects/strategy_lab/workloads/scale_example/module.py
-python -m strategy_lab generate-module --source projects/strategy_lab/workloads/scale_example/module.py --count 1000 --seed 42 --output output/strategy_lab/scale_example/candidates
+python -m strategy_lab scaffold --template native-reference --output research/strategy_lab/workloads/scale_example/module.py
+python -m strategy_lab generate-module --source research/strategy_lab/workloads/scale_example/module.py --count 1000 --seed 42 --output output/strategy_lab/scale_example/candidates
 python -m strategy_lab audit-module --batch output/strategy_lab/scale_example/candidates
 
 # 百万路线：按实际资源准入采用不超过请求数的编译进程
-python -m strategy_lab scaffold --template native-million --output projects/strategy_lab/workloads/million_example/module.py
-python -m strategy_lab generate-module --source projects/strategy_lab/workloads/million_example/module.py --count 1000000 --seed 42 --workers 4 --memory-budget-mb 8192 --output output/strategy_lab/million_example/candidates
+python -m strategy_lab scaffold --template native-million --output research/strategy_lab/workloads/million_example/module.py
+python -m strategy_lab generate-module --source research/strategy_lab/workloads/million_example/module.py --count 1000000 --seed 42 --workers 4 --memory-budget-mb 8192 --output output/strategy_lab/million_example/candidates
 python -m strategy_lab audit-module --batch output/strategy_lab/million_example/candidates --workers 4 --memory-budget-mb 8192
 ```
 

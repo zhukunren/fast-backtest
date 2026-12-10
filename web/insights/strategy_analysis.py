@@ -5,8 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from backtest.reporting.market_state import compute_market_state_from_net_value_payload
-from web.api_request_support import normalize_compare_curve
-from web.cache_generation import WebCacheSnapshot
+from web.cache.generation import WebCacheSnapshot
 from web.domains.library.catalog import get_library_catalog
 from web.domains.library.results import (
     get_library_daily_holdings,
@@ -14,8 +13,9 @@ from web.domains.library.results import (
     get_library_net_value,
     get_library_trades,
 )
+from web.http.request_support import normalize_compare_curve
 from web.insights.metrics import _compute_derived_metrics_from_payloads
-from web.library_analysis import (
+from web.library.analysis import (
     _analysis_diagnostic,
     _analysis_warning,
     _build_period_stats,
@@ -28,7 +28,7 @@ from web.library_analysis import (
     _display_yyyymmdd,
     _extract_net_value_points,
 )
-from web.library_cache import _resolve_library_cache_snapshot
+from web.library.cache import _resolve_library_cache_snapshot
 
 
 def compute_library_strategy_analysis(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:

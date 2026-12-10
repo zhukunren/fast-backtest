@@ -14,7 +14,7 @@ import pandas as pd
 
 from core.exceptions import DataSourceError, DataValidationError
 from core.logging import log_warn
-from core.panel_identity import (
+from core.panel.identity import (
     PANEL_MANIFEST_SCHEMA_VERSION,
     canonical_manifest_hash,
     dataset_id_for_manifest,

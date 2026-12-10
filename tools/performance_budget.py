@@ -12,7 +12,7 @@ from typing import Any, Mapping
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
-from core.profile_measurements import profile_unit
+from core.runtime.measurements import profile_unit
 
 DEFAULT_BUDGET: dict[str, Any] = {"max_elapsed_sec": None, "max_regression_pct": 20.0, "stages": {}}
 

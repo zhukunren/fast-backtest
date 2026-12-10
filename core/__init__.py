@@ -8,8 +8,40 @@ minimal stable facade for commonly used types/functions.
 from __future__ import annotations
 
 import os
+import sys
+from collections.abc import Callable
 from importlib import import_module
 from typing import Any
+
+
+class _PreviousModuleNames:
+    def __init__(self, names: Callable[[], dict[str, str]]):
+        self.names = names
+
+    def find_spec(self, fullname: str, target: object = None) -> Any:
+        current = self.names().get(fullname.rsplit(".", 1)[-1])
+        if current is None:
+            return None
+        from ._module_aliases import moved_module_spec
+
+        return moved_module_spec(fullname, current)
+
+
+def _register_moved_modules(search_path: list[str], names: Callable[[], dict[str, str]]) -> None:
+    # PathFinder consults this entry only after searching the actual package directory.
+    entry = os.path.join(search_path[0], "__moved_module_names__")
+    sys.path_importer_cache[entry] = _PreviousModuleNames(names)
+    if entry not in search_path:
+        search_path.append(entry)
+
+
+def _previous_names() -> dict[str, str]:
+    from ._module_moves import MOVED_MODULES
+
+    return MOVED_MODULES
+
+
+_register_moved_modules(__path__, _previous_names)
 
 _LAZY_IMPORTS = {
     "BacktestError": (".exceptions", "BacktestError"),
@@ -20,8 +52,8 @@ _LAZY_IMPORTS = {
     "StrategyError": (".exceptions", "StrategyError"),
     "TradeSegmentError": (".exceptions", "TradeSegmentError"),
     "ValidationError": (".exceptions", "ValidationError"),
-    "ExecutionPolicy": (".execution_policy", "ExecutionPolicy"),
-    "get_execution_policy": (".execution_policy", "get_execution_policy"),
+    "ExecutionPolicy": (".contracts.execution", "ExecutionPolicy"),
+    "get_execution_policy": (".contracts.execution", "get_execution_policy"),
     "UniverseResolution": (".universe", "UniverseResolution"),
     "UniverseSpec": (".universe", "UniverseSpec"),
 }

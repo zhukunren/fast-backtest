@@ -49,10 +49,10 @@ from backtest.engines import ENGINE_REGISTRY
 from backtest.orchestration import run_prepared_backtest
 from backtest.result import CurvePayload
 from config import get_config
-from core.config_validator import validate_config
-from core.execution_policy import get_execution_policy
+from core.contracts.config_validation import validate_config
+from core.contracts.execution import get_execution_policy
 from core.logging import close_run_logger_safely, get_run_logger
-from core.run_metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
+from core.runtime.metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
 from runtime_lifecycle.reset import reset_runtime_state
 from strategies.api import load_strategy_descriptor
 from tools._support.strategies.strategy_batch_ledger import SUCCESSFUL_BATCH_STATUSES
@@ -346,6 +346,7 @@ def _discover_strategy_files(strategy_dir: Path) -> List[Path]:
         library_sources,
         publication_directories,
         published_source,
+        research_strategy_sources,
     )
 
     if strategy_dir.resolve() == STRATEGY_LIBRARY.resolve():
@@ -367,6 +368,9 @@ def _discover_strategy_files(strategy_dir: Path) -> List[Path]:
         if stem in {"__init__", "common"} or stem.startswith("_"):
             continue
         files.append(path)
+    if strategy_dir.resolve() == STRATEGY_LIBRARY.resolve() / "generated":
+        files.extend(research_strategy_sources(STRATEGY_LIBRARY))
+        files.sort(key=lambda item: item.name.casefold())
     return files
 
 
@@ -393,14 +397,9 @@ def _module_slug(module: str) -> str:
 
 
 def _path_to_module(path: Path) -> str | None:
-    try:
-        resolved = path.resolve()
-        rel = resolved.relative_to(ROOT.resolve())
-    except Exception:
-        return None
-    if rel.suffix.lower() != ".py":
-        return None
-    return ".".join(rel.with_suffix("").parts)
+    from core.strategy_catalog import strategy_module_from_path
+
+    return strategy_module_from_path(path, ROOT)
 
 
 def _normalize_strategy_target(raw: str | Path) -> str:

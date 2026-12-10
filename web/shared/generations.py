@@ -15,7 +15,7 @@ from typing import Any
 from uuid import uuid4
 
 from core.constants import GENERATION_PROTOCOL_VERSION
-from core.output_utils import canonical_json_bytes
+from core.runtime.output import canonical_json_bytes
 
 _GENERATION_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
 _RELEASE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.+-]{0,127}$")

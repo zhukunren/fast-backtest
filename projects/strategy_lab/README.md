@@ -44,7 +44,7 @@ schema 2 在同一冻结算子库内组合不同指标、条件与评分结构�
 
 ~~~powershell
 python -m strategy_lab brief --output output/strategy_lab/authoring_brief.json
-python -m strategy_lab scaffold --output projects/strategy_lab/workloads/new_research/batch.py
+python -m strategy_lab scaffold --output research/strategy_lab/workloads/new_research/batch.py
 ~~~
 
 `brief` 直接读取主框架的完整能力注册表、字段目录、配置 schema 和组合说明。
@@ -78,10 +78,10 @@ python -m strategy_lab --help
 以下使用合成离线数据，仅验证执行与恢复，不是实际市场绩效证据：
 
 ~~~powershell
-python -m strategy_lab scaffold --template cross_section --output projects/strategy_lab/workloads/demo/batch.py
+python -m strategy_lab scaffold --template cross_section --output research/strategy_lab/workloads/demo/batch.py
 python -m strategy_lab fixture --output output/strategy_lab/demo_data
-python -m strategy_lab check --source projects/strategy_lab/workloads/demo/batch.py --profile output/strategy_lab/demo_data/profile.json
-python -m strategy_lab generate --source projects/strategy_lab/workloads/demo/batch.py --count 20 --seed 42 --output output/strategy_lab/demo_candidates
+python -m strategy_lab check --source research/strategy_lab/workloads/demo/batch.py --profile output/strategy_lab/demo_data/profile.json
+python -m strategy_lab generate --source research/strategy_lab/workloads/demo/batch.py --count 20 --seed 42 --output output/strategy_lab/demo_candidates
 python -m strategy_lab run --batch output/strategy_lab/demo_candidates --profile output/strategy_lab/demo_data/profile.json --output output/strategy_lab/demo_run
 python -m strategy_lab report --run output/strategy_lab/demo_run --csv output/strategy_lab/demo_run/summary.csv
 ~~~
@@ -117,7 +117,7 @@ schema 2 的结构空间由 search/rules 决定，规范化后接纳不足会明
 
 ## 每次研究由 Codex 修改什么
 
-- workloads/<研究名>/batch.py：公式、参数空间、必要的参数约束和能力声明。
+- `research/strategy_lab/workloads/<研究名>/batch.py` 保存公式、参数空间、必要的参数约束和能力声明。
 - 对应 profile：显式日期、数据位置、引擎和固定执行条件。
 - 研究结果说明：基于 run.sqlite 和导出的实际结果，记录失败与证据范围。
 
@@ -188,7 +188,7 @@ worker 启动时核对父进程冻结的代码和依赖身份，任务前后检�
 
 ~~~powershell
 python -m strategy_lab fixture --output output/strategy_lab/native_demo/data
-python -m strategy_lab generate-module --source projects/strategy_lab/workloads/native_account_demo/module.py --count 4 --variants-per-assembly 3 --seed 42 --output output/strategy_lab/native_demo/candidates
+python -m strategy_lab generate-module --source research/strategy_lab/workloads/native_account_demo/module.py --count 4 --variants-per-assembly 3 --seed 42 --output output/strategy_lab/native_demo/candidates
 python -m strategy_lab audit-module --batch output/strategy_lab/native_demo/candidates
 python -m strategy_lab run --batch output/strategy_lab/native_demo/candidates --profile output/strategy_lab/native_demo/data/profile.json --output output/strategy_lab/native_demo/run --worker-memory-mb 512 --feature-cache-mb 0 --export-observations --max-tasks 2
 python -m strategy_lab resume --batch output/strategy_lab/native_demo/candidates --profile output/strategy_lab/native_demo/data/profile.json --output output/strategy_lab/native_demo/run --worker-memory-mb 512 --feature-cache-mb 0 --export-observations

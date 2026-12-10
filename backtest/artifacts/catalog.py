@@ -9,7 +9,7 @@ from pathlib import PurePosixPath
 from types import MappingProxyType
 from typing import Iterable, Literal, Mapping
 
-from core.artifact_schema import ARTIFACT_SCHEMA_VERSION
+from core.contracts.artifacts import ARTIFACT_SCHEMA_VERSION
 
 from .protocols import (
     GENERATION_RULE_EXTERNAL_APPEND_ONLY,
@@ -170,8 +170,8 @@ def _template(*patterns: str, excluded_suffixes: tuple[str, ...] = ()) -> Artifa
 _REPORTING_WRITER = "backtest.reporting"
 _GENERATION_READER = "backtest.artifacts.resolve_current_generation"
 _PROTOCOL_WRITER = "app.run_protocol_artifacts"
-_WEB_CACHE_WRITER = "web.library_runtime"
-_WEB_CACHE_READER = "web.cache_generation"
+_WEB_CACHE_WRITER = "web.library.runtime"
+_WEB_CACHE_READER = "web.cache.generation"
 
 _SPECS = (
     ArtifactSpec(
@@ -240,9 +240,9 @@ _SPECS = (
     ),
     ArtifactSpec(
         "experiments",
-        "core.experiment_registry",
+        "core.research.experiments",
         ARTIFACT_SCHEMA_VERSION,
-        "core.experiment_registry",
+        "core.research.experiments",
         _GENERATION_READER,
         GENERATION_RULE_IMMUTABLE_COPY,
         MEDIA_TYPE_JSON_JSONL,
@@ -338,10 +338,10 @@ _SPECS = (
     ),
     ArtifactSpec(
         "run_events",
-        "core.run_events",
+        "core.runtime.events",
         ARTIFACT_SCHEMA_VERSION,
-        "core.run_events",
-        "core.run_events",
+        "core.runtime.events",
+        "core.runtime.events",
         GENERATION_RULE_EXTERNAL_APPEND_ONLY,
         MEDIA_TYPE_JSONL,
         _template("run_meta/run_events_{run_id}.jsonl"),
@@ -362,7 +362,7 @@ _SPECS = (
         "run_metadata",
         "app.session_metadata",
         ARTIFACT_SCHEMA_VERSION,
-        "core.run_metadata",
+        "core.runtime.metadata",
         _GENERATION_READER,
         GENERATION_RULE_IMMUTABLE_COPY,
         MEDIA_TYPE_JSON,

@@ -8,9 +8,9 @@ from numpy.typing import NDArray
 
 from core.constants import COL_TRADE_DATE, DIRECTION_BUY, DIRECTION_SELL, RATIO_TOLERANCE, SIGNAL_COL_DIRECTION
 from core.exceptions import DataValidationError
-from core.invariants import ensure_trade_date_normalized
-from core.normalizers import normalize_direction_series
-from core.returns_calculator import compute_daily_returns, compute_exec_flags, compute_positions
+from core.frames.invariants import ensure_trade_date_normalized
+from core.frames.normalizers import normalize_direction_series
+from core.market.returns import compute_daily_returns, compute_exec_flags, compute_positions
 from strategies.spec import RiskControlSpec
 
 from .execution_semantics import resolve_execution_semantics, resolve_trade_flags

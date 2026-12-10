@@ -98,7 +98,7 @@ def install_shared_jit_dispatchers() -> None:
 
         from backtest.netvalue import positions
         from backtest.trade_state_machine import TradeStateRuntime
-        from core import returns_calculator
+        from core.market import returns as returns_calculator
 
         net_value_runtime = positions.NetValueRuntime
         original_close_getter = net_value_runtime.get_close_return_jit

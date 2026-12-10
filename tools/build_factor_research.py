@@ -37,6 +37,9 @@ def _source_paths(root: Path) -> dict[Path, Path]:
         if name not in dependencies:
             dependencies.add(name)
             pending.extend(graph.get(name, ()))
+            parent = name.rpartition(".")[0]
+            if parent in graph:
+                pending.append(parent)
     external = sorted({name for name in dependencies if name.partition(".")[0] not in _RUNTIME_ROOTS}, key=str.casefold)
     if external:
         raise ValueError(f"Factor distribution depends on workspace implementations: {external}")

@@ -8,7 +8,6 @@ import re
 import time
 from uuid import uuid4
 
-from web.backtest_queue import WebWorkerSettings
 from web.domains.codex.execution.agent_workspace import prepare_workspace, read_task_file, write_task_json
 from web.domains.codex.execution.sdk_process import codex_worker_memory_bytes, worker_tree_rss
 from web.domains.codex.requests.contract import (
@@ -21,7 +20,8 @@ from web.domains.codex.requests.contract import (
 from web.domains.codex.sessions import run_state as runs
 from web.domains.codex.sessions.activity import RunActivity
 from web.domains.codex.sessions.memory import memory_budget, memory_repair_feedback, session_memory_guidance
-from web.strategy_execution_plan import CodexWorkerSettings, StrategyExecutionPlan
+from web.strategies.execution_plan import CodexWorkerSettings, StrategyExecutionPlan
+from web.tasks.backtest_queue import WebWorkerSettings
 
 
 def bounded_setting(name: str, default: int, maximum: int) -> int:

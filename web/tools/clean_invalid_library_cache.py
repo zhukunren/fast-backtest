@@ -12,8 +12,8 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.strategy_catalog import PUBLISHED_STRATEGIES as LIBRARY_ROOT
-from web import library_cache
-from web.cache_generation import clear_web_cache_generations, web_cache_output_root
+from web.cache.generation import clear_web_cache_generations, web_cache_output_root
+from web.library import cache as library_cache
 
 
 @dataclass(slots=True)
