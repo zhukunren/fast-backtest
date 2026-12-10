@@ -216,11 +216,11 @@ def _build_panel_profile_overrides(options: dict[str, object]) -> dict[str, obje
 def _profile_panel_real(options: dict[str, object]) -> dict[str, object]:
     import pandas  # noqa: F401
 
+    from app.runtime_reset import reset_runtime_state
     from backtest.context import prepare_backtest
     from backtest.orchestration import run_prepared_backtest
     from config import apply_config_overrides, get_config
     from core.contracts.execution import get_execution_policy
-    from runtime_lifecycle.reset import reset_runtime_state
     from strategies.api import load_strategy_descriptor
 
     _warm_offline_smoke_imports()

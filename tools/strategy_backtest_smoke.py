@@ -403,10 +403,10 @@ def _prepared_target_backtest(
 ) -> Iterator[tuple[PreparedBacktest, str]]:
     """Prepare the shared local fixture while keeping each caller's execution policy."""
     import config.app_config as app_config_module
+    from app.runtime_reset import reset_runtime_state
     from backtest.context import prepare_backtest
     from config import apply_config_overrides, get_config
     from core.contracts.execution import get_execution_policy
-    from runtime_lifecycle.reset import reset_runtime_state
 
     reset_runtime_state(clear_strategy_cache=True)
     descriptor = _load_strategy_target(target, reload_module=owner_capture)

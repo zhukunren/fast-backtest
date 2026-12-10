@@ -42,6 +42,7 @@ os.environ["RUN_QUIET"] = "1"
 os.environ["DATA_MANIFEST_WRITE"] = "0"
 
 import config.app_config as app_config_module
+from app.runtime_reset import reset_runtime_state
 from backtest.artifacts import ArtifactPolicy
 from backtest.artifacts.runtime import project_run_result_artifacts
 from backtest.context import RunControl, prepare_backtest
@@ -53,7 +54,6 @@ from core.contracts.config_validation import validate_config
 from core.contracts.execution import get_execution_policy
 from core.logging import close_run_logger_safely, get_run_logger
 from core.runtime.metadata import _git_snapshot, build_run_metadata, create_run_id, write_run_metadata
-from runtime_lifecycle.reset import reset_runtime_state
 from strategies.api import load_strategy_descriptor
 from tools._support.strategies.strategy_batch_ledger import SUCCESSFUL_BATCH_STATUSES
 

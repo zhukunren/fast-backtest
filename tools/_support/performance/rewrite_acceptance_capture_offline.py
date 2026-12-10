@@ -159,10 +159,10 @@ def capture_owner_report(
 ) -> dict[str, object]:
     """Run every active strategy owner once and record exact digests."""
     import app.offline_smoke_service as offline_smoke_service
+    from app.runtime_reset import reset_runtime_state
     from backtest.artifacts.runtime import project_run_result_artifacts
     from backtest.context import RunControl
     from backtest.orchestration import run_prepared_backtest
-    from runtime_lifecycle.reset import reset_runtime_state
 
     smoke = importlib.import_module("tools.strategy_backtest_smoke")
     sample_dir = Path(tempfile.mkdtemp(prefix="rewrite_owner_capture_"))

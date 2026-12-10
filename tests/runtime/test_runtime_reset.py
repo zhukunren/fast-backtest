@@ -24,7 +24,7 @@ def test_state_reset_attempts_later_callbacks_and_strategy_before_raising(monkey
             raise strategy_error
 
     monkeypatch.setattr(
-        "runtime_lifecycle.reset._runtime_reset_callbacks",
+        "app.runtime_reset._runtime_reset_callbacks",
         lambda **kwargs: (("first", reset_first), ("last", lambda: calls.append("last"))),
     )
     with pytest.raises(ExceptionGroup if strategy_fails else RuntimeError) as raised:
@@ -51,6 +51,13 @@ def test_runtime_reset_clears_loaded_strategy_cache():
 
     third = load_strategy_cached("strategy_library.builtin.offline_smoke")
     assert third is not first
+
+
+def test_legacy_reset_and_application_entry_use_the_same_callback_assembly():
+    from app.runtime_reset import reset_runtime_state as application_reset
+
+    assert reset_runtime_state is application_reset
+    assert application_reset(clear_strategy_cache=False) == reset_runtime_state(clear_strategy_cache=False)
 
 
 def test_runtime_reset_clears_explicit_process_globals() -> None:

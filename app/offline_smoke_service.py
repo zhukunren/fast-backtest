@@ -318,13 +318,13 @@ def run_offline_smoke_backtest(
         build_offline_smoke_panel(sample_dir, generated_panel_path)
         effective_panel_path = Path(panel_path).resolve() if panel_path is not None else generated_panel_path
         with offline_smoke_environment(sample_dir, profile_timing=profile_timing, panel_path=effective_panel_path):
+            from app.runtime_reset import reset_runtime_state
             from backtest.artifacts.runtime import project_run_result_artifacts
             from backtest.context import RunControl, prepare_backtest
             from backtest.orchestration import run_prepared_backtest
             from config import apply_config_overrides, get_config
             from core.contracts.execution import get_execution_policy
             from core.market.timing import BoardMemberCache
-            from runtime_lifecycle.reset import reset_runtime_state
             from strategies.api import load_strategy_descriptor
 
             cfg = apply_config_overrides(

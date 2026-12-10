@@ -170,7 +170,7 @@ def test_profile_panel_real_uses_panel_stock_codes_and_enables_stage_timing(monk
     )
     monkeypatch.setitem(
         sys.modules,
-        "runtime_lifecycle.reset",
+        "app.runtime_reset",
         SimpleNamespace(reset_runtime_state=lambda **kwargs: calls.setdefault("reset", kwargs)),
     )
     strategy = SimpleNamespace(build_panel_features=lambda panel: panel, build_panel_signals=lambda panel: panel)

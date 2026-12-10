@@ -125,9 +125,9 @@ def _run_python_json(script: str) -> dict[str, object]:
     return json.loads(completed.stdout)
 
 
-def test_runtime_lifecycle_reset_has_no_static_backtest_imports():
-    imported = _module_level_imported_modules(ROOT / "runtime_lifecycle" / "reset.py")
-    assert all(not module.startswith("backtest") for module in imported)
+def test_runtime_lifecycle_reset_has_no_domain_imports():
+    imported = _imported_modules(ROOT / "runtime_lifecycle" / "reset.py")
+    assert not {name for name in imported if name.split(".")[0] in {"backtest", "data", "strategies"}}
 
 
 def test_runtime_lifecycle_reset_import_stays_lightweight():
