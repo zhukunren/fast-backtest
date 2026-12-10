@@ -1,6 +1,6 @@
 {
   "name": "jshs-strategy-research",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "用中文按量价条件筛选 A 股、查询策略历史胜率，使用本地日线和 TuShare 数据编写与回测规则策略。",
   "author": {
     "name": "JSHS contributors"

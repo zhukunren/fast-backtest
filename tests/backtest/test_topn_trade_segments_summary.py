@@ -15,11 +15,22 @@ if str(ROOT) not in sys.path:
 
 from app.console import WarningCollector
 from app.run_summary_service import RunSummaryService
+from backtest.evaluation.trade_segment_summary import build_trade_segments_summary_df
 from backtest.result import compute_curve_metrics
 from tests_support.panel_native_fixtures import build_all_trade_segments_from_frames as build_all_trade_segments
 from tests_support.run_result_factory import curve_result, vectorized_execution
 
 pytestmark = pytest.mark.integration
+
+
+def test_segment_win_rate_includes_flat_band_in_the_denominator():
+    trades = pd.DataFrame({"盈亏": [-2e-8, -1e-8, 0.0, 5e-9, 1e-8, 2e-8]})
+    row = build_trade_segments_summary_df(trades, prefix="实际交易段").iloc[0]
+    assert row["实际交易段交易笔数"] == 6
+    assert row["实际交易段收益率为正的交易笔数"] == 1
+    assert row["实际交易段收益率为负的交易笔数"] == 1
+    assert row["实际交易段收益率为0的交易笔数"] == 4
+    assert row["实际交易段胜率"] == pytest.approx(1 / 6)
 
 
 def _make_trade_extraction_cfg(tmp_path: Path):
