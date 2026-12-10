@@ -1,464 +1,97 @@
 # 前端架构
 
-## 技术栈
+Status: active
+Last verified: 2026-10-16
 
-- **框架：** Vue 3 (Composition API)
-- **构建工具：** Vite
-- **路由：** Vue Router
-- **状态管理：** Pinia（或 Vuex，见 package.json）
-- **HTTP 客户端：** Axios
-- **UI 组件：** 自定义组件（检查 package.json 确认是否使用组件库）
+本文描述当前 Vue 前端的入口、职责和数据流。运行与构建命令见
+[`README.md`](./README.md)，产品行为和权限边界以
+[`web/README.md`](../README.md) 为准。
 
----
+## 入口与调用链
 
-## 目录结构
-
-```
-web/frontend/
-├── src/
-│   ├── components/        # 可复用 UI 组件
-│   │   ├── layout/       # Header, Footer, Sidebar
-│   │   ├── features/     # 功能组件（回测运行器、策略查看器）
-│   │   └── ui/           # 基础 UI（Button, Card, Table, Chart）
-│   ├── views/            # 页面级组件（路由）
-│   │   ├── Home.vue
-│   │   ├── Strategies.vue
-│   │   ├── Backtest.vue
-│   │   └── Reports.vue
-│   ├── stores/           # Pinia stores（状态管理）
-│   │   ├── backtest.js
-│   │   ├── strategies.js
-│   │   └── reports.js
-│   ├── router/           # Vue Router 配置
-│   │   └── index.js
-│   ├── api/              # API 客户端模块
-│   │   ├── backtest.js
-│   │   ├── strategies.js
-│   │   └── reports.js
-│   ├── utils/            # 工具函数
-│   │   ├── format.js     # 格式化函数
-│   │   └── validators.js # 表单验证
-│   ├── assets/           # 静态资源（图片、样式）
-│   │   └── styles/
-│   ├── App.vue           # 根组件
-│   └── main.js           # 应用入口
-├── public/               # 静态文件（原样提供）
-├── package.json
-└── vite.config.js
+```text
+index.html -> src/main.ts -> app/ResearchWorkspaceShell.vue
+  -> app/researchRoutes.ts                    URL 到类型化页面状态
+  -> features/<业务>/<页面>.vue               页面状态、交互和请求编排
+     -> api/<业务>.ts -> api/http.ts -> /api/*  HTTP 与响应类型
+     -> 页面内组件 / components/               结果呈现与用户事件
+     -> stores/                                跨页面任务和主题状态
 ```
 
----
+依赖由 `package.json` 和 lockfile 定义：Vue 3、TypeScript、Vite、ECharts 和
+`@lucide/vue`。路由使用浏览器 History API，状态使用 Vue 响应式 API，HTTP 使用原生
+`fetch`；当前工程未引入 Vue Router、Pinia/Vuex 或 Axios。
 
-## 组件架构
+## 目录与职责
 
-### 组件类型
-
-#### 1. 页面组件 (views/)
-
-- 顶层路由组件
-- 协调子组件
-- 通过 API 获取数据
-- 管理页面级状态
-
-**示例：**
-
-```vue
-<script setup>
-import { ref, onMounted } from 'vue'
-import { useBacktestStore } from '@/stores/backtest'
-import BacktestForm from '@/components/features/BacktestForm.vue'
-import ResultsPanel from '@/components/features/ResultsPanel.vue'
-
-const backtestStore = useBacktestStore()
-const loading = ref(false)
-
-onMounted(() => {
-  backtestStore.loadStrategies()
-})
-</script>
-
-<template>
-  <div class="backtest-page">
-    <h1>回测运行</h1>
-    <BacktestForm @submit="backtestStore.runBacktest" />
-    <ResultsPanel v-if="backtestStore.currentResult" :result="backtestStore.currentResult" />
-  </div>
-</template>
+```text
+src/
+  main.ts                  挂载研究工作区并加载全局样式
+  app/                     工作区 shell、路由解析和工作区样式
+  features/
+    catalog/               策略目录、筛选、选择和回测轮询
+    detail/                策略详情、持仓交易与图表
+    compare/               策略对比
+    factors/               因子目录、详情与对比
+    codex/                 策略生产、固定条件和研究任务交互
+    admin/                 受限管理操作
+  api/                     分业务请求函数、HTTP 错误和鉴权头构造
+  components/              多页面共用的展示与交互组件
+  stores/                  任务抽屉状态和主题状态
+  types/                   业务响应与前端数据类型
+  lib/                     共享库接入
+  utils/                   格式化、图表和纯数据转换
+  assets/                  静态资源
+  test/                    测试环境初始化和夹具
 ```
 
-#### 2. 布局组件 (components/layout/)
+页面直接使用实际 feature 组件。只被某一业务消费的组件、composable 和转换留在该
+feature 内；多个业务确实共享的语义再放入公共目录。
 
-- Header, Footer, Sidebar
-- 结构性页面元素
-- 导航和全局 UI
+## 导航与状态
 
-#### 3. 功能组件 (components/features/)
+`ResearchWorkspaceShell.vue` 持有当前 `ResearchRoute`，调用 `researchRoutes.ts`
+解析策略/因子的目录、详情、对比，以及 `/admin`、`/codex`。shell 处理同源研究链接、
+`pushState` 和 `popstate`；修饰键、新窗口、下载和外部链接保留浏览器行为。
+较重的详情、对比、管理和 Codex 页面通过 `defineAsyncComponent` 加载。
 
-- 回测运行器、策略查看器、报告渲染器
-- 自包含功能模块
-- 业务逻辑封装
+页面状态和请求生命周期归对应 feature；筛选和返回位置按已有 URL query 合同传递。
+`stores/taskStore.ts` 使用 `reactive/computed` 管理当前任务、有限历史和任务抽屉；
+`stores/themeStore.ts` 管理主题，主题偏好写入 `localStorage`。
 
-#### 4. UI 组件 (components/ui/)
+## 请求与权限
 
-- Button, Card, Table, Chart
-- 可复用展示组件
-- 无业务逻辑
+`api/http.ts` 统一网络错误、`HttpError` 和 JSON 响应处理。`getJson` 将 HTTP 失败
+转为异常；写操作的 `JsonResult` 保留 `ok/status/data`，由业务调用者决定反馈。
+GET `/api/*` 请求使用 `cache: 'no-store'`。敏感操作通过对应 API 模块显式附带鉴权。
 
-### 组件指南
+管理员和 Codex token 分别由 `api/admin-auth.ts`、`api/codex-auth.ts` 管理，存放在
+`sessionStorage`；主题偏好的存储不承担鉴权职责。后端负责授权、任务归属、固定回测条件和
+金融结果校验，前端按钮及类型声明不能替代这些检查。
 
-- **优先使用 Composition API：** 新组件使用 `<script setup>`
-- **Props 向下，事件向上：** 单向数据流
-- **作用域样式：** 使用 `<style scoped>` 避免 CSS 泄漏
-- **TypeScript：**（如果启用）使用类型化 props 和 emits
+## 样式与构建
 
----
+`main.ts` 加载 `design-tokens.css`、基础样式及策略阅读主题；工作区和 feature 样式位于
+对应目录，组件局部样式按现有 scoped 约定组织。共用视觉值优先引用设计 token。
 
-## 状态管理
+Vite 开发服务器将 `/api` 代理到 Flask；目标由 `VITE_DEV_PROXY_TARGET` 配置。
+生产构建生成 manifest，Flask 从同一入口加载 `/__frontend/` 下的资源；分块规则由
+`vite.config.ts` 拥有。开发配置和完整命令见前端 README。
 
-### Pinia Stores
+## 修改落点与验证
 
-位于 `src/stores/`：
+- 页面行为进入对应 feature；路由解析进入 `researchRoutes.ts`，导航生命周期归 shell。
+- API 路径、参数和响应进入对应 `api` 模块；共享网络语义进入 `http.ts`。
+- 跨页面任务或主题状态进入现有 store；页面临时状态由页面持有。
+- 金融规则、策略执行和正式指标由后端拥有，前端消费其结果。
 
-- `backtest.js` - 回测执行状态
-- `strategies.js` - 策略目录
-- `reports.js` - 生成的报告
-- `auth.js` - 认证状态（如适用）
-
-**示例 store：**
-
-```javascript
-import { defineStore } from 'pinia'
-import * as backtestApi from '@/api/backtest'
-
-export const useBacktestStore = defineStore('backtest', {
-  state: () => ({
-    running: false,
-    currentResult: null,
-    strategies: [],
-  }),
-
-  getters: {
-    isRunning: (state) => state.running,
-    hasResult: (state) => state.currentResult !== null,
-  },
-
-  actions: {
-    async loadStrategies() {
-      this.strategies = await backtestApi.getStrategies()
-    },
-
-    async runBacktest(strategyName, period) {
-      this.running = true
-      try {
-        const result = await backtestApi.runBacktest(strategyName, period)
-        this.currentResult = result
-      } finally {
-        this.running = false
-      }
-    },
-  },
-})
-```
-
-### 在组件中使用
-
-```vue
-<script setup>
-import { useBacktestStore } from '@/stores/backtest'
-
-const backtestStore = useBacktestStore()
-
-// 访问状态
-console.log(backtestStore.running)
-
-// 调用 actions
-backtestStore.runBacktest('my_strategy', '2024-01-01:2024-12-31')
-</script>
-```
-
----
-
-## 路由
-
-路由定义在 `src/router/index.js`。
-
-**主要路由：**
-
-- `/` - 首页/仪表板
-- `/strategies` - 策略目录
-- `/backtest` - 回测运行器
-- `/reports/:id` - 报告查看器
-- `/admin` - 管理面板（如适用）
-
-**路由配置示例：**
-
-```javascript
-import { createRouter, createWebHistory } from 'vue-router'
-import Home from '@/views/Home.vue'
-import Strategies from '@/views/Strategies.vue'
-import Backtest from '@/views/Backtest.vue'
-
-const routes = [
-  { path: '/', name: 'Home', component: Home },
-  { path: '/strategies', name: 'Strategies', component: Strategies },
-  { path: '/backtest', name: 'Backtest', component: Backtest },
-  {
-    path: '/reports/:id',
-    name: 'Report',
-    component: () => import('@/views/Report.vue'), // 懒加载
-  },
-]
-
-const router = createRouter({
-  history: createWebHistory(),
-  routes,
-})
-
-export default router
-```
-
----
-
-## API 集成
-
-API 客户端在 `src/api/`：
-
-- `backtest.js` - 回测端点
-- `strategies.js` - 策略端点
-- `reports.js` - 报告端点
-
-**基础配置：**
-
-```javascript
-import axios from 'axios'
-
-const client = axios.create({
-  baseURL: '/api', // Vite dev server 代理
-  timeout: 30000,
-  headers: {
-    'Content-Type': 'application/json',
-  },
-})
-
-// 请求拦截器（如需要添加 token）
-client.interceptors.request.use((config) => {
-  const token = localStorage.getItem('auth_token')
-  if (token) {
-    config.headers.Authorization = `Bearer ${token}`
-  }
-  return config
-})
-
-// 响应拦截器（错误处理）
-client.interceptors.response.use(
-  (response) => response.data,
-  (error) => {
-    console.error('API Error:', error)
-    return Promise.reject(error)
-  },
-)
-
-export default client
-```
-
-**API 模块示例：**
-
-```javascript
-import client from './client'
-
-export async function getStrategies() {
-  return client.get('/strategies')
-}
-
-export async function runBacktest(strategyName, period) {
-  return client.post('/backtest/run', {
-    strategy: strategyName,
-    period: period,
-  })
-}
-
-export async function getBacktestResult(backtestId) {
-  return client.get(`/backtest/results/${backtestId}`)
-}
-```
-
----
-
-## 构建与开发
-
-### 开发服务器
-
-```powershell
-cd web/frontend
-npm install
-npm run dev
-```
-
-访问 `http://localhost:5173`（Vite 默认端口）
-
-### 开发代理
-
-Vite 自动代理 `/api` 到后端：
-
-**vite.config.js:**
-
-```javascript
-export default {
-  server: {
-    proxy: {
-      '/api': {
-        target: 'http://localhost:8080', // Flask 后端
-        changeOrigin: true,
-      },
-    },
-  },
-}
-```
-
-### 生产构建
-
-```powershell
-npm run build
-```
-
-**输出：** `web/frontend/dist/`（由 Flask 在生产环境提供）
-
----
-
-## 测试
-
-### 单元测试（Vitest）
-
-```powershell
-npm test
-```
-
-**测试位置：** `src/**/*.spec.js` 或 `tests/unit/`
-
-**示例测试：**
-
-```javascript
-import { describe, it, expect } from 'vitest'
-import { mount } from '@vue/test-utils'
-import MyComponent from '@/components/MyComponent.vue'
-
-describe('MyComponent', () => {
-  it('renders properly', () => {
-    const wrapper = mount(MyComponent, {
-      props: { title: 'Test' },
-    })
-    expect(wrapper.text()).toContain('Test')
-  })
-})
-```
-
-### E2E 测试（如配置）
-
-```powershell
-npm run test:e2e
-```
-
----
-
-## 性能优化
-
-### 代码分割
-
-路由通过 `defineAsyncComponent` 懒加载：
-
-```javascript
-{
-  path: '/reports/:id',
-  component: () => import('@/views/Report.vue')  // 懒加载
-}
-```
-
-### 图表懒加载
-
-重型图表库按需加载：
-
-```javascript
-const ChartComponent = defineAsyncComponent(() => import('@/components/features/Chart.vue'))
-```
-
-### API 缓存
-
-遵循 Cache-Control 头：
-
-```javascript
-client.interceptors.response.use((response) => {
-  // 缓存策略列表等不频繁变化的数据
-  if (response.config.url === '/strategies') {
-    localStorage.setItem('strategies_cache', JSON.stringify(response.data))
-  }
-  return response.data
-})
-```
-
----
-
-## 样式管理
-
-### 全局样式
-
-位于 `src/assets/styles/`：
-
-- `main.css` - 全局样式
-- `variables.css` - CSS 变量
-- `reset.css` - 样式重置
-
-### 组件样式
-
-使用 `<style scoped>`：
-
-```vue
-<style scoped>
-.my-component {
-  /* 只影响此组件 */
-}
-</style>
-```
-
-### CSS 变量
-
-定义在 `variables.css`：
-
-```css
-:root {
-  --color-primary: #3b82f6;
-  --color-secondary: #6366f1;
-  --spacing-unit: 8px;
-  --border-radius: 4px;
-}
-```
-
-使用：
-
-```css
-.button {
-  background: var(--color-primary);
-  padding: calc(var(--spacing-unit) * 2);
-}
-```
-
----
-
-## 安全
-
-见 `web/SECURITY.md` 了解安全模型、token 管理和 CORS 配置。
-
-**关键点：**
-
-- Token 存储在 `localStorage`（仅内部网络模式）
-- CORS 配置限制允许的 origins
-- 输入验证在前端和后端都进行
-- HTTPS 在生产环境强制使用（通过反向代理）
-
----
+测试使用 Vitest、Vue Test Utils 和 happy-dom，业务测试与源码相邻。
+先运行根目录 `python tools/verify_changed.py` 选择验证，再执行改动面的定向检查。
+完整单测、两套覆盖率、类型检查和构建命令及门槛见前端 README，不以定向测试替代发布验收。
 
 ## 相关文档
 
-- **Web 后端：** `web/README.md`
-- **安全模型：** `web/SECURITY.md`（即将创建）
-- **API 参考：** `web/API_REFERENCE.md`（即将创建）
-- **部署指南：** `docs/full/public_release.md`
+- [`README.md`](./README.md)：开发、格式、测试和构建。
+- [`web/README.md`](../README.md)：产品能力、API、部署和权限。
+- [`docs/architecture/CURRENT_ARCHITECTURE.md`](../../docs/architecture/CURRENT_ARCHITECTURE.md)：后端分层与运行合同。
+- [`docs/CHANGE_RECIPES.md`](../../docs/CHANGE_RECIPES.md)：改动面与验证路由。

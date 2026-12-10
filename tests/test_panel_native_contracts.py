@@ -1,11 +1,20 @@
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import pandas as pd
 import pytest
 
 from backtest.panel_native import ColumnStore, FeatureBatch, PanelView, PricePanel, SignalBatch
 from core.exceptions import StrategyError
+from quant_runtime.exceptions import ContractError
+
+
+def _runtime_row_space(panel: PricePanel):
+    from backtest.engines.decision_program_executor import DecisionProgramExecutor
+
+    return DecisionProgramExecutor._row_space_adapter(panel)
 
 
 def _price_panel() -> PricePanel:
@@ -22,6 +31,69 @@ def _price_panel() -> PricePanel:
             }
         )
     )
+
+
+@pytest.mark.parametrize("with_eligibility", [False, True])
+def test_runtime_row_space_borrows_sealed_heap_indexes_and_masks(with_eligibility: bool) -> None:
+    panel = _price_panel()
+    if with_eligibility:
+        eligible = np.array([True, False, True])
+        eligible.setflags(write=False)
+        panel = replace(panel, columns={**panel.columns, "__universe_eligible": eligible})
+    result = _runtime_row_space(panel)
+    for destination, source in (
+        ("asset_id_by_row", "stock_id_by_row"),
+        ("date_id_by_row", "date_id_by_row"),
+        ("asset_offsets", "stock_offsets"),
+        ("date_offsets", "date_offsets"),
+        ("rows_by_date", "rows_by_date"),
+    ):
+        assert getattr(result, destination) is getattr(panel.index, source)
+        assert not getattr(result, destination).flags.writeable
+    assert result.universe_mask is result.eligibility_mask
+    if with_eligibility:
+        assert result.universe_mask is panel.universe_eligible
+    else:
+        assert result.universe_mask.tolist() == [True, True, True]
+    assert result._panel_owner is panel
+    assert result.rows_for_date("2024-01-02").tolist() == [0, 2]
+    assert result.mask_for().tolist() == ([True, False, True] if with_eligibility else [True, True, True])
+    detached = replace(result)
+    assert detached._panel_owner is None
+    assert not np.shares_memory(detached.asset_id_by_row, result.asset_id_by_row)
+
+
+@pytest.mark.parametrize("defect", ["writable", "strided", "dtype", "shape", "length"])
+def test_runtime_row_space_rejects_unsealed_or_misaligned_panel_indexes(defect: str) -> None:
+    panel = _price_panel()
+    stock_ids = np.array(panel.index.stock_id_by_row, copy=True)
+    if defect == "strided":
+        stock_ids = np.repeat(stock_ids, 2)[::2]
+    elif defect == "dtype":
+        stock_ids = stock_ids.astype(np.float64)
+    elif defect == "shape":
+        stock_ids = stock_ids.reshape(-1, 1)
+    elif defect == "length":
+        stock_ids = stock_ids[:-1]
+    if defect != "writable":
+        stock_ids.setflags(write=False)
+    malformed = replace(panel, index=replace(panel.index, stock_id_by_row=stock_ids))
+    with pytest.raises(ContractError):
+        _runtime_row_space(malformed)
+
+
+@pytest.mark.parametrize("as_view", [False, True])
+def test_runtime_row_space_detaches_mapped_arrays_without_a_lease(tmp_path, as_view: bool) -> None:
+    panel = _price_panel()
+    path = tmp_path / "stock_ids.npy"
+    np.save(path, panel.index.stock_id_by_row)
+    mapped = np.load(path, mmap_mode="r")
+    source = np.asarray(mapped) if as_view else mapped
+    result = _runtime_row_space(replace(panel, index=replace(panel.index, stock_id_by_row=source)))
+    assert not np.shares_memory(result.asset_id_by_row, mapped)
+    mapped._mmap.close()
+    assert result.asset_id_by_row.tolist() == [0, 0, 1]
+    assert not result.asset_id_by_row.flags.writeable
 
 
 def test_feature_and_signal_batches_register_readonly_aligned_columns() -> None:

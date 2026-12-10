@@ -2,6 +2,63 @@
 
 Pydantic 行级校验用于数据审计和问题排查，不属于默认热路径。
 
+`tests/test_research_identity.py` 对完整身份构造验证单次 manifest 规范化，逐项对照既有公开哈希函数，
+覆盖嵌套元数据、列序、易变 provenance、四种声明身份被篡改和声明哈希大小写；严格内容校验及错误行为保持不变。
+派生结果只在本次校验调用内复用，文件更新仍重新读取和验证，不通过降低校验要求获得性能收益。
+
+`tests/test_node_cache_identity_probe.py` 验证节点缓存探测先判断版本化快照资格：普通文件、缺失路径、
+非快照目录及非 Parquet 输入不会重复构造完整 manifest 身份；快照仍完整验证，manifest 更新后重新校验，
+非法 current 指针和不一致身份继续禁用缓存。普通文件的严格内容验证保持失败语义。
+`tests/test_plan_cache_acceptance.py` 继续覆盖实际批量路径的同身份节点复用；该 fixture 自带股票名称，
+不依赖工作区外的 stock_basic.csv。独立候选复验仍使用原冻结股票池、日期、cold/warm 各 15 对及原内存保护。
+
+`tests/test_feature_batch_lifetime.py` 验证多输出批次只计算一次，已消费的源缓冲在后续输出完成前释放，
+可写及只读作者映射均不被修改，作者数组后续变更不影响已登记特征。释放的是执行器私有引用，
+不更改特征公式、公开复制政策、缓存失效规则或金融数值。
+
+独立 RowSpace 候选由 `tests/test_quant_runtime_contracts.py` 验证公开构造器对可写及只读调用方数组仍隔离复制；
+`tests/test_panel_native_contracts.py` 验证运行时只复用封存堆内存索引和掩码，拒绝错误 dtype、维度、长度及未封存数组，
+并验证映射数组及其视图在租约不可用时复制、关闭映射后副本仍有效。真实 Web27 复验写入独立样本目录，
+沿用原股票池、日期、cold/warm 各 15 对及 4.5/2.0 GiB 内存门槛；定向回归与 quick 不代替 exact 和逐项性能非回退。
+
+常驻宿主的计划解析回归见 `tests/test_runtime_plan_resolution.py`：公开查询与实际执行共用解析规则，
+隔离会话计划即使遇到同 identity 的旧缓存和显式 factory 也只使用当前 descriptor，且不进入缓存。
+普通 compiled/factory/descriptor 计划在查询后由执行复用；显式 factory 支持零参或单参，异常只传播一次，
+不重试、不回退。资源释放、取消与缓存预算仍由 `tests/test_runtime_host.py` 及既有预算和 reset 专项验证，
+这些离线回归不代表 Web27 exact 或正式性能验收通过。
+
+同一专项还覆盖关闭后查询拒绝、编译回调关闭宿主后的缓存为空、并发查询只编译一次、
+并发关闭只释放一次租约、runner 内查询及嵌套回测立即拒绝。线程回归使用有界等待，
+并核对外层 run id、完成计数和预算释放，不将线程超时误记为性能测量。
+
+`tests/test_runtime_reset.py` 覆盖资源逐项收尾、重复租约按身份去重、方法读取失败、单异常身份保留、
+多异常组和宿主日志模式。宿主专项验证缓存/租约只清理一次、缓存失败后仍清理计划与其他租约、
+保留未释放缓存的真实计费，以及关闭清理失败时原始回测异常不被替换。
+`raise_on_error=False` 仅供关闭路径记录清理错误；不会放行关闭后的运行或绕过内存预算。
+
+`tests/test_runtime_bootstrap_service.py` 使用真实 context builder 与 `**kwargs` 包装器，
+核对显式 run id、输出根、日志目录和缓存身份；同时覆盖独立工作流默认身份、常驻加载禁止重载及
+独立加载默认重载。不接受身份参数的注入实现立即拒绝，不能静默生成另一个运行身份。
+`tests/test_run_identity_logging_lifecycle.py` 验证各退出路径继续关闭本轮日志。
+
+同一生命周期专项对日志、控制台、事件、失败元数据、警告汇总和失败 reporter 注入故障，
+核对执行失败只发布一次、原异常对象和错误原因保留，并验证完成通知失败不会降级已完成状态。
+`tests/test_backtest_session_metadata.py` 验证发布失败时三个报告通道仍逐项尝试且保留发布异常；
+`tests/test_run_events.py` 验证 `stage_error` 写入失败不替换阶段操作异常。真正的 generation
+发布失败和现有 abort/READY/current 校验继续由产物专项覆盖，不能作为通知错误忽略。
+
+公共 smoke fixture 提供本地展示指数；指数放在 sample 根目录，股票 panel 仍只收录 `prices/` 子目录。
+离线环境固定指数代码，直接运行动态仓位 CLI 的 fixture 也显式绑定 `LOCAL_DATA_DIR` 并拒绝远端指数读取。
+`tests/test_cli_entrypoints.py` 断言零 AkShare 远端读取；`tests/test_offline_smoke.py` 核对指数与股票
+行情值及股票 panel 成员，避免改变股票输入或依赖机器上的行情缓存。
+
+本机 Windows 验证发现 MiniRacer 0.12.4 在中文路径虚拟环境中无法读取同哈希的 V8 snapshot，
+独立初始化会原生崩溃；纯英文路径环境的相同依赖自检通过。完整门禁使用锁定依赖的纯英文路径环境，
+不以更改依赖锁、跳过测试或外部行情成功来替代验证。
+
+活动策略 owner 和模式总数由 `config/module_inventory.json` 提供；panel 迁移回归逐个加载
+descriptor 核对清单及能力计数，避免与另一份固定 owner 总数分叉。历史 Web27 验收集合保持原有边界。
+
 Web Codex 生产请求固定日期、组合引擎、运行模式、适用的槽位/权重/调仓参数、目标和有界轮数。
 能力 API 从引擎注册表提供六种组合与 curve/assess/single 三种模式，拒绝不兼容搭配和无关参数。
 源码在执行前经过编译、静态风险及依赖合同筛查，真实 canonical `summary.json` 必须完成、包含通过或警告级的审计及有效合同，
@@ -148,6 +205,19 @@ Web 配对性能采集在隔离 worker 内启用 profile，warmup 后清空阶�
 阶段增长只列为调查优先级，不增加或放宽原有性能阈值。`--require-architecture-evidence` 在 DEFER 时
 返回 2。`tests/test_rewrite_acceptance_capture.py` 和 `tests/test_rewrite_acceptance_compare.py` 覆盖实际
 边界计时、warmup 排除、缺测位置、错序样本和决策；旧报告与 quick 都不能替代正式 Web27 证据。
+
+真实配对协议可通过 `additional_frozen_indices` 登记指数的 code/path/SHA；文件必须位于绑定股票
+panel 的数据目录内。采集器在父进程和 worker 中校验指数，禁止远端 provider/socket fallback，
+即使产品捕获了网络异常，样本也判失败。两侧使用同一份已记录 SHA 的金融 oracle；完整产品调用
+及导出/发布结束后，worker 与资源观察器握手冻结耗时和峰值，再计算金融摘要，oracle 不混入性能。
+Web 独立导出重定向到样本目录，冻结基线与线上产物不受回放写入。每个原始样本另存 `sample.json`，
+中断后的已采集事实可保留；未测完的集合不能发布 PASS。相关故障注入在同一 capture 专项中。
+若选定源码已实施部署准入，样本副本只允许从该源码树原部署清单中相同路径/SHA 的条目重定位；
+不自动信任未登记或已修改的源码。内存可用量未知时也拒绝启动，不能把测量失败当成余量充足。
+
+个人策略首次并发保存时，Windows 可能在目录创建期间交替返回普通路径与 `\\?\` 扩展路径。
+存储边界使用目录文件身份核对等价路径，仍拒绝部署目录内部存储与 owner/strategy/revision 链接越界。
+`web/tests/test_strategy_artifact_store.py` 覆盖等价路径、部署目录拒绝与真实目录链接的隔离边界。
 
 Web 索引浏览的详情读取区分回测结果与策略定义。已登记但没有可用 generation 的策略可返回
 `view: "definition"`：仅保留当前规则与配置，`result` 为空且绩效标量为空；未知策略保持 404。
@@ -579,3 +649,22 @@ curve/assess 组合须与工作区基线成对比较，不能用 owner 的 legac
 ### Web 策略报告样本区间
 
 报告读取对应回测记录的 `strategy_meta.validation`（策略模块 `STRATEGY_META.validation` 快照），支持训练字段 `train_period` / `in_sample_period` / `is_period` 和测试字段 `test_period` / `out_of_sample_period` / `oos_period`。区间须为两个有效日期且起止有序；缺失显示“未披露”，错误显示“声明格式无效”。不得用回测区间或净值覆盖区间补填。整体回测指标不作为独立样本外结果。定向回归：`python -m pytest web/tests/test_library_reports.py web/tests/test_library_health_regressions.py`。
+## 阶段遥测补采约定
+
+`tools/rewrite_acceptance_stage_observer.py` 通过协议中的 `stage_telemetry` 显式启用，
+合同为 `closed-serial-feature-phase-v1`，采集器 SHA256 同时绑定两侧 worker。
+仅支持原有单 worker 协议；不支持的执行、缺少探针、节点覆盖不全或阶段异常均不能生成遥测值。
+探针通过延迟导入安装，不提前移动产品模块导入边界；只持有标量事件，不持有行情或特征数组。
+事件文件在产品性能测量结束并收到父进程确认后写出。
+
+补采必须创建独立新轮，重新运行 cold/warm 各 15 对；保留原股票池、日期、exact 比较器、
+四项性能非回退门槛和 4.5 GiB 启动 / 2 GiB 中止 / 240 秒超时约束，不能修改或拼接旧样本。
+旧基线源码保持原样，采集器只在完整观察特征阶段后添加本轮内存中的遥测。
+并行批次数、任务数和并行耗时只有在完整节点覆盖、串行调度与并行入口探针全部闭合后，
+才能记录空事件集合的实测计数和耗时和为 0；缺测保持缺测，禁止以 0 替代。
+候选原生字段由探针核对，不能覆盖。`stage_telemetry.json` 保存覆盖证明、事件、单位和来源。
+节点数按各自实际图的节点计数；旧版批节点与共享计划输出节点的粒度不同，不能强行对齐。
+节点、批次、任务的单位为 count，仅 `*_sec` 为秒；既有比较器保持不变，不能把计数增长解释成耗时增长。
+严格架构结论继续调用原比较器与 `require_architecture_evidence=True`，缺测仍为 DEFER。
+专项验证为 `tests/test_rewrite_acceptance_stage_observer.py`，并保留原 capture/compare 回归。
+

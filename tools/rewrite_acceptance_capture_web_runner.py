@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .rewrite_acceptance_capture_common import _process_tree_memory_bytes
-from .rewrite_acceptance_capture_web_protocol import _stage_web_owner
+from .rewrite_acceptance_capture_web_protocol import _sha256_file, _stage_web_owner
 from .rewrite_acceptance_capture_web_worker import _WEB_WORKER_SCRIPT
 
 
@@ -59,7 +59,7 @@ def _deferred_start_sample(
     source_identity: Mapping[str, Any],
     started: float,
 ) -> dict[str, Any] | None:
-    if state.minimum_start_bytes and state.available and state.available < state.minimum_start_bytes:
+    if state.minimum_start_bytes and state.available < state.minimum_start_bytes:
         return {
             "status": "deferred_resource",
             "error": (f"available memory below start budget: {state.available} < {state.minimum_start_bytes}"),
@@ -100,12 +100,38 @@ def _build_worker_spec(
         "data_root": str(data_paths["price_panel"].parent.resolve()),
         "price_panel": str(data_paths["price_panel"].resolve()),
         "owner_name": str(owner.get("name") or ""),
+        "original_source_path": str((source_root / owner[side]["source_path"]).resolve()),
         "window": {str(key): str(value) for key, value in window.items()},
         "warmup": case == "warm",
         "required_output_families": [str(item) for item in required],
         "capture_path": str(capture_path.resolve()),
         "payload_path": str(payload_path.resolve()),
+        "frozen_indices": [
+            {"code": role.removeprefix("index:"), "path": str(path.resolve()), "sha256": _sha256_file(path)}
+            for role, path in sorted(data_paths.items(), key=lambda item: item[0].casefold())
+            if role.startswith("index:")
+        ],
     }
+    oracle = Path(__file__).with_name("rewrite_acceptance_projection.py")
+    oracle_copy = sample_root / "_acceptance_projection.py"
+    oracle_copy.write_bytes(oracle.read_bytes())
+    spec["oracle_path"] = str(oracle_copy.resolve())
+    spec["oracle_sha256"] = _sha256_file(oracle_copy)
+    telemetry = protocol.get("stage_telemetry")
+    if telemetry is not None:
+        from .rewrite_acceptance_stage_observer import CONTRACT
+
+        if not isinstance(telemetry, Mapping) or telemetry.get("contract") != CONTRACT:
+            raise ValueError("Unsupported stage observation contract")
+        collector = Path(__file__).with_name("rewrite_acceptance_stage_observer.py")
+        if _sha256_file(collector) != telemetry.get("collector_sha256"):
+            raise ValueError("Stage collector hash mismatch")
+        collector_copy = sample_root / "_acceptance_stage_observer.py"
+        collector_copy.write_bytes(collector.read_bytes())
+        spec["stage_observer_path"] = str(collector_copy.resolve())
+        spec["stage_observer_sha256"] = _sha256_file(collector_copy)
+        spec["stage_observer_contract"] = CONTRACT
+        spec["stage_observer_evidence_path"] = str((sample_root / "stage_telemetry.json").resolve())
     spec_path.write_text(json.dumps(spec, ensure_ascii=True, sort_keys=True), encoding="utf-8")
     return spec_path, capture_path, payload_path, spec
 
@@ -167,12 +193,18 @@ def _monitor_web_worker(
     stdout_thread: threading.Thread,
     stderr_thread: threading.Thread,
     errors: list[str],
+    measurement_path: Path | None = None,
 ) -> dict[str, Any]:
     peaks = (0, 0, 0)
     minimum_available = resource_state.available
     termination_status = ""
+    measurement_finished = None
     while process.poll() is None:
-        peaks = _update_worker_peaks(root_process, known_processes, peaks)
+        if measurement_finished is None:
+            peaks = _update_worker_peaks(root_process, known_processes, peaks)
+            if measurement_path is not None and measurement_path.is_file():
+                measurement_finished = json.loads(measurement_path.read_text(encoding="utf-8"))["finished_at"]
+                measurement_path.with_suffix(".ack").touch()
         if resource_state.psutil is not None:
             try:
                 current_available = int(resource_state.psutil.virtual_memory().available)
@@ -196,7 +228,8 @@ def _monitor_web_worker(
             return_code = -9
     stdout_thread.join(timeout=2.0)
     stderr_thread.join(timeout=2.0)
-    peaks = _update_worker_peaks(root_process, known_processes, peaks)
+    if measurement_finished is None:
+        peaks = _update_worker_peaks(root_process, known_processes, peaks)
     return {
         "returncode": int(return_code),
         "termination_status": termination_status,
@@ -205,6 +238,7 @@ def _monitor_web_worker(
         "peak_uss_bytes": peaks[2],
         "minimum_available_bytes": minimum_available,
         "errors": errors,
+        "wall_sec": (measurement_finished or time.perf_counter()) - started,
     }
 
 
@@ -224,6 +258,10 @@ def _merge_worker_result(sample: dict[str, Any], capture_path: Path) -> dict[str
                 "stage_timings_sec",
                 "output_contract",
                 "source_identity",
+                "oracle_sha256",
+                "network_fallback_attempts",
+                "verified_index_inputs",
+                "measurement_scope",
             ):
                 if key in worker_result:
                     sample[key] = worker_result[key]
@@ -340,6 +378,9 @@ def _run_web_sample(
             data_paths=data_paths,
             sample_root=sample_root,
         )
+        measurement_path = sample_root / "measurement_finished.json"
+        _spec["measurement_path"] = str(measurement_path.resolve())
+        spec_path.write_text(json.dumps(_spec, ensure_ascii=True, sort_keys=True), encoding="utf-8")
         stdout_path = sample_root / "stdout.log"
         stderr_path = sample_root / "stderr.log"
         process, errors, stdout_thread, stderr_thread, root_process, known_processes = _start_web_worker(
@@ -354,6 +395,7 @@ def _run_web_sample(
             stdout_thread=stdout_thread,
             stderr_thread=stderr_thread,
             errors=errors,
+            measurement_path=measurement_path,
         )
         sample: dict[str, Any] = {
             "status": monitor["termination_status"] or ("completed" if monitor["returncode"] == 0 else "failed"),
@@ -362,7 +404,7 @@ def _run_web_sample(
             "side": side,
             "pair_index": pair_index,
             "returncode": monitor["returncode"],
-            "wall_sec": float(time.perf_counter() - started),
+            "wall_sec": monitor["wall_sec"],
             "peak_rss_bytes": monitor["peak_rss_bytes"],
             "peak_working_set_bytes": monitor["peak_working_set_bytes"],
             "peak_uss_bytes": monitor["peak_uss_bytes"],

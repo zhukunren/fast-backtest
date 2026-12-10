@@ -1,5 +1,6 @@
 import numpy as np
 import pandas as pd
+
 from strategies.api import BaseStrategy, FeatureBatch, PanelView, SignalBatch, build_shared_panel_feature_graph
 
 STRATEGY_META = {
@@ -37,7 +38,7 @@ class Strategy(BaseStrategy):
         groups = frame["stock_code"]
         c = pd.to_numeric(frame["close"], errors="coerce")
         h = pd.to_numeric(frame["high"], errors="coerce")
-        l = pd.to_numeric(frame["low"], errors="coerce")
+        low = pd.to_numeric(frame["low"], errors="coerce")
         v = pd.to_numeric(frame["volume"], errors="coerce")
         a = pd.to_numeric(frame["amount"], errors="coerce")
 
@@ -51,12 +52,12 @@ class Strategy(BaseStrategy):
         ma20 = rolling(c, 20, "mean")
         ma60 = rolling(c, 60, "mean")
         prior_high = lag(rolling(h, 20, "max"))
-        prior_low = lag(rolling(l, 20, "min"))
+        prior_low = lag(rolling(low, 20, "min"))
         peak20 = rolling(h, 20, "max")
         volume_base = lag(rolling(v, 20, "mean"))
         amount_base = lag(rolling(a, 20, "mean"))
         previous = lag(c)
-        tr = pd.concat([h - l, (h - previous).abs(), (l - previous).abs()], axis=1).max(axis=1)
+        tr = pd.concat([h - low, (h - previous).abs(), (low - previous).abs()], axis=1).max(axis=1)
         atr = rolling(tr, 14, "mean")
         atr_ratio = atr / c.where(c > 0)
         volume_ratio = v / volume_base.where(volume_base > 0)
@@ -64,8 +65,8 @@ class Strategy(BaseStrategy):
         momentum = c / close60.where(close60 > 0) - 1.0
         daily_return = c / previous.where(previous > 0) - 1.0
         consolidation = prior_high / prior_low.where(prior_low > 0) - 1.0
-        close_location = (c - l) / (h - l).where(h > l)
-        valid = (c > 0) & (l > 0) & (h >= c) & (l <= c) & (v > 0)
+        close_location = (c - low) / (h - low).where(h > low)
+        valid = (c > 0) & (low > 0) & (h >= c) & (low <= c) & (v > 0)
         entry = (
             valid
             & (c > prior_high)

@@ -4,9 +4,11 @@ import inspect
 import os
 import threading
 from dataclasses import dataclass
-from typing import Any, Callable
+from typing import Any, Callable, TypeVar
 
 from .runtime_request import ResourceRequest
+
+_CallbackResult = TypeVar("_CallbackResult")
 
 
 class RuntimeHostError(RuntimeError):
@@ -18,7 +20,7 @@ class RuntimeHostClosedError(RuntimeHostError):
 
 
 class RuntimeHostBusyError(RuntimeHostError):
-    """Reserved for callers that require non-blocking serial submission."""
+    """Raised when a callback tries to start a nested account run on its host."""
 
 
 class ResourceBudgetError(RuntimeHostError):
@@ -38,7 +40,7 @@ def _available_memory_bytes() -> int | None:
         return None
 
 
-def _invoke(callback: Callable[..., Any], argument: Any) -> Any:
+def _invoke(callback: Callable[..., _CallbackResult], argument: object) -> _CallbackResult:
     """Call a zero-argument or one-argument callback without masking failures."""
 
     try:

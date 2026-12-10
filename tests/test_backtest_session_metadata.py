@@ -7,17 +7,52 @@ import time
 from pathlib import Path
 from types import SimpleNamespace
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+import app.session_metadata as metadata_service
 from app.session_metadata import (
     read_session_meta_extra,
     read_session_meta_reason,
     read_session_meta_status,
     write_completed_metadata,
+    write_completed_metadata_or_fail,
 )
 from tests_support.run_result_factory import curve_result
+
+
+@pytest.mark.parametrize("broken", [None, "logger", "metadata", "events", "all"])
+def test_publication_reporting_cannot_replace_the_original_error(monkeypatch, broken) -> None:
+    original = ValueError("generation publication failed")
+    attempts: list[str] = []
+
+    def notify(channel: str) -> None:
+        attempts.append(channel)
+        if broken in {channel, "all"}:
+            raise OSError(f"{channel} unavailable")
+
+    def fail_publication(*args, **kwargs):
+        raise original
+
+    def mark_failed(ctx, **kwargs):
+        notify("metadata")
+        return {"extra": {"status": "failed"}}
+
+    ctx = SimpleNamespace(
+        run_id="publication-failure",
+        meta=None,
+        logger=SimpleNamespace(exception=lambda *args: notify("logger")),
+        event_logger=SimpleNamespace(emit=lambda *args, **kwargs: notify("events")),
+    )
+    monkeypatch.setattr(metadata_service, "write_completed_metadata", fail_publication)
+    monkeypatch.setattr(metadata_service, "write_failed_metadata", mark_failed)
+    with pytest.raises(ValueError) as raised:
+        write_completed_metadata_or_fail(ctx, result=None)
+    assert raised.value is original
+    assert attempts == ["logger", "metadata", "events"]
 
 
 def test_read_session_meta_helpers_return_extra_reason_and_status() -> None:

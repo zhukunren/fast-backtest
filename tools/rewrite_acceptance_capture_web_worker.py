@@ -6,6 +6,8 @@ _WEB_WORKER_SCRIPT = r"""
 from __future__ import annotations
 
 import json
+import hashlib
+import importlib.util
 from importlib.machinery import PathFinder
 import math
 import os
@@ -58,7 +60,7 @@ sys.path = [str(source_root)] + [item for item in sys.path if str(item) not in {
 
 project_prefixes = (
     "app", "backtest", "config", "core", "data", "factor_library", "factor_runtime",
-    "quant_runtime", "runtime_lifecycle", "strategies", "trading", "web", "tools",
+    "quant_runtime", "runtime_lifecycle", "strategies", "strategy_library", "trading", "web", "tools",
 )
 
 
@@ -81,11 +83,68 @@ sys.meta_path.insert(0, SelectedSourceFinder())
 capture_path = Path(spec["capture_path"]).resolve()
 payload_path = Path(spec["payload_path"]).resolve()
 captured = {}
+observed_result = None
+network_attempts = []
+
+
+def deny_network(*args, **kwargs):
+    network_attempts.append({"operation": "network_fallback", "attempt": len(network_attempts) + 1})
+    raise RuntimeError("Frozen Web replay forbids network fallback")
+
+
+import socket
+socket.socket.connect = deny_network
+socket.socket.connect_ex = deny_network
+socket.create_connection = deny_network
 
 try:
-    from tools.rewrite_acceptance_projection import financial_digest_from_result
+    stage_observer = None
+    if spec.get("stage_observer_path"):
+        collector_path = Path(spec["stage_observer_path"])
+        if hashlib.sha256(collector_path.read_bytes()).hexdigest() != spec["stage_observer_sha256"]:
+            raise ValueError("Stage observer hash mismatch")
+        collector_spec = importlib.util.spec_from_file_location("_acceptance_stage_observer", collector_path)
+        collector = importlib.util.module_from_spec(collector_spec)
+        collector_spec.loader.exec_module(collector)
+        if collector.CONTRACT != spec["stage_observer_contract"]:
+            raise ValueError("Stage observer contract mismatch")
+        stage_observer = collector.install()
+    if spec.get("oracle_path"):
+        oracle_path = Path(spec["oracle_path"])
+        if hashlib.sha256(oracle_path.read_bytes()).hexdigest() != spec["oracle_sha256"]:
+            raise ValueError("Acceptance oracle hash mismatch")
+        oracle_spec = importlib.util.spec_from_file_location("_acceptance_projection", oracle_path)
+        oracle = importlib.util.module_from_spec(oracle_spec)
+        oracle_spec.loader.exec_module(oracle)
+        financial_digest_from_result = oracle.financial_digest_from_result
+    else:
+        from tools.rewrite_acceptance_projection import financial_digest_from_result
+    if (source_root / "web/strategy_execution_trust.py").is_file():
+        from web import strategy_execution_trust as execution_trust
+        os.environ["WEB_STRATEGY_DEPLOYMENT_MANIFEST"] = str(source_root / "config/strategy-deployment.json")
+        original_source = Path(spec["original_source_path"]).resolve()
+        staged_source = library_root / spec["owner_name"] / original_source.name
+        source_digest = hashlib.sha256(staged_source.read_bytes()).hexdigest()
+        if (original_source, source_digest) not in execution_trust._deployment_entries():
+            raise ValueError("Acceptance source is not registered in the selected deployment")
+        deployment = stage_root / "deployment.json"
+        _write(deployment, {"version": 1, "trusted_sources": [{"path": str(staged_source), "sha256": source_digest}]})
+        os.environ["WEB_STRATEGY_DEPLOYMENT_MANIFEST"] = str(deployment)
+    verified_indices = []
+    for item in spec.get("frozen_indices", ()):
+        path = Path(item["path"]).resolve()
+        if not path.is_relative_to(data_root) or hashlib.sha256(path.read_bytes()).hexdigest() != item["sha256"]:
+            raise ValueError("Frozen Web index hash/binding mismatch")
+        verified_indices.append(item)
+    if verified_indices:
+        from data import akshare_source
+        for name in ("_load_akshare", "read_index_daily_from_akshare", "read_board_index_daily_from_akshare"):
+            if hasattr(akshare_source, name):
+                setattr(akshare_source, name, deny_network)
     from web import library_cache, library_cache_publication, library_catalog, library_metadata
     from web import execution as web_execution, library_runtime
+    from web import exporter as web_exporter
+    web_exporter._web_data_dir = lambda run_id: stage_root / "web" / "data" / run_id
 
     for module in (
         library_runtime,
@@ -116,6 +175,7 @@ try:
     measured_execute = measure_boundary("web_execution", original_execute)
 
     def capture_execute(*args, **kwargs):
+        global observed_result
         execution = measured_execute(*args, **kwargs)
         run_result = getattr(execution, "run_result", None)
         captured.update({
@@ -123,10 +183,7 @@ try:
             "execution_error": getattr(execution, "error", None),
         })
         if run_result is not None:
-            digest, financial_payload = financial_digest_from_result(run_result)
-            _write(payload_path, financial_payload)
-            captured["financial_digest"] = digest
-            captured["financial_payload_path"] = str(payload_path)
+            observed_result = run_result
             stage_timings = {}
             for name, value in getattr(getattr(run_result, "timings_sec", {}), "items", lambda: ())():
                 if not isinstance(value, bool) and isinstance(value, (int, float)) and math.isfinite(float(value)) and value >= 0:
@@ -149,7 +206,10 @@ try:
         except Exception:
             pass
 
+    if stage_observer is not None:
+        stage_observer.reset_for_measurement()
     captured.clear()
+    observed_result = None
     boundary_timings.clear()
     started = time.perf_counter()
     run_result = library_runtime._run_single(
@@ -158,6 +218,26 @@ try:
         clear_outputs=False,
     )
     elapsed = time.perf_counter() - started
+    measurement_path = spec.get("measurement_path")
+    if measurement_path:
+        marker = Path(measurement_path)
+        temporary = marker.with_suffix(".tmp")
+        _write(temporary, {"finished_at": time.perf_counter()})
+        temporary.replace(marker)
+        deadline = time.monotonic() + 10
+        while not marker.with_suffix(".ack").exists():
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Acceptance resource observer did not acknowledge product completion")
+            time.sleep(0.005)
+    if stage_observer is not None:
+        stage_evidence = stage_observer.evidence()
+        stage_evidence["collector_sha256"] = spec["stage_observer_sha256"]
+        _write(Path(spec["stage_observer_evidence_path"]), stage_evidence)
+    if observed_result is not None:
+        digest, financial_payload = financial_digest_from_result(observed_result)
+        _write(payload_path, financial_payload)
+        captured["financial_digest"] = digest
+        captured["financial_payload_path"] = str(payload_path)
     captured.setdefault("stage_timings_sec", {}).update(boundary_timings)
     owner_dir = library_root / owner_name
     required = tuple(str(item) for item in spec.get("required_output_families", ()))
@@ -172,6 +252,9 @@ try:
         for item in required
     }
     result_status = str(run_result.get("status") or "failed")
+    if network_attempts:
+        result_status = "failed"
+        captured["execution_error"] = "Frozen Web replay attempted network fallback"
     if result_status not in {"completed", "no_signal"}:
         captured.setdefault("execution_error", run_result.get("error"))
     if result_status == "completed" and not all(output_contract.values()):
@@ -212,6 +295,10 @@ try:
         "run_result": run_result,
         "output_contract": output_contract,
         "source_identity": source_identity,
+        "oracle_sha256": spec.get("oracle_sha256"),
+        "verified_index_inputs": verified_indices,
+        "network_fallback_attempts": network_attempts,
+        "measurement_scope": "complete_product_call_excluding_financial_oracle",
     }
     _write(capture_path, sample)
 except Exception as exc:

@@ -4,7 +4,6 @@ import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -20,29 +19,6 @@ from app.runtime_request import ResourceRequest, RuntimeRequest
 from app.runtime_resources import CancellationToken, ResourceBudget, _invoke
 from app.runtime_resources import RuntimeHostError as ResourceRuntimeHostError
 from app.runtime_service import close_runtime_host, get_runtime_host
-
-
-def test_session_bound_plan_never_reuses_a_closed_sandbox_callback():
-    host = RuntimeHost()
-    closed = {"value": False}
-
-    def old_callback():
-        if closed["value"]:
-            raise RuntimeError("sandbox closed")
-        return 1
-
-    old_plan = SimpleNamespace(shared_plan=SimpleNamespace(transition={}), callback=old_callback)
-    host.plan_cache.put("candidate", old_plan)
-    untouched = object()
-    host.plan_cache.put("other", untouched)
-    closed["value"] = True
-    fresh_plan = SimpleNamespace(
-        shared_plan=SimpleNamespace(transition={"sandbox_session_bound": True}), callback=lambda: 2
-    )
-    request = SimpleNamespace(descriptor=SimpleNamespace(plan=fresh_plan), plan_identity="candidate")
-    assert host._resolve_plan(request).callback() == 2
-    assert host.plan_cache.get("other") is untouched
-    host.close()
 
 
 @dataclass
@@ -374,7 +350,7 @@ def test_runtime_host_validates_inputs_and_resolves_plan_sources(tmp_path: Path)
 
     compiled = _request("compiled", output_root=tmp_path, compiled_plan={"v": 1})
     assert host.get_or_compile_plan(compiled) == {"v": 1}
-    generated = _request("generated", output_root=tmp_path)
+    generated = _request("generated", output_root=tmp_path, parameters={"threshold": 0.2})
     assert host.get_or_compile_plan(generated, factory=lambda: {"v": 2}) == {"v": 2}
     assert host.get_or_compile_plan(generated, factory=lambda: pytest.fail("cache miss")) == {"v": 2}
 

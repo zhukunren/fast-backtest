@@ -4,6 +4,7 @@ import logging
 import os
 import re
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
@@ -149,8 +150,8 @@ class _SessionBootstrapStub:
         self.execution_policy = SimpleNamespace(name="policy")
         self.ctx.strategy_descriptor = SimpleNamespace(strategy=self.strategy)
 
-    def build_runtime(self, cfg, *, raw_print, warn_collector):
-        _ = cfg, raw_print, warn_collector
+    def build_runtime(self, cfg, *, raw_print, warn_collector, run_id=None, output_root=None):
+        _ = cfg, raw_print, warn_collector, run_id, output_root
         return self.ctx
 
     def log_execution_policy(self, ctx):
@@ -164,8 +165,8 @@ class _SessionBootstrapStub:
     def log_run_start(self, ctx) -> None:
         _ = ctx
 
-    def load_strategy_or_fail(self, ctx):
-        _ = ctx
+    def load_strategy_or_fail(self, ctx, *, reload_module=True):
+        _ = ctx, reload_module
         return None if self.exit_path == "load_failure" else self.strategy
 
     def clear_outputs_if_needed(self, ctx) -> None:
@@ -255,3 +256,91 @@ def test_logger_cleanup_failure_does_not_mask_execution_error(monkeypatch) -> No
         session_service.run_backtest_session(
             cfg, print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
         )
+
+
+@pytest.mark.parametrize("broken", [None, "logger", "console", "events", "metadata", "summary", "reporter", "all"])
+def test_failure_reporting_preserves_the_execution_error_and_attempts_each_channel(monkeypatch, broken) -> None:
+    cfg, bootstrap = _session_fixture("execution_failure")
+    ctx = bootstrap.ctx
+    original = ValueError("original account failure")
+    writes: list[str] = []
+    events: list[str] = []
+    closed: list[object] = []
+
+    def notify(channel: str) -> None:
+        if broken in {channel, "all"}:
+            raise OSError(f"{channel} unavailable")
+
+    def fail_execution(*args, **kwargs):
+        raise original
+
+    def write_failed(ctx, *, reason, **kwargs):
+        writes.append(reason)
+        notify("metadata")
+        return {"extra": {"status": "failed", "reason": reason}}
+
+    def emit(event: str, **kwargs) -> None:
+        if event == "run_failed":
+            events.append(event)
+            notify("events")
+
+    ctx.raw_print = lambda *args: notify("console")
+    ctx.logger.exception = lambda *args, **kwargs: notify("logger")
+    ctx.warn_collector.emit_summary = lambda raw_print: notify("summary")
+    ctx.event_logger = SimpleNamespace(emit=emit, span=lambda *args: nullcontext())
+    monkeypatch.setattr(session_service, "write_running_metadata", lambda *args, **kwargs: {})
+    monkeypatch.setattr(session_service, "write_failed_metadata", write_failed)
+    monkeypatch.setattr(session_service, "run_backtest", fail_execution)
+    monkeypatch.setattr(session_service, "close_run_logger", closed.append)
+    if broken == "reporter":
+        monkeypatch.setattr(
+            session_service, "_record_unhandled_session_failure", lambda *args, **kwargs: notify("reporter")
+        )
+
+    with pytest.raises(ValueError) as raised:
+        session_service.run_backtest_session(
+            cfg, print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
+        )
+    assert raised.value is original
+    assert closed == [ctx.logger]
+    assert len(writes) == len(events) == (0 if broken == "reporter" else 1)
+    assert all(reason == "run_backtest: ValueError: original account failure" for reason in writes)
+    if broken is not None:
+        assert original.__notes__
+
+
+@pytest.mark.parametrize("broken", ["logger", "events"])
+def test_notifications_cannot_downgrade_a_completed_session(monkeypatch, broken: str) -> None:
+    cfg, bootstrap = _session_fixture("success")
+    ctx = bootstrap.ctx
+    result = curve_result(equity_curve=pd.DataFrame())
+    failures: list[str] = []
+    closed: list[object] = []
+
+    def complete(ctx, **kwargs):
+        ctx.meta = {"extra": {"status": "completed"}, "duration_sec": 0.0}
+        return ctx.meta
+
+    def log_info(message, *args):
+        if broken == "logger" and message.startswith("run_complete"):
+            raise OSError("logger unavailable")
+
+    def emit(event, **kwargs):
+        if broken == "events" and event == "run_complete":
+            raise OSError("events unavailable")
+
+    ctx.logger.info = log_info
+    ctx.event_logger = SimpleNamespace(emit=emit, span=lambda *args: nullcontext())
+    monkeypatch.setattr(session_service, "write_running_metadata", lambda *args, **kwargs: {})
+    monkeypatch.setattr(session_service, "write_completed_metadata", complete)
+    monkeypatch.setattr(session_service, "write_failed_metadata", lambda *args, **kwargs: failures.append("failed"))
+    monkeypatch.setattr(session_service, "run_backtest", lambda *args, **kwargs: result)
+    monkeypatch.setattr(session_service, "close_run_logger", closed.append)
+
+    outcome = session_service.run_backtest_session(
+        cfg, print_summary=False, bootstrap=bootstrap, diagnostics=_DiagnosticsStub()
+    )
+    assert outcome.result is result
+    assert ctx.meta["extra"]["status"] == "completed"
+    assert failures == []
+    assert closed == [ctx.logger]
