@@ -11,6 +11,7 @@ import type {
   TradesPayload,
   TradeSummaryPayload,
 } from '../../types/library'
+import { HttpError } from '../../api/http'
 import StrategyDetailPage from './StrategyDetailPage.vue'
 
 const libraryApi = vi.hoisted(() => ({
@@ -23,7 +24,6 @@ const libraryApi = vi.hoisted(() => ({
   fetchLibraryReview: vi.fn(),
   fetchLibraryTradeSummary: vi.fn(),
   fetchLibraryTradeRecords: vi.fn(),
-  libraryReportUrl: vi.fn((name: string) => `/api/strategies/${name}/report`),
 }))
 
 const backtestApi = vi.hoisted(() => ({
@@ -36,7 +36,10 @@ const backtestApi = vi.hoisted(() => ({
   }),
 }))
 
-vi.mock('../../api/strategies', () => libraryApi)
+vi.mock('../../api/strategies', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../api/strategies')>()),
+  ...libraryApi,
+}))
 vi.mock('../../api/backtest', () => backtestApi)
 vi.mock('../../components/NetValueChartPanel.vue', () => ({
   default: {
@@ -283,6 +286,83 @@ afterEach(() => {
 })
 
 describe('StrategyDetailPage', () => {
+  it('keeps the opened generation for charts, lazy resources and reports until refresh', async () => {
+    let current = 'run-a'
+    libraryApi.fetchLibraryDetail.mockImplementation(async () => {
+      const opened = current
+      current = 'run-b'
+      return { ...detail, cache_generation_id: opened }
+    })
+    libraryApi.fetchLibraryNetValue.mockImplementation(async (_name, _signal, generation) => ({
+      ...netValue,
+      net_value: (generation || current) === 'run-a' ? [1, 1.1, 1.2] : [1, 0.9, 0.8],
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+    const chart = wrapper.getComponent({ name: 'NetValueChartPanel' })
+    expect(chart.props('data').net_value).toEqual([1, 1.1, 1.2])
+    expect(wrapper.get('.command-download').attributes('href')).toBe('/api/strategies/alpha/report?generation=run-a')
+    await wrapper.get('.research-main-tab[href="#holdings"]').trigger('click')
+    await flushPromises()
+    for (const read of [
+      libraryApi.fetchLibraryMetrics,
+      libraryApi.fetchLibraryAnalysis,
+      libraryApi.fetchLibraryTradeSummary,
+      libraryApi.fetchLibraryHoldingsSummary,
+      libraryApi.fetchLibraryTradeRecords,
+      libraryApi.fetchLibraryHoldingsHistory,
+      libraryApi.fetchLibraryReview,
+    ]) {
+      expect(read).toHaveBeenCalledWith('alpha', undefined, 'run-a')
+    }
+    await wrapper.get('.command-refresh').trigger('click')
+    await flushPromises()
+    await wrapper.get('.research-main-tab[href="#overview"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'NetValueChartPanel' }).props('data').net_value).toEqual([1, 0.9, 0.8])
+    expect(wrapper.get('.command-download').attributes('href')).toBe('/api/strategies/alpha/report?generation=run-b')
+    wrapper.unmount()
+  })
+
+  it('offers a refresh when the opened generation expires during a lazy read', async () => {
+    libraryApi.fetchLibraryDetail.mockResolvedValueOnce({ ...detail, cache_generation_id: 'pruned' })
+    libraryApi.fetchLibraryHoldingsHistory.mockRejectedValueOnce(
+      new HttpError(409, '此回测版本不可用，请刷新策略详情。'),
+    )
+    const wrapper = mountPage()
+    await flushPromises()
+    wrapper.getComponent({ name: 'NetValueChartPanel' }).vm.$emit('requestHoldings', false)
+    await flushPromises()
+    expect(wrapper.get('.strategy-detail-state').text()).toContain('此回测版本不可用，请刷新策略详情')
+    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(1)
+    await wrapper.get('.strategy-detail-state .primary-btn').trigger('click')
+    await flushPromises()
+    expect(libraryApi.fetchLibraryDetail).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('ignores a late expiry from a previous generation after refreshing the same strategy', async () => {
+    libraryApi.fetchLibraryDetail
+      .mockResolvedValueOnce({ ...detail, cache_generation_id: 'older' })
+      .mockResolvedValueOnce({ ...detail, cache_generation_id: 'latest' })
+    let expire!: (reason: HttpError) => void
+    libraryApi.fetchLibraryNetValue.mockReturnValueOnce(
+      new Promise((_resolve, reject) => {
+        expire = reject
+      }),
+    )
+    const wrapper = mountPage()
+    await flushPromises()
+    await wrapper.get('.command-refresh').trigger('click')
+    await flushPromises()
+    expire(new HttpError(409, '此回测版本不可用，请刷新策略详情。'))
+    await flushPromises()
+    expect(wrapper.find('.strategy-detail-error').exists()).toBe(false)
+    expect(wrapper.get('.command-download').attributes('href')).toBe('/api/strategies/alpha/report?generation=latest')
+    expect(wrapper.getComponent({ name: 'NetValueChartPanel' }).props('data')).toEqual(netValue)
+    wrapper.unmount()
+  })
+
   it('loads chart holdings once on inspection and retains them if a slower summary arrives later', async () => {
     let resolveSummary!: (value: DailyHoldingsSummaryPayload) => void
     let resolveHistory!: (value: DailyHoldingsPayload) => void

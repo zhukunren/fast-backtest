@@ -23,7 +23,6 @@ recursive-include trading *.py
 include web/*.py
 recursive-include web/assistant *.py
 recursive-include web/cache *.py
-recursive-include web/codex *.py
 recursive-include web/exports *.py
 recursive-include web/http *.py
 recursive-include web/library *.py

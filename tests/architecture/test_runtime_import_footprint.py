@@ -138,5 +138,5 @@ def test_legacy_curve_runtime_does_not_load_optional_modes_or_engines() -> None:
         body = ast.parse(initializer.read_text(encoding="utf-8")).body
         assert len(body) == 1 and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
         assert isinstance(body[0].value.value, str)
-    assert not loaded.intersection({"backtest._module_moves", "core._module_aliases", "core._module_moves"})
+    assert not loaded.intersection({"core.array_ops", "core.dataframe_utils", "core.date_reduction"})
     assert len(loaded - owners) <= LEGACY_RUNTIME_MODULE_BUDGET, sorted(loaded)

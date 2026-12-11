@@ -79,6 +79,17 @@ class SelectedSourceFinder:
 
 sys.meta_path.insert(0, SelectedSourceFinder())
 
+
+def import_from_source(*names, optional=False):
+    # Select the implementation shipped in this revision before importing it.
+    for name in names:
+        if source_root.joinpath(*name.split(".")).with_suffix(".py").is_file():
+            return importlib.import_module(name)
+    if optional:
+        return None
+    raise ModuleNotFoundError(f"selected source contains none of {names!r}", name=names[0])
+
+
 capture_path = Path(spec["capture_path"]).resolve()
 payload_path = Path(spec["payload_path"]).resolve()
 captured = {}
@@ -139,12 +150,11 @@ try:
         oracle_spec.loader.exec_module(oracle)
         financial_digest_from_result = oracle.financial_digest_from_result
     elif not spec.get("final_return_only"):
-        if (source_root / "tools/_support/performance/rewrite_acceptance_projection.py").is_file():
-            from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
-        else:
-            from tools._support.rewrite_acceptance_projection import financial_digest_from_result
-    if any((source_root / name).is_file() for name in ("web/strategy_execution_trust.py", "web/strategies/execution_trust.py")):
-        from web import strategy_execution_trust as execution_trust
+        financial_digest_from_result = import_from_source(
+            "tools._support.performance.rewrite_acceptance_projection", "tools._support.rewrite_acceptance_projection",
+        ).financial_digest_from_result
+    execution_trust = import_from_source("web.strategies.execution_trust", "web.strategy_execution_trust", optional=True)
+    if execution_trust is not None:
         os.environ["WEB_STRATEGY_DEPLOYMENT_MANIFEST"] = str(source_root / "config/strategy-deployment.json")
         original_source = Path(spec["original_source_path"]).resolve()
         staged_source = library_root / spec["owner_name"] / original_source.name
@@ -172,14 +182,14 @@ try:
         pa.set_cpu_count(1)
         pa.set_io_thread_count(1)
         from config import get_config
-        from web.library_metadata import _parse_strategy_config
-        from web.run_config import build_library_run_overrides
         from web import execution as final_execution
 
         owner_dir = library_root / spec["owner_name"]
-        local_config = _parse_strategy_config(owner_dir / "config.ini")
+        metadata = import_from_source("web.library.metadata", "web.library_metadata")
+        run_config = import_from_source("web.runs.config", "web.run_config")
+        local_config = metadata._parse_strategy_config(owner_dir / "config.ini")
         local_config["strategy.module"] = str(owner_dir / Path(spec["original_source_path"]).name)
-        overrides = build_library_run_overrides(
+        overrides = run_config.build_library_run_overrides(
             local_config, output_root=owner_dir / "runtime", date_overrides=dict(spec["window"]),
         )
         # The original Web execution/session/engine chain is retained. Export
@@ -213,9 +223,13 @@ try:
             "resident_memory_policy": "win32_hard_max_1_gib" if sys.platform == "win32" else "system_default",
         })
         raise SystemExit(0)
-    from web import library_cache, library_cache_publication, library_catalog, library_metadata
-    from web import execution as web_execution, library_runtime
+    from web import execution as web_execution
     from web import exporter as web_exporter
+    library_cache = import_from_source("web.library.cache", "web.library_cache")
+    library_cache_publication = import_from_source("web.library.cache_publication", "web.library_cache_publication")
+    library_catalog = import_from_source("web.domains.library.catalog", "web.library.catalog", "web.library_catalog")
+    library_metadata = import_from_source("web.library.metadata", "web.library_metadata")
+    library_runtime = import_from_source("web.library.runtime", "web.library_runtime")
     web_exporter._web_data_dir = lambda run_id: stage_root / "web" / "data" / run_id
 
     for module in (
@@ -274,9 +288,9 @@ try:
         )
         if str(warm_result.get("status")) not in {"completed", "no_signal"}:
             raise RuntimeError("warm-up failed: " + str(warm_result.get("error")))
-        from web.cache_generation import clear_web_cache_generations
         from app.runtime_service import get_runtime_host
-        clear_web_cache_generations(library_root / owner_name)
+        cache_generation = import_from_source("web.cache.generation", "web.cache_generation")
+        cache_generation.clear_web_cache_generations(library_root / owner_name)
         host = get_runtime_host()
         host.execution_cache.clear()
 

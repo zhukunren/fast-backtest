@@ -98,7 +98,7 @@ def test_backtest_one_stock_uses_explicit_single_signal_builder() -> None:
         return out
 
     strategy = SimpleNamespace(build_single_signals=builder)
-    with patch("backtest.engine_one_stock._read_price_df", return_value=(_raw_price_frame(), 0.0)):
+    with patch("backtest.runners.one_stock._read_price_df", return_value=(_raw_price_frame(), 0.0)):
         result = backtest_one_stock(
             stock_code="AAA.SZ",
             start_time="20240102",

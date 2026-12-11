@@ -117,7 +117,7 @@ def test_diagnostic_rerun_owns_an_isolated_host_and_closes_it(fail, monkeypatch)
         ("app.backtest_session_service", "run_backtest_session_with_overrides"),
         ("backtest.orchestration", "run_backtest"),
         ("backtest.context", "create_backtest_context"),
-        ("backtest.engine_batch_cache", "restore_cached_batch"),
+        ("backtest.runners.batch_cache", "restore_cached_batch"),
         ("core.caching", "FeatureCacheKey"),
         ("core.caching", "SignalCacheKey"),
         ("core.caching", "PanelSnapshotKey"),

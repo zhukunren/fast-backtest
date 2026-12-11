@@ -107,7 +107,7 @@ function locateAssistantEvidence(target: { kind: 'date' | 'stock'; value: string
     stockSelection.value = {
       symbol: target.value,
       date: holdingsState.showcaseFocusDate.value || '',
-      generation: String(dataState.detail.value?.cache_generation_id || ''),
+      generation: dataState.resultGeneration.value,
     }
 }
 async function askAboutTrade() {
@@ -732,7 +732,7 @@ provide(STOCK_DRILLDOWN, (symbol, row, source) => {
     .join('，')}`
   stockSelection.value = {
     symbol,
-    generation: generation || '',
+    generation: generation || dataState.resultGeneration.value,
     date: /^\d{8}$/.test(key) ? `${key.slice(0, 4)}-${key.slice(4, 6)}-${key.slice(6)}` : '',
   }
 })
@@ -948,14 +948,7 @@ watch(
               :holdings-loaded="dataState.fullHoldingsLoaded.value"
               :holdings-loading="dataState.fullHoldingsLoading.value"
               :holdings-error="dataState.fullHoldingsError.value"
-              :holdings-generation="
-                String(
-                  dataState.detail.value?.cache_generation_id ||
-                    dataState.detail.value?.catalog_entry?.cache_generation_id ||
-                    dataState.detail.value?.run_id ||
-                    '',
-                )
-              "
+              :holdings-generation="dataState.resultGeneration.value || String(dataState.detail.value?.run_id || '')"
               :baseline-value="performanceState.activeRange.value === 'all' ? 1 : null"
               :focus-date="holdingsState.showcaseFocusDate.value"
               title="策略净值走势"
@@ -1103,7 +1096,7 @@ watch(
       :key="props.name"
       :name="props.name"
       :title="dataState.pageTitle.value"
-      :generation="String(dataState.detail.value?.cache_generation_id || '')"
+      :generation="dataState.resultGeneration.value"
       :conversation-id="assistantConversationId"
       :context="assistantContext"
       @locate="locateAssistantEvidence"

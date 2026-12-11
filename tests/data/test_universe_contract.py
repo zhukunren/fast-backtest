@@ -54,7 +54,7 @@ def test_resolve_backtest_universe_from_config_filters_stock_basic() -> None:
         }
     )
 
-    with patch("backtest.engine_batch_support.get_all_stocks", return_value=all_stocks):
+    with patch("backtest.runners.batch_support.get_all_stocks", return_value=all_stocks):
         resolution = resolve_backtest_universe(cfg=_cfg(prefixes=("300", "688"), exclude_bj=True))
 
     assert resolution.source == "config.backtest"

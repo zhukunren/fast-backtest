@@ -29,7 +29,7 @@ _CHILD = textwrap.dedent("""
     descriptor = load_strategy_descriptor(cfg.strategy.module)
     # The fixture has 252 rows. Its memory use is bounded independently of
     # host memory pressure, so exercise the requested worker count in CI.
-    with patch("backtest.engine_batch_parallel_common._memory_safe_kernel_threads",
+    with patch("backtest.runners.batch_parallel_common._memory_safe_kernel_threads",
                side_effect=lambda rows, requested, **kwargs: (requested, None)):
         result = compute_test_backtest(
             cfg.backtest.start_time, cfg.backtest.end_time, cfg=cfg,

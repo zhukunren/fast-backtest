@@ -146,7 +146,7 @@ def test_single_computation_returns_reusable_frames_without_writing_or_plotting(
         run=SimpleNamespace(plot_net_value=True),
         paths=SimpleNamespace(signal_data=tmp_path / "signal_data"),
     )
-    monkeypatch.setattr("backtest.single_runner.backtest_one_stock", one_stock)
+    monkeypatch.setattr("backtest.runners.single.backtest_one_stock", one_stock)
     monkeypatch.setattr("backtest.netvalue.plot.plot_net_value", forbidden)
     monkeypatch.setattr("backtest.reporting.single_stock_outputs.write_single_stock_outputs", forbidden)
     payload = compute_single_stock(

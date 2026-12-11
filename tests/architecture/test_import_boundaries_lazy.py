@@ -48,8 +48,8 @@ print(json.dumps({
     "has_backtest_one_stock": hasattr(backtest, "backtest_one_stock"),
     "has_backtest_all_stocks": hasattr(backtest, "backtest_all_stocks"),
     "has_backtest_results": hasattr(backtest, "backtest_results"),
-    "engine_batch": "backtest.engine_batch" in sys.modules,
-    "engine_one_stock": "backtest.engine_one_stock" in sys.modules,
+    "engine_batch": "backtest.runners.batch" in sys.modules,
+    "engine_one_stock": "backtest.runners.one_stock" in sys.modules,
     "engine_metrics": "backtest.metrics.engine_metrics" in sys.modules,
 }))
 """
@@ -101,13 +101,13 @@ import backtest.orchestration
 print(json.dumps({
     "backtest.reporting.artifact_outputs": "backtest.reporting.artifact_outputs" in sys.modules,
     "backtest.broker.runner": "backtest.broker.runner" in sys.modules,
-    "backtest.engine_batch": "backtest.engine_batch" in sys.modules,
+    "backtest.runners.batch": "backtest.runners.batch" in sys.modules,
     "backtest.evaluation.assess": "backtest.evaluation.assess" in sys.modules,
     "backtest.evaluation.topn_signal_segments": "backtest.evaluation.topn_signal_segments" in sys.modules,
     "backtest.netvalue.merge": "backtest.netvalue.merge" in sys.modules,
     "backtest.netvalue.plot": "backtest.netvalue.plot" in sys.modules,
     "backtest.signal.processor": "backtest.signal.processor" in sys.modules,
-    "backtest.single_runner": "backtest.single_runner" in sys.modules,
+    "backtest.runners.single": "backtest.runners.single" in sys.modules,
     "strategies.spec": "strategies.spec" in sys.modules,
 }))
 """
@@ -116,13 +116,13 @@ print(json.dumps({
     assert payload == {
         "backtest.reporting.artifact_outputs": False,
         "backtest.broker.runner": False,
-        "backtest.engine_batch": False,
+        "backtest.runners.batch": False,
         "backtest.evaluation.assess": False,
         "backtest.evaluation.topn_signal_segments": False,
         "backtest.netvalue.merge": False,
         "backtest.netvalue.plot": False,
         "backtest.signal.processor": False,
-        "backtest.single_runner": False,
+        "backtest.runners.single": False,
         "strategies.spec": False,
     }
 

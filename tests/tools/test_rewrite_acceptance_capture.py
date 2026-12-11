@@ -723,32 +723,48 @@ def test_stage_aggregation_preserves_missing_pair_positions() -> None:
 @pytest.mark.parametrize("attempt_network", [False, True])
 @pytest.mark.parametrize("deployment_trusted", [False, True])
 @pytest.mark.parametrize("final_return_only", [False, True])
+@pytest.mark.parametrize("grouped_modules", [False, True], ids=["historical", "current"])
 def test_worker_measures_export_and_publication_boundaries_excluding_warmup(
-    tmp_path: Path, attempt_network: bool, deployment_trusted: bool, final_return_only: bool
+    tmp_path: Path, attempt_network: bool, deployment_trusted: bool, final_return_only: bool, grouped_modules: bool
 ) -> None:
     source_root = tmp_path / "source"
+
+    def source_path(current: str, historical: str) -> str:
+        return current if grouped_modules else historical
+
+    publication_path = source_path("web/library/cache_publication.py", "web/library_cache_publication.py")
+    publication_module = publication_path.removesuffix(".py").replace("/", ".")
     files = {
         "app/__init__.py": "",
         "config/__init__.py": "def get_config(reload=False): return None\n",
         "app/runtime_service.py": "from types import SimpleNamespace\nclass Cache:\n    def clear(self): pass\ndef get_runtime_host():\n    return SimpleNamespace(plan_cache=Cache(), execution_cache=Cache())\n",
         "web/__init__.py": "",
-        "web/cache_generation.py": "def clear_web_cache_generations(path): pass\n",
+        source_path(
+            "web/cache/generation.py", "web/cache_generation.py"
+        ): "def clear_web_cache_generations(path): pass\n",
         "tools/__init__.py": "",
-        "tools/_support/performance/rewrite_acceptance_projection.py": """def financial_digest_from_result(result):
+        source_path(
+            "tools/_support/performance/rewrite_acceptance_projection.py",
+            "tools/_support/rewrite_acceptance_projection.py",
+        ): f"""def financial_digest_from_result(result):
     import time
-    from web import library_cache_publication
+    import {publication_module} as library_cache_publication
     assert library_cache_publication.calls == 2
     for _ in range(100):
         time.perf_counter()
-    return 'digest', {}
+    return 'digest', {{}}
 """,
-        "web/library_cache.py": "",
-        "web/library_catalog.py": "",
-        "web/library_metadata.py": "def _parse_strategy_config(path): return {}\n",
-        "web/run_config.py": "def build_library_run_overrides(config, **kwargs): return {}\n",
-        "web/library_cache_publication.py": "calls = 0\ndef _publish_cache(*args):\n    global calls\n    calls += 1\n",
+        source_path("web/library/cache.py", "web/library_cache.py"): "",
+        source_path("web/domains/library/catalog.py", "web/library_catalog.py"): "",
+        source_path(
+            "web/library/metadata.py", "web/library_metadata.py"
+        ): "def _parse_strategy_config(path): return {}\n",
+        source_path(
+            "web/runs/config.py", "web/run_config.py"
+        ): "def build_library_run_overrides(config, **kwargs): return {}\n",
+        publication_path: "calls = 0\ndef _publish_cache(*args):\n    global calls\n    calls += 1\n",
         "web/exporter.py": "",
-        "web/strategy_execution_trust.py": (
+        source_path("web/strategies/execution_trust.py", "web/strategy_execution_trust.py"): (
             Path(__file__).resolve().parents[2] / "web/strategies/execution_trust.py"
         ).read_text(encoding="utf-8"),
         "strategies/__init__.py": "",
@@ -771,17 +787,17 @@ def execute_web_backtest(*args, **kwargs):
     export_run()
     return SimpleNamespace(status='completed', error=None, run_result=SimpleNamespace(timings_sec={'engine_run': 0.5},payload=SimpleNamespace(metrics=SimpleNamespace(final_net_value=1.5),engine_id='legacy')))
 """,
-        "web/library_runtime.py": """import itertools
+        source_path("web/library/runtime.py", "web/library_runtime.py"): f"""import itertools
 import os
 import time
 from web.execution import execute_web_backtest
-from web import library_cache_publication
+import {publication_module} as library_cache_publication
 time.perf_counter = itertools.count().__next__
 def _run_single(*args, **kwargs):
     assert os.environ['PROFILE_TIMING'] == '1'
     execute_web_backtest()
     library_cache_publication._publish_cache()
-    return {'status': 'completed'}
+    return {{'status': 'completed'}}
 """,
     }
     for relative, source in files.items():

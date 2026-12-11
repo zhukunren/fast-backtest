@@ -431,7 +431,7 @@ def test_single_mode_returns_single_payload_without_composing_portfolio_engine(t
     frame = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "close": [10.0, 10.5]})
 
     with (
-        patch("backtest.single_runner.compute_single_stock", return_value=SinglePayload(frame=frame)),
+        patch("backtest.runners.single.compute_single_stock", return_value=SinglePayload(frame=frame)),
         patch("backtest.orchestration.runner.compose_engine") as compose_mock,
     ):
         result = compute_test_backtest(
@@ -494,7 +494,7 @@ def test_fixed_rebalance_bypasses_signal_pipeline_and_strategy_contract(tmp_path
 
     with (
         patch("backtest.signal.inputs.get_trade_days", return_value=list(trade_days)) as calendar_mock,
-        patch("backtest.fixed_rebalance_runner.build_target_weight_decision", return_value=decision) as decision_mock,
+        patch("backtest.runners.fixed_rebalance.build_target_weight_decision", return_value=decision) as decision_mock,
         patch("backtest.orchestration.runner.compose_engine", return_value=engine),
         patch(
             "backtest.orchestration.runner.SignalDecisionPipeline.run",
@@ -527,7 +527,7 @@ def test_fixed_rebalance_requires_local_calendar_before_quote_loading(tmp_path: 
     cfg.tushare.token = ""
 
     with patch(
-        "backtest.fixed_rebalance_runner.build_target_weight_decision",
+        "backtest.runners.fixed_rebalance.build_target_weight_decision",
         side_effect=AssertionError("quote loading must not start without a calendar"),
     ) as decision_mock:
         with pytest.raises(DataSourceError, match="trade_calendar\\.csv"):

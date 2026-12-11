@@ -2,7 +2,7 @@
 
 ## 研究源码与产品发布边界
 
-旧名与实际模块的来源和对象一致性由 `tests/architecture/test_module_relocations.py` 检查。发布配置的实际源码、论文旧来源名以及可携复算包由 `tests/release/test_research_partition.py` 检查。退役条件见[模块所有权](../architecture/MODULE_OWNERSHIP.md#历史导入的退役周期)。
+冻结策略使用的三个旧导入与实际实现的模块对象一致性由 `tests/architecture/test_module_relocations.py` 检查。发布配置的实际源码、论文旧来源名以及可携复算包由 `tests/release/test_research_partition.py` 检查。对应路径见[模块所有权](../architecture/MODULE_OWNERSHIP.md#冻结策略与历史来源)。
 
 进程清理的回调次序、失败后的后续清理、可保留策略缓存和原公开导入由 `tests/runtime/test_runtime_reset.py` 验证。CLI 和批量 worker 调用 `app.runtime_reset` 时共用同一装配。
 
@@ -870,11 +870,11 @@ Windows commit 与物理启动余量必须同时满足、跨槽位原子预留�
 float32/负零/非有限值、nullable 字段、时区及 NumPy 日期、空表、重复列与自定义 DataFrame 行行为；
 输入不能被改写，不以不同 dtype 的 `itertuples` 值替代原有 `iterrows` 口径。
 `tests/web/library/test_strategy_library_catalog.py` 用同一条历史净值曲线核对目录、详情及指标 API 的全周期年化收益，覆盖缺失和过时的年化字段、回测截止日以及重新加载缓存。
-策略目录与结果摘要的实现归 `web.domains.library`。回归核对旧导入与域内函数的身份、摘要字段裁剪、
+策略目录与结果摘要的实现归 `web.domains.library`。回归核对摘要字段裁剪、
 详情读取的一致版本和任务租约对结果发布的约束。
 `web.domains.library.results` 从已选择的快照读取结果和基准，发布流程通过  `web.library.benchmark` 准备基准。
 报告入口使用同一快照收集详情、指标和分析，再交由 `web.domains.library.report_views` 渲染。
-`tests/web/library/test_library_reports.py` 在读取详情和生成报告之间发布第二份结果，核对固定版本的净值、持仓、交易、复盘和报告，并检查旧版本清理后的 409 响应。前端 `StrategyDetailPage.test.ts` 覆盖批量回测完成后的提示、延迟读取和手动刷新切换。
+`tests/web/library/test_library_reports.py` 在读取详情和生成报告之间发布第二份结果，核对固定版本的净值、持仓、交易、复盘和报告，并检查旧版本清理后的 409 响应。前端 `StrategyDetailPage.test.ts` 核对详情加载后有新版本发布时，延迟加载与报告仍绑定已打开的版本，刷新后切换到最新结果。
 `tests/web/test_cache_generation.py` 以弱引用验证进入 staging 前非 meta source 校验对象已释放，
 同时覆盖激活/非激活发布及 source/staging 失败时的 current/latest 指针不变；不得删除任何后续校验。
 配对输入还应冻结策略择时与展示用的指数数据，记录 SHA 和绑定路径，未登记的网络 fallback 应使样本
@@ -1400,7 +1400,7 @@ tests/web/test_codex_worker_standby.py 检查待命进程的一次性派发和�
 - Web 批量回归直接覆盖 `submit_library_backtest`、队列和独立 worker：名称筛选、日期覆盖、
   preflight、初始化失败与过期租约发布阻断均在现用链路验证。已删除的顺序线程链不再单独维护测试和类型清单。
 - Web 缓存发布回归覆盖私有暂存、提交前取消、提交事务内的租约复核，以及旧任务失败后保留新任务的当前代。
-  同时覆盖激活提交失败后重试、独立尝试记录的发布失败、目录冷重建的输入复用，以及基准与净值的日期对齐、历史投影和同代重复读取。
+  同时覆盖激活提交失败后重试、独立尝试记录的发布失败、目录冷重建的输入复用，以及基准与净值的日期对齐、相同身份重跑发布本轮结果和旧版本按编号读取。
   新增用例覆盖发布后 SQLite 续期写入失败、缓存清理与回切并发，以及详情读取期间发布新代时复用同一份元数据。
   固定调仓回归使用同一份报价和资金验证 `portfolio.allow_partial_fill` 开关对缩量与拒单的影响。
 - pytest 在测试模块导入前隔离继承的产品配置和动态 credential 环境键，并把 Web task SQLite 绑定到本次

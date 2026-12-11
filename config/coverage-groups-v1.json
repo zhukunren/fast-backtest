@@ -91,7 +91,6 @@
       "name": "execution_netvalue_trading",
       "patterns": [
         "backtest/__init__.py",
-        "backtest/_module_moves.py",
         "backtest/risk/__init__.py",
         "backtest/broker/**",
         "backtest/constraints.py",

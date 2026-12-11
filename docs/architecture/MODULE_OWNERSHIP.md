@@ -1,7 +1,7 @@
 # 模块所有权
 
 Status: active
-Last verified: 2026-12-10
+Last verified: 2026-12-11
 
 按实际入口和消费者划分产品主体与三个业务子系统。目录名不等于服务边界：
 `app/__init__.py::run_application` 是日线 CLI 入口，而 `app/backtest_session_service.py`
@@ -11,9 +11,9 @@ Last verified: 2026-12-10
 
 `core` 的共享实现分布在 `contracts`、`frames`、`market`、`numerics`、`panel`、`research`、`runtime` 和 `caching`。
 Web 的 Codex、分析助手、任务、缓存和 HTTP 接口分别位于 `web.domains.codex`、`web.assistant`、`web.tasks`、`web.cache` 和 `web.http`。
-`web.domains.library` 提供已发布结果、目录查询与报告的只读接口，`web.library` 管理目录服务、队列与发布。旧模块名通过包内的 `_module_moves.py` 映射到同一个模块对象。
+`web.domains.library` 提供已发布结果、目录查询与报告的只读接口，`web.library` 管理目录服务、队列与发布。
 
-单股、批量和定期再平衡的执行入口归 `backtest.runners`，共享风控与账本回放归 `backtest.risk`，静态资金分配归 `backtest.allocation.static`。slot-broker 专用风险成交归 `backtest.broker.slot_risk_fills`。原来位于 `backtest` 根层的导入由 `backtest/_module_moves.py` 提供兼容。
+单股、批量和定期再平衡的执行入口归 `backtest.runners`，共享风控与账本回放归 `backtest.risk`，静态资金分配归 `backtest.allocation.static`。slot-broker 专用风险成交归 `backtest.broker.slot_risk_fills`。
 
 Web 通过 `data.read_stock_price_history` 读取单股行情和同一份清单中的来源字段。维护台轮询通过 `data.read_published_panel_metadata` 读取本地清单。Web 批量进程通过 `core.numerics.jit_dispatch.enable_shared_jit_dispatchers` 启用进程内核共享，缓存和编译由内核所有者管理。
 
@@ -22,11 +22,22 @@ Web 通过 `data.read_stock_price_history` 读取单股行情和同一份清单�
 - **因子**。共享配置合同归 `core.factor_config`。计算与评估在 `projects/factor_research/src/factor_runtime/`，模板在同一子项目。Web 读取和展示归 `web.domains.factors`。
 - **运行模式与引擎**。配置和引擎注册共用 `core.enums` 的值。公开的 `config.enums` 兼容旧调用方的类型、字符串形式及额外的 `RunMode.FIXED_REBALANCE` 值。
 
-## 历史导入的退役周期
+## 冻结策略与历史来源
 
-- **本版**。框架、CLI、Web 和新策略使用实际归属模块。历史 `core` 和 `web` 名称到新名称的清单分别在 `core/_module_moves.py` 和 `web/_module_moves.py`。维护者迁移可修改的调用方，冻结的策略源码和发行收据按原哈希保留。旧名与新名必须指向同一模块对象，使缓存、类型和运行时替换继续共享。
-- **下一次对外发布**。在发布说明列出准备退役的旧名、替代路径和受影响的调用方式，保留旧名一个完整的对外发布周期。文件路径形式的 CLI 是独立合同，内部实现搬迁后仍从原命令启动。
-- **允许破坏兼容的后续版本**。逐项检查源码调用、动态加载字符串、可编辑安装、wheel、公开源码导出和已发布策略。仍被支持的已发布策略依赖某个旧名时，该名称继续有效。删除一个别名前，用发行包验证替代导入和依赖它的调用方。
+框架、CLI、Web、工具和新策略直接导入实际实现。例如，旧脚本中的 `backtest.engine_batch` 改用
+`backtest.runners.batch`，`web.library_catalog` 改用 `web.domains.library.catalog`。
+迁移前的完整名称可在 Git 提交 `8ae7b50c` 的包初始化文件和 `_module_moves.py` 中查到。
+冻结策略的源码哈希参与发布描述和执行信任校验。
+这些策略仍使用三个旧名，每个旧名按需返回对应的模块对象。
+
+| 冻结源码使用的导入 | 当前实现 |
+| --- | --- |
+| `core.array_ops` | `core.numerics.array_ops` |
+| `core.dataframe_utils` | `core.frames.utils` |
+| `core.date_reduction` | `core.numerics.date_reduction` |
+
+检查旧名时也要核对字符串形式的子进程命令、测试替换目标，以及历史对照检出的执行脚本。需要运行旧检出的工具在对照进程内选择该版本的入口。
+
 - **因子包**。`factor_runtime` 是公开包名，wheel 从 `projects/factor_research/src/factor_runtime/` 打包。根层 `factor_runtime/__init__.py` 负责源码检出的查找路径。源码检出、可编辑安装和 wheel 具备相同的独立导入及作者 API 后，才可撤下这段路径桥接。
 - **论文证据**。`tools.paper_q2_study` 的历史来源名还写入冻结协议和收据。研究实现位于 `research/paper_q2_study/`。通过 `recorded_source_name`、`recorded_source_path` 保持名称与源码的对应关系。旧收据须在开发检出和独立复算包中解析到相同内容，随后才可退役执行入口。
 
@@ -105,7 +116,7 @@ broker/分段评估共用加权统计。broker 与现金槽位使用 `ExecutionC
 
 `web.domains.library` 消费策略配置和已发布结果。基准曲线由 `web.library.cache_publication` 调用
 `web.library.benchmark` 在发布时生成，读取时使用快照中的 `benchmark.json`。`web.library.queue_runtime` 管理任务准入
-和执行租约。原目录条目、目录投影、结果读取和结果摘要模块提供兼容导入。
+和执行租约。目录条目、结果读取和摘要分别由 `web.domains.library.catalog_entry`、`results` 和 `summary_views` 提供。
 
 Web 市场状态分析直接消费 `backtest.reporting.market_state`，收益状态统计和最大回撤使用同一实现；
 `web.library.analysis` 拥有目录指标、周期、交易分布与评分组合，并复用 `library_metadata` 的日期规范化。

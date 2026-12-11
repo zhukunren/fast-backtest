@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ast
 import inspect
-from importlib import import_module
+from importlib.util import find_spec
 from pathlib import Path
 
 from tests.architecture.test_import_boundaries import _assert_no_forbidden_import_prefixes, _imported_modules
@@ -30,19 +30,15 @@ def test_web_authoring_worker_does_not_depend_on_tool_entrypoints() -> None:
     assert sorted((name for name in imports if name.split(".")[0] == "tools"), key=str.casefold) == []
 
 
-def test_library_projection_imports_share_the_domain_implementation() -> None:
-    for legacy_module, domain_module in (
+def test_library_projections_resolve_only_in_the_read_domain() -> None:
+    for former_name, domain_name in (
         ("catalog_entry", "catalog_entry"),
         ("catalog_views", "catalog_views"),
         ("curves", "results"),
         ("summary_views", "summary_views"),
     ):
-        compatibility = import_module(f"web.library_{legacy_module}")
-        owner = import_module(f"web.domains.library.{domain_module}")
-
-        assert compatibility.__all__
-        for name in compatibility.__all__:
-            assert getattr(compatibility, name) is getattr(owner, name)
+        assert find_spec(f"web.domains.library.{domain_name}") is not None
+        assert find_spec(f"web.library.{former_name}") is None
 
 
 def test_backtest_csv_writes_are_owned_by_reporting_layer() -> None:

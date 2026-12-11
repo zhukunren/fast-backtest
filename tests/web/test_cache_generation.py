@@ -13,7 +13,6 @@ from backtest.artifacts import ArtifactGenerationError, generation_pruning
 from core.contracts.artifacts import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
 from web.cache import generation as cache_generation
 from web.cache import management as cache_management
-from web.cache.compatibility import WebCacheCompatibility, copy_projected_artifacts
 from web.cache.contracts import meta_error, meta_status
 from web.cache.generation import (
     WEB_CACHE_LAYOUT_VERSION,
@@ -23,14 +22,15 @@ from web.cache.generation import (
     publish_web_cache_generation,
     read_web_cache_state,
     resolve_current_web_cache,
+    resolve_web_cache_generation,
     web_cache_current_pointer_path,
 )
 from web.cache.management import inspect_current_web_cache, plan_web_cache_prune, prune_web_cache_generations
 from web.domains.library import catalog as library_catalog
+from web.domains.library import results as library_results
 from web.insights import metrics as library_metrics
 from web.library import cache as library_cache
 from web.library import cache_publication as library_cache_publication
-from web.library import curves as library_curves
 from web.library import metadata as library_metadata
 from web.library import runtime as library_runtime
 from web.tools import rebuild_cache_generations as rebuild_tool
@@ -323,22 +323,40 @@ def test_web_cache_generation_rejects_benchmark_with_different_dates(tmp_path: P
         publish_web_cache_generation(tmp_path / "strategy", "run-a", source)
 
 
-@pytest.mark.parametrize("previous_has_benchmark", [False, True])
-def test_cache_projection_keeps_benchmark_with_its_net_value(tmp_path: Path, previous_has_benchmark: bool) -> None:
-    strategy_dir = tmp_path / "strategy"
-    previous_source = _write_payloads(tmp_path / "previous")
-    if previous_has_benchmark:
-        _write_benchmark(previous_source, "2024-01-02")
-    previous = publish_web_cache_generation(strategy_dir, "run-a", previous_source)
-    target = _write_payloads(tmp_path / "target")
-    _write_benchmark(target, "2024-01-03")
+def test_archived_projection_keeps_its_recorded_values_and_ledger_semantics(tmp_path, monkeypatch) -> None:
+    strategy_dir = tmp_path / "demo"
+    strategy_dir.mkdir()
+    (strategy_dir / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
+    (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
+    monkeypatch.setattr(library_catalog, "LIBRARY_ROOT", tmp_path)
+    monkeypatch.setattr(library_cache, "LIBRARY_ROOT", tmp_path)
 
-    copied = copy_projected_artifacts(WebCacheCompatibility(snapshot=previous, previous_meta={}), target)
-    projected = publish_web_cache_generation(strategy_dir, "run-b", target)
+    archived = _write_payloads(tmp_path / "archived", net_value=1.25)
+    marker = {
+        "kind": "historical_terminal_result_compatibility",
+        "display_semantics": "historical_terminal_liquidation",
+        "execution_semantics": "mark_to_market",
+        "execution_ledger": "projection_only",
+        "previous_generation_id": "first-run",
+    }
+    for filename in ("meta.json", "net_value.json"):
+        path = archived / filename
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps({**payload, "cache_projection": marker}), encoding="utf-8")
+    fills = [{"股票代码": "000001.SZ", "方向": "卖出", "股数": 100}]
+    trades = {**artifact_schema_fields("trades", ARTIFACT_SCHEMA_VERSION), "execution_records": fills}
+    (archived / "trades.json").write_text(json.dumps({**trades, "cache_projection": marker}), encoding="utf-8")
+    publish_web_cache_generation(strategy_dir, "archived", archived)
+    publish_web_cache_generation(strategy_dir, "current", _write_payloads(tmp_path / "current"))
 
-    assert "net_value.json" in copied
-    assert ("benchmark.json" in copied) is previous_has_benchmark
-    assert (projected.cache_dir / "benchmark.json").is_file() is previous_has_benchmark
+    previous = resolve_web_cache_generation(strategy_dir, "archived")
+    detail = library_catalog.get_library_detail("demo", snapshot=previous)
+    assert detail["cache_projection"] == marker
+    curve = library_results.get_library_net_value("demo", snapshot=previous)
+    assert (curve["net_value"], curve["cache_projection"]) == ([1.25], marker)
+    records = library_results.get_library_trades("demo", snapshot=previous)
+    assert (records["execution_records"], records["cache_projection"]) == (fills, marker)
+    assert resolve_current_web_cache(strategy_dir).generation_id == "current"
 
 
 @pytest.mark.parametrize("activate", [True, False])
@@ -646,7 +664,7 @@ def test_reader_does_not_serve_optional_file_outside_manifest(tmp_path: Path, mo
     (snapshot.cache_dir / "trades.json").write_text(json.dumps(injected), encoding="utf-8")
     monkeypatch.setattr(library_cache, "LIBRARY_ROOT", library_root)
 
-    assert library_curves.get_library_trades("demo") is None
+    assert library_results.get_library_trades("demo") is None
 
 
 def test_derived_metrics_pin_one_generation_snapshot(monkeypatch) -> None:

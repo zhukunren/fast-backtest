@@ -1,4 +1,5 @@
 import { computed, ref, shallowRef } from 'vue'
+import { HttpError } from '../../../api/http'
 import {
   fetchLibraryAnalysis,
   fetchLibraryDetail,
@@ -10,6 +11,7 @@ import {
   fetchLibraryTradeRecords,
   fetchLibraryTradeSummary,
   libraryReportUrl,
+  type StrategyResultReader,
 } from '../../../api/strategies'
 import type {
   DailyHoldingsPayload,
@@ -233,14 +235,29 @@ export function useStrategyData(getName: () => string) {
     { label: '频率', value: strategyFrequencyText.value },
   ])
 
-  const strategyReportUrl = computed(() => libraryReportUrl(getName()))
+  const resultGeneration = computed(
+    () => readString(detail.value?.cache_generation_id) || readString(detail.value?.catalog_entry?.cache_generation_id),
+  )
+  const strategyReportUrl = computed(() => libraryReportUrl(getName(), resultGeneration.value))
+
+  async function readResult<T>(reader: StrategyResultReader<T>, currentToken: number): Promise<T> {
+    const generation = resultGeneration.value
+    if (!generation) return reader(getName())
+    try {
+      return await reader(getName(), undefined, generation)
+    } catch (reason) {
+      if (currentToken === loadToken && reason instanceof HttpError && reason.status === 409) {
+        error.value = reason.message
+      }
+      throw reason
+    }
+  }
 
   async function loadCoreData(currentToken: number) {
-    const name = getName()
     const [netValueResult, metricsResult, analysisResult] = await Promise.allSettled([
-      fetchLibraryNetValue(name),
-      fetchLibraryMetrics(name),
-      fetchLibraryAnalysis(name),
+      readResult(fetchLibraryNetValue, currentToken),
+      readResult(fetchLibraryMetrics, currentToken),
+      readResult(fetchLibraryAnalysis, currentToken),
     ])
 
     if (currentToken !== loadToken) return
@@ -263,20 +280,20 @@ export function useStrategyData(getName: () => string) {
     currentToken: number,
     onFocusReady?: (payload: DailyHoldingsPayload | null) => void,
   ) {
-    const name = getName()
+    if (currentToken !== loadToken || !detail.value || detail.value.view === 'definition') return
     supportingDataLoading.value = true
     supportingDataError.value = ''
 
     const [tradeSummaryResult, holdingsSummaryResult] = await Promise.allSettled([
-      fetchLibraryTradeSummary(name),
-      fetchLibraryHoldingsSummary(name),
+      readResult(fetchLibraryTradeSummary, currentToken),
+      readResult(fetchLibraryHoldingsSummary, currentToken),
     ])
 
     if (currentToken !== loadToken) return
 
     if (tradeSummaryResult.status === 'fulfilled') {
       tradeSummary.value = tradeSummaryResult.value
-      trades.value = projectTradeSummary(tradeSummaryResult.value)
+      if (!fullTradesLoaded.value) trades.value = projectTradeSummary(tradeSummaryResult.value)
     }
     if (holdingsSummaryResult.status === 'fulfilled') {
       holdingsSummaryPayload.value = holdingsSummaryResult.value
@@ -298,14 +315,13 @@ export function useStrategyData(getName: () => string) {
   }
 
   async function loadFullTrades(currentToken: number): Promise<void> {
-    const name = getName()
     if (fullTradesLoaded.value || fullTradesRequest) return fullTradesRequest || Promise.resolve()
     fullTradesLoading.value = true
     fullTradesError.value = ''
     let request!: Promise<void>
     request = (async () => {
       try {
-        const result = await fetchLibraryTradeRecords(name)
+        const result = await readResult(fetchLibraryTradeRecords, currentToken)
         if (currentToken !== loadToken) return
         trades.value = result
         fullTradesLoaded.value = true
@@ -322,14 +338,13 @@ export function useStrategyData(getName: () => string) {
   }
 
   async function loadFullHoldings(currentToken: number): Promise<void> {
-    const name = getName()
     if (fullHoldingsLoaded.value || fullHoldingsRequest) return fullHoldingsRequest || Promise.resolve()
     fullHoldingsLoading.value = true
     fullHoldingsError.value = ''
     let request!: Promise<void>
     request = (async () => {
       try {
-        const result = await fetchLibraryHoldingsHistory(name)
+        const result = await readResult(fetchLibraryHoldingsHistory, currentToken)
         if (currentToken !== loadToken) return
         holdings.value = result
         fullHoldingsLoaded.value = true
@@ -346,7 +361,7 @@ export function useStrategyData(getName: () => string) {
   }
 
   async function ensureFullDataForSection(sectionId: string, currentToken = loadToken) {
-    if (detail.value?.view === 'definition') return
+    if (!detail.value || detail.value.view === 'definition') return
     if (currentToken !== loadToken) return
     if (sectionId === 'holdings') {
       await Promise.all([loadFullHoldings(currentToken), loadFullTrades(currentToken)])
@@ -363,14 +378,13 @@ export function useStrategyData(getName: () => string) {
   }
 
   async function loadReviewData(currentToken: number) {
-    if (detail.value?.view === 'definition') return
-    const name = getName()
+    if (currentToken !== loadToken || !detail.value || detail.value.view === 'definition') return
     if (reviewDataLoading.value || review.value) return
     reviewDataLoading.value = true
     reviewDataError.value = ''
 
     try {
-      const result = await fetchLibraryReview(name)
+      const result = await readResult(fetchLibraryReview, currentToken)
       if (currentToken !== loadToken) return
       review.value = result
     } catch {
@@ -468,6 +482,7 @@ export function useStrategyData(getName: () => string) {
     strategyDescriptionManifest,
     strategyMetaItems,
     strategyCacheLabel,
+    resultGeneration,
     strategyReportUrl,
     cacheActualEndDate,
     benchmarkLabel,

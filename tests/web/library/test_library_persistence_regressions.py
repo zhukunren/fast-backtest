@@ -21,10 +21,10 @@ from tests_support.library_owners import library, patch_library
 from tests_support.run_result_factory import curve_result, ledger_execution
 from tests_support.strategy_inventory import active_web_strategy_names
 from web.cache.generation import resolve_current_web_cache
+from web.domains.library.catalog_entry import build_library_entry
 from web.library import cache_publication as library_cache_publication
 from web.library import metadata as library_metadata
 from web.library import runtime as library_runtime
-from web.library.catalog_entry import build_library_entry
 
 
 def _assert_llm_description_is_source_bound(strategy_dir: Path, entry: dict) -> None:
@@ -152,51 +152,76 @@ def test_export_cache_does_not_materialize_nonfinite_sparkline(tmp_path):
 # Keep this legacy persistence file focused on successful publication paths.
 
 
-def test_run_single_publishes_schema_v2_generation_readable_by_catalog_and_api(tmp_path, monkeypatch):
-    library_root = tmp_path / "strategy_library"
-    strategy_dir = library_root / "demo"
-    strategy_dir.mkdir(parents=True)
+def test_rerun_publishes_its_own_results_and_keeps_the_previous_generation(tmp_path, monkeypatch):
+    from web.server import app
+
+    strategy_dir = tmp_path / "demo"
+    strategy_dir.mkdir()
     (strategy_dir / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
     (strategy_dir / "config.ini").write_text(
         "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240103\n", encoding="utf-8"
     )
-    equity_curve = pd.DataFrame(
-        {"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"]), "sum_net_value": [1.0, 1.1]}
-    )
-    fake_result = curve_result(
-        run_id="web-generation-run", equity_curve=equity_curve, execution=ledger_execution(equity_curve=equity_curve)
-    )
-    patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
-    patch_library(monkeypatch, "get_config", lambda reload=True: object())
-    patch_library(monkeypatch, "_resolve_latest_backtest_end_time", lambda start_time: "20240103")
-    patch_library(monkeypatch, "build_library_run_overrides", lambda *args, **kwargs: {})
-    patch_library(
-        monkeypatch,
-        "execute_web_backtest",
-        lambda **kwargs: SimpleNamespace(
+    patch_library(monkeypatch, "LIBRARY_ROOT", tmp_path)
+    dates = pd.to_datetime(["2024-01-02", "2024-01-03"])
+    benchmark = pd.DataFrame({"trade_date": dates, "close": [10.0, 10.0]})
+    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: benchmark)
+    window = {"start_time": "20240101", "end_time": "20240103"}
+
+    def publish(run_id, nav, stock_code):
+        curve = pd.DataFrame({"trade_date": dates, "sum_net_value": [1.0, nav]})
+        fills = pd.DataFrame(
+            [{"trade_date": dates[0], "stock_code": stock_code, "side": "buy", "qty": 100, "price": 10}]
+        )
+        execution = SimpleNamespace(
             status="completed",
             error=None,
-            meta={"run_id": "web-generation-run", "extra": {"status": "running"}},
-            run_result=fake_result,
+            meta={"run_id": run_id, "data_identity": {"manifest_hash": "same-panel"}},
+            run_result=curve_result(
+                run_id=run_id,
+                engine_id="broker",
+                equity_curve=curve,
+                execution=ledger_execution(equity_curve=curve, fills_df=fills),
+            ),
             outcome=None,
-        ),
-    )
-    patch_library(monkeypatch, "_persist_library_outputs", lambda *args, **kwargs: None)
-    patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
+        )
+        monkeypatch.setattr(library_runtime, "execute_web_backtest", lambda **kwargs: execution)
+        outcome = library_runtime.run_library_strategy("demo", preflight_window=window)
+        assert outcome["status"] == "completed", outcome["error"]
 
-    result = library._run_single("demo")
+    publish("run-a", 1.1, "000001.SZ")
+    publish("run-b", 0.9, "000002.SZ")
     snapshot = resolve_current_web_cache(strategy_dir)
     catalog_entry = library.get_library_catalog()["items"][0]
-    net_value = library.get_library_net_value("demo")
-
-    assert result["status"] == "completed"
-    assert snapshot.generation_id == "web-generation-run"
+    assert snapshot.generation_id == "run-b"
     assert snapshot.manifest["summary"]["artifact_count"] >= 2
+    stored_meta = json.loads(snapshot.artifact_path("meta.json").read_text(encoding="utf-8"))
+    assert stored_meta["result"]["final_net_value"] == 0.9
     assert catalog_entry["cache_status"] == "valid"
-    assert catalog_entry["cache_generation_id"] == "web-generation-run"
-    assert net_value is not None
-    assert net_value["schema_version"] == 2
-    assert net_value["net_value"] == [1.0, 1.1]
+    assert catalog_entry["cache_generation_id"] == "run-b"
+    base = "/api/strategies/demo/"
+    with app.test_client() as client:
+        history = client.get(base + "generations").get_json()
+        assert history["current"] == "run-b"
+        assert {item["generation_id"] for item in history["items"]} == {"run-a", "run-b"}
+        evaluation_ids = []
+        for query, run_id, nav, code in (
+            ({}, "run-b", 0.9, "000002.SZ"),
+            ({"generation": "run-a"}, "run-a", 1.1, "000001.SZ"),
+        ):
+            curve = client.get(base + "net_value", query_string=query).get_json()
+            assert curve["net_value"] == [1.0, nav]
+            assert curve["excess_net_value"] == [1.0, nav]
+            assert curve["schema_version"] == 2
+            detail = client.get(base + "detail", query_string=query).get_json()
+            assert (detail["run_id"], detail["result"]["final_net_value"]) == (run_id, nav)
+            assert "cache_projection" not in detail
+            evaluation_ids.append(detail["evaluation_id"])
+            trades = client.get(base + "trades/records", query_string=query).get_json()
+            assert trades["generation_id"] == run_id
+            assert [fill["股票代码"] for fill in trades["execution_records"]] == [code]
+            historical = client.get(base + f"generations/{run_id}").get_json()
+            assert historical["curve"]["net_value"] == [1.0, nav]
+        assert evaluation_ids[0] and evaluation_ids[0] == evaluation_ids[1]
 
 
 def test_run_single_treats_config_equivalent_date_overrides_as_default_generation(tmp_path, monkeypatch):

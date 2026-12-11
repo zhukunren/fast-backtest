@@ -130,7 +130,7 @@ def test_native_feature_graph_entrypoint_parallel_equivalence(monkeypatch):
     monkeypatch.setattr(ThreadPoolExecutor, "submit", record_submit)
     # Only 560 fixture rows are allocated; exercise scheduling independently of host pressure.
     monkeypatch.setattr(
-        "backtest.engine_batch_parallel_common._memory_safe_kernel_threads",
+        "backtest.runners.batch_parallel_common._memory_safe_kernel_threads",
         lambda rows, requested, **kwargs: (requested, None),
     )
     strategy_module = "strategies.templates.native_feature_graph_template"

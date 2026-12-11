@@ -17,7 +17,6 @@ from web.library import benchmark as library_benchmark
 from web.library import cache as library_cache
 from web.library import cache_identity as library_cache_identity
 from web.library import cache_publication as library_cache_publication
-from web.library import curves as library_curves
 from web.library import metadata as library_metadata
 from web.library import runtime as library_runtime
 
@@ -92,7 +91,6 @@ def patch_library(monkeypatch, name: str, value: Any, *, raising: bool = True) -
             library_cache,
             library_cache_publication,
             library_catalog,
-            library_curves,
             library_runtime,
             health,
             holding_review,

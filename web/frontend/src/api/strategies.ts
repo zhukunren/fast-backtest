@@ -24,45 +24,34 @@ export function fetchLibraryHealth(): Promise<LibraryHealthResponse> {
   return getJson<LibraryHealthResponse>('/api/strategies/health')
 }
 
-export function fetchLibraryDetail(name: string): Promise<LibraryDetailResponse> {
-  return getJson<LibraryDetailResponse>(`/api/strategies/${encodeURIComponent(name)}/detail`)
+function resultUrl(name: string, resource: string, generation?: string, format?: 'json'): string {
+  const query = new URLSearchParams()
+  if (format) query.set('format', format)
+  if (generation) query.set('generation', generation)
+  const path = `/api/strategies/${encodeURIComponent(name)}/${resource}`
+  return query.size ? `${path}?${query}` : path
 }
 
-export function fetchLibraryNetValue(name: string, signal?: AbortSignal): Promise<NetValuePayload> {
-  return getJson<NetValuePayload>(`/api/strategies/${encodeURIComponent(name)}/net_value`, signal)
+export function fetchLibraryDetail(name: string, generation?: string): Promise<LibraryDetailResponse> {
+  return getJson<LibraryDetailResponse>(resultUrl(name, 'detail', generation))
 }
 
-export function fetchLibraryTradeRecords(name: string): Promise<TradesPayload> {
-  return getJson<TradesPayload>(`/api/strategies/${encodeURIComponent(name)}/trades/records`)
+export type StrategyResultReader<T> = (name: string, signal?: AbortSignal, generation?: string) => Promise<T>
+
+function resultReader<T>(resource: string, format?: 'json'): StrategyResultReader<T> {
+  return (name, signal, generation) => getJson<T>(resultUrl(name, resource, generation, format), signal)
 }
 
-export function fetchLibraryTradeSummary(name: string, signal?: AbortSignal): Promise<TradeSummaryPayload> {
-  return getJson<TradeSummaryPayload>(`/api/strategies/${encodeURIComponent(name)}/trades/summary`, signal)
-}
-
-export function fetchLibraryHoldingsHistory(name: string, signal?: AbortSignal): Promise<DailyHoldingsPayload> {
-  return getJson<DailyHoldingsPayload>(`/api/strategies/${encodeURIComponent(name)}/holdings/history`, signal)
-}
-
-export function fetchLibraryHoldingsSummary(name: string, signal?: AbortSignal): Promise<DailyHoldingsSummaryPayload> {
-  return getJson<DailyHoldingsSummaryPayload>(`/api/strategies/${encodeURIComponent(name)}/holdings/summary`, signal)
-}
-
-export function fetchLibraryMetrics(name: string, signal?: AbortSignal): Promise<LibraryMetricsResponse> {
-  return getJson<LibraryMetricsResponse>(`/api/strategies/${encodeURIComponent(name)}/metrics`, signal)
-}
-
-export function fetchLibraryAnalysis(name: string): Promise<LibraryAnalysisResponse> {
-  return getJson<LibraryAnalysisResponse>(`/api/strategies/${encodeURIComponent(name)}/analysis`)
-}
-
-export function fetchLibraryMarketStates(name: string): Promise<LibraryMarketStateResponse> {
-  return getJson<LibraryMarketStateResponse>(`/api/strategies/${encodeURIComponent(name)}/market_states`)
-}
-
-export function fetchLibraryReview(name: string): Promise<LibraryReviewResponse> {
-  return getJson<LibraryReviewResponse>(`/api/strategies/${encodeURIComponent(name)}/review`)
-}
+export const fetchLibraryNetValue = resultReader<NetValuePayload>('net_value')
+export const fetchLibraryTradeRecords = resultReader<TradesPayload>('trades/records')
+export const fetchLibraryTradeSummary = resultReader<TradeSummaryPayload>('trades/summary')
+export const fetchLibraryHoldingsHistory = resultReader<DailyHoldingsPayload>('holdings/history')
+export const fetchLibraryHoldingsSummary = resultReader<DailyHoldingsSummaryPayload>('holdings/summary')
+export const fetchLibraryMetrics = resultReader<LibraryMetricsResponse>('metrics')
+export const fetchLibraryAnalysis = resultReader<LibraryAnalysisResponse>('analysis')
+export const fetchLibraryMarketStates = resultReader<LibraryMarketStateResponse>('market_states')
+export const fetchLibraryReview = resultReader<LibraryReviewResponse>('review')
+export const fetchLibraryReport = resultReader<LibraryReportResponse>('report', 'json')
 
 export function fetchEnhancedCompare(names: string[], signal?: AbortSignal): Promise<EnhancedCompareResponse> {
   return getJson<EnhancedCompareResponse>(
@@ -71,14 +60,10 @@ export function fetchEnhancedCompare(names: string[], signal?: AbortSignal): Pro
   )
 }
 
-export function fetchLibraryReport(name: string): Promise<LibraryReportResponse> {
-  return getJson<LibraryReportResponse>(`/api/strategies/${encodeURIComponent(name)}/report?format=json`)
-}
-
 export function libraryExportUrl(format: 'csv' | 'json'): string {
   return `/api/strategies/export?format=${encodeURIComponent(format)}`
 }
 
-export function libraryReportUrl(name: string): string {
-  return `/api/strategies/${encodeURIComponent(name)}/report`
+export function libraryReportUrl(name: string, generation?: string): string {
+  return resultUrl(name, 'report', generation)
 }

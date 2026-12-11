@@ -93,6 +93,32 @@ describe('API endpoint adapters', () => {
     expect(getJsonMock).toHaveBeenCalledWith('/api/strategies/alpha%2Fbeta/net_value', controller.signal)
   })
 
+  it('addresses one generation for strategy results and both report formats', () => {
+    const { signal } = new AbortController()
+    const name = 'alpha/beta'
+    const generation = 'run+A'
+    for (const [path, read] of [
+      ['net_value', fetchLibraryNetValue],
+      ['metrics', fetchLibraryMetrics],
+      ['analysis', fetchLibraryAnalysis],
+      ['market_states', fetchLibraryMarketStates],
+      ['trades/records', fetchLibraryTradeRecords],
+      ['trades/summary', fetchLibraryTradeSummary],
+      ['holdings/history', fetchLibraryHoldingsHistory],
+      ['holdings/summary', fetchLibraryHoldingsSummary],
+      ['review', fetchLibraryReview],
+    ] as const) {
+      read(name, signal, generation)
+      expect(getJsonMock).toHaveBeenLastCalledWith(`/api/strategies/alpha%2Fbeta/${path}?generation=run%2BA`, signal)
+    }
+    expect(libraryReportUrl(name, generation)).toBe('/api/strategies/alpha%2Fbeta/report?generation=run%2BA')
+    fetchLibraryReport(name, signal, generation)
+    expect(getJsonMock).toHaveBeenLastCalledWith(
+      '/api/strategies/alpha%2Fbeta/report?format=json&generation=run%2BA',
+      signal,
+    )
+  })
+
   it('encodes the complete compare-name list and forwards cancellation', () => {
     const controller = new AbortController()
 

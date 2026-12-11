@@ -21,12 +21,3 @@ __all__ = [
     "TaskNotFoundError",
     "TaskOwnershipError",
 ]
-
-from core import _register_moved_modules
-
-
-def _previous_names() -> dict[str, str]:
-    return {"task_coordinator": "web.shared.research_tasks"}
-
-
-_register_moved_modules(__path__, _previous_names)

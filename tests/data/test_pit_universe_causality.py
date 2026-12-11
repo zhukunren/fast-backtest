@@ -128,7 +128,7 @@ def test_runtime_applies_st_exclusion_once_and_keeps_execution_quotes(monkeypatc
     provider = _provider()
     monkeypatch.setattr("data.market_panel.read_price_panel", lambda *args, **kwargs: _prices())
     monkeypatch.setattr(
-        "backtest.engine_batch_support.get_all_stocks", lambda **kwargs: pytest.fail("PIT must not read static names")
+        "backtest.runners.batch_support.get_all_stocks", lambda **kwargs: pytest.fail("PIT must not read static names")
     )
     snapshot = SimpleNamespace(universe_provider=lambda: provider)
     cfg = SimpleNamespace(

@@ -25,7 +25,7 @@ def test_default_library_root_is_inside_web_subsystem():
 
 
 def test_portfolio_filter_uses_chinese_engine_names_and_preserves_capacity_keys():
-    from web.library.catalog_views import build_catalog_filters
+    from web.domains.library.catalog_views import build_catalog_filters
 
     entries = [
         {"portfolio": "slot_broker"},

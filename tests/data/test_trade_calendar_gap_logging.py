@@ -45,8 +45,8 @@ def test_check_trade_calendar_logs_gap_when_missing_ratio_meets_threshold() -> N
     trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]).tolist()
 
     with (
-        patch("backtest.engine_one_stock_data.get_trade_days_cached", return_value=trade_days),
-        patch("backtest.engine_one_stock_data.log_info") as log_mock,
+        patch("backtest.runners.one_stock_data.get_trade_days_cached", return_value=trade_days),
+        patch("backtest.runners.one_stock_data.log_info") as log_mock,
     ):
         _check_trade_calendar(
             df,
@@ -72,8 +72,8 @@ def test_check_trade_calendar_skips_gap_log_below_override_threshold() -> None:
     trade_days = pd.to_datetime(["2024-01-02", "2024-01-03", "2024-01-04", "2024-01-05"]).tolist()
 
     with (
-        patch("backtest.engine_one_stock_data.get_trade_days_cached", return_value=trade_days),
-        patch("backtest.engine_one_stock_data.log_info") as log_mock,
+        patch("backtest.runners.one_stock_data.get_trade_days_cached", return_value=trade_days),
+        patch("backtest.runners.one_stock_data.log_info") as log_mock,
     ):
         _check_trade_calendar(
             df,
@@ -94,9 +94,9 @@ def test_check_trade_calendar_propagates_calendar_source_failure() -> None:
 
     with (
         patch(
-            "backtest.engine_one_stock_data.get_trade_days_cached", side_effect=DataSourceError("TuShare token 未配置")
+            "backtest.runners.one_stock_data.get_trade_days_cached", side_effect=DataSourceError("TuShare token 未配置")
         ),
-        patch("backtest.engine_one_stock_data.log_info") as log_mock,
+        patch("backtest.runners.one_stock_data.log_info") as log_mock,
         pytest.raises(DataSourceError, match="TuShare token 未配置"),
     ):
         _check_trade_calendar(

@@ -4,7 +4,7 @@ import pytest
 
 import web.server as server
 from web.domains.library import summary_views
-from web.library.summary_views import summarize_daily_holdings_payload, summarize_trades_payload
+from web.domains.library.summary_views import summarize_daily_holdings_payload, summarize_trades_payload
 
 pytestmark = pytest.mark.unit
 

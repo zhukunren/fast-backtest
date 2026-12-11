@@ -534,12 +534,10 @@
     "compatibility_entries": [
       "config/models.py",
       "config/sections_trading.py",
+      "core/array_ops.py",
       "core/contracts/config_validation.py",
-      "web/cache/compatibility.py",
-      "web/library/catalog_entry.py",
-      "web/library/catalog_views.py",
-      "web/library/curves.py",
-      "web/library/summary_views.py"
+      "core/dataframe_utils.py",
+      "core/date_reduction.py"
     ]
   },
   "tool_entrypoint_policy": {

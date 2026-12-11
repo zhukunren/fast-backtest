@@ -167,7 +167,7 @@ def build_fixed_rebalance_universe_resolution(*, cfg: object) -> UniverseResolut
         spec=spec,
         stock_code_list=(),
         source="config.fixed_rebalance",
-        metadata={"resolution_deferred_to": "backtest.fixed_rebalance_runner"},
+        metadata={"resolution_deferred_to": "backtest.runners.fixed_rebalance"},
     )
 
 

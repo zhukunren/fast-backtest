@@ -12,11 +12,11 @@ from strategies.strategy_loader import load_strategy_descriptor
 from tests_support.library_owners import patch_library
 from tests_support.run_result_factory import curve_result, target_weight_execution
 from web.cache.contracts import validate_payload
+from web.domains.library.catalog_entry import build_library_entry
 from web.exporter import build_daily_holdings_payload
 from web.library import runtime as library_runtime
 from web.library.cache_identity import _cache_static_signature
 from web.library.cache_publication import _enrich_meta_with_run_result
-from web.library.catalog_entry import build_library_entry
 from web.library.metadata import _parse_strategy_config
 from web.runs.config import build_library_run_overrides
 from web.tools import check_strategy_library_health as health_tool

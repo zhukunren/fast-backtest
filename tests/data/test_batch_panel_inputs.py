@@ -545,7 +545,7 @@ def test_filtered_market_input_cannot_drop_buy_eligibility(batch_inputs_config, 
             universe_provider=lambda: SimpleNamespace(annotate_panel=lambda frame, **_: frame)
         )
     else:
-        monkeypatch.setattr("backtest.engine_batch_support.annotate_historical_st", lambda frame: frame)
+        monkeypatch.setattr("backtest.runners.batch_support.annotate_historical_st", lambda frame: frame)
     with pytest.raises(DataValidationError, match="buy eligibility"):
         load_and_seal_panel(**request)
 

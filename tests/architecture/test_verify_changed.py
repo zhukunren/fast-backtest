@@ -142,7 +142,7 @@ def test_build_plan_routes_common_change_surfaces(path: str, expected_gates: set
         ("web/domains/codex/execution/isolation_lifecycle.py", "tests/authoring/test_strategy_execution_trust.py"),
         ("web/tasks/store.py", "tests/web/test_web_task_coordinator.py"),
         ("web/assistant/service.py", "tests/web/test_strategy_assistant.py"),
-        ("backtest/slot_broker_risk_primitives.py", "tests/portfolio/test_slot_broker_shadow_ledger_primitives.py"),
+        ("backtest/broker/slot_risk_primitives.py", "tests/portfolio/test_slot_broker_shadow_ledger_primitives.py"),
         ("tools/update_panel_online.py", "tests/data/test_update_panel_online.py"),
         ("tools/_support/data/panel_online_io.py", "tests/web/test_server_panel_online.py"),
     ],
@@ -162,7 +162,7 @@ def test_absent_routed_regression_fails_closed(monkeypatch):
     exists = verify_changed._is_file_or_unreadable
     monkeypatch.setattr(verify_changed, "_is_file_or_unreadable", lambda path: path != missing and exists(path))
     with pytest.raises(ValueError, match=missing):
-        build_plan(["backtest/slot_broker_risk_primitives.py"])
+        build_plan(["backtest/broker/slot_risk_primitives.py"])
 
 
 def test_unknown_paths_fail_closed_to_local_full_gate() -> None:

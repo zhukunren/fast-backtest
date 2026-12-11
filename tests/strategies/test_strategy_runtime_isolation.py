@@ -264,9 +264,20 @@ def test_hook_plan_executes_once_and_validates_empty_batches(tmp_path, monkeypat
     assert callable(load_strategy_descriptor("strategies.templates.iterative_template").plan.feature_plan.execute)
 
 
+def test_published_strategy_loads_its_frozen_numeric_and_frame_imports():
+    name = "codex_2021_now_intraday_repair_reclaim_3x2"
+    descriptor = load_strategy_descriptor(f"strategy_library.published.{name}.strategy", reload_module=True)
+    assert descriptor.spec.name == name
+
+
 @pytest.mark.parametrize(
     "dependency",
-    ["strategy_library.generated.other", "web.strategy_features.profiles", "strategy_library.builtin.common"],
+    [
+        "strategy_library.generated.other",
+        "web.strategy_features.profiles",
+        "strategy_library.builtin.common",
+        "core.numerics.jit_dispatch",
+    ],
 )
 def test_formal_loader_rejects_shared_formula_imports_before_execution(tmp_path, monkeypatch, dependency):
     path = tmp_path / "forbidden.py"

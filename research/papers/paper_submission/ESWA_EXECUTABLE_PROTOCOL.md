@@ -51,7 +51,7 @@ python tools/eswa_experiment_runner.py `
 - API date、max output tokens 和 retry policy 必须显式填写；formal 的 one-shot/iterative condition 必须使用 `external_llm` command；
 - formal protocol 不允许 `TODO`、`TBD` 或 `__REQUIRED__` 等占位符。
 
-PIT snapshot 的目录结构和 bitemporal schema 仍由 `core.pit_identity`、`data.pit_snapshot` 和 `tools/data_quality_audit.py --target pit-dataset` 负责。没有真实 PIT snapshot 时，正式协议不会被标记为 ready。
+PIT snapshot 的目录结构和 bitemporal schema 仍由 `core.frames.pit_identity`、`data.pit_snapshot` 和 `tools/data_quality_audit.py --target pit-dataset` 负责。没有真实 PIT snapshot 时，正式协议不会被标记为 ready。
 
 对应的 protocol 结构为：
 

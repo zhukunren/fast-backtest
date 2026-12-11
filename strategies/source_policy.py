@@ -8,10 +8,14 @@ from pathlib import Path
 _STRATEGY_MODULE_PREFIXES = ("strategy_library", "web.strategy_library", "web.strategy_features")
 _ALLOWED_FRAMEWORK_MODULES = {
     "backtest.panel_native",
+    # Frozen strategies use these three names for the frame and numerical helpers below.
+    "core.array_ops",
+    "core.dataframe_utils",
+    "core.date_reduction",
+    "core.frames.invariants",
     "core.frames.utils",
     "core.numerics.array_ops",
     "core.numerics.date_reduction",
-    "core.frames.invariants",
     "data.timing_readers",
     "strategies.api",
     "trading.market_rules",

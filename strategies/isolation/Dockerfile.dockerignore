@@ -2,8 +2,7 @@
 **
 !core/
 !core/__init__.py
-!core/_module_aliases.py
-!core/_module_moves.py
+!core/array_ops.py
 !core/constants.py
 !core/exceptions.py
 !core/numerics/

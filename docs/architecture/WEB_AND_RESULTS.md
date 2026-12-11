@@ -110,7 +110,8 @@ Codex 正式回测与实验通过 `web/domains/codex/execution/worker_process.py
 两段导出保留：`execute_web_backtest()` 先调用 `export_run()` 写本轮 Web 数据，随后
 `_run_single()` 在有效 task lease 内保存策略 CSV 并发布正式 immutable generation。
 取消请求与 publication 的 owner 检查在 SQLite 事务内排序；过期或已取消 owner 不能更新正式缓存。
-成功的历史 generation 不因当前源码或配置变化失效；版本差异单独展示，artifact schema/hash 校验继续 fail closed。
+每次成功回测从本轮 `RunResult` 生成净值、成交、持仓、基准及结果摘要，校验完成后激活这一代。
+策略、参数与行情身份和上次相同时也发布本轮计算值。历史版本按原 generation ID 读取，继续校验其 manifest 和产物哈希。
 激活发布和只记录尝试共用暂存、校验与安装。目录、详情、健康检查和缓存管理通过
 `web.cache.generation.read_web_cache_state()` 绑定同一次激活的当前代与最近尝试。管理检查复核磁盘上的
 manifest 与产物。激活时尝试记录随 `current.json` 原子提交，独立尝试文件用于未激活记录和摘除指针时保留历史。

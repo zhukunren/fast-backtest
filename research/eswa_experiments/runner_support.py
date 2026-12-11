@@ -71,7 +71,7 @@ def _input_identity(protocol: ExperimentProtocol, protocol_path: Path) -> tuple[
     if bool(data.get("pit_required")):
         pit = data.get("pit_snapshot") or {}
         try:
-            from core.pit_identity import pit_snapshot_from_root
+            from core.frames.pit_identity import pit_snapshot_from_root
 
             pit_root = resolve_protocol_file(protocol_path, pit["root"])
             pit_identity = pit_snapshot_from_root(

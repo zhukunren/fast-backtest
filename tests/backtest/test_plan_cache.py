@@ -74,7 +74,7 @@ def test_node_reuse_preserves_features_and_recomputes_signals(monkeypatch, threa
     )
     monkeypatch.setattr("os.cpu_count", lambda: 4)
     monkeypatch.setattr(
-        "backtest.engine_batch_parallel_common._memory_safe_kernel_threads",
+        "backtest.runners.batch_parallel_common._memory_safe_kernel_threads",
         lambda _rows, requested, **_kw: (requested, None),
     )
     cache = ExecutionCache()
