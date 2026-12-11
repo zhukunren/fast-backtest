@@ -16,8 +16,8 @@ from core.strategy_catalog import (
     published_source,
     resolve_profile_source,
 )
+from tests.support.web_cache import publish_web_cache_fixture
 from tests.web.test_strategy_admin_service import SAFE_STRATEGY, _description_manifest
-from tests_support.web_cache import publish_web_cache_fixture
 from tools import multi_strategy_backtest
 from tools import stage_strategy_migration as strategy_migration
 from tools._support.strategies.strategy_publish_package import build_strategy_upload

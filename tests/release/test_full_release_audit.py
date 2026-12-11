@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests_support import load_tool_module as _load_tool
+from tests.support import load_tool_module as _load_tool
 
 ROOT = Path(__file__).resolve().parents[2]
 

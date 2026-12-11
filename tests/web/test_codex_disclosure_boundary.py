@@ -12,7 +12,7 @@ from backtest.engines.contracts import resolve_execution
 from strategies.authoring.capabilities import capability_payload
 from strategies.authoring.capability_details import capability_details
 from strategies.authoring.public_contract import public_authoring_contract
-from tests_support.authoring_execution import execution_for_request
+from tests.support.authoring_execution import execution_for_request
 from web.domains.codex.execution.process_environment import sdk_process_environment
 from web.domains.codex.requests.contract import normalize_request
 from web.domains.codex.requests.result_projection import candidate_feedback, public_error, public_run, summary_feedback

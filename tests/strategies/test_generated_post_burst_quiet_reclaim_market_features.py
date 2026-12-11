@@ -5,9 +5,9 @@ import pandas as pd
 
 from backtest.panel_native import ColumnStore, PanelView, PricePanel, apply_cross_section
 from strategies.spec import get_advanced_strategy_spec, get_strategy_spec
-from tests_support.panel_native_fixtures import StrategyPanelRun, run_panel_strategy
-from tests_support.panel_native_fixtures import strategy_contract_panel as _panel_fixture
-from tests_support.strategy_cases.post_burst import MARKET_FEATURE_SOURCE_COLUMNS, Strategy, _compute_panel_signals
+from tests.support.panel_native_fixtures import StrategyPanelRun, run_panel_strategy
+from tests.support.panel_native_fixtures import strategy_contract_panel as _panel_fixture
+from tests.support.strategy_cases.post_burst import MARKET_FEATURE_SOURCE_COLUMNS, Strategy, _compute_panel_signals
 
 BREADTH_COLUMNS = ("pos_ratio", "strong_ratio", "limit_ratio", "median_ret_5", "median_ret_20")
 

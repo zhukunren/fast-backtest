@@ -25,6 +25,8 @@ from tools._support.storage.output_gc_safety import (
 _WEB_TEMP_RE = re.compile(r"tmp[a-z0-9_]{8}\Z", re.IGNORECASE)
 _REPOSITORY_CACHE_NAMES = {"__pycache__", ".codex_tmp", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
 _REPOSITORY_SOURCE_ROOTS = (
+    "src",
+    "projects",
     "app",
     "backtest",
     "config",
@@ -34,7 +36,6 @@ _REPOSITORY_SOURCE_ROOTS = (
     "strategies",
     "strategy_library",
     "tests",
-    "tests_support",
     "tools",
     "trading",
     "web",

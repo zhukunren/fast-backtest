@@ -13,7 +13,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-from tests_support import build_price_frame, temporary_env, write_local_market_dataset
+from tests.support import build_price_frame, temporary_env, write_local_market_dataset
 
 # 确保项目根路径在 sys.path（兼容直接运行 python tests/backtest/test_basic.py）
 ROOT = Path(__file__).resolve().parents[2]
@@ -141,7 +141,7 @@ def test_strategy_signals() -> None:
     from data import read_ohlcv
     from strategies.api import load_strategy
     from strategies.spec import get_strategy_spec
-    from tests_support.panel_native_fixtures import run_panel_strategy
+    from tests.support.panel_native_fixtures import run_panel_strategy
 
     with _with_local_test_env():
         cfg = _get_local_test_cfg()
@@ -169,9 +169,9 @@ def test_repo_hygiene() -> None:
     assert not (ROOT / "tetx.py").exists(), "tetx.py should not exist at repo root"
 
     scan_roots = [
-        ROOT / "app",
-        ROOT / "backtest",
-        ROOT / "core",
+        ROOT / "src" / "app",
+        ROOT / "src" / "backtest",
+        ROOT / "src" / "core",
         ROOT / "data",
         ROOT / "strategies",
         ROOT / "tests",

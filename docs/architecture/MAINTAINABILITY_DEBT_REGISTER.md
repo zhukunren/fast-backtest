@@ -34,7 +34,7 @@ logger cleanup 和 runtime-flags snapshot scope 下沉到共享基础设施后�
 `53,049`；`WP-20` 将 `web/exports/holdings.py` 拆为三个低于 500 行的职责模块后，存量降至
 `67` 个 / `51,948` 行；`WP-21` 将 `web/library_insights.py` 拆为四个低于 500 行的职责
 模块后，存量降至 `66` 个 / `50,919` 行。对应 clean SHA 和验证证据由 Git 历史保存。
-`WP-22` 将 `app/run_protocol_artifacts.py` 拆为四个协议实现模块和稳定编排入口后，存量降至
+`WP-22` 将 `src/app/run_protocol_artifacts.py` 拆为四个协议实现模块和稳定编排入口后，存量降至
 `65` 个 / `49,998` 行；`WP-23` 将 `data/market_data.py` 收口为低于 500 行的 facade 后，
 存量降至 `64` 个 / `49,035` 行。对应 clean SHA 和验证证据由 Git 历史保存。上述工作包当时按
 逐提交精确棘轮执行；当前维护规则以上方“当前规则”为准。
@@ -108,7 +108,7 @@ full-gate 的运行时身份与工作树哈希、TopN summary 输出职责下沉
 500 行集合；当时工作树的 500 行存量同步收紧至 `61` 个 / `47,204` 行。复杂度当时实测为
 `36` 个 / excess `161` / max `29`，工具与本表保持同一精确棘轮。
 
-最终门禁首次执行暴露 `core/runtime/metadata.py` Git porcelain 状态分支依赖 dirty/clean 套件顺序；
+最终门禁首次执行暴露 `src/core/runtime/metadata.py` Git porcelain 状态分支依赖 dirty/clean 套件顺序；
 确定性覆盖 `??`、staged、unstaged 和 `MM` 后，本轮 fresh coverage 将精确 floor 收紧为：
 overall `79.88 / 65.75 / 76.21`，contracts `77.33 / 61.93 / 73.46`，data/cache
 `81.12 / 68.71 / 77.86`，execution/netvalue/trading `85.74 / 67.36 / 80.98`，
@@ -148,7 +148,7 @@ benchmark 财务摘要和 Web 健康回归拆分后，旧基线曾为 `40 / 32,2
 
 2026-08-20 的完整工作区清债在不扩大 scope 或豁免的前提下重新计算当前精确基线：交易与持仓
 摘要投影、Web 缓存发布、artifact generation prune、benchmark 输入、output GC 与 generation 管理测试
-迁入独立的低于 500 行 owner 后，随后删除 Agent/OpenClaw/MCP 及 backtest/tools 兼容面，500 行存量降至
+迁入独立的低于 500 行 owner 后，随后删除 Agent/OpenClaw/MCP 及 src/backtest/tools 兼容面，500 行存量降至
 `48 / 36,603`，复杂度 15 存量降至 `40 / excess 139 / max 26`，硬红线仍为零。
 严格净值 generation 合同的日期/序列校验拆成独立 owner，直接减少复杂度存量；删除公共包、Web facade、
 旧 reader 与策略语义描述路径后，受控文件集合只允许继续下降。该基线不是兼容容错，后续提交不得提高
@@ -205,10 +205,10 @@ publish 到入口 owner。`tools/_support/update_data_runner.py` 为 767 行、r
 渐进 Mypy、`2322 passed / 2 skipped / 62 deselected` 主测试、Web 382 项和 quick required gate 均通过；
 手动 TopN 仍因缺少 `merged_signals.csv` 输入而未执行，不影响本工作包的数据更新行为等价结论。
 
-同日开始 WP-45 第一阶段：`backtest/broker/execution_contracts.py` 以 `PriceMeta` 与
+同日开始 WP-45 第一阶段：`src/backtest/broker/execution_contracts.py` 以 `PriceMeta` 与
 `BrokerExecutionState` Protocol 声明共享行情和执行状态，`entry_execution.py` / `exit_execution.py`
 分别拥有买卖预检、预算/数量准备、pending exit 迁移与 `SimpleBroker` 成交提交；稳定
-`run_broker_portfolio` facade 和 open/close 执行顺序不变。`backtest/broker/runner.py` 从 1,071 行降至
+`run_broker_portfolio` facade 和 open/close 执行顺序不变。`src/backtest/broker/runner.py` 从 1,071 行降至
 474 行，三个新 owner 均低于 500 行；500 行存量收紧为 `46 / 33,714`，复杂度保持
 `37 / excess 125 / max 26`。owner 合同 8 项、broker/allocation/netvalue/financial-digest 固定合同
 285 项、渐进 Mypy 18 文件、`2331 passed / 2 skipped / 62 deselected` 主测试、Web 382 项、offline、
@@ -216,12 +216,12 @@ perf/hotpath quick 与 quick required gate 均通过。固定 TopN 因五个标�
 `merged_signals.csv` 而保留为输入阻塞；本阶段不治理 allocator、风险 overlay 和结果投影，不能标记
 WP-45 关闭，也不能把离线 fixture 解释为真实券商成交或容量证据。
 
-2026-08-30 继续 WP-45 allocation 状态迁移阶段：`backtest/allocation/transition.py` 的 typed
+2026-08-30 继续 WP-45 allocation 状态迁移阶段：`src/backtest/allocation/transition.py` 的 typed
 `AllocationTransitionOwner` 整体接管候选消费/递延、可分配约束、segment 写入、空 slot 滚动、
 round-robin cursor 和单交易日迁移；`allocator.py` 不保留转发 wrapper，继续拥有输入/行情准备、状态
 初始化、进度编排与结果投影。`allocator.py` 从 987 行降至 586 行，transition owner 为 481 行；500 行
 存量总行数进一步收紧为 `46 / 33,313`，复杂度保持 `37 / excess 125 / max 26`。为保持现行
-`legacy + curve` runtime footprint 门禁不回升，71 行的 `backtest/ledger_rejections.py` 薄模块退役，
+`legacy + curve` runtime footprint 门禁不回升，71 行的 `src/backtest/ledger_rejections.py` 薄模块退役，
 确定性 rejection 合并归入已加载的 `backtest.result.contracts` owner。owner 直接合同 5 项、
 allocation/slot/netvalue 固定合同 215 项、严格 Mypy 15 文件、渐进 Mypy 19 文件、
 `2338 passed / 2 skipped / 62 deselected` 主测试、Web 382 项、offline、perf/hotpath quick 和 quick
@@ -240,7 +240,7 @@ WP-45 后续只剩输入/行情准备的进一步所有权收口，以及 direct
 
 2026-08-30 完成 WP-45 direct broker 风险/结果阶段：`risk_portfolio_overlay.py` 以
 `RiskOverlayResult` 明确风险调整后的 equity、strategy/risk fills、rejections 和 snapshots，
-`backtest/broker/result.py` 的 `BrokerResultProjector` 统一空结果、orders/fills/NAV 构造与风险投影；
+`src/backtest/broker/result.py` 的 `BrokerResultProjector` 统一空结果、orders/fills/NAV 构造与风险投影；
 `runner.py` 降至 416 行并只保留日循环和 facade。旧 tuple 解包通过显式迭代协议保持兼容，未改变风险账本、
 现金、fills 或净值字段。风险 projector 直接合同 4 项、broker 风险/成本/生命周期回归 76 项、
 严格 Mypy 15 文件和渐进 Mypy 21 文件通过；最终主项目 `2345 passed / 2 skipped / 62 deselected`、
@@ -267,12 +267,12 @@ authoring（`264 passed, 2 skipped`）、Ruff、offline、维护性/复杂度和
 策略、Parquet manifest fail-closed 校验；`data/market_panel.py` 降为 Parquet IO、过滤和 preload
 编排 facade，保留既有私有测试符号与公共 `PanelPreloadResult` 身份。新增 owner 合同测试覆盖 panel
 identity、排序、别名、OHLCV 诊断、manifest 拒绝和日期过滤。定向 panel 回归 `40 passed`，渐进 Mypy
-扩展至 23 个文件并通过，Ruff 通过。随后新增 `backtest/reporting/diagnostic_projection.py`，单一拥有
+扩展至 23 个文件并通过，Ruff 通过。随后新增 `src/backtest/reporting/diagnostic_projection.py`，单一拥有
 权益指标、交易/成交摘要、槽位与交易集中度、成交量集中度和多起始点窗口摘要；`diagnostics.py`
 只保留问题判定、execution 解包和公共报告编排，新增 projection owner 合同测试且既有报告结果不变。
 维护性精确棘轮收紧至 `43 / 30,947`，复杂度保持 `37 / excess 125 / max 26`，硬热点仍为零。
 随后把 broker fills 的输入校验、现金流规范化、部分成交重建和实际交易段投影迁入
-`backtest/evaluation/assess_broker_projection.py`，`assess.py` 降为风险权重与摘要聚合 facade；新增
+`src/backtest/evaluation/assess_broker_projection.py`，`assess.py` 降为风险权重与摘要聚合 facade；新增
 owner identity/去重合同测试，既有 broker/assess 回归保持通过。WP-46 的 orchestration owner、正式配对
 性能 A/B 和 WP-45 正式关闭条件仍未完成。
 
@@ -297,15 +297,15 @@ owner identity/去重合同测试，既有 broker/assess 回归保持通过。WP
 数量约束和 fills/snapshot/day-context/执行行/状态 mutation 三类合同拆为
 `test_slot_broker_shadow_ledger_accounting.py`、`test_slot_broker_shadow_ledger_tradability.py` 和
 `test_slot_broker_shadow_ledger_primitives.py`；仅把跨 owner 的 primitive day/state 测试 fixture 下沉到
-`tests_support.slot_broker`，未复制生产实现、未增加兼容 wrapper，原 48 个测试项和交易语义保持不变。
+`tests.support.slot_broker`，未复制生产实现、未增加兼容 wrapper，原 48 个测试项和交易语义保持不变。
 三个新文件均低于 500 行，维护性精确棘轮收紧为 `38 / 26,403`；复杂度保持
 `37 / excess 121 / max 26`，硬热点仍为零。WP-48 仍不标记为正式关闭。
 
-2026-08-31 完成 WP-46 orchestration owner 阶段：新增 `backtest/orchestration/mode_runners.py`，由
+2026-08-31 完成 WP-46 orchestration owner 阶段：新增 `src/backtest/orchestration/mode_runners.py`，由
 `run_single`、`run_curve`、`run_assess` 和 `run_fixed_rebalance` 分别拥有四种模式的决策构造、engine
 执行和结果投影；`runner.py` 保留模式路由、共享 panel/decision/engine request、生命周期和稳定
 `run_backtest` facade。既有 `run_modes`、assess、TopN、artifact policy 和 fixed-rebalance 回归保持行为
-等价，模式 owner 纳入渐进 Mypy；同时移除不再独立使用的 `backtest/orchestration/timing.py`，由 mode
+等价，模式 owner 纳入渐进 Mypy；同时移除不再独立使用的 `src/backtest/orchestration/timing.py`，由 mode
 owner 复用 `StageTimer`，默认 `legacy + curve` 导入预算保持 `125`。维护性精确棘轮收紧为
 `36 / 25,240`，复杂度为 `37 / excess 121 / max 26`。P5 的代码 owner 阶段完成；正式
 clean-worktree financial digest、wall/RSS 配对 A/B 仍是延期发布证据，不由本阶段宣称关闭。
@@ -315,7 +315,7 @@ clean-worktree financial digest、wall/RSS 配对 A/B 仍是延期发布证据�
 `54b82eb5aefeebcd9d9c8c47c3f1656b4189fa07` 均为独立 clean worktree，固定 P1/P4 的
 `correctness_equal=true`、`valid=true`、`passed=true`，报告位于
 `output/tools/v1_panel_native_correctness_wp45_wp46_final_20260831/report.json`。benchmark worker 同步
-修复了跨 worktree `sys.modules` 污染，旧 baseline 不再误用 candidate 的 `core/backtest` 包；该
+修复了跨 worktree `sys.modules` 污染，旧 baseline 不再误用 candidate 的 `src/core/backtest` 包；该
 correctness-only 报告的 `formal_eligible=false`，仍不关闭正式 wall/RSS 性能 A/B。
 
 随后按精简产品验收口径完成 Web 策略库收口：现有 27 个 Web owner 的严格健康检查全部为 `ok` 且

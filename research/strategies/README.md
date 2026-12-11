@@ -20,3 +20,5 @@ python tools/syntax_check.py research
 ```
 
 显式使用 `--dir research/strategies` 可选择全部研究策略。严格独立性检查仍对照历史实验。批量装配源码按实验放在[Strategy Lab 负载目录](../strategy_lab/workloads/)。
+
+`full_quality_gate` 的 `ci` 和 `full` 模式会把历史实验纳入策略面板合同测试。本地运行 `python -m pytest tests/strategies/test_strategy_panel_contract_inventory.py --include-research-experiments` 可以复核相同范围。

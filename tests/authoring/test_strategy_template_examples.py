@@ -7,7 +7,7 @@ import pytest
 from strategies.spec import get_advanced_strategy_spec, get_strategy_spec
 from strategies.strategy_loader import load_strategy_descriptor
 from strategies.templates import capability_showcase, factor_template, template
-from tests_support.panel_native_fixtures import run_panel_strategy
+from tests.support.panel_native_fixtures import run_panel_strategy
 
 pytestmark = pytest.mark.unit
 

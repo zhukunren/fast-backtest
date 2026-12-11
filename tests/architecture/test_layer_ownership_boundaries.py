@@ -43,9 +43,9 @@ def test_library_projections_resolve_only_in_the_read_domain() -> None:
 
 def test_backtest_csv_writes_are_owned_by_reporting_layer() -> None:
     violations: list[str] = []
-    for path in sorted((ROOT / "backtest").rglob("*.py"), key=lambda item: str(item).casefold()):
+    for path in sorted((ROOT / "src" / "backtest").rglob("*.py"), key=lambda item: str(item).casefold()):
         relative = path.relative_to(ROOT).as_posix()
-        if relative.startswith("backtest/reporting/"):
+        if relative.startswith("src/backtest/reporting/"):
             continue
         if ".to_csv(" in path.read_text(encoding="utf-8"):
             violations.append(relative)
@@ -56,7 +56,7 @@ def test_backtest_csv_writes_are_owned_by_reporting_layer() -> None:
 def test_low_level_netvalue_and_evaluation_do_not_dispatch_on_engine_names() -> None:
     forbidden_tokens = ("portfolio.engine", "engine_id", "is_slot_like_portfolio_engine", "normalize_portfolio_engine")
     violations: list[str] = []
-    for relative_dir in ("backtest/netvalue", "backtest/evaluation"):
+    for relative_dir in ("src/backtest/netvalue", "src/backtest/evaluation"):
         base = ROOT / relative_dir
         for path in sorted(base.rglob("*.py"), key=lambda item: str(item).casefold()):
             text = path.read_text(encoding="utf-8")
@@ -194,9 +194,9 @@ def test_web_insight_owners_expose_explicit_entrypoints() -> None:
 
 def test_run_protocol_modules_keep_one_way_dependencies() -> None:
     module_paths = {
-        "compiled_plan": ROOT / "app" / "run_protocol" / "compiled_plan.py",
-        "research_audit": ROOT / "app" / "run_protocol" / "research_audit.py",
-        "experiment_record": ROOT / "app" / "run_protocol" / "experiment_record.py",
+        "compiled_plan": ROOT / "src" / "app" / "run_protocol" / "compiled_plan.py",
+        "research_audit": ROOT / "src" / "app" / "run_protocol" / "research_audit.py",
+        "experiment_record": ROOT / "src" / "app" / "run_protocol" / "experiment_record.py",
     }
     peer_modules = set(module_paths)
     imports = {name: _imported_modules(path) & peer_modules for name, path in module_paths.items()}
@@ -206,7 +206,7 @@ def test_run_protocol_modules_keep_one_way_dependencies() -> None:
         "research_audit": {"experiment_record"},
         "experiment_record": {"compiled_plan"},
     }
-    orchestrator_imports = _imported_modules(ROOT / "app" / "run_protocol_artifacts.py")
+    orchestrator_imports = _imported_modules(ROOT / "src" / "app" / "run_protocol_artifacts.py")
     assert "run_protocol.artifact_manifest" not in orchestrator_imports
     assert orchestrator_imports & {f"run_protocol.{name}" for name in module_paths} == {
         f"run_protocol.{name}" for name in module_paths
@@ -214,7 +214,7 @@ def test_run_protocol_modules_keep_one_way_dependencies() -> None:
 
 
 def test_run_protocol_package_has_no_compatibility_reexports() -> None:
-    package_path = ROOT / "app" / "run_protocol" / "__init__.py"
+    package_path = ROOT / "src" / "app" / "run_protocol" / "__init__.py"
     tree = ast.parse(package_path.read_text(encoding="utf-8"))
 
     imports = [node for node in ast.walk(tree) if isinstance(node, (ast.Import, ast.ImportFrom))]
@@ -232,10 +232,10 @@ def test_run_protocol_package_has_no_compatibility_reexports() -> None:
 
 def test_run_protocol_implementation_files_stay_below_500_lines() -> None:
     relative_paths = (
-        Path("app/run_protocol_artifacts.py"),
-        Path("app/run_protocol/compiled_plan.py"),
-        Path("app/run_protocol/research_audit.py"),
-        Path("app/run_protocol/experiment_record.py"),
+        Path("src/app/run_protocol_artifacts.py"),
+        Path("src/app/run_protocol/compiled_plan.py"),
+        Path("src/app/run_protocol/research_audit.py"),
+        Path("src/app/run_protocol/experiment_record.py"),
     )
     line_counts = {
         path.as_posix(): len((ROOT / path).read_text(encoding="utf-8").splitlines()) for path in relative_paths

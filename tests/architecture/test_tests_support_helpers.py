@@ -12,8 +12,8 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support import build_price_frame, temporary_env, write_local_market_dataset
-from tests_support import env as env_helpers
+from tests.support import build_price_frame, temporary_env, write_local_market_dataset
+from tests.support import env as env_helpers
 
 pytestmark = pytest.mark.unit
 

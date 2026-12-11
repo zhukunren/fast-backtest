@@ -22,7 +22,7 @@ from app.offline_smoke_service import (
     materialize_offline_smoke_data,
     offline_smoke_environment,
 )
-from tests_support import stub_tushare_trade_calendar
+from tests.support import stub_tushare_trade_calendar
 
 pytestmark = pytest.mark.unit
 

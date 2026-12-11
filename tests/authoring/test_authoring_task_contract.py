@@ -10,7 +10,7 @@ import pytest
 from app.authoring_inputs import inspect_task_inputs, project_input_inventory
 from strategies.authoring.public_contract import public_authoring_contract
 from strategies.authoring.run_validity import assess_run, attach_run_validity
-from tests_support.authoring_execution import execution_for_request, execution_for_summary
+from tests.support.authoring_execution import execution_for_request, execution_for_summary
 from web.domains.codex.requests.contract import execution_overrides, normalize_request, qualified, valid_backtest
 
 

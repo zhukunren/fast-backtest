@@ -17,10 +17,10 @@ from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from backtest.netvalue.result import PositionAccountingResult
 from core.contracts.execution import get_execution_policy
 from strategies.spec import get_strategy_spec
-from tests_support.slot_broker_engine import DummyStrategy
-from tests_support.slot_broker_engine import make_processed_df as _make_processed_df
-from tests_support.slot_broker_engine import make_slot_broker_cfg as _make_slot_broker_cfg
-from tests_support.slot_broker_engine import make_trading_df as _make_trading_df
+from tests.support.slot_broker_engine import DummyStrategy
+from tests.support.slot_broker_engine import make_processed_df as _make_processed_df
+from tests.support.slot_broker_engine import make_slot_broker_cfg as _make_slot_broker_cfg
+from tests.support.slot_broker_engine import make_trading_df as _make_trading_df
 
 pytestmark = pytest.mark.integration
 

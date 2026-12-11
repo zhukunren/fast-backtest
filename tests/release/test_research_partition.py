@@ -10,7 +10,7 @@ from app import agent_backtest_service
 from core.research_identity import resolve_strategy_source, strategy_source_identity
 from core.strategy_catalog import library_sources, publication_directories, published_source, research_strategy_sources
 from strategies.authoring import scaffold
-from tools import codex_strategy, export_full_repo, multi_strategy_backtest, syntax_check
+from tools import codex_strategy, export_full_repo, multi_strategy_backtest, strategy_backtest_smoke, syntax_check
 from tools.paper_q2_study import recorded_source_name, recorded_source_path
 
 
@@ -77,8 +77,17 @@ def test_daily_discovery_leaves_experiments_opt_in(tmp_path, monkeypatch):
     assert set(research_strategy_sources(library, include_experiments=True)) == {active, archived}
     monkeypatch.setattr(multi_strategy_backtest, "ROOT", tmp_path)
     assert multi_strategy_backtest._select_targets(["historical"], []) == ["strategy_library.generated.historical"]
+    for token in ("historical", "strategy_library.generated.historical", "research/strategies/historical.py"):
+        smoke_targets = strategy_backtest_smoke.select_targets([], [token], research_root=tmp_path)
+        assert [Path(target.path) for target in smoke_targets] == [archived]
+    assert strategy_backtest_smoke.select_targets([], ["historical"]) == []
     assert archived not in syntax_check.collect_python_files([Path(".")], root=tmp_path)
     assert archived in syntax_check.collect_python_files([Path("research")], root=tmp_path)
+    duplicate = active.parent / "experiment_b/historical.py"
+    duplicate.parent.mkdir()
+    duplicate.write_bytes(archived.read_bytes())
+    with pytest.raises(ValueError, match="Ambiguous research strategy module"):
+        research_strategy_sources(library, include_experiments=True)
 
 
 def test_new_scaffold_uses_research_directory_and_keeps_the_public_module_name(tmp_path, monkeypatch):

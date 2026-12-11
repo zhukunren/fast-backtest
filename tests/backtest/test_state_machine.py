@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tests_support import temporary_env
+from tests.support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:

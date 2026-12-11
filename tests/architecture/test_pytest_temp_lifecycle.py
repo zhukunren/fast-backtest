@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
-from tests_support import pytest_temp
-from tests_support.pytest_logging import close_file_handlers_under
-from tests_support.pytest_temp import (
+from tests.support import pytest_temp
+from tests.support.pytest_logging import close_file_handlers_under
+from tests.support.pytest_temp import (
     ORPHAN_MARKER_GRACE_SECONDS,
     PytestTempCleanupError,
     cleanup_stale_entries,

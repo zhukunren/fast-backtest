@@ -6,6 +6,8 @@ import subprocess
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+from tools._support.module_inventory import import_relative_path
+
 ROOT = Path(__file__).resolve().parents[3]
 DEFAULT_MANIFEST = ROOT / "config" / "coverage-groups-v1.json"
 METRIC_NAMES = ("statement", "branch", "combined")
@@ -21,19 +23,19 @@ REQUIRED_GROUPS = frozenset(
 )
 REQUIRED_PRODUCT_ROOTS = frozenset(
     {
-        "app",
-        "backtest",
+        "src/app",
+        "src/backtest",
         "config",
-        "core",
+        "src/core",
         "data",
-        "runtime_lifecycle",
+        "src/runtime_lifecycle",
         "strategies",
         "strategy_library",
-        "trading",
+        "src/trading",
         "web",
     }
 )
-REQUIRED_COVERAGE_SOURCES = REQUIRED_PRODUCT_ROOTS
+REQUIRED_COVERAGE_SOURCES = frozenset(import_relative_path(root) for root in REQUIRED_PRODUCT_ROOTS)
 ALLOWED_EXCLUSION_PATTERNS = frozenset({"strategy_library/generated/**"})
 COVERAGE_FLOOR_RATCHETS: Mapping[str, Mapping[str, float]] = {
     "overall": {"statement": 84.70, "branch": 70.30, "combined": 81.05},
@@ -309,7 +311,10 @@ def collect_tracked_product_files(*, root: Path, product_roots: Sequence[str]) -
             if not raw:
                 continue
             path = _normalized_relative_path(raw.decode("utf-8", errors="surrogateescape"))
-            if path.split("/", 1)[0].casefold() in roots and (root / Path(path)).is_file():
+            if (
+                any(path.casefold().startswith(directory + "/") for directory in roots)
+                and (root / Path(path)).is_file()
+            ):
                 paths.append(path)
     return sorted(set(paths), key=lambda value: (value.casefold(), value))
 

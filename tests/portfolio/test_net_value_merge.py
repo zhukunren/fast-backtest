@@ -16,8 +16,8 @@ from config import get_config
 from core.contracts.execution import get_execution_policy
 from core.exceptions import DataValidationError
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
-from tests_support.net_value_merge import make_trading_df as _make_trading_df
-from tests_support.net_value_merge import merge_options as _merge_options
+from tests.support.net_value_merge import make_trading_df as _make_trading_df
+from tests.support.net_value_merge import merge_options as _merge_options
 
 pytestmark = pytest.mark.integration
 

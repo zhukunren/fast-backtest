@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 import tools.profile_backtest as profile_backtest
-from tests_support.run_result_factory import curve_result
+from tests.support.run_result_factory import curve_result
 
 
 def test_stage_measurements_have_the_same_units_in_json_console_and_old_budgets():

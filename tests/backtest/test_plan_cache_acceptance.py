@@ -22,7 +22,7 @@ from core.panel.contracts import FeatureBatch, SignalBatch
 from core.panel_native import ColumnStore, PricePanel
 from strategies.api import load_strategy_descriptor
 from strategies.base import BaseStrategy
-from tests_support.backtest_execution import build_test_context
+from tests.support.backtest_execution import build_test_context
 from tools.rewrite_acceptance import compare_reports, financial_digest_from_result
 
 pytestmark = pytest.mark.unit

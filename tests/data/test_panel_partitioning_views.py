@@ -19,8 +19,8 @@ from core.panel.contracts import FeatureBatch
 from core.panel.storage import PanelIndex, _prepare_mapped_index_arrays, _readonly, _readonly_int
 from strategies.base import BaseStrategy
 from strategies.shared_feature_adapter import CompiledPanelHookPlan
-from tests_support.panel_native_fixtures import make_partition_config as _make_mock_cfg
-from tests_support.panel_native_fixtures import make_partition_panel as _make_test_panel
+from tests.support.panel_native_fixtures import make_partition_config as _make_mock_cfg
+from tests.support.panel_native_fixtures import make_partition_panel as _make_test_panel
 
 pytestmark = pytest.mark.unit
 

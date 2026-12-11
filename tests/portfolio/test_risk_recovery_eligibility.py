@@ -19,8 +19,8 @@ from core.exceptions import DataValidationError
 from core.panel.storage import PricePanel
 from data.universe_utils import annotate_historical_st
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
-from tests_support.panel_native_fixtures import make_panel_selection
-from tests_support.slot_broker_engine import DummyStrategy
+from tests.support.panel_native_fixtures import make_panel_selection
+from tests.support.slot_broker_engine import DummyStrategy
 
 pytestmark = pytest.mark.integration
 DATES = pd.bdate_range("2024-01-02", periods=7)

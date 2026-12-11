@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import ast
+from functools import cache
 from pathlib import Path
 
 import numpy as np
@@ -10,7 +11,7 @@ import pytest
 from core.strategy_catalog import library_sources, strategy_module_from_path
 from strategies.api import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
-from tests_support.panel_native_fixtures import run_panel_strategy, strategy_contract_panel
+from tests.support.panel_native_fixtures import run_panel_strategy, strategy_contract_panel
 
 ROOT = Path(__file__).resolve().parents[2]
 RETIRED_PANEL_NAMES = frozenset(
@@ -27,9 +28,10 @@ RETIRED_PANEL_NAMES = frozenset(
 pytestmark = pytest.mark.integration
 
 
-def _active_strategy_modules() -> tuple[tuple[str, Path], ...]:
+@cache
+def _strategy_modules(include_experiments: bool) -> tuple[tuple[str, Path], ...]:
     entries: list[tuple[str, Path]] = []
-    for path in library_sources(ROOT / "strategy_library"):
+    for path in library_sources(ROOT / "strategy_library", include_experiments=include_experiments):
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
             continue
@@ -39,25 +41,27 @@ def _active_strategy_modules() -> tuple[tuple[str, Path], ...]:
     return tuple(sorted(entries, key=lambda item: item[0].casefold()))
 
 
-ACTIVE_STRATEGIES = _active_strategy_modules()
+def pytest_generate_tests(metafunc):
+    if "source_path" in metafunc.fixturenames:
+        modules = _strategy_modules(metafunc.config.getoption("--include-research-experiments"))
+        metafunc.parametrize(("module_name", "source_path"), modules, ids=[name for name, _ in modules])
+
+
 STABLE_PANEL_STRATEGIES = (
     "strategies.templates.template",
     "strategies.templates.native_feature_graph_template",
     "strategy_library.builtin.offline_smoke",
-    "tests_support.strategy_cases.reclaim",
+    "tests.support.strategy_cases.reclaim",
 )
 
 
-def test_active_strategy_inventory_is_sorted_and_nonempty() -> None:
-    modules = [module for module, _path in ACTIVE_STRATEGIES]
+def test_active_strategy_inventory_is_sorted_and_nonempty(pytestconfig) -> None:
+    modules = [module for module, _ in _strategy_modules(pytestconfig.getoption("--include-research-experiments"))]
     assert modules
     assert modules == sorted(modules, key=str.casefold)
     assert len(modules) == len(set(modules))
 
 
-@pytest.mark.parametrize(
-    ("module_name", "source_path"), ACTIVE_STRATEGIES, ids=[module for module, _path in ACTIVE_STRATEGIES]
-)
 def test_active_strategies_load_through_the_v2_contract(module_name: str, source_path: Path) -> None:
     descriptor = load_strategy_descriptor(module_name, reload_module=True)
     strategy = descriptor.strategy

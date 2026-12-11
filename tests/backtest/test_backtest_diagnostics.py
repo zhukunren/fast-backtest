@@ -17,7 +17,7 @@ from backtest.reporting.diagnostics import (
     build_backtest_multi_start_summary,
     build_backtest_single_run_report,
 )
-from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
+from tests.support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 
 pytestmark = pytest.mark.unit
 

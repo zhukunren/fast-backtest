@@ -10,8 +10,8 @@ from backtest.broker.slot_risk_fills import build_slot_broker_risk_fill_result
 from backtest.netvalue.merge import merge_net_value_result_from_trading_dfs
 from core.contracts.execution import ExecutionPolicy
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
-from tests_support.panel_native_fixtures import build_trade_segments_from_frames
-from tests_support.slot_broker_engine import DummyStrategy, make_slot_like_cfg
+from tests.support.panel_native_fixtures import build_trade_segments_from_frames
+from tests.support.slot_broker_engine import DummyStrategy, make_slot_like_cfg
 
 pytestmark = pytest.mark.integration
 

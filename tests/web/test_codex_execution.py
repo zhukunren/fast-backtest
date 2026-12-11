@@ -5,10 +5,10 @@ from uuid import uuid4
 
 import pytest
 
+from tests.support.codex_authoring_fixtures import codex_candidate as codex_candidate
+from tests.support.codex_authoring_fixtures import codex_request_data as codex_request_data
 from tests.web import test_codex_service as fixtures
 from tests.web.test_codex_service import ROOT, TASK
-from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
-from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
 from web.domains.codex import service
 from web.domains.codex.requests.contract import (
     fixed_candidate,

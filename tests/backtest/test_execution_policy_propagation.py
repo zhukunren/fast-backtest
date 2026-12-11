@@ -8,8 +8,8 @@ from types import SimpleNamespace
 import pandas as pd
 import pytest
 
-from tests_support import temporary_env
-from tests_support.broker_fixtures import make_execution_policy_cfg as _fake_cfg
+from tests.support import temporary_env
+from tests.support.broker_fixtures import make_execution_policy_cfg as _fake_cfg
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -17,7 +17,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.netvalue.positions import add_position_and_returns_cash
 from core.exceptions import ConfigurationError, DataValidationError
-from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
+from tests.support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
 
 
 @contextmanager

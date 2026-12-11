@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from tests_support.factor_web_fixture import build_factor_artifacts, build_factor_owner, publish_factor
+from tests.support.factor_web_fixture import build_factor_artifacts, build_factor_owner, publish_factor
 from web.domains.factors.catalog import FactorLibrary
 from web.domains.factors.generation import FactorGenerationStore
 

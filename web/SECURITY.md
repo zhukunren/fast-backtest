@@ -141,7 +141,7 @@ python tools/rotate_auth_tokens.py
 ### 开发模式（本地）
 
 ```python
-# app/run_web.py
+# src/app/run_web.py
 CORS(app, origins=['http://localhost:5173'])  # Vite dev server
 ```
 

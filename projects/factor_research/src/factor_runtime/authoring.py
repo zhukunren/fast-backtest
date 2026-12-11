@@ -13,6 +13,7 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any
 
+from core import package_source_path
 from quant_runtime.exceptions import ContractError
 
 FORBIDDEN_SOURCE_PATTERNS = (
@@ -43,9 +44,9 @@ def factor_template_directory(repo_root: Path) -> Path:
 
 def resolve_template_path(path: Path, *, repo_root: Path) -> Path:
     resolved = path.resolve()
-    legacy_root = (repo_root / "factor_library/templates").resolve()
+    legacy_root = (repo_root / "factor_library").resolve()
     if not resolved.is_file() and resolved.is_relative_to(legacy_root):
-        return (factor_template_directory(repo_root) / resolved.relative_to(legacy_root)).resolve()
+        return package_source_path(repo_root, resolved.relative_to(repo_root.resolve())).resolve()
     return resolved
 
 
@@ -55,7 +56,7 @@ def resolve_module_path(module: str, *, repo_root: Path) -> Path:
     if candidate.suffix.casefold() == ".py" or "/" in raw or "\\" in raw:
         resolved = candidate if candidate.is_absolute() else repo_root / candidate
     else:
-        resolved = repo_root.joinpath(*raw.split(".")).with_suffix(".py")
+        resolved = package_source_path(repo_root, Path(*raw.split(".")).with_suffix(".py"))
     resolved = resolve_template_path(resolved, repo_root=repo_root)
     if not resolved.is_file():
         raise FileNotFoundError(f"factor module not found: {module}")

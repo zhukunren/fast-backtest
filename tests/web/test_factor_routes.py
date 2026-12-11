@@ -4,8 +4,8 @@ from pathlib import Path
 
 from flask import Flask
 
-from tests_support.factor_candidate_server import build_candidate_app
-from tests_support.factor_web_fixture import build_factor_artifacts, publish_factor
+from tests.support.factor_candidate_server import build_candidate_app
+from tests.support.factor_web_fixture import build_factor_artifacts, publish_factor
 from web.domains.factors.catalog import FactorLibrary
 from web.domains.factors.generation import FactorGenerationStore
 from web.domains.factors.routes import create_factor_blueprint

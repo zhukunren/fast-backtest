@@ -14,7 +14,7 @@ from backtest.engines import EngineServices
 from backtest.engines.broker import BrokerPreset
 from backtest.engines.contracts import SHARED_LEDGER
 from core.exceptions import DataValidationError
-from tests_support.panel_native_fixtures import make_panel_selection
+from tests.support.panel_native_fixtures import make_panel_selection
 
 pytestmark = pytest.mark.integration
 

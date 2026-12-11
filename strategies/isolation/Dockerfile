@@ -5,11 +5,11 @@ WORKDIR /opt/strategy
 # Build from the repository root. Explicit COPY lists keep host adapters,
 # execution engines, data readers and configuration outside the worker image.
 COPY strategies/isolation/__init__.py strategies/isolation/protocol.py strategies/isolation/public_api.py strategies/isolation/public_graph.py strategies/isolation/public_timing.py strategies/isolation/frame_codec.py strategies/isolation/target_context.py strategies/isolation/worker.py /opt/strategy/strategy_isolation/
-COPY core/__init__.py core/array_ops.py core/constants.py core/exceptions.py /opt/strategy/core/
-COPY core/numerics/__init__.py core/numerics/array_ops.py /opt/strategy/core/numerics/
-COPY core/frames/__init__.py core/frames/invariants.py /opt/strategy/core/frames/
-COPY core/panel/__init__.py core/panel/contracts.py /opt/strategy/core/panel/
-COPY core/contracts/__init__.py core/contracts/signal_intent.py /opt/strategy/core/contracts/
+COPY src/core/__init__.py src/core/array_ops.py src/core/constants.py src/core/exceptions.py /opt/strategy/core/
+COPY src/core/numerics/__init__.py src/core/numerics/array_ops.py /opt/strategy/core/numerics/
+COPY src/core/frames/__init__.py src/core/frames/invariants.py /opt/strategy/core/frames/
+COPY src/core/panel/__init__.py src/core/panel/contracts.py /opt/strategy/core/panel/
+COPY src/core/contracts/__init__.py src/core/contracts/signal_intent.py /opt/strategy/core/contracts/
 COPY strategies/__init__.py strategies/base.py strategies/frame_compute.py strategies/advanced.py strategies/cross_section_contract.py strategies/cross_section_policy.py /opt/strategy/strategies/
 COPY strategies/authoring/fields.py /opt/strategy/strategies/authoring/
 USER 65534:65534

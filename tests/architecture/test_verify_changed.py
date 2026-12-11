@@ -52,9 +52,9 @@ def test_local_formatting_targets_changed_sources_and_preserves_global_style_che
     from tools._support.validation.quality_gate_plan import ACTIVE_LINT_PATHS
 
     monkeypatch.setattr(verify_changed, "_is_file_or_unreadable", lambda path: True)
-    command, _ = _runnable_gate("python_format", ["app/runtime.py"])
-    assert command[5:] == ["app/runtime.py"]
-    command, _ = _runnable_gate("python_format", ["app/runtime.py", "pyproject.toml"])
+    command, _ = _runnable_gate("python_format", ["src/app/runtime.py"])
+    assert command[5:] == ["src/app/runtime.py"]
+    command, _ = _runnable_gate("python_format", ["src/app/runtime.py", "pyproject.toml"])
     assert command[5:] == list(ACTIVE_LINT_PATHS)
 
 
@@ -82,13 +82,13 @@ def test_companion_strategy_skill_uses_the_authoring_validation_contract(relativ
         ("docs/README.md", {"docs_contract"}),
         ("config/config.ini", {"config_contract", "offline_smoke"}),
         ("plugins/jshs-strategy-research/.codex-plugin/plugin.json", {"authoring", "perf"}),
-        ("backtest/panel_native/selection.py", {"perf", "hotpath", "topn"}),
-        ("backtest/broker/entry_execution.py", {"execution_contract", "offline_smoke", "perf", "hotpath", "topn"}),
-        ("backtest/target_weight/risk.py", {"execution_contract", "offline_smoke", "perf", "hotpath", "topn"}),
-        ("backtest/allocation/transition.py", {"execution_contract", "offline_smoke", "perf", "hotpath", "topn"}),
-        ("backtest/constraints.py", {"execution_contract"}),
-        ("backtest/engines/registry.py", {"execution_contract"}),
-        ("core/panel/storage.py", {"execution_contract"}),
+        ("src/backtest/panel_native/selection.py", {"perf", "hotpath", "topn"}),
+        ("src/backtest/broker/entry_execution.py", {"execution_contract", "offline_smoke", "perf", "hotpath", "topn"}),
+        ("src/backtest/target_weight/risk.py", {"execution_contract", "offline_smoke", "perf", "hotpath", "topn"}),
+        ("src/backtest/allocation/transition.py", {"execution_contract", "offline_smoke", "perf", "hotpath", "topn"}),
+        ("src/backtest/constraints.py", {"execution_contract"}),
+        ("src/backtest/engines/registry.py", {"execution_contract"}),
+        ("src/core/panel/storage.py", {"execution_contract"}),
         ("tools/build_panel_parquet.py", {"offline_smoke", "perf"}),
         ("tools/publish_strategy.py", {"authoring"}),
         ("tools/_support/strategies/strategy_publish_client.py", {"authoring"}),
@@ -98,8 +98,7 @@ def test_companion_strategy_skill_uses_the_authoring_validation_contract(relativ
         ("tools/_support/update_data_storage.py", {"offline_smoke", "perf"}),
         ("tools/_support/data/panel_daily_checkpoint.py", {"offline_smoke", "perf", "hotpath"}),
         ("tools/_support/data/panel_online_stream.py", {"offline_smoke", "perf", "hotpath"}),
-        ("core/contracts/factor_authoring.py", {"authoring", "offline_smoke", "perf"}),
-        ("factor_runtime/authoring_tools.py", {"authoring", "offline_smoke", "perf"}),
+        ("src/core/contracts/factor_authoring.py", {"authoring", "offline_smoke", "perf"}),
         ("projects/factor_research/__main__.py", {"authoring", "perf"}),
         ("projects/factor_research/workloads/m5/README.md", {"docs_contract", "changed_tests"}),
         ("projects/factor_research/src/factor_runtime/authoring_tools.py", {"authoring", "offline_smoke", "perf"}),
@@ -142,7 +141,7 @@ def test_build_plan_routes_common_change_surfaces(path: str, expected_gates: set
         ("web/domains/codex/execution/isolation_lifecycle.py", "tests/authoring/test_strategy_execution_trust.py"),
         ("web/tasks/store.py", "tests/web/test_web_task_coordinator.py"),
         ("web/assistant/service.py", "tests/web/test_strategy_assistant.py"),
-        ("backtest/broker/slot_risk_primitives.py", "tests/portfolio/test_slot_broker_shadow_ledger_primitives.py"),
+        ("src/backtest/broker/slot_risk_primitives.py", "tests/portfolio/test_slot_broker_shadow_ledger_primitives.py"),
         ("tools/update_panel_online.py", "tests/data/test_update_panel_online.py"),
         ("tools/_support/data/panel_online_io.py", "tests/web/test_server_panel_online.py"),
     ],
@@ -162,7 +161,7 @@ def test_absent_routed_regression_fails_closed(monkeypatch):
     exists = verify_changed._is_file_or_unreadable
     monkeypatch.setattr(verify_changed, "_is_file_or_unreadable", lambda path: path != missing and exists(path))
     with pytest.raises(ValueError, match=missing):
-        build_plan(["backtest/broker/slot_risk_primitives.py"])
+        build_plan(["src/backtest/broker/slot_risk_primitives.py"])
 
 
 def test_unknown_paths_fail_closed_to_local_full_gate() -> None:
@@ -176,27 +175,27 @@ def test_unknown_paths_fail_closed_to_local_full_gate() -> None:
 @pytest.mark.parametrize(
     "path",
     (
-        "core/panel_native.py",
-        "core/panel/contracts.py",
-        "core/panel/storage.py",
-        "core/panel/storage_validation.py",
-        "core/panel/views.py",
-        "backtest/constraints.py",
-        "backtest/decisions/contracts.py",
-        "backtest/engines/contracts.py",
-        "backtest/engines/registry.py",
-        "backtest/engines/decision_program_executor.py",
-        "backtest/engines/vectorized.py",
-        "backtest/engines/broker.py",
-        "backtest/engines/rebalance.py",
-        "backtest/engines/target_weight.py",
-        "backtest/ledger_contracts.py",
-        "backtest/portfolio_quotes.py",
-        "backtest/runners/batch.py",
-        "backtest/runners/batch_cache.py",
-        "backtest/runners/batch_support.py",
-        "backtest/runners/batch_parallel_support.py",
-        "backtest/runners/batch_parallel_common.py",
+        "src/core/panel_native.py",
+        "src/core/panel/contracts.py",
+        "src/core/panel/storage.py",
+        "src/core/panel/storage_validation.py",
+        "src/core/panel/views.py",
+        "src/backtest/constraints.py",
+        "src/backtest/decisions/contracts.py",
+        "src/backtest/engines/contracts.py",
+        "src/backtest/engines/registry.py",
+        "src/backtest/engines/decision_program_executor.py",
+        "src/backtest/engines/vectorized.py",
+        "src/backtest/engines/broker.py",
+        "src/backtest/engines/rebalance.py",
+        "src/backtest/engines/target_weight.py",
+        "src/backtest/ledger_contracts.py",
+        "src/backtest/portfolio_quotes.py",
+        "src/backtest/runners/batch.py",
+        "src/backtest/runners/batch_cache.py",
+        "src/backtest/runners/batch_support.py",
+        "src/backtest/runners/batch_parallel_support.py",
+        "src/backtest/runners/batch_parallel_common.py",
         "data/market_data.py",
         "data/market_data_frames.py",
         "data/market_data_l2.py",
@@ -219,11 +218,11 @@ def test_panel_execution_and_batch_owners_keep_hotpath_validation_after_module_s
 @pytest.mark.parametrize(
     "path",
     (
-        "app/agent_backtest_feedback.py",
-        "app/agent_backtest_service.py",
-        "app/authoring_worker.py",
-        "app/strategy_execution.py",
-        "backtest/metrics/authoring_curve.py",
+        "src/app/agent_backtest_feedback.py",
+        "src/app/agent_backtest_service.py",
+        "src/app/authoring_worker.py",
+        "src/app/strategy_execution.py",
+        "src/backtest/metrics/authoring_curve.py",
         "strategies/templates/iterative_template.py",
         "strategies/templates/native_feature_graph_template.py",
         "strategies/authoring/scaffold.py",
@@ -330,22 +329,22 @@ def test_new_author_tool_gets_required_gates_from_its_single_registration(tool_r
 def test_plan_payload_reports_change_surface_metrics() -> None:
     payload = plan_payload(
         build_plan(
-            ["backtest/panel_native/selection.py", "tests/architecture/test_verify_changed.py", "docs/README.md"]
+            ["src/backtest/panel_native/selection.py", "tests/architecture/test_verify_changed.py", "docs/README.md"]
         )
     )
 
     assert payload["change_surface"] == {
         "changed_path_count": 3,
         "python_module_count": 1,
-        "python_module_paths": ["backtest/panel_native/selection.py"],
+        "python_module_paths": ["src/backtest/panel_native/selection.py"],
         "test_file_count": 1,
         "test_file_paths": ["tests/architecture/test_verify_changed.py"],
         "owner_count": 4,
         "owner_ids": ["documentation", "framework_runtime", "hotpath_runtime", "tests"],
         "paths_by_owner": {
             "documentation": ["docs/README.md"],
-            "framework_runtime": ["backtest/panel_native/selection.py"],
-            "hotpath_runtime": ["backtest/panel_native/selection.py"],
+            "framework_runtime": ["src/backtest/panel_native/selection.py"],
+            "hotpath_runtime": ["src/backtest/panel_native/selection.py"],
             "tests": ["tests/architecture/test_verify_changed.py"],
         },
         "local_gate_count": 8,
@@ -357,13 +356,13 @@ def test_plan_payload_reports_change_surface_metrics() -> None:
 def test_topn_gate_is_manual_when_no_local_signal_artifact_exists(monkeypatch) -> None:
     monkeypatch.setattr("tools.verify_changed._topn_input_available", lambda: False)
 
-    assert _runnable_gate("topn", ("backtest/panel_native/selection.py",)) is None
+    assert _runnable_gate("topn", ("src/backtest/panel_native/selection.py",)) is None
 
 
 def test_topn_gate_is_runnable_when_local_signal_artifact_exists(monkeypatch) -> None:
     monkeypatch.setattr("tools.verify_changed._topn_input_available", lambda: True)
 
-    command = _runnable_gate("topn", ("backtest/panel_native/selection.py",))
+    command = _runnable_gate("topn", ("src/backtest/panel_native/selection.py",))
 
     assert command is not None
     assert command[0][-4:] == ["--date", "2025-05-16", "--top", "10"]
@@ -429,7 +428,7 @@ def test_unreadable_python_paths_remain_in_validation_scope(monkeypatch) -> None
 
     monkeypatch.setattr(Path, "is_file", failing_is_file)
 
-    assert _python_paths(("core/unreadable.py",), existing_only=True) == ("core/unreadable.py",)
+    assert _python_paths(("src/core/unreadable.py",), existing_only=True) == ("src/core/unreadable.py",)
     assert _changed_test_paths(("tests/unreadable.py",)) == ("tests/unreadable.py",)
 
 
@@ -531,7 +530,7 @@ def test_ruff_only_propagates_batch_failure(monkeypatch) -> None:
     (
         ("strategy_library/generated/example.py", 0),
         ("strategy_library/published/example/strategy.py", 0),
-        ("core/example.py", 1),
+        ("src/core/example.py", 1),
     ),
 )
 def test_explicit_lint_paths_respect_existing_exclusions(tmp_path, monkeypatch, relative, expected_returncode):

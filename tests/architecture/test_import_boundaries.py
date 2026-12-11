@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from core import package_source_path
+
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE_DIRS = (
     "app",
@@ -19,7 +21,6 @@ SOURCE_DIRS = (
     "strategies",
     "strategy_library",
     "tests",
-    "tests_support",
     "tools",
     "trading",
     "runtime_lifecycle",
@@ -70,7 +71,7 @@ def _absolute_imported_modules(path: Path) -> set[str]:
 def _iter_python_files() -> list[Path]:
     files: list[Path] = []
     for dirname in SOURCE_DIRS:
-        base = ROOT / dirname
+        base = package_source_path(ROOT, dirname)
         if base.is_dir():
             files.extend(
                 sorted(
@@ -100,7 +101,7 @@ def _module_matches_prefix(module: str, prefix: str) -> bool:
 def _assert_no_forbidden_import_prefixes(*, base_dirs: tuple[str, ...], forbidden_prefixes: tuple[str, ...]) -> None:
     violations: list[str] = []
     for dirname in base_dirs:
-        base = ROOT / dirname
+        base = package_source_path(ROOT, dirname)
         if not base.is_dir():
             continue
         files = sorted(
@@ -126,7 +127,7 @@ def _run_python_json(script: str) -> dict[str, object]:
 
 
 def test_runtime_lifecycle_reset_has_no_domain_imports():
-    imported = _imported_modules(ROOT / "runtime_lifecycle" / "reset.py")
+    imported = _imported_modules(ROOT / "src" / "runtime_lifecycle" / "reset.py")
     assert not {name for name in imported if name.split(".")[0] in {"backtest", "data", "strategies"}}
 
 
@@ -158,12 +159,12 @@ def test_strategy_runtime_resolver_has_no_static_backtest_or_data_imports():
 
 
 def test_trading_market_rules_has_no_static_config_imports():
-    imported = _imported_modules(ROOT / "trading" / "market_rules.py")
+    imported = _imported_modules(ROOT / "src" / "trading" / "market_rules.py")
     assert all(not module.startswith("config") for module in imported)
 
 
 def test_core_market_timing_has_no_static_config_or_data_imports():
-    imported = _imported_modules(ROOT / "core" / "market" / "timing.py")
+    imported = _imported_modules(ROOT / "src" / "core" / "market" / "timing.py")
     assert all(not module.startswith("config") for module in imported)
     assert all(not module.startswith("data") for module in imported)
 
@@ -178,7 +179,7 @@ def test_core_layer_has_no_static_config_or_data_imports():
 
 def test_core_layer_has_no_dynamic_config_or_data_imports():
     violations: list[str] = []
-    for path in sorted((ROOT / "core").rglob("*.py"), key=lambda p: str(p).casefold()):
+    for path in sorted((ROOT / "src" / "core").rglob("*.py"), key=lambda p: str(p).casefold()):
         text = path.read_text(encoding="utf-8")
         forbidden_tokens = (
             'import_module("config',
@@ -260,7 +261,7 @@ def test_config_dependent_data_entrypoints_require_explicit_cfg():
 def test_core_data_backtest_runtime_code_has_no_get_config_calls():
     violations: list[str] = []
     for dirname in ("core", "data", "backtest"):
-        base = ROOT / dirname
+        base = package_source_path(ROOT, dirname)
         for path in sorted(
             (p for p in base.rglob("*.py") if not _is_ignored_source_scan_path(p)), key=lambda p: str(p).casefold()
         ):
@@ -303,24 +304,24 @@ def test_removed_core_boundary_modules_stay_removed() -> None:
     removed_paths = (
         ROOT / "ai",
         ROOT / "docs" / "ai",
-        ROOT / "core" / "price_cache.py",
-        ROOT / "core" / "price_frame_cache.py",
-        ROOT / "core" / "price_l2_cache.py",
-        ROOT / "core" / "runtime_cache.py",
-        ROOT / "core" / "shared_price_cache.py",
-        ROOT / "core" / "reset_registry.py",
-        ROOT / "core" / "runtime_reset.py",
-        ROOT / "core" / "trade_state_machine.py",
-        ROOT / "core" / "market_rules.py",
-        ROOT / "core" / "signal_guardrails.py",
+        ROOT / "src" / "core" / "price_cache.py",
+        ROOT / "src" / "core" / "price_frame_cache.py",
+        ROOT / "src" / "core" / "price_l2_cache.py",
+        ROOT / "src" / "core" / "runtime_cache.py",
+        ROOT / "src" / "core" / "shared_price_cache.py",
+        ROOT / "src" / "core" / "reset_registry.py",
+        ROOT / "src" / "core" / "runtime_reset.py",
+        ROOT / "src" / "core" / "trade_state_machine.py",
+        ROOT / "src" / "core" / "market_rules.py",
+        ROOT / "src" / "core" / "signal_guardrails.py",
         ROOT / "data" / "shared_price_cache.py",
-        ROOT / "runtime_lifecycle" / "process_reset.py",
+        ROOT / "src" / "runtime_lifecycle" / "process_reset.py",
         ROOT / "research" / "__init__.py",
         ROOT / "projects" / "factor_research" / "factorlab",
         ROOT / "projects" / "factor_research" / "factors",
-        ROOT / "app" / "session_engine_selector.py",
-        ROOT / "app" / "engine_v2_session_runner.py",
-        ROOT / "app" / "engine_v2_rule_loader.py",
+        ROOT / "src" / "app" / "session_engine_selector.py",
+        ROOT / "src" / "app" / "engine_v2_session_runner.py",
+        ROOT / "src" / "app" / "engine_v2_rule_loader.py",
         ROOT / "web" / "backtest_runner.py",
         ROOT / "web" / "codex_bridge.py",
         ROOT / "web" / "docs" / "CODEX_TERMINAL_BRIDGE_PLAN_2026-05-26.md",
@@ -388,7 +389,7 @@ def test_data_layer_has_no_static_backtest_imports():
 
 
 def test_diagnostics_do_not_import_the_session_orchestrator() -> None:
-    imported = _imported_modules(ROOT / "app" / "diagnostics" / "multi_start.py")
+    imported = _imported_modules(ROOT / "src" / "app" / "diagnostics" / "multi_start.py")
     assert "app.backtest_session_service" not in imported
 
 

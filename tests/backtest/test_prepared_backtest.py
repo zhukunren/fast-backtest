@@ -25,7 +25,7 @@ from core.exceptions import DataValidationError
 from core.panel.storage import PricePanel
 from strategies.api import load_strategy_descriptor
 from strategies.protocol import StrategyPlan
-from tests_support.backtest_execution import compute_test_backtest
+from tests.support.backtest_execution import compute_test_backtest
 from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
 pytestmark = pytest.mark.unit

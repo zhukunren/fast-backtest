@@ -12,10 +12,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from core.exceptions import DataValidationError
-from tests_support.broker_fixtures import make_broker_cfg as _make_cfg
-from tests_support.broker_fixtures import make_broker_spec as _make_spec
-from tests_support.broker_fixtures import make_execution_policy as _make_policy
-from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames as run_broker_portfolio
+from tests.support.broker_fixtures import make_broker_cfg as _make_cfg
+from tests.support.broker_fixtures import make_broker_spec as _make_spec
+from tests.support.broker_fixtures import make_execution_policy as _make_policy
+from tests.support.panel_native_fixtures import run_broker_portfolio_from_frames as run_broker_portfolio
 
 pytestmark = pytest.mark.integration
 

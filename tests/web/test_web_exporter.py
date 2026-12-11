@@ -13,7 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.run_result_factory import curve_result, ledger_execution, vectorized_execution
+from tests.support.run_result_factory import curve_result, ledger_execution, vectorized_execution
 from web.exporter import (
     WebPayloadProjection,
     build_daily_holdings_payload,

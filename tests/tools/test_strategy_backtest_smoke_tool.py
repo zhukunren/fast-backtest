@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 import tools.strategy_backtest_smoke as smoke
-from tests_support.run_result_factory import curve_result
+from tests.support.run_result_factory import curve_result
 
 pytestmark = pytest.mark.unit
 

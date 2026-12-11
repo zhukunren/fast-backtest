@@ -15,7 +15,7 @@ from core.contracts.execution import get_execution_policy
 from core.exceptions import DataValidationError
 from strategies.descriptor import LoadedStrategyDescriptor
 from strategy_library.builtin.target_weight_smoke import Strategy as ReferenceStrategy
-from tests_support.backtest_execution import build_test_context
+from tests.support.backtest_execution import build_test_context
 
 pytestmark = pytest.mark.unit
 

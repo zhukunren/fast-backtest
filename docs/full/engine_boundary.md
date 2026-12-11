@@ -6,14 +6,14 @@ runtime.
 V1 includes:
 
 - `main.py`
-- `app/`
-- `backtest/`
-- `core/`
+- `src/app/`
+- `src/backtest/`
+- `src/core/`
 - `data/`
-- `runtime_lifecycle/`
+- `src/runtime_lifecycle/`
 - `strategies/`
 - `strategy_library/`
-- `trading/`
+- `src/trading/`
 - `web/`
 - supported `tools/`
 

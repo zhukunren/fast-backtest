@@ -57,7 +57,7 @@ SignalDecisionPipeline
   `merge.py` 不再用运行时 `setattr` 改写模块全局。PIT、risk accounting、daily snapshot 和 Web
   projection 都在各自 owner 中完成，再在稳定 artifact schema 边界投影。
 - metrics trade projection 由 prepare、普通交易窗、stop-loss 状态机和结果投影四段组成；
-  summary 纯计算位于 `backtest/metrics/engine_metrics_stats.py`，顶层交易构建不再持有长状态机。
+  summary 纯计算位于 `src/backtest/metrics/engine_metrics_stats.py`，顶层交易构建不再持有长状态机。
 - slot-broker risk fills 通过延迟 facade 进入专用投影模块；strategy fill replay、每日目标仓位、
   风控原因和单笔 delta 分离，影子现金/股数由统一状态迁移更新。
 - direct broker 的买卖、风险和结果 owner 共享只读 `PriceMeta` 和最小 `BrokerExecutionState` Protocol；

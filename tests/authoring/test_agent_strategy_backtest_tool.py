@@ -15,7 +15,7 @@ if str(ROOT) not in sys.path:
 import app.agent_backtest_service as agent_strategy_backtest
 from backtest.result import CurveMetrics, RunDiagnostics
 from config import get_config
-from tests_support.run_result_factory import assess_result, curve_result, single_result
+from tests.support.run_result_factory import assess_result, curve_result, single_result
 
 pytestmark = pytest.mark.unit
 

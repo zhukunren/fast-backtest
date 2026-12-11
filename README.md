@@ -15,6 +15,7 @@ A 股日线策略回测工作区。命令行可以运行单股、交易评估和
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt -c constraints-ci.txt
+python -m pip install --no-deps -e .
 python tests\test_offline_smoke.py
 ```
 
@@ -510,8 +511,10 @@ SoftwareX release 的论文实验、D4 和 panel-native benchmark runner 属于�
 
 ## 架构概览
 
+日常从对应职责目录进入。共享框架在 `src/`，配置与行情在 `config/` 和 `data/`，作者合同与产品策略在 `strategies/` 和 `strategy_library/`。因子、批量研究工具归 `projects/`，实验源码与论文归 `research/`。测试及共享夹具统一在 `tests/`。完整目录图见[项目手册](docs/handbook.md#2-目录)。
+
 ```
-main.py → app/ → backtest/orchestration/ → engines/ → result/
+main.py → src/app/ → src/backtest/orchestration/ → engines/ → result/
           ↓                                    ↓
     strategies/api ← strategy_library/    decisions/
           ↓                                    ↓
@@ -519,11 +522,11 @@ main.py → app/ → backtest/orchestration/ → engines/ → result/
 ```
 
 **关键模块**
-- `app/`：会话编排、配置校验、策略加载、引导
-- `backtest/orchestration/`：模式路由、信号 pipeline、引擎组合根
-- `backtest/panel_native/`：密封 panel、位置索引、只读列存储
-- `backtest/engines/`：六个不可变内置引擎预设，其中 `target_weight` 为策略驱动的动态账本路径
-- `backtest/result/`：Schema-v2 `RunResult` 与显式执行 artifacts
+- `src/app/`：会话编排、配置校验、策略加载、引导
+- `src/backtest/orchestration/`：模式路由、信号 pipeline、引擎组合根
+- `src/backtest/panel_native/`：密封 panel、位置索引、只读列存储
+- `src/backtest/engines/`：六个不可变内置引擎预设，其中 `target_weight` 为策略驱动的动态账本路径
+- `src/backtest/result/`：Schema-v2 `RunResult` 与显式执行 artifacts
 - `strategies/`：策略 API、加载器、校验、模板
 - `strategy_library/`：具体策略（builtin/generated/custom/validated）
 - `data/`：行情读取器、交易日历、panel 快照

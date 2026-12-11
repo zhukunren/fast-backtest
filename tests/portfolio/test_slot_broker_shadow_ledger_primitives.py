@@ -13,9 +13,9 @@ from backtest.broker.slot_risk_primitives import (
 from backtest.risk.execution import append_risk_fill
 from backtest.risk.fill_metadata import new_risk_row
 from core.exceptions import DataValidationError
-from tests_support.slot_broker import cost_config as _cost_config
-from tests_support.slot_broker import primitive_day as _primitive_day
-from tests_support.slot_broker import primitive_state as _primitive_state
+from tests.support.slot_broker import cost_config as _cost_config
+from tests.support.slot_broker import primitive_day as _primitive_day
+from tests.support.slot_broker import primitive_state as _primitive_state
 
 pytestmark = pytest.mark.unit
 

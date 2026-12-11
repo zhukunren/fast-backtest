@@ -10,7 +10,7 @@ import pandas as pd
 from backtest.allocation.allocator import _initialize_allocation_state, _prepare_allocation_inputs
 from backtest.allocation.state import AllocationResultProjector
 from backtest.allocation.transition import AllocationTransitionOwner
-from tests_support.panel_native_fixtures import make_panel_selection
+from tests.support.panel_native_fixtures import make_panel_selection
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -132,9 +132,9 @@ def test_allocation_transition_owner_keeps_one_way_dependency() -> None:
         tree = ast.parse((ROOT / relative_path).read_text(encoding="utf-8"))
         return {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module is not None}
 
-    transition_imports = imported_modules("backtest/allocation/transition.py")
-    state_imports = imported_modules("backtest/allocation/state.py")
-    allocator_imports = imported_modules("backtest/allocation/allocator.py")
+    transition_imports = imported_modules("src/backtest/allocation/transition.py")
+    state_imports = imported_modules("src/backtest/allocation/state.py")
+    allocator_imports = imported_modules("src/backtest/allocation/allocator.py")
 
     assert "allocator" not in transition_imports
     assert "allocator" not in state_imports
@@ -143,9 +143,9 @@ def test_allocation_transition_owner_keeps_one_way_dependency() -> None:
 
 def test_allocation_implementation_files_stay_below_500_lines() -> None:
     relative_paths = (
-        "backtest/allocation/allocator.py",
-        "backtest/allocation/state.py",
-        "backtest/allocation/transition.py",
+        "src/backtest/allocation/allocator.py",
+        "src/backtest/allocation/state.py",
+        "src/backtest/allocation/transition.py",
     )
     line_counts = {path: len((ROOT / path).read_text(encoding="utf-8").splitlines()) for path in relative_paths}
 

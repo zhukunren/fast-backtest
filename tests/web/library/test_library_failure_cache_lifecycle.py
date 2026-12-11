@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.library_owners import library, patch_library
-from tests_support.run_result_factory import curve_result, ledger_execution
+from tests.support.library_owners import library, patch_library
+from tests.support.run_result_factory import curve_result, ledger_execution
 from web.cache.generation import read_web_cache_state, resolve_current_web_cache
 
 

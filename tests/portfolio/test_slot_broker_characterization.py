@@ -5,11 +5,11 @@ import pytest
 
 from backtest.broker.slot_risk_fills import build_slot_broker_risk_fill_result
 from backtest.slot_broker import build_slot_broker_orders_and_fills, build_slot_broker_risk_fills
-from tests_support.slot_broker import RISK_FILL_COLUMNS
-from tests_support.slot_broker import cost_config as _cost_config
-from tests_support.slot_broker import raw_frame as _raw_frame
-from tests_support.slot_broker import risk_frame as _risk_frame
-from tests_support.slot_broker import strategy_buy_fill as _strategy_buy_fill
+from tests.support.slot_broker import RISK_FILL_COLUMNS
+from tests.support.slot_broker import cost_config as _cost_config
+from tests.support.slot_broker import raw_frame as _raw_frame
+from tests.support.slot_broker import risk_frame as _risk_frame
+from tests.support.slot_broker import strategy_buy_fill as _strategy_buy_fill
 
 pytestmark = pytest.mark.unit
 

@@ -25,7 +25,7 @@ from app.diagnostics.multi_start import (
 from app.diagnostics_service import BacktestDiagnosticsService, build_diagnostic_snapshot
 from app.run_summary_service import RunSummaryService
 from config import apply_config_overrides, get_config
-from tests_support.run_result_factory import curve_result
+from tests.support.run_result_factory import curve_result
 
 pytestmark = pytest.mark.integration
 
@@ -306,7 +306,7 @@ def test_multi_start_rerun_service_attaches_multi_start_summary(tmp_path: Path):
 @pytest.mark.parametrize("report_state", ["disabled", "write_failed"])
 def test_report_configuration_and_write_failures_do_not_remove_result_observations(tmp_path, report_state) -> None:
     from core.research.diagnostics import build_iteration_diagnostics
-    from tests_support.run_result_factory import ledger_execution
+    from tests.support.run_result_factory import ledger_execution
 
     ctx = _make_ctx(tmp_path)
     ctx.cfg.diagnostics.enabled = report_state != "disabled"

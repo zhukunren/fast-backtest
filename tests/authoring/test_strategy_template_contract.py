@@ -11,7 +11,7 @@ from strategies.api import FeatureBatch, PanelView, compute_feature_batch
 from strategies.spec import get_strategy_spec
 from strategies.templates import capability_showcase, factor_template, iterative_template, template
 from strategies.templates.examples import mean_reversion_example, minimal_momentum, moneyflow_example
-from tests_support.panel_native_fixtures import run_panel_strategy
+from tests.support.panel_native_fixtures import run_panel_strategy
 
 pytestmark = pytest.mark.unit
 

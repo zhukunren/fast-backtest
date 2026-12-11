@@ -54,8 +54,9 @@ for key, value in {
     "PROFILE_TIMING": "0" if spec.get("final_return_only") else "1",
 }.items():
     os.environ[key] = value
-os.environ["PYTHONPATH"] = str(source_root)
-sys.path = [str(source_root)] + [item for item in sys.path if str(item) not in {"", str(source_root)}]
+source_paths = [str(p) for p in (source_root, source_root / "src", source_root / "projects/factor_research/src") if p.is_dir()]
+os.environ["PYTHONPATH"] = os.pathsep.join(source_paths)
+sys.path = source_paths + [item for item in sys.path if item and str(item) not in source_paths]
 
 project_prefixes = (
     "app", "backtest", "config", "core", "data", "factor_library", "factor_runtime",
@@ -69,7 +70,7 @@ class SelectedSourceFinder:
             return None
         # Editable-install finders can otherwise supply missing modules from
         # the working checkout even after sys.path selects the baseline.
-        selected = PathFinder.find_spec(fullname, [str(source_root)] if path is None else path)
+        selected = PathFinder.find_spec(fullname, source_paths if path is None else path)
         if selected is None:
             raise ModuleNotFoundError(f"module {fullname!r} is absent from the selected source", name=fullname)
         if selected.origin and not Path(selected.origin).resolve().is_relative_to(source_root):
@@ -83,7 +84,7 @@ sys.meta_path.insert(0, SelectedSourceFinder())
 def import_from_source(*names, optional=False):
     # Select the implementation shipped in this revision before importing it.
     for name in names:
-        if source_root.joinpath(*name.split(".")).with_suffix(".py").is_file():
+        if any(Path(root).joinpath(*name.split(".")).with_suffix(".py").is_file() for root in source_paths):
             return importlib.import_module(name)
     if optional:
         return None

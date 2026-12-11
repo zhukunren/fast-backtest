@@ -13,7 +13,7 @@ from core.contracts.execution import get_execution_policy
 from core.exceptions import DataValidationError
 from strategies.api import load_strategy_descriptor
 from tests.backtest import test_prepared_backtest as preparation_fixtures
-from tests_support.backtest_execution import compute_test_backtest
+from tests.support.backtest_execution import compute_test_backtest
 
 offline_inputs = preparation_fixtures.offline_inputs
 

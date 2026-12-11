@@ -11,7 +11,7 @@ from strategies.authoring.capabilities import capability_payload, list_capabilit
 from strategies.authoring.capability_details import capability_details, explain_composition
 from strategies.authoring.fields import BASE_INPUT_FIELDS
 from strategies.authoring.public_contract import public_authoring_contract
-from tests_support.authoring_execution import execution_for_request
+from tests.support.authoring_execution import execution_for_request
 
 
 def _request(engine="legacy"):

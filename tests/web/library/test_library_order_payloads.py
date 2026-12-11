@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.run_result_factory import ledger_curve_result as _ledger_run_result
+from tests.support.run_result_factory import ledger_curve_result as _ledger_run_result
 from web.exporter import build_trades_payload
 
 

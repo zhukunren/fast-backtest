@@ -16,7 +16,7 @@ from backtest.allocation.static import (
     run_static_allocation_backtest,
 )
 from core.exceptions import DataValidationError
-from tests_support.panel_native_fixtures import make_quote_store
+from tests.support.panel_native_fixtures import make_quote_store
 
 pytestmark = pytest.mark.unit
 

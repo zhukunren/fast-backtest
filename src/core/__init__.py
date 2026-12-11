@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 from importlib import import_module
+from pathlib import Path
 from typing import Any
 
 _LAZY_IMPORTS = {
@@ -25,6 +26,29 @@ _LAZY_IMPORTS = {
     "UniverseResolution": (".universe", "UniverseResolution"),
     "UniverseSpec": (".universe", "UniverseSpec"),
 }
+
+
+_FRAMEWORK_PACKAGES = frozenset({"app", "backtest", "core", "quant_runtime", "runtime_lifecycle", "trading"})
+
+
+def package_source_path(root: Path, relative: str | Path) -> Path:
+    """Locate an importable package or file in a checkout, wheel, or portable runtime."""
+    path = Path(relative)
+    if path.parts and path.parts[0] in _FRAMEWORK_PACKAGES and (root / "src" / path.parts[0]).is_dir():
+        return root / "src" / path
+    factor_source = root / "projects/factor_research/src"
+    if (
+        path.parts
+        and path.parts[0] in {"factor_library", "factor_runtime"}
+        and (factor_source / path.parts[0]).is_dir()
+    ):
+        return factor_source / path
+    return root / path
+
+
+def checkout_import_roots(root: Path) -> tuple[Path, ...]:
+    """Python search roots for processes explicitly launched against a particular checkout."""
+    return tuple(p for p in (root, root / "src", root / "projects/factor_research/src") if p.is_dir())
 
 
 def resolve_worker_count(requested: int | None, *, default: int = 1) -> int:
@@ -68,6 +92,8 @@ __all__ = [
     "UniverseResolution",
     "UniverseSpec",
     "ValidationError",
+    "checkout_import_roots",
     "get_execution_policy",
+    "package_source_path",
     "resolve_worker_count",
 ]

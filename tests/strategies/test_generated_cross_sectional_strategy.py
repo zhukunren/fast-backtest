@@ -4,9 +4,9 @@ import pandas as pd
 
 from strategies.api import load_strategy
 from strategies.spec import get_strategy_spec
-from tests_support.panel_native_fixtures import run_panel_strategy
+from tests.support.panel_native_fixtures import run_panel_strategy
 
-MODULE_NAME = "tests_support.strategy_cases.reclaim"
+MODULE_NAME = "tests.support.strategy_cases.reclaim"
 
 
 def _sample_price_frame(stock_code: str = "000001.SZ", periods: int = 150) -> pd.DataFrame:

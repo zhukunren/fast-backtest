@@ -9,7 +9,7 @@ from backtest.netvalue.cash_quotes import build_cash_quote_resolver
 from backtest.netvalue.positions import build_position_and_returns_cash_result
 from config import apply_config_overrides, get_config
 from core.contracts.execution import ExecutionPolicy
-from tests_support.panel_native_fixtures import make_quote_store
+from tests.support.panel_native_fixtures import make_quote_store
 
 pytestmark = pytest.mark.integration
 

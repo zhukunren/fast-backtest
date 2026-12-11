@@ -6,7 +6,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from tests_support.broker_fixtures import make_execution_policy_cfg as _fake_cfg
+from tests.support.broker_fixtures import make_execution_policy_cfg as _fake_cfg
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[2]

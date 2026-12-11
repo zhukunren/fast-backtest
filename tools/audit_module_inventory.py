@@ -18,6 +18,7 @@ if str(Path(__file__).resolve().parents[1]) not in sys.path:
 from tools._support.module_inventory import (
     DEFAULT_INVENTORY,
     factor_project_source_path,
+    import_relative_path,
     load_inventory,
     render_tools_index,
     tool_entries,
@@ -45,7 +46,6 @@ INVENTORY_SOURCE_ROOTS = frozenset(
         "strategies",
         "strategy_library",
         "tests",
-        "tests_support",
         "tools",
         "trading",
         "web",
@@ -87,7 +87,7 @@ def _matches(path: str, pattern: str) -> bool:
 
 
 def _is_audited_python_path(path: str) -> bool:
-    parts = tuple(_normalize(path).casefold().split("/"))
+    parts = tuple(import_relative_path(_normalize(path)).casefold().split("/"))
     if not parts or not parts[-1].endswith(".py"):
         return False
     if (
@@ -175,7 +175,7 @@ def _imported_modules(path: Path) -> set[str]:
 def _validate_experimental_import_boundaries(paths: Iterable[str], root: Path) -> list[str]:
     failures: list[str] = []
     for relative in paths:
-        first = relative.split("/", 1)[0]
+        first = import_relative_path(relative).split("/", 1)[0]
         if first not in V1_CORE_IMPORT_ROOTS:
             continue
         try:
@@ -234,7 +234,7 @@ def _workspace_counts(paths: list[str], root: Path, *, tool_entrypoints: list[st
     ]
     modes = [contract[0] for _, contract in strategy_contracts]
     capabilities = Counter(capability for _, contract in strategy_contracts for capability in contract[1])
-    test_paths = [path for path in paths if path.startswith("tests/")]
+    test_paths = [path for path in paths if path.startswith("tests/") and not path.startswith("tests/support/")]
     return {
         "tools": {
             "python_files": len(tool_paths),

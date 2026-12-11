@@ -17,7 +17,7 @@ from backtest.broker.slot_risk_primitives import risk_trade_rejection as slot_ri
 from backtest.constraints import HardRuleConstraint, check_execution_quote
 from backtest.netvalue.cash_execution import _is_untradable as untradable_reason
 from backtest.netvalue.cash_quotes import CashQuote, SlotQuote
-from tests_support.panel_native_fixtures import make_panel_selection
+from tests.support.panel_native_fixtures import make_panel_selection
 from trading.market_rules import infer_execution_limit_pct, limit_price
 
 pytestmark = pytest.mark.unit

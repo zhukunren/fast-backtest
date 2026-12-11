@@ -27,8 +27,8 @@ from backtest.result import LedgerExecutionArtifacts, VectorizedExecutionArtifac
 from core.contracts.execution import get_execution_policy
 from core.exceptions import DataValidationError
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
-from tests_support.panel_native_fixtures import make_panel_selection
-from tests_support.slot_broker_engine import DummyStrategy, make_slot_like_cfg, make_trading_df
+from tests.support.panel_native_fixtures import make_panel_selection
+from tests.support.slot_broker_engine import DummyStrategy, make_slot_like_cfg, make_trading_df
 
 pytestmark = pytest.mark.unit
 

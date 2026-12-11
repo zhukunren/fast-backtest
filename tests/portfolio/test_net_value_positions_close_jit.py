@@ -14,7 +14,7 @@ from backtest.netvalue import positions as nvp
 from backtest.netvalue.positions import add_position_and_returns_close, add_position_and_returns_close_jit
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
 from core.exceptions import ConfigurationError
-from tests_support.broker_fixtures import make_execution_policy_cfg as _arithmetic_cfg
+from tests.support.broker_fixtures import make_execution_policy_cfg as _arithmetic_cfg
 
 pytestmark = pytest.mark.unit
 

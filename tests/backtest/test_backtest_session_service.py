@@ -21,7 +21,7 @@ import app.backtest_session_service as session_service
 from app.runtime import RunPreparation, RuntimeContext
 from config import get_session_config
 from core.runtime.events import JsonlRunEventLogger
-from tests_support.run_result_factory import curve_result
+from tests.support.run_result_factory import curve_result
 
 pytestmark = pytest.mark.integration
 

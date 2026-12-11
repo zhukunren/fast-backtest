@@ -27,19 +27,19 @@ main.py
 
 CLI、Web、作者工具与结构化验证通过同进程的 `RuntimeHost` 调用 `run_backtest_session(SessionRequest, ...)`。
 
-会话准备、执行、诊断、完成与异常清理统一由 `app/backtest_session_service.py` 拥有，直接调用本模块
+会话准备、执行、诊断、完成与异常清理统一由 `src/app/backtest_session_service.py` 拥有，直接调用本模块
 函数；原 workflow 文件和 11 项 `SessionWorkflowHooks` 转发已合并。公共会话 API、独立诊断 host、
-取消检查和提交边界保持原合同。单次诊断由 `app/diagnostics_service.py` 直接调用领域报告构造函数，
+取消检查和提交边界保持原合同。单次诊断由 `src/app/diagnostics_service.py` 直接调用领域报告构造函数，
 并拥有写盘与元数据摘要；原 `diagnostics/single_run.py`、`reporting.py`、`snapshot.py` 已合入此模块。
 有独立复跑生命周期的 `diagnostics/multi_start.py` 保留，由总服务直接注入 session runner，不再经过第二个服务对象转发。
 会话工作流直接执行计算、诊断和摘要阶段，取消检查与阶段错误标识保持；无单独的阶段转发函数。
-结果摘要的统计、文案与输出统一由 `app/run_summary_service.py` 负责。现金订单的准备、拒单和成交
-归 `backtest/netvalue/cash_execution.py`；影子账本回放与输出归 `backtest/broker/shadow_costs.py`。
+结果摘要的统计、文案与输出统一由 `src/app/run_summary_service.py` 负责。现金订单的准备、拒单和成交
+归 `src/backtest/netvalue/cash_execution.py`；影子账本回放与输出归 `src/backtest/broker/shadow_costs.py`。
 槽位与 broker 直接消费 `backtest.costs.ExecutionCost`。槽位在取得有效费用与现金变动后才记成交，
 卖出拒绝时保留持仓并通过待卖流程重试。
-评估仓位规则直接位于 `backtest/evaluation/assess.py`，产物来源路径映射直接位于
-`backtest/artifacts/generation.py`，上述公共入口和金融口径保持原合同。
-净值公开入口、收益率计算和 JIT 状态位于 `backtest/netvalue/positions.py`。现金槽位由
+评估仓位规则直接位于 `src/backtest/evaluation/assess.py`，产物来源路径映射直接位于
+`src/backtest/artifacts/generation.py`，上述公共入口和金融口径保持原合同。
+净值公开入口、收益率计算和 JIT 状态位于 `src/backtest/netvalue/positions.py`。现金槽位由
 `cash_accounting.py` 投影持仓、资金、净值及成交账本，现金日内执行仍由 `cash_lifecycle.py` 编排。
 收益率与现金槽位共用交易请求和行情准备，旧式收益率依据实际成交列扣费。
 
@@ -95,14 +95,14 @@ web.library.runtime
 -> apply_config_overrides once
 -> strategy_execution_port(resolved_config) yields descriptor or trusted-source marker
 -> run_backtest_session(SessionRequest.from_config(...))
--> app/runtime bootstrap owns strategy loading and validation
+-> src/app/runtime bootstrap owns strategy loading and validation
 -> SignalDecisionPipeline
 -> complete-panel signal batch result
 ```
 
 Web 的信任检查与会话请求从同一份已解析配置选择策略；隔离 descriptor 的 feature/decision 会话存活至
 会话调用返回，退出时仍复核源码。Web 经 session 编排请求并读取已发布的 schema-v2 产物；策略源码的加载、合同校验和语义执行属于
-`app/` 与 V1 session owner。Web 不直接调用 descriptor loader、解释器或语义编译器；动态组合由同一
+`src/app/` 与 V1 session owner。Web 不直接调用 descriptor loader、解释器或语义编译器；动态组合由同一
 session owner 路由到 `target_weight`，策略库回测与详情采用 `curve`。
 
 V1 有四条策略或组合决策路径；策略阶段统一由已加载 descriptor 的 `StrategyPlan` 承载：

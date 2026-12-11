@@ -11,9 +11,9 @@ from backtest.panel_native import PricePanel
 from strategies.api import load_strategy_descriptor
 from strategies.shared_feature_adapter import CompiledPanelHookPlan
 from strategies.spec import get_strategy_spec
-from tests_support.panel_native_fixtures import run_panel_strategy
-from tests_support.panel_native_fixtures import strategy_contract_panel as _panel_frame
-from tests_support.web_strategy_inventory import discover_web_strategy_cases
+from tests.support.panel_native_fixtures import run_panel_strategy
+from tests.support.panel_native_fixtures import strategy_contract_panel as _panel_frame
+from tests.support.web_strategy_inventory import discover_web_strategy_cases
 
 ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.integration

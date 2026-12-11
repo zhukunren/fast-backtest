@@ -114,7 +114,7 @@ def test_checked_in_web_strategies_have_one_source_owner() -> None:
         else:
             assert source.is_relative_to(directory.resolve())
 
-    from tests_support.strategy_inventory import active_web_strategy_names
+    from tests.support.strategy_inventory import active_web_strategy_names
 
     assert set(web_owned) == active_web_strategy_names(ROOT)
     assert not (ROOT / "web" / "strategy_publication_manifest.json").exists()

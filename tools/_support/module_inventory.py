@@ -16,11 +16,25 @@ TOOL_CATEGORIES = frozenset({"public", "automation", "worker", "internal"})
 _FACTOR_PROJECT = PurePosixPath("projects/factor_research")
 
 
+def import_relative_path(relative: str) -> str:
+    """Translate a physical workspace path to its Python import-root-relative path."""
+    path = PurePosixPath(relative.replace("\\", "/"))
+    for source_root in (PurePosixPath("src"), _FACTOR_PROJECT / "src"):
+        if path.is_relative_to(source_root):
+            return path.relative_to(source_root).as_posix()
+    return path.as_posix()
+
+
 def factor_project_source_path(relative: str) -> str | None:
     """Return the public package path for a shipped factor project file."""
     path = PurePosixPath(relative.replace("\\", "/"))
     if path == _FACTOR_PROJECT / "__main__.py":
         return path.as_posix()
+    if path in {
+        _FACTOR_PROJECT / "src/factor_library/__init__.py",
+        _FACTOR_PROJECT / "src/factor_library/generated/__init__.py",
+    }:
+        return import_relative_path(relative)
     if path.parent == _FACTOR_PROJECT / "src/factor_runtime" and path.suffix == ".py":
         return f"factor_runtime/{path.name}"
     if path.parent == _FACTOR_PROJECT / "src/factor_library/templates" and (

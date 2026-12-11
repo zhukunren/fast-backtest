@@ -8,7 +8,7 @@ from unittest.mock import patch
 
 from config import get_config
 from core.runtime.metadata import _build_data_manifest, _git_snapshot, _run_git, build_run_metadata
-from tests_support.env import temporary_env
+from tests.support.env import temporary_env
 
 
 def test_git_snapshot_counts_each_porcelain_status_kind(tmp_path: Path) -> None:

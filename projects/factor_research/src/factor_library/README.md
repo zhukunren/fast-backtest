@@ -6,12 +6,12 @@
 ## 目录结构
 
 ```
-factor_library/generated/                        # 脚手架生成的候选源码和配置
+projects/factor_research/src/factor_library/generated/                        # 脚手架生成的候选源码和配置
 projects/factor_research/src/factor_library/templates/  # 八个通用模板和配置
 ```
 
 通过 `factor_library.templates.<模块名>` 加载模板。真实公式、方向、周期和参数覆盖见
-[子项目模板指南](../projects/factor_research/src/factor_library/templates/README.md)。
+[子项目模板指南](templates/README.md)。
 
 ## 因子定义规范
 
@@ -114,8 +114,8 @@ Web 因子库测试见 `tests/web/test_factor_library_catalog.py`。
 
 ## 参考
 
-- 因子运行时合同见 [contracts.py](../projects/factor_research/src/factor_runtime/contracts.py)。
-- 特征图 API：`quant_runtime/features/graph.py`
-- 评价指标见 [evaluator.py](../projects/factor_research/src/factor_runtime/evaluator.py)。
+- 因子运行时合同见 [contracts.py](../factor_runtime/contracts.py)。
+- 特征图 API：`src/quant_runtime/features/graph.py`
+- 评价指标见 [evaluator.py](../factor_runtime/evaluator.py)。
 - Web 因子目录：`web/factor_library/`
 - 当前 CLI 工作流：`docs/FACTOR_RESEARCH_QUICKSTART.md`

@@ -22,7 +22,11 @@ if TYPE_CHECKING:
     from backtest.engines.contracts import ResolvedExecution
     from backtest.result import RunResult
 
-ROOT = Path(__file__).resolve().parents[1]
+if __name__ == "__main__" and not __package__:
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from core.runtime.artifact_paths import REPOSITORY_ROOT as ROOT
+
 if __name__ == "__main__" and not __package__:
     sys.path.insert(0, str(ROOT))
 

@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.netvalue.positions import _prepare_trade_frame, add_position_and_returns
 from core.exceptions import ConfigurationError
-from tests_support.broker_fixtures import make_execution_policy_cfg
+from tests.support.broker_fixtures import make_execution_policy_cfg
 
 pytestmark = pytest.mark.unit
 

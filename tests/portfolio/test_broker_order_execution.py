@@ -282,23 +282,23 @@ def test_broker_order_owners_keep_one_way_dependencies() -> None:
         return {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module is not None}
 
     owner_paths = (
-        "backtest/broker/execution_contracts.py",
-        "backtest/broker/entry_execution.py",
-        "backtest/broker/exit_execution.py",
+        "src/backtest/broker/execution_contracts.py",
+        "src/backtest/broker/entry_execution.py",
+        "src/backtest/broker/exit_execution.py",
     )
     for path in owner_paths:
         assert "runner" not in imported_modules(path)
 
-    runner_imports = imported_modules("backtest/broker/runner.py")
+    runner_imports = imported_modules("src/backtest/broker/runner.py")
     assert {"entry_execution", "execution_contracts", "exit_execution"} <= runner_imports
 
 
 def test_broker_order_owner_files_stay_below_500_lines() -> None:
     relative_paths = (
-        "backtest/broker/runner.py",
-        "backtest/broker/execution_contracts.py",
-        "backtest/broker/entry_execution.py",
-        "backtest/broker/exit_execution.py",
+        "src/backtest/broker/runner.py",
+        "src/backtest/broker/execution_contracts.py",
+        "src/backtest/broker/entry_execution.py",
+        "src/backtest/broker/exit_execution.py",
     )
     line_counts = {path: len((ROOT / path).read_text(encoding="utf-8").splitlines()) for path in relative_paths}
 

@@ -14,10 +14,10 @@ import pytest
 import web.domains.codex.execution.project_process as sdk_process
 import web.domains.codex.service as service
 from strategies.authoring import run_validity
-from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
-from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
-from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
-from tests_support.codex_authoring_fixtures import selected_request
+from tests.support.codex_authoring_fixtures import codex_candidate as codex_candidate
+from tests.support.codex_authoring_fixtures import codex_request_data as codex_request_data
+from tests.support.codex_authoring_fixtures import codex_summary as codex_summary
+from tests.support.codex_authoring_fixtures import selected_request
 from web.domains.codex.execution import process_transport as codex_process_transport
 from web.domains.codex.requests.contract import (
     authoring_prompt,

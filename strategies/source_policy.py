@@ -5,6 +5,8 @@ from __future__ import annotations
 import ast
 from pathlib import Path
 
+from core import package_source_path
+
 _STRATEGY_MODULE_PREFIXES = ("strategy_library", "web.strategy_library", "web.strategy_features")
 _ALLOWED_FRAMEWORK_MODULES = {
     "backtest.panel_native",
@@ -46,7 +48,7 @@ def _is_project_module(module: str, project_root: Path) -> bool:
     parts = [part for part in module.split(".") if part]
     if not parts:
         return False
-    module_path = project_root.joinpath(*parts)
+    module_path = package_source_path(project_root, Path(*parts))
     return module_path.with_suffix(".py").is_file() or (module_path / "__init__.py").is_file()
 
 

@@ -3,9 +3,9 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from tests_support.panel_native_fixtures import run_panel_strategy
-from tests_support.panel_native_fixtures import strategy_contract_panel as _panel_fixture
-from tests_support.strategy_cases.reclaim import FEATURE_COLUMNS, Strategy
+from tests.support.panel_native_fixtures import run_panel_strategy
+from tests.support.panel_native_fixtures import strategy_contract_panel as _panel_fixture
+from tests.support.strategy_cases.reclaim import FEATURE_COLUMNS, Strategy
 
 
 def test_build_panel_features_is_stock_group_isolated() -> None:

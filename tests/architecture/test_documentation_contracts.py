@@ -101,7 +101,8 @@ def test_active_docs_point_to_current_source_of_truth() -> None:
     assert "from jshs import Backtest, Broker, Strategy" not in root_readme
     assert "tools\\export_public_repo.py" not in root_readme
     assert "主项目只保留 V1 引擎" not in root_readme
-    assert not (ROOT / "src").exists()
+    assert (ROOT / "src" / "backtest" / "engines" / "registry.py").is_file()
+    assert not (ROOT / "src" / "jshs").exists()
     assert not (ROOT / "docs" / "public").exists()
 
     if not FULL_WORKSPACE_AVAILABLE:
@@ -284,8 +285,8 @@ def test_active_docs_do_not_describe_removed_main_project_surfaces() -> None:
         "v2_panel_strategy_template.py",
         "v2_rule_template.py",
         "tools/v2_",
-        "app/engine_v2_session_runner.py",
-        "app/session_engine_selector.py",
+        "src/app/engine_v2_session_runner.py",
+        "src/app/session_engine_selector.py",
         "web/codex_bridge.py",
         "web/backtest_runner.py",
     )

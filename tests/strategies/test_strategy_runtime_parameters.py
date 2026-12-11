@@ -12,7 +12,7 @@ from strategies.spec import get_strategy_spec
 
 pytestmark = pytest.mark.unit
 
-MODULE = "tests_support.strategy_cases.runtime_parameters"
+MODULE = "tests.support.strategy_cases.runtime_parameters"
 PARAM_ENV = "CVSR_SQUEEZE_QUANTILE"
 
 
@@ -66,7 +66,7 @@ def test_output_boundaries_reject_mixed_stage_ownership_and_keep_named_modes() -
 
 
 def test_single_and_fixed_owners_expose_mode_contracts_in_shared_plan() -> None:
-    single = load_strategy_descriptor("tests_support.strategy_cases.single_rsi", reload_module=True)
+    single = load_strategy_descriptor("tests.support.strategy_cases.single_rsi", reload_module=True)
     single_shared = single.plan.shared_plan
     assert single_shared is not None
     assert single_shared.mode_contract["kind"] == "single_signal"
@@ -74,7 +74,7 @@ def test_single_and_fixed_owners_expose_mode_contracts_in_shared_plan() -> None:
     assert single_shared.output_boundaries["raw_signal"] == ("buy_signal_raw", "sell_signal_raw")
     assert len(single_shared.mode_contract["source_hash"]) == 64
 
-    fixed = load_strategy_descriptor("tests_support.strategy_cases.fixed_rebalance", reload_module=True)
+    fixed = load_strategy_descriptor("tests.support.strategy_cases.fixed_rebalance", reload_module=True)
     fixed_shared = fixed.plan.shared_plan
     assert fixed_shared is not None
     assert fixed_shared.mode_contract["kind"] == "fixed_rebalance"

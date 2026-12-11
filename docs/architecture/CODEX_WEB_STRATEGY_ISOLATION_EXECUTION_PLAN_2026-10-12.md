@@ -71,9 +71,9 @@ P4/P5 仍有高级能力及批量/缓存等前置项，P7 正在完整验收。�
   `_paths()` 将候选写入仓库 generated 目录，`install_run()` 再通过现有维护服务安装。
 - [策略加载器](../../strategies/strategy_loader.py)、[descriptor](../../strategies/descriptor.py) 和
   [StrategyPlan](../../strategies/protocol.py) 在加载、编译时处理实际 Python 对象与 callable。
-- [决策执行器](../../backtest/engines/decision_program_executor.py) 在特征与信号之间执行框架市场阶段；
+- [决策执行器](../../src/backtest/engines/decision_program_executor.py) 在特征与信号之间执行框架市场阶段；
   不能用一个不区分阶段的 RPC 替代整段流水线。
-- [目标仓位上下文](../../backtest/target_weight/context.py) 与 [逐日 runner](../../backtest/target_weight/runner.py)
+- [目标仓位上下文](../../src/backtest/target_weight/context.py) 与 [逐日 runner](../../src/backtest/target_weight/runner.py)
   使用真实账户反馈；隔离后仍需逐日交互。
 - [敏感请求鉴权](../../web/request_security.py) 使用本机或管理员 token；
   [任务租约](../../web/task_lease.py) 的 owner_token 是执行者所有权，不是普通用户身份。
@@ -204,7 +204,7 @@ python -m pytest tests/web/test_codex_routes.py tests/web/test_codex_service.py 
 - [web/backtest_queue.py](../../web/backtest_queue.py)
 - [web/task_coordinator.py](../../web/task_coordinator.py)
 - [web/task_lease.py](../../web/task_lease.py)
-- [app/runtime_resources.py](../../app/runtime_resources.py)
+- [app/runtime_resources.py](../../src/app/runtime_resources.py)
 
 **拟新增或产出**
 
@@ -246,10 +246,10 @@ python -m pytest tests/web/test_codex_routes.py tests/web/test_codex_service.py 
 - [strategies/descriptor.py](../../strategies/descriptor.py)
 - [strategies/protocol.py](../../strategies/protocol.py)
 - [strategies/plan_lowering.py](../../strategies/plan_lowering.py)
-- [app/runtime_bootstrap_service.py](../../app/runtime_bootstrap_service.py)
-- [app/backtest_session_service.py](../../app/backtest_session_service.py)
+- [app/runtime_bootstrap_service.py](../../src/app/runtime_bootstrap_service.py)
+- [app/backtest_session_service.py](../../src/app/backtest_session_service.py)
 - [backtest/engine_batch.py](../../backtest/engine_batch.py)
-- [backtest/engines/decision_program_executor.py](../../backtest/engines/decision_program_executor.py)
+- [backtest/engines/decision_program_executor.py](../../src/backtest/engines/decision_program_executor.py)
 - [tools/agent_strategy_backtest.py](../../tools/agent_strategy_backtest.py)
 
 **拟新增或产出**
@@ -295,9 +295,9 @@ python -m pytest tests/data/test_panel_native_contracts.py tests/data/test_marke
 - [strategies/advanced.py](../../strategies/advanced.py)
 - [strategies/point_in_time.py](../../strategies/point_in_time.py)
 - [strategies/portfolio.py](../../strategies/portfolio.py)
-- [backtest/engines/decision_program_executor.py](../../backtest/engines/decision_program_executor.py)
-- [backtest/target_weight/context.py](../../backtest/target_weight/context.py)
-- [backtest/target_weight/runner.py](../../backtest/target_weight/runner.py)
+- [backtest/engines/decision_program_executor.py](../../src/backtest/engines/decision_program_executor.py)
+- [backtest/target_weight/context.py](../../src/backtest/target_weight/context.py)
+- [backtest/target_weight/runner.py](../../src/backtest/target_weight/runner.py)
 - [web/codex_contract.py](../../web/codex_contract.py)
 
 **拟新增或产出**

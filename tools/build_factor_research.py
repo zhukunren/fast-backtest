@@ -15,11 +15,11 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from core import package_source_path
 from tools._support.module_inventory import factor_project_source_path
 from tools.audit_dependency_graph import build_dependency_graph, collect_source_files
 
 _PROJECT = Path("projects/factor_research")
-_BOOTSTRAP_FILES = (Path("factor_library/__init__.py"), Path("factor_library/generated/__init__.py"), Path("LICENSE"))
 _RUNTIME_ROOTS = {"core", "factor_library", "factor_runtime", "quant_runtime"}
 
 
@@ -44,18 +44,18 @@ def _source_paths(root: Path) -> dict[Path, Path]:
     if external:
         raise ValueError(f"Factor distribution depends on workspace implementations: {external}")
 
-    sources = {path: path for path in _BOOTSTRAP_FILES}
+    sources = {Path("LICENSE"): Path("LICENSE")}
     for module in sorted(dependencies, key=str.casefold):
         if module.partition(".")[0] not in {"core", "quant_runtime"}:
             continue
         package_path = Path(*module.split("."))
         initializer = package_path / "__init__.py"
-        path = initializer if (root / initializer).is_file() else package_path.with_suffix(".py")
-        sources[path] = path
+        path = initializer if package_source_path(root, initializer).is_file() else package_path.with_suffix(".py")
+        sources[path] = package_source_path(root, path).relative_to(root)
         for parent in path.parents:
             initializer = parent / "__init__.py"
-            if parent != Path(".") and (root / initializer).is_file():
-                sources[initializer] = initializer
+            if parent != Path(".") and package_source_path(root, initializer).is_file():
+                sources[initializer] = package_source_path(root, initializer).relative_to(root)
 
     project_paths = [root / _PROJECT / "__main__.py", *(root / _PROJECT / "src").rglob("*")]
     for path in sorted(project_paths, key=lambda path: path.as_posix().casefold()):

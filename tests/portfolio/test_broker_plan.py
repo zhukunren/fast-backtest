@@ -12,7 +12,7 @@ if str(ROOT) not in sys.path:
 
 from core.constants import DIRECTION_BUY, DIRECTION_SELL
 from core.exceptions import DataValidationError
-from tests_support.panel_native_fixtures import build_trade_plan_from_frames as build_trade_plan
+from tests.support.panel_native_fixtures import build_trade_plan_from_frames as build_trade_plan
 
 pytestmark = pytest.mark.integration
 

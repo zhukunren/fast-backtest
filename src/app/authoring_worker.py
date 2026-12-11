@@ -8,9 +8,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+from core.runtime.artifact_paths import REPOSITORY_ROOT as ROOT
 from core.runtime.artifact_paths import codex_worker_cache_dirs
 
-ROOT = Path(__file__).resolve().parents[1]
 BACKTEST_WORKER_PATH = Path(__file__).with_name("agent_backtest_service.py")
 _GIT_IDENTITY_ENV = "CODEX_GIT_IDENTITY_JSON"
 _BACKTEST_ARTIFACT_NAMES = ("summary.json", "static_check.json", "execution_stages.json", "source_snapshot.json")

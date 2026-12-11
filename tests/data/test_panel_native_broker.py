@@ -7,8 +7,8 @@ import pandas as pd
 
 from backtest.broker.plan import build_trade_plan
 from backtest.broker.runner import run_broker_portfolio
-from tests_support.broker_fixtures import make_broker_cfg, make_broker_spec, make_execution_policy
-from tests_support.panel_native_fixtures import make_panel_selection
+from tests.support.broker_fixtures import make_broker_cfg, make_broker_spec, make_execution_policy
+from tests.support.panel_native_fixtures import make_panel_selection
 
 
 def _price_frame(code: str, directions: list[str]) -> pd.DataFrame:

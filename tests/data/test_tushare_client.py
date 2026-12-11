@@ -119,6 +119,8 @@ def test_require_tushare_token_accepts_explicit_value() -> None:
 
 
 def test_production_tushare_calls_never_use_sdk_credential_fallback() -> None:
+    from core import package_source_path
+
     root = Path(__file__).resolve().parents[2]
     production_roots = (
         "app",
@@ -136,7 +138,7 @@ def test_production_tushare_calls_never_use_sdk_credential_fallback() -> None:
     relative_paths: list[str] = []
     walk_errors: list[str] = []
     for source_root_name in sorted(production_roots, key=str.casefold):
-        source_root = root / source_root_name
+        source_root = package_source_path(root, source_root_name)
         for current, dirnames, filenames in os.walk(
             source_root, topdown=True, onerror=lambda exc: walk_errors.append(str(exc))
         ):

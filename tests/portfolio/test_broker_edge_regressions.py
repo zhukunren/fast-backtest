@@ -11,10 +11,10 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.broker.runner import run_broker_portfolio
-from tests_support.broker_fixtures import make_broker_cfg as _make_cfg
-from tests_support.broker_fixtures import make_broker_spec as _make_spec
-from tests_support.broker_fixtures import make_execution_policy as _make_policy
-from tests_support.panel_native_fixtures import make_panel_selection
+from tests.support.broker_fixtures import make_broker_cfg as _make_cfg
+from tests.support.broker_fixtures import make_broker_spec as _make_spec
+from tests.support.broker_fixtures import make_execution_policy as _make_policy
+from tests.support.panel_native_fixtures import make_panel_selection
 from trading.market_rules import limit_price
 
 pytestmark = pytest.mark.integration

@@ -4,7 +4,7 @@ import pandas as pd
 import pytest
 
 from core.contracts.artifacts import DAILY_HOLDINGS_SCHEMA_VERSION
-from tests_support.run_result_factory import (
+from tests.support.run_result_factory import (
     assess_result,
     curve_result,
     ledger_execution,

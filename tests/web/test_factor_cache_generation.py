@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from tests_support.factor_web_fixture import build_factor_artifacts, build_factor_owner, write_json
+from tests.support.factor_web_fixture import build_factor_artifacts, build_factor_owner, write_json
 from web.domains.factors.generation import FACTOR_WEB_RELEASE_ID, FactorGenerationStore
 from web.shared.generations import GenerationError
 

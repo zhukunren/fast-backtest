@@ -36,7 +36,7 @@ def _signal_request(engine_id: str, decision: object) -> SimpleNamespace:
 
 
 def _engine_decision() -> DecisionBatch:
-    from tests_support.panel_native_fixtures import make_panel_selection
+    from tests.support.panel_native_fixtures import make_panel_selection
 
     dates = pd.DatetimeIndex(["2024-01-02", "2024-01-03"])
     frame = pd.DataFrame(
@@ -78,10 +78,10 @@ def test_engine_decision_batch_is_the_runtime_signal_contract() -> None:
 
 def test_signal_engine_presets_have_no_retired_signal_decision_reference() -> None:
     for relative_path in (
-        "backtest/decisions/contracts.py",
-        "backtest/engines/vectorized.py",
-        "backtest/engines/broker.py",
-        "backtest/orchestration/runner.py",
+        "src/backtest/decisions/contracts.py",
+        "src/backtest/engines/vectorized.py",
+        "src/backtest/engines/broker.py",
+        "src/backtest/orchestration/runner.py",
     ):
         source = (ROOT / relative_path).read_text(encoding="utf-8")
         assert re.search(r"\bSignalDecision\b", source) is None, relative_path

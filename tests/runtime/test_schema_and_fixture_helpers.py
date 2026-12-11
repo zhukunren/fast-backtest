@@ -4,7 +4,7 @@ import pytest
 
 from core.exceptions import DataValidationError
 from core.frames.schema import assert_price_frame_contract, assert_signal_frame_contract
-from tests_support.local_data import build_standard_price_frame
+from tests.support.local_data import build_standard_price_frame
 
 pytestmark = pytest.mark.unit
 

@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import BinaryIO
 
-from tests_support.pytest_file_lock import try_lock_file, unlock_file
+from tests.support.pytest_file_lock import try_lock_file, unlock_file
 
 DEFAULT_TEMP_ROOT_NAME = "_pytest_tmp"
 STALE_LEGACY_GRACE_SECONDS = 24 * 60 * 60

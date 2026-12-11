@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from core.runtime import artifact_paths as paths
-from tests_support.pytest_temp import start_managed_run
+from tests.support.pytest_temp import start_managed_run
 
 pytestmark = pytest.mark.unit
 

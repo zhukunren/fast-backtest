@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.panel_native_fixtures import (
+from tests.support.panel_native_fixtures import (
     evaluate_topn_signal_trade_segments_from_frames as evaluate_topn_signal_trade_segments,
 )
 

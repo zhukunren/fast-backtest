@@ -15,7 +15,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+_PACKAGE_ROOT = Path(__file__).resolve().parents[2]
+REPOSITORY_ROOT = (
+    _PACKAGE_ROOT.parent
+    if _PACKAGE_ROOT.name == "src" and (_PACKAGE_ROOT.parent / "config").is_dir()
+    else _PACKAGE_ROOT
+)
 DEFAULT_LOG_ROOT = REPOSITORY_ROOT / "output" / "logs"
 
 _COMPONENT_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}\Z")

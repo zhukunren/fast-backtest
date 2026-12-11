@@ -16,10 +16,14 @@ SUCCESSFUL_BATCH_STATUSES = frozenset({"completed", "no_signal"})
 
 
 def source_path(module: str, root: Path) -> Path:
+    from core.strategy_catalog import generated_source_path
+
     candidate = Path(module)
     if candidate.suffix == ".py" or "/" in module or "\\" in module:
-        return (candidate if candidate.is_absolute() else root / candidate).resolve()
-    return (root / Path(*module.split("."))).with_suffix(".py").resolve()
+        path = candidate if candidate.is_absolute() else root / candidate
+    else:
+        path = (root / Path(*module.split("."))).with_suffix(".py")
+    return generated_source_path(path.resolve(), root)
 
 
 def source_hash(path: Path) -> str:

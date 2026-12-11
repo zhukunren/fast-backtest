@@ -5,9 +5,9 @@ import pandas as pd
 
 from core.constants import SIGNAL_COL_BUY_RAW, SIGNAL_COL_SELL_RAW
 from strategies.spec import get_strategy_spec
-from tests_support.panel_native_fixtures import run_panel_strategy
-from tests_support.panel_native_fixtures import strategy_contract_panel as _panel_fixture
-from tests_support.strategy_cases.reclaim import Strategy
+from tests.support.panel_native_fixtures import run_panel_strategy
+from tests.support.panel_native_fixtures import strategy_contract_panel as _panel_fixture
+from tests.support.strategy_cases.reclaim import Strategy
 
 
 def test_build_panel_signals_are_deterministic_and_key_preserving() -> None:

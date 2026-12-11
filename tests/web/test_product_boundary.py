@@ -9,8 +9,8 @@ import web.http.admin as admin_routes
 import web.server as server
 from backtest.engines.contracts import resolve_execution
 from core.strategy_catalog import published_source
-from tests_support.library_owners import library
-from tests_support.strategy_inventory import active_web_strategy_names
+from tests.support.library_owners import library
+from tests.support.strategy_inventory import active_web_strategy_names
 from web.http.security import redact_ini_secrets
 from web.server import app
 

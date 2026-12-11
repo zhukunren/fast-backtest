@@ -12,7 +12,7 @@ from app.runtime_host import ResourceBudgetError, RuntimeHost
 from app.runtime_request import ResourceRequest, RuntimeRequest
 from app.runtime_resources import ResourceBudget, RuntimeHostError
 from core.caching.plan_cache import ExecutionCache
-from tests_support.cache_fixtures import make_node_key as _cache_key
+from tests.support.cache_fixtures import make_node_key as _cache_key
 
 
 def test_resource_expansion_counts_resident_memory_without_double_counting() -> None:

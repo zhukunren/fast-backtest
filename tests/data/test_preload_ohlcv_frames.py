@@ -17,7 +17,7 @@ from data.market_data import (
     _read_preload_ohlcv_frame,
     preload_ohlcv_frames,
 )
-from tests_support import build_price_frame
+from tests.support import build_price_frame
 
 
 def _make_df(code: str) -> pd.DataFrame:

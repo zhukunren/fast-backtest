@@ -8,15 +8,20 @@ from pathlib import Path
 import pytest
 
 from core.runtime.artifact_paths import pytest_workspace_root as _pytest_workspace_root
-from tests_support.env import ProductEnvironmentIsolation, isolate_product_environment
-from tests_support.pytest_logging import close_file_handlers_under
-from tests_support.pytest_temp import ManagedPytestRun, PytestTempCleanupError, is_ci_environment, start_managed_run
+from tests.support.env import ProductEnvironmentIsolation, isolate_product_environment
+from tests.support.pytest_logging import close_file_handlers_under
+from tests.support.pytest_temp import ManagedPytestRun, PytestTempCleanupError, is_ci_environment, start_managed_run
 
 _MANAGED_RUN_ATTRIBUTE = "_repository_managed_pytest_run"
 _ENV_ISOLATION_ATTRIBUTE = "_repository_product_environment_isolation"
 
 
 def pytest_addoption(parser) -> None:
+    parser.addoption(
+        "--include-research-experiments",
+        action="store_true",
+        help="Run the strategy panel contract against archived experiments as well as active strategies.",
+    )
     parser.addoption(
         "--codex-native-sdk",
         action="store_true",

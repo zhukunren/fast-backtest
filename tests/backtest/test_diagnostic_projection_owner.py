@@ -104,7 +104,7 @@ def test_diagnostic_projection_owner_builds_deterministic_multi_start_summary() 
 @pytest.mark.parametrize("mode", ["curve", "assess"])
 def test_result_observations_are_available_without_reports(mode) -> None:
     from core.research.diagnostics import build_iteration_diagnostics
-    from tests_support.run_result_factory import assess_result, curve_result, ledger_execution
+    from tests.support.run_result_factory import assess_result, curve_result, ledger_execution
 
     calendar = pd.DataFrame({"trade_date": pd.to_datetime(["2024-01-02", "2024-01-03"])})
     fills = pd.DataFrame(
@@ -136,7 +136,7 @@ def test_result_observations_are_available_without_reports(mode) -> None:
 
 
 def test_result_observations_distinguish_empty_ledger_from_missing_execution() -> None:
-    from tests_support.run_result_factory import assess_result, ledger_execution
+    from tests.support.run_result_factory import assess_result, ledger_execution
 
     empty = assess_result(execution=ledger_execution())
     missing = assess_result()

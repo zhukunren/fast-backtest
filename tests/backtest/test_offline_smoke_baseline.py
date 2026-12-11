@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 from app.offline_smoke_service import run_offline_smoke_backtest
 from backtest.decisions import SignalDecisionArtifacts
 from backtest.result import CurvePayload
-from tests_support import stub_tushare_trade_calendar
+from tests.support import stub_tushare_trade_calendar
 
 BASELINE_PATH = ROOT / "tests" / "baselines" / "offline_smoke_curve_baseline.json"
 pytestmark = pytest.mark.integration

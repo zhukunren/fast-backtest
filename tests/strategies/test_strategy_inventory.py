@@ -6,7 +6,7 @@ import configparser
 import json
 from pathlib import Path
 
-from tests_support.strategy_inventory import active_web_strategy_names
+from tests.support.strategy_inventory import active_web_strategy_names
 
 
 def test_repository_cli_configs_do_not_reference_removed_strategies() -> None:

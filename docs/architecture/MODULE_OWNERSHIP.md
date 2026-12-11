@@ -4,7 +4,7 @@ Status: active
 Last verified: 2026-12-11
 
 按实际入口和消费者划分产品主体与三个业务子系统。目录名不等于服务边界：
-`app/__init__.py::run_application` 是日线 CLI 入口，而 `app/backtest_session_service.py`
+`src/app/__init__.py::run_application` 是日线 CLI 入口，而 `src/app/backtest_session_service.py`
 是 CLI 与 Web 共同消费的会话服务。主体不得导入任何具体业务 owner；业务之间不直接导入实现。
 
 ## 跨包概念的修改入口
@@ -38,7 +38,7 @@ Web 通过 `data.read_stock_price_history` 读取单股行情和同一份清单�
 
 检查旧名时也要核对字符串形式的子进程命令、测试替换目标，以及历史对照检出的执行脚本。需要运行旧检出的工具在对照进程内选择该版本的入口。
 
-- **因子包**。`factor_runtime` 是公开包名，wheel 从 `projects/factor_research/src/factor_runtime/` 打包。根层 `factor_runtime/__init__.py` 负责源码检出的查找路径。源码检出、可编辑安装和 wheel 具备相同的独立导入及作者 API 后，才可撤下这段路径桥接。
+- **因子包**。`factor_runtime` 是公开包名，wheel 从 `projects/factor_research/src/factor_runtime/` 打包。开发环境通过可编辑安装从子项目源码直接导入，wheel 与独立因子包使用同一套模块。
 - **论文证据**。`tools.paper_q2_study` 的历史来源名还写入冻结协议和收据。研究实现位于 `research/paper_q2_study/`。通过 `recorded_source_name`、`recorded_source_path` 保持名称与源码的对应关系。旧收据须在开发检出和独立复算包中解析到相同内容，随后才可退役执行入口。
 
 ## 子系统所有权
@@ -50,11 +50,11 @@ Web 通过 `data.read_stock_price_history` 读取单股行情和同一份清单�
 | Web 策略发布 | `strategy_library/published/*/config.ini` | Web 发布名称绑定共享源码、独立运行参数和已校验描述；CLI 策略数量与 Web 发布数量分别统计 |
 | 策略迁移预备 | `tools.stage_strategy_migration` | 复用发布校验生成便携候选目录、源指纹清单和回退绑定，供独立候选工作树验收 |
 | Web 策略目录与结果读取 | `web.domains.library`、`web.domains.library.catalog`、`web.domains.library.reports` | 目录域负责条目、已发布结果读取、摘要与报告渲染。查询入口管理短时目录缓存并选择快照，报告入口从同一快照收集结果 |
-| 因子业务 | `projects/factor_research/src/`；候选位于 `factor_library/generated/` 和 `web/factor_library/` | 子项目提供模板、因果性检查、评估和报告，公开模块名为 `factor_runtime` 和 `factor_library.templates` |
+| 因子业务 | `projects/factor_research/src/`；候选位于 `projects/factor_research/src/factor_library/generated/` 和 `web/factor_library/` | 子项目提供模板、因果性检查、评估和报告，公开模块名为 `factor_runtime` 和 `factor_library.templates` |
 | 因子独立发行原型 | `tools.build_factor_research` | 以同一源码快照构建因子、模板及必要的共享运行时，按主仓版本登记包内文件指纹 |
 | 主体数据 | `data.market_panel`、`data.market_data`；`core.panel_native` | 显式 cfg、PricePanel / PanelView / QuoteStore、键与 OHLCV 合同；供回测和因子使用 |
 | 主体数值 | `core.numerics.array_ops` | 稳定分组/偏移、shift、有限样本 rolling、平均并列排名、拓扑排序；策略与因子消费 |
-| 主体计算计划 | `quant_runtime/` | 共享 RowSpace、typed stores、图计划与节点执行；策略与因子消费，独立于因子业务实现 |
+| 主体计算计划 | `src/quant_runtime/` | 共享 RowSpace、typed stores、图计划与节点执行；策略与因子消费，独立于因子业务实现 |
 | 主体策略执行合同 | `strategies.api`、`strategies.native_feature_runtime` | BaseStrategy、FeatureGraph、批量信号、通用 native kernel 构建与计算；不含具体业务公式 |
 | 主体执行 | `backtest.engines.registry`、`backtest.orchestration` | 冻结的六种内置 preset，EngineRequest / EngineResult；无运行期注册平台 |
 | 主体费用与风险执行 | `backtest.costs`、`backtest.risk.execution` | 规范费用、可负担数量、风险成交行及费用汇总；broker 与 slot ledger 消费 |
@@ -66,7 +66,7 @@ Web 通过 `data.read_stock_price_history` 读取单股行情和同一份清单�
 | 主体因子作者服务合同 | `core.contracts.factor_authoring.FactorAuthoring` | 模板列表、脚手架与定义比较的三个既有签名；因子 CLI 与可选 Web host 消费，实现仍归因子业务 |
 
 共享服务均为同进程 Python API。配置 / DTO / artifact 不负责调用业务实现。
-`backtest/artifacts/catalog.py` 中的 Web writer/reader 名称是声明性产物归属记录，不执行 Web 导入。
+`src/backtest/artifacts/catalog.py` 中的 Web writer/reader 名称是声明性产物归属记录，不执行 Web 导入。
 会话各阶段由 `app.backtest_session_service` 直接编排，不再维护仅为文件拆分而存在的 workflow 回调表。
 
 ## 六种执行模式

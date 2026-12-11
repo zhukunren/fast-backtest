@@ -9,6 +9,8 @@ import re
 import sys
 from pathlib import Path
 
+from core import package_source_path
+
 from .identity import digest, tree_identity
 
 BRIDGE_SCHEMA = 2
@@ -79,7 +81,7 @@ def capture_runtime_watch() -> dict:
     import strategy_lab
 
     root = Path(config.__file__).resolve().parents[1]
-    roots = [root / name for name in FRAMEWORK_DIRECTORIES]
+    roots = [package_source_path(root, name) for name in FRAMEWORK_DIRECTORIES]
     roots.append(Path(strategy_lab.__file__).resolve().parent)
     source_files = set()
     source_directories = set()
@@ -230,7 +232,7 @@ def runtime_identity() -> dict:
         "packages": packages,
         "framework_sources": tree_identity(
             root,
-            FRAMEWORK_DIRECTORIES,
+            tuple(package_source_path(root, name).relative_to(root).as_posix() for name in FRAMEWORK_DIRECTORIES),
         ),
         "lab_sources": tree_identity(package_root.parent, (package_root.name,)),
     }

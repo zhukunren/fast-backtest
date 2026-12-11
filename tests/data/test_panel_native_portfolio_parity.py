@@ -4,8 +4,8 @@ from pathlib import Path
 
 import pandas as pd
 
-from tests_support.broker_fixtures import make_broker_cfg, make_broker_spec, make_execution_policy
-from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames
+from tests.support.broker_fixtures import make_broker_cfg, make_broker_spec, make_execution_policy
+from tests.support.panel_native_fixtures import run_broker_portfolio_from_frames
 from trading.market_rules import limit_price
 
 

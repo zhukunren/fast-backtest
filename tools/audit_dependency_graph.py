@@ -12,7 +12,7 @@ from typing import Iterable, Mapping
 if str(Path(__file__).resolve().parents[1]) not in sys.path:
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools._support.module_inventory import factor_project_source_path, workspace_python_paths
+from tools._support.module_inventory import factor_project_source_path, import_relative_path, workspace_python_paths
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE_ROOTS = frozenset(
@@ -42,7 +42,7 @@ def _normalize(path: str | Path) -> str:
 
 def _module_name(relative: str) -> str | None:
     factor_source = factor_project_source_path(relative)
-    path = PurePosixPath(factor_source or _normalize(relative))
+    path = PurePosixPath(factor_source or import_relative_path(_normalize(relative)))
     if not path.parts or (path.parts[0] not in SOURCE_ROOTS and factor_source is None):
         return None
     if any(part in EXCLUDED_PARTS for part in path.parts):

@@ -25,7 +25,7 @@ from backtest.artifacts import (
 )
 from core.universe import UniverseResolution, UniverseSpec
 from strategies.spec import StrategySpec
-from tests_support.run_protocol_artifacts import (
+from tests.support.run_protocol_artifacts import (
     build_risk_control_spec,
     build_run_protocol_context,
     build_strategy_spec,

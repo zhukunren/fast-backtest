@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools._support.module_inventory import factor_project_source_path
+from tools._support.module_inventory import factor_project_source_path, import_relative_path
 from tools.export_full_repo import _committed_files, _committed_paths, export_full_repo
 
 PLUGIN = ROOT / "plugins" / "jshs-strategy-research"
@@ -70,7 +70,9 @@ def runtime_member(relative: str) -> bool:
         return False
     if relative in ROOT_FILES | RUNTIME_CONFIG or factor_project_source_path(relative) is not None:
         return True
-    path = Path(relative)
+    if relative.startswith("projects/"):
+        return False
+    path = Path(import_relative_path(relative))
     if path.parts[0] not in RUNTIME_PACKAGES:
         return False
     if path.suffix == ".py":
@@ -104,7 +106,7 @@ def public_workspace(target: Path, version: str) -> tuple[dict[str, bytes], str]
         raise ValueError("The V1 export is missing its Git revision.")
     paths = sorted((p for p in target.rglob("*") if p.is_file()), key=lambda p: p.as_posix().casefold())
     files = {
-        path.relative_to(target).as_posix(): path.read_bytes()
+        import_relative_path(path.relative_to(target).as_posix()): path.read_bytes()
         for path in paths
         if runtime_member(path.relative_to(target).as_posix())
     }

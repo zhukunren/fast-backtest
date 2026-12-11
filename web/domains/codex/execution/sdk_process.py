@@ -62,7 +62,10 @@ class CodexBridge(CodexProcessTransport):
         self.write_lock = threading.Lock()
         self.control_responses: queue.Queue = queue.Queue(maxsize=4)
         module = "web.domains.codex.execution.sdk_native" if native_tools else "web.domains.codex.execution.sdk_worker"
-        bootstrap = f"import sys; sys.path.insert(0, {str(ROOT)!r}); from {module} import main; main()"
+        from core import checkout_import_roots
+
+        roots = [str(path) for path in checkout_import_roots(ROOT)]
+        bootstrap = f"import sys; sys.path[:0] = {roots!r}; from {module} import main; main()"
         try:
             self._launch_worker(
                 [str(executable), "-I", "-c", bootstrap],

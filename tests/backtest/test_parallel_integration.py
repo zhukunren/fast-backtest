@@ -22,7 +22,7 @@ _CHILD = textwrap.dedent("""
     from config import get_config, apply_config_overrides
     from core.contracts.execution import get_execution_policy
     from strategies.api import load_strategy_descriptor
-    from tests_support.backtest_execution import compute_test_backtest
+    from tests.support.backtest_execution import compute_test_backtest
     from tools._support.performance.rewrite_acceptance_projection import financial_digest_from_result
 
     cfg = apply_config_overrides(get_config(reload=True), {"panel.daily_fields": (), "run.run_mode": "curve"})

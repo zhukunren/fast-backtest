@@ -6,9 +6,9 @@ from unittest.mock import patch
 import pytest
 
 from strategies.authoring import run_validity
-from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
-from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
-from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
+from tests.support.codex_authoring_fixtures import codex_candidate as codex_candidate
+from tests.support.codex_authoring_fixtures import codex_request_data as codex_request_data
+from tests.support.codex_authoring_fixtures import codex_summary as codex_summary
 from web.domains.codex import service
 from web.domains.codex.requests.identity import CodexPrincipal
 from web.domains.codex.sessions.tools import StrategyTools

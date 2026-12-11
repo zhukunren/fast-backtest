@@ -212,7 +212,11 @@ def _target_matches(target: StrategyTarget, token: str) -> bool:
     return target.name.casefold().endswith(f".{folded}") or target.module.casefold().endswith(f".{folded}")
 
 
-def select_targets(targets: Iterable[StrategyTarget], tokens: Iterable[str]) -> list[StrategyTarget]:
+def select_targets(
+    targets: Iterable[StrategyTarget], tokens: Iterable[str], *, research_root: Path | None = None
+) -> list[StrategyTarget]:
+    from core.strategy_catalog import named_research_source
+
     ordered = list(targets)
     wanted_tokens = [str(token).strip() for token in tokens if str(token).strip()]
     if not wanted_tokens:
@@ -221,12 +225,14 @@ def select_targets(targets: Iterable[StrategyTarget], tokens: Iterable[str]) -> 
     selected: list[StrategyTarget] = []
     for token in wanted_tokens:
         path = Path(token)
+        matches = []
         for target in ordered:
-            if path.exists() and Path(target.path).resolve() == path.resolve():
-                selected.append(target)
-                continue
-            if _target_matches(target, token):
-                selected.append(target)
+            if (path.exists() and Path(target.path).resolve() == path.resolve()) or _target_matches(target, token):
+                matches.append(target)
+        if not matches and research_root is not None and (source := named_research_source(token, research_root)):
+            module = f"strategy_library.generated.{source.stem}"
+            matches.append(StrategyTarget(name=module, kind="strategy_library", module=module, path=str(source)))
+        selected.extend(matches)
 
     deduped: dict[tuple[str, str], StrategyTarget] = {}
     for target in selected:
@@ -677,7 +683,7 @@ def main(argv: list[str] | None = None) -> int:
         targets.extend(published)
     targets = sorted(targets, key=lambda item: item.name.casefold())
     unique: dict[str, StrategyTarget] = {}
-    for target in select_targets(targets, args.targets):
+    for target in select_targets(targets, args.targets, research_root=None if args.strategy_dirs else ROOT):
         unique.setdefault(target.path, target)
     targets = list(unique.values())
     if args.limit and int(args.limit) > 0:

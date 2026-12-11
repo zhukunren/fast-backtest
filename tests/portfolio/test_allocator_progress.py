@@ -13,7 +13,7 @@ from backtest.allocation.transition import (
     resolve_assignable_price_meta,
     resolve_assignable_segment,
 )
-from tests_support.panel_native_fixtures import make_panel_selection
+from tests.support.panel_native_fixtures import make_panel_selection
 
 
 def _make_cfg(*, quiet: bool):

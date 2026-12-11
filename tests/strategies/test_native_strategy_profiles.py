@@ -11,8 +11,8 @@ from core.exceptions import DataValidationError
 from core.numerics.date_reduction import DateReductionExecutor
 from strategies import native_feature_runtime as runtime
 from strategies.native_kernels import StandardStockKernel
-from tests_support.panel_native_fixtures import date_statistic_oracle
-from tests_support.panel_native_fixtures import strategy_contract_panel as _panel_frame
+from tests.support.panel_native_fixtures import date_statistic_oracle
+from tests.support.panel_native_fixtures import strategy_contract_panel as _panel_frame
 
 
 def _panel_view(frame: pd.DataFrame) -> tuple[PricePanel, PanelView, ColumnStore]:

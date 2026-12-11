@@ -32,8 +32,8 @@ from core.panel.identity import (
 )
 from core.research.campaign import freeze_shortlist, get_campaign, initialize_campaign, register_candidate  # noqa: E402
 from core.research_identity import stable_hash, strategy_source_identity  # noqa: E402
-from tests_support import stub_tushare_trade_calendar  # noqa: E402
-from tests_support.run_result_factory import curve_result  # noqa: E402
+from tests.support import stub_tushare_trade_calendar  # noqa: E402
+from tests.support.run_result_factory import curve_result  # noqa: E402
 
 pytestmark = pytest.mark.integration
 

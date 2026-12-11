@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 from core.exceptions import DataSourceError
 from data.trade_calendar import create_trade_calendar_cache, get_trade_calendar, get_trade_days_cached
-from tests_support import temporary_env
+from tests.support import temporary_env
 
 pytestmark = pytest.mark.unit
 

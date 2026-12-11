@@ -16,35 +16,25 @@ V2、V3 已迁移到主项目上级目录的 sibling 项目 `../engine_v2/`、`.
 ## 2. 目录
 
 ```text
-main.py                  # CLI 入口
-app/                     # 会话编排：配置校验、策略加载、执行、摘要、元数据
-config/                  # dataclass 配置、INI/env 解析、显式覆盖
-core/                    # 基础设施：日志、异常、schema、运行元数据、策略协议
-core/caching/            # 单 frame 规范化与可选 Parquet L2 工具
-runtime_lifecycle/       # 进程级 reset 边界
-trading/                 # 市场规则与策略信号 guardrails
-strategies/              # 策略运行时契约、loader、校验、templates
-strategy_library/        # builtin / generated / custom / validated 具体策略
-quant_runtime/            # 候选共享量化运行时合同与 Feature/Label 研究组件
-factor_runtime/           # 因子定义、评价、配置 loader 和结构化结果
-factor_library/           # CLI/研究侧因子模块
-data/                    # 本地 CSV/Parquet 行情、本地交易日历/股票池、AkShare 指数、panel 读取与合同校验
-backtest/                # V1 回测域：panel、显式 single、批量、TopN、组合、broker、净值、评估
-backtest/orchestration/  # run mode 路由、信号 pipeline、engine composition root
-backtest/panel_native/   # sealed panel、位置索引、只读列、选择与行情查询
-backtest/decisions/      # DecisionBatch / TargetWeightDecision
-backtest/engines/        # legacy / slot / slot_broker / broker / fixed_rebalance / target_weight presets
-backtest/result/         # schema-v2 RunResult 与显式 execution artifacts
-backtest/artifacts/      # artifact catalog、immutable generation writer/reader
-backtest/metrics/        # 交易、权益曲线和指标计算
-backtest/reporting/      # 诊断、benchmark、market state、artifact 写盘
-web/                     # 策略首页、回测详情、缓存与 API
-tools/                   # smoke、性能、数据、策略校验和运维脚本
-strategies/code_security.py # 策略源码安全校验
-tests/                   # 回归与 smoke
-../engine_v2/           # 上级目录的独立 V2 项目，不侵入主项目
-../engine_v3/           # 上级目录的独立 V3 项目，不侵入主项目
+main.py                       CLI 启动入口
+src/                          框架实现
+  app/                        会话与 worker 编排
+  backtest/                   执行、账本、评估和结果发布
+  core/                       共享合同、行情结构和基础设施
+  quant_runtime/              行空间、图计划与数值计算
+  trading/                    交易规则
+  runtime_lifecycle/          进程重置入口
+config/、data/                 本地配置、行情及其读取接口
+strategies/、strategy_library/ 作者合同与模板、产品策略源码与发布配置
+web/                          Web 后端和前端
+projects/                     因子研究、批量策略研究等独立子项目
+research/                     活动草稿、分组实验、论文与复算
+tools/、plugins/               维护命令、桌面插件
+tests/                        回归测试与 support/ 共享夹具
+docs/                         使用手册、架构与验收协议
 ```
+
+在开发环境从仓库根目录执行 `python -m pip install --no-deps -e .` 注册源码。Python 导入继续使用 `app`、`backtest` 等包名。独立因子实现和因子库均归 `projects/factor_research/src/`。行情和已发布回测版本仍从各自的工作区路径读取。
 
 ## 3. 主调用链
 
@@ -61,7 +51,7 @@ CLI、Web 和作者工具共用同一会话入口，按“解析请求 → 准�
 
 ### 交易评估统计口径
 
-- [交易段汇总](../backtest/evaluation/trade_segment_summary.py)以小数收益率统计盈亏。收益率严格高于 `1e-8` 计赢，严格低于 `-1e-8` 计亏，两端之间含边界均计持平。持平交易段计入总笔数。
+- [交易段汇总](../src/backtest/evaluation/trade_segment_summary.py)以小数收益率统计盈亏。收益率严格高于 `1e-8` 计赢，严格低于 `-1e-8` 计亏，两端之间含边界均计持平。持平交易段计入总笔数。
 
 - `broker` 和 `target_weight` 的主表胜率按账本交易段逐笔计算。每段的实际盈亏决定胜负，包含有期末估值的未平仓交易段。日内成交后清仓的交易也计一笔。
 - `legacy`、`slot` 和 `slot_broker` 先分配槽位。主表统计入场风控权重大于 `1e-8` 的交易段，未加权笔数保留全部已生成的交易段。现金槽位的风控使用包含闲置现金的账户日收益和实际资金利用率。
@@ -548,9 +538,8 @@ CSS 和 HTML。类型检查、测试与覆盖率继续使用现有工具。
 
 ```powershell
 $python_sources = @(
-    'app', 'backtest', 'config', 'conftest.py', 'core', 'data', 'factor_library', 'factor_runtime', 'main.py',
-    'quant_runtime', 'runtime_lifecycle', 'strategies', 'strategy_library', 'tests', 'tests_support',
-    'tools', 'trading', 'web'
+    'src', 'config', 'conftest.py', 'data', 'main.py', 'projects/factor_research/src',
+    'strategies', 'strategy_library', 'tests', 'tools', 'web'
 )
 python -m ruff check --select I --fix @python_sources
 python -m ruff format @python_sources
@@ -615,7 +604,7 @@ portable gate summary；单份报告不会伪造 flaky rate，只有多次 JUnit
 
 pytest 会在测试模块导入前清除继承的产品配置、Web、数据源、性能和本地 artifact 环境变量，并把
 `WEB_TASK_STATE_DB` 强制绑定到本次 basetemp；测试必须用 `monkeypatch` 或
-`tests_support.temporary_env` 显式声明所需值。会话结束后宿主环境原样恢复。
+`tests.support.temporary_env` 显式声明所需值。会话结束后宿主环境原样恢复。
 
 常用专项命令仍可直接调用：
 

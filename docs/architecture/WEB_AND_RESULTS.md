@@ -35,7 +35,7 @@ Codex 历史任务使用只读接口，保存候选经过隔离产物合同。
 - `CurvePayload` 持有 decision artifacts、equity curve、metrics 和 execution；
 - `AssessPayload` 持有 summary、decision artifacts 和 execution；
 - `SinglePayload` 持有单票 frame；
-- `VectorizedExecutionArtifacts` 显式持有 trading/processed frames、交易段、风控和成本表；
+- `VectorizedExecutionArtifacts` 显式持有 src/trading/processed frames、交易段、风控和成本表；
 - `LedgerExecutionArtifacts` 显式持有 orders、fills、risk orders/fills、rejections、daily state 和
   position snapshots；`backtest.result.contracts.merge_ledger_rejections` 统一合并普通未成交订单和
   shadow rejection，`portfolio_rejections.csv` 是其独立审计投影。
@@ -162,7 +162,7 @@ Codex 项目任务使用提交后结束回合的串行回测协议：宿主机�
 V1 后端 writer 在写入点返回包含 physical path、stable relative path、catalog key 和 required 的
 `ArtifactSource`。`ArtifactSpec` 冻结 owner、schema、writer/reader、generation rule、media type、
 受限 exact/template path rule 和 cardinality；路径只正向验证显式 key，不再决定语义。生产
-`app/`、reporting/runtime 和 Web 主链不调用路径反推 adapter。
+`src/app/`、reporting/runtime 和 Web 主链不调用路径反推 adapter。
 
 写盘产物继续使用 `v1-schema-v2` release 隔离目录：先写 `.staging/<run_id>`，校验
 key/path/cardinality/catalog/schema/size/hash，写入 `manifest.json` 与 `READY.json`，再 rename

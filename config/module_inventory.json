@@ -31,7 +31,7 @@
     {
       "id": "v1.application",
       "paths": [
-        "app/**"
+        "src/app/**"
       ],
       "status": "core",
       "owner": "app",
@@ -59,7 +59,7 @@
     {
       "id": "v1.backtest",
       "paths": [
-        "backtest/**"
+        "src/backtest/**"
       ],
       "status": "core",
       "owner": "backtest",
@@ -103,7 +103,7 @@
     {
       "id": "v1.core",
       "paths": [
-        "core/**"
+        "src/core/**"
       ],
       "status": "core",
       "owner": "core",
@@ -126,7 +126,7 @@
         "tests/authoring/test_agent_strategy_backtest_tool.py",
         "tests/web/test_codex_disclosure_boundary.py"
       ],
-      "notes": "Shared contracts, identities, paths, logging, validation, and infrastructure primitives; core/research/diagnostics.py owns bounded authoring observations and canonical metric aliases."
+      "notes": "Shared contracts, identities, paths, logging, validation, and infrastructure primitives; src/core/research/diagnostics.py owns bounded authoring observations and canonical metric aliases."
     },
     {
       "id": "v1.data",
@@ -151,10 +151,8 @@
     {
       "id": "research.factor_runtime",
       "paths": [
-        "factor_library/**",
-        "factor_runtime/**",
         "projects/factor_research/__main__.py",
-        "projects/factor_research/src/factor_library/templates/**",
+        "projects/factor_research/src/factor_library/**",
         "projects/factor_research/src/factor_runtime/**"
       ],
       "status": "experimental",
@@ -175,7 +173,7 @@
     {
       "id": "v1.quant_runtime",
       "paths": [
-        "quant_runtime/**"
+        "src/quant_runtime/**"
       ],
       "status": "core",
       "owner": "quant_runtime shared plan and node execution",
@@ -198,7 +196,7 @@
     {
       "id": "v1.runtime_lifecycle",
       "paths": [
-        "runtime_lifecycle/**"
+        "src/runtime_lifecycle/**"
       ],
       "status": "core",
       "owner": "runtime_lifecycle",
@@ -400,7 +398,7 @@
     {
       "id": "v1.trading",
       "paths": [
-        "trading/**"
+        "src/trading/**"
       ],
       "status": "core",
       "owner": "trading",
@@ -460,6 +458,7 @@
       ],
       "notes": "Python unit, integration, e2e, contract, and governance tests.",
       "exclude_paths": [
+        "tests/support/**",
         "tests/web/**"
       ]
     },
@@ -483,7 +482,7 @@
     {
       "id": "test.support",
       "paths": [
-        "tests_support/**",
+        "tests/support/**",
         "conftest.py"
       ],
       "status": "core",
@@ -516,14 +515,14 @@
   ],
   "public_surface_metrics": {
     "facade_modules": [
-      "backtest/allocation/allocator.py",
-      "backtest/broker/runner.py",
-      "backtest/broker/shadow_costs.py",
-      "backtest/evaluation/assess.py",
-      "backtest/netvalue/merge.py",
-      "backtest/netvalue/positions.py",
-      "backtest/orchestration/runner.py",
-      "core/__init__.py",
+      "src/backtest/allocation/allocator.py",
+      "src/backtest/broker/runner.py",
+      "src/backtest/broker/shadow_costs.py",
+      "src/backtest/evaluation/assess.py",
+      "src/backtest/netvalue/merge.py",
+      "src/backtest/netvalue/positions.py",
+      "src/backtest/orchestration/runner.py",
+      "src/core/__init__.py",
       "data/__init__.py",
       "data/market_data.py",
       "data/pit_contract.py",
@@ -534,10 +533,10 @@
     "compatibility_entries": [
       "config/models.py",
       "config/sections_trading.py",
-      "core/array_ops.py",
-      "core/contracts/config_validation.py",
-      "core/dataframe_utils.py",
-      "core/date_reduction.py"
+      "src/core/array_ops.py",
+      "src/core/contracts/config_validation.py",
+      "src/core/dataframe_utils.py",
+      "src/core/date_reduction.py"
     ]
   },
   "tool_entrypoint_policy": {

@@ -18,12 +18,12 @@ from backtest.risk.execution import (
     risk_buy_preserves_constraints,
     strategy_buy_guard,
 )
-from tests_support.slot_broker import cost_config as _cost_config
-from tests_support.slot_broker import primitive_day as _primitive_day
-from tests_support.slot_broker import primitive_state as _primitive_state
-from tests_support.slot_broker import raw_frame as _raw_frame
-from tests_support.slot_broker import risk_frame as _risk_frame
-from tests_support.slot_broker import strategy_buy_fill as _strategy_buy_fill
+from tests.support.slot_broker import cost_config as _cost_config
+from tests.support.slot_broker import primitive_day as _primitive_day
+from tests.support.slot_broker import primitive_state as _primitive_state
+from tests.support.slot_broker import raw_frame as _raw_frame
+from tests.support.slot_broker import risk_frame as _risk_frame
+from tests.support.slot_broker import strategy_buy_fill as _strategy_buy_fill
 from trading.market_rules import limit_price
 
 pytestmark = pytest.mark.unit

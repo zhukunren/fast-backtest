@@ -16,7 +16,7 @@ from core.strategy_catalog import (
     strategy_module_from_path,
 )
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @dataclass(frozen=True)

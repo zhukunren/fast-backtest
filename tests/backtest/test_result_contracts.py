@@ -12,7 +12,7 @@ from backtest.result import (
     compute_curve_metrics,
     merge_ledger_rejections,
 )
-from tests_support.run_result_factory import curve_result, ledger_execution, target_weight_execution
+from tests.support.run_result_factory import curve_result, ledger_execution, target_weight_execution
 
 pytestmark = pytest.mark.unit
 ROOT = Path(__file__).resolve().parents[2]
@@ -102,7 +102,7 @@ def test_dynamic_targets_keep_actual_ledger_and_trade_metrics_separate() -> None
 
 
 def test_result_owner_merges_ledger_rejections_without_legacy_module() -> None:
-    assert not (ROOT / "backtest" / "ledger_rejections.py").exists()
+    assert not (ROOT / "src" / "backtest" / "ledger_rejections.py").exists()
     orders = pd.DataFrame(
         [
             {"order_id": "order_2", "trade_date": "2024-01-03", "status": "skipped", "reason": "limit_locked"},

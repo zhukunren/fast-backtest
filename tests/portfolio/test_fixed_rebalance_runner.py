@@ -20,7 +20,7 @@ from backtest.runners.fixed_rebalance import (
     parse_fixed_rebalance_weights,
 )
 from core.exceptions import DataValidationError
-from tests_support.panel_native_fixtures import make_quote_store
+from tests.support.panel_native_fixtures import make_quote_store
 
 pytestmark = pytest.mark.unit
 

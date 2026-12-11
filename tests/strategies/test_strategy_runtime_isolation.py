@@ -18,7 +18,7 @@ from core.panel_native import PricePanel
 from strategies.api import LoadedStrategyDescriptor, load_strategy_descriptor
 from strategies.authoring import resolve_capabilities
 from strategies.authoring.scaffold import _render_strategy
-from tests_support.cache_fixtures import make_node_key
+from tests.support.cache_fixtures import make_node_key
 from tools.agent_strategy_backtest import run_agent_strategy_backtest
 
 pytestmark = pytest.mark.integration

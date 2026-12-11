@@ -36,7 +36,7 @@ python tools/codex_factor.py evaluate --module factor_library.generated.my_momen
 python tools/codex_factor.py report output/factor_runs/my_momentum_5 --output output/factor_research_report.json
 ```
 
-先在生成的 `factor_library/generated/my_momentum_5.config.ini` 设置评价日期与资格阈值，
+先在生成的 `projects/factor_research/src/factor_library/generated/my_momentum_5.config.ini` 设置评价日期与资格阈值，
 再提供本地 CSV/Parquet 行情与完整交易日历；CLI 日期与 horizons 参数只校验配置一致性，
 不会覆盖配置。`--periods` 修改模板的主窗口，MACD 对应慢 EMA，事件模板对应动量确认；
 `--horizons` 会同步标签尾部，旧目标周期被移除时改为最小的新周期。
@@ -324,8 +324,8 @@ factor_library/
 
 ## 参考文档
 
-- [因子库 README](../factor_library/README.md)
-- [因子运行时文档](../factor_runtime/README.md)
+- [因子库 README](../projects/factor_research/src/factor_library/README.md)
+- [因子运行时文档](../projects/factor_research/src/factor_runtime/README.md)
 - [模板使用指南](../projects/factor_research/src/factor_library/templates/README.md)
 - [项目文档索引](README.md)
 - [完整架构文档](./architecture/CURRENT_ARCHITECTURE.md)

@@ -24,9 +24,9 @@ def test_source_tree_runtime_dirs_are_absent() -> None:
 
 def test_active_python_files_do_not_reference_legacy_runtime_dirs() -> None:
     scan_roots = [
-        ROOT / "app",
-        ROOT / "backtest",
-        ROOT / "core",
+        ROOT / "src" / "app",
+        ROOT / "src" / "backtest",
+        ROOT / "src" / "core",
         ROOT / "strategies",
         ROOT / "tests",
         ROOT / "tools",

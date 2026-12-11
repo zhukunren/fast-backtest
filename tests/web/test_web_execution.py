@@ -30,8 +30,8 @@ from app.offline_smoke_service import (
 )
 from backtest.result import CurvePayload, VectorizedExecutionArtifacts
 from config import get_config
-from tests_support import stub_tushare_trade_calendar
-from tests_support.run_result_factory import curve_result
+from tests.support import stub_tushare_trade_calendar
+from tests.support.run_result_factory import curve_result
 
 pytestmark = pytest.mark.unit
 

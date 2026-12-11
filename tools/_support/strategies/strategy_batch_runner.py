@@ -19,6 +19,7 @@ from typing import Any
 from uuid import uuid4
 
 from backtest.orchestration.mode_runners import StageTimer
+from core import package_source_path
 from core.research_identity import stable_hash
 from core.runtime.output_lock import output_run_lock
 from core.runtime.resources import private_tree_bytes
@@ -62,7 +63,7 @@ def runtime_identity(root: Path) -> str:
         "strategies",
         "trading",
     ):
-        paths.extend((root / directory).rglob("*.py"))
+        paths.extend(package_source_path(root, directory).rglob("*.py"))
     paths.extend((root / "tools/_support/strategies").glob("strategy_batch_*.py"))
     for path in sorted(paths, key=lambda p: str(p).casefold()):
         digest.update(path.relative_to(root).as_posix().encode("utf-8"))

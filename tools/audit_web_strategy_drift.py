@@ -216,7 +216,7 @@ def build_drift_report(
     current_catalog: bool = False,
     engine_catalog=None,
 ) -> dict[str, Any]:
-    if (root / "core/strategy_catalog.py").exists() or (root / "strategy_library/published").is_dir():
+    if (root / "src/core/strategy_catalog.py").exists() or (root / "strategy_library/published").is_dir():
         return _published_report(root, threshold, engine_catalog)
     # Config owns catalog membership. A deleted tracked file or old trust hash
     # is not an active entry; a remaining config with no source is an error.

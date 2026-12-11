@@ -10,7 +10,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from data.local_source import _get_local_data_dir as get_local_source_dir
-from tests_support import temporary_env
+from tests.support import temporary_env
 
 pytestmark = pytest.mark.unit
 

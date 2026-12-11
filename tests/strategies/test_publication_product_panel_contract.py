@@ -9,9 +9,9 @@ import pytest
 from core.constants import SIGNAL_COL_BUY_RAW, SIGNAL_COL_DIRECTION, SIGNAL_COL_SELL_RAW
 from strategies.spec import get_strategy_spec
 from strategies.strategy_loader import load_strategy_descriptor
-from tests_support.panel_native_fixtures import run_panel_strategy
-from tests_support.panel_native_fixtures import strategy_contract_panel as _panel
-from tests_support.web_strategy_inventory import discover_web_strategy_cases
+from tests.support.panel_native_fixtures import run_panel_strategy
+from tests.support.panel_native_fixtures import strategy_contract_panel as _panel
+from tests.support.web_strategy_inventory import discover_web_strategy_cases
 
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATED_PRODUCTS = frozenset(

@@ -37,7 +37,7 @@ assert main(["--help"]) == 0
 
 
 def test_codex_factor_check_and_evaluate_write_structured_artifacts(tmp_path: Path) -> None:
-    checked = _run("check", "--module", "tests_support.factor_fixture")
+    checked = _run("check", "--module", "tests.support.factor_fixture")
     assert checked.returncode == 0, checked.stdout + checked.stderr
     assert json.loads(checked.stdout)["status"] == "Passed"
     panel = pd.DataFrame(
@@ -54,7 +54,7 @@ def test_codex_factor_check_and_evaluate_write_structured_artifacts(tmp_path: Pa
     panel.to_csv(panel_path, index=False)
     output = tmp_path / "factor-result"
     evaluated = _run(
-        "evaluate", "--module", "tests_support.factor_fixture", "--panel", str(panel_path), "--output", str(output)
+        "evaluate", "--module", "tests.support.factor_fixture", "--panel", str(panel_path), "--output", str(output)
     )
     assert evaluated.returncode == 0, evaluated.stdout + evaluated.stderr
     payload = json.loads(evaluated.stdout)
@@ -95,7 +95,7 @@ def test_codex_factor_report_round_trips_evaluation_directory(tmp_path: Path) ->
     panel.to_csv(panel_path, index=False)
     output = tmp_path / "factor-result"
     evaluated = _run(
-        "evaluate", "--module", "tests_support.factor_fixture", "--panel", str(panel_path), "--output", str(output)
+        "evaluate", "--module", "tests.support.factor_fixture", "--panel", str(panel_path), "--output", str(output)
     )
     assert evaluated.returncode == 0, evaluated.stdout + evaluated.stderr
 
@@ -185,7 +185,7 @@ def test_codex_factor_evaluate_reports_invalid_as_structured_output(tmp_path: Pa
     pd.DataFrame([{"trade_date": "2024-01-01", "stock_code": "A", "volume": 10}]).to_csv(panel_path, index=False)
     output = tmp_path / "invalid-result"
     evaluated = _run(
-        "evaluate", "--module", "tests_support.factor_fixture", "--panel", str(panel_path), "--output", str(output)
+        "evaluate", "--module", "tests.support.factor_fixture", "--panel", str(panel_path), "--output", str(output)
     )
     assert evaluated.returncode == 1
     payload = json.loads(evaluated.stdout)
@@ -218,7 +218,7 @@ def test_codex_factor_evaluate_reports_source_config_mismatch_as_invalid(tmp_pat
     evaluated = _run(
         "evaluate",
         "--module",
-        "tests_support.factor_fixture",
+        "tests.support.factor_fixture",
         "--config",
         str(config_path),
         "--panel",
@@ -290,7 +290,7 @@ def test_evaluate_respects_calendar_gap_and_rejects_missing_calendar(tmp_path: P
     command = (
         "evaluate",
         "--module",
-        "tests_support.factor_fixture",
+        "tests.support.factor_fixture",
         "--panel",
         str(panel_path),
         "--output",

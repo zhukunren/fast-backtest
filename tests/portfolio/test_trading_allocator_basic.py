@@ -4,7 +4,7 @@ from pathlib import Path
 import pandas as pd
 import pytest
 
-from tests_support.local_data import with_synthetic_previous_close
+from tests.support.local_data import with_synthetic_previous_close
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[2]
@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 from backtest.pipeline_result import AllocationBuildResult
 from core.contracts.execution import get_execution_policy
 from strategies.spec import get_strategy_spec
-from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
+from tests.support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
 
 pytestmark = pytest.mark.integration
 

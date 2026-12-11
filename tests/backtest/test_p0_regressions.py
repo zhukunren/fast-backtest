@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pandas as pd
 
-from tests_support.local_data import with_synthetic_previous_close
+from tests.support.local_data import with_synthetic_previous_close
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -21,8 +21,8 @@ from backtest.netvalue.positions import add_position_and_returns_cash
 from backtest.trade_state_machine import apply_trade_state_machine, create_trade_state_runtime
 from config import get_config
 from core.contracts.execution import ExecutionPolicy
-from tests_support import temporary_env
-from tests_support.panel_native_fixtures import make_panel_selection
+from tests.support import temporary_env
+from tests.support.panel_native_fixtures import make_panel_selection
 from trading.market_rules import limit_price
 
 

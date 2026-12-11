@@ -6,8 +6,8 @@ from unittest.mock import Mock
 
 import pytest
 
-from tests_support.library_owners import patch_library
-from tests_support.web_cache import publish_web_cache_fixture
+from tests.support.library_owners import patch_library
+from tests.support.web_cache import publish_web_cache_fixture
 from web.cache.management import prune_web_cache_generations
 from web.domains.library import reports, results
 from web.insights import metrics

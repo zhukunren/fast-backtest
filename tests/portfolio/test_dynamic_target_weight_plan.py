@@ -204,7 +204,7 @@ def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(
     from core.contracts.execution import get_execution_policy
     from core.exceptions import ConfigurationError
     from strategies.api import build_shared_panel_feature_graph
-    from tests_support.backtest_execution import build_test_context
+    from tests.support.backtest_execution import build_test_context
 
     class FeatureStrategy(CustomStrategy):
         STRATEGY_META = {

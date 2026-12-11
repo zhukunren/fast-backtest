@@ -23,8 +23,8 @@ from config import get_config
 from core.contracts.execution import ExecutionPolicy
 from core.exceptions import DataValidationError
 from strategies.spec import get_strategy_spec
-from tests_support.panel_native_fixtures import make_panel_selection, make_quote_store
-from tests_support.slot_broker_engine import DummyStrategy
+from tests.support.panel_native_fixtures import make_panel_selection, make_quote_store
+from tests.support.slot_broker_engine import DummyStrategy
 
 pytestmark = pytest.mark.unit
 A, B = "300280.SZ", "688205.SH"

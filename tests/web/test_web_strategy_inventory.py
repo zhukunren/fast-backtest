@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests_support.web_strategy_inventory import (
+from tests.support.web_strategy_inventory import (
     all_active_v1_strategy_modules,
     assert_web_strategy_inventory,
     discover_web_strategy_cases,

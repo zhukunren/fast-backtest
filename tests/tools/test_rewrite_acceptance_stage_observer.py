@@ -192,7 +192,7 @@ def _run_current_feature_stage():
     from backtest.engines.decision_program_executor import DecisionProgramExecutor
     from backtest.panel_native import PricePanel
     from strategies.api import load_strategy_descriptor
-    from tests_support.panel_native_fixtures import strategy_contract_panel
+    from tests.support.panel_native_fixtures import strategy_contract_panel
 
     descriptor = load_strategy_descriptor("strategies.templates.native_feature_graph_template")
     panel = PricePanel.from_frame(strategy_contract_panel(periods=26))

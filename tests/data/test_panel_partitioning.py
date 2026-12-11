@@ -23,8 +23,8 @@ from backtest.runners.batch_parallel_common import (
 from backtest.runners.batch_parallel_support import _check_partition_safety, _should_use_parallel_partitioning
 from core.panel.storage import frame_memory_bytes
 from strategies.base import BaseStrategy
-from tests_support.panel_native_fixtures import make_partition_config as _make_mock_cfg
-from tests_support.panel_native_fixtures import make_partition_panel as _make_test_panel
+from tests.support.panel_native_fixtures import make_partition_config as _make_mock_cfg
+from tests.support.panel_native_fixtures import make_partition_panel as _make_test_panel
 
 pytestmark = pytest.mark.unit
 

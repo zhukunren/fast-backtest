@@ -9,7 +9,7 @@ import pytest
 import core.logging as core_logging
 from backtest.broker import runner
 from backtest.broker.result import BrokerPortfolioResult
-from tests_support.panel_native_fixtures import make_panel_selection
+from tests.support.panel_native_fixtures import make_panel_selection
 
 
 def _run_kwargs(tmp_path: Path) -> dict[str, object]:

@@ -14,8 +14,8 @@ from core.frames.normalizers import normalize_and_sort_df
 from core.research_identity import stable_hash
 from strategies.api import BaseStrategy
 from strategies.spec import get_strategy_spec
-from tests_support import temporary_env
-from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
+from tests.support import temporary_env
+from tests.support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
 
 pytestmark = pytest.mark.unit
 

@@ -13,7 +13,7 @@ from strategies.templates import template
 from strategy_library.builtin import codex_focus_medium_frontier_ge2 as focus_medium
 from strategy_library.custom import limitup_gene_pullback_board_top2 as limitup_pullback
 from strategy_library.validated import codex_volatility_squeeze_reversal_2x2 as squeeze_reversal
-from tests_support.panel_native_fixtures import run_panel_strategy
+from tests.support.panel_native_fixtures import run_panel_strategy
 
 pytestmark = pytest.mark.unit
 

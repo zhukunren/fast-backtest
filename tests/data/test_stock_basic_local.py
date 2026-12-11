@@ -13,7 +13,7 @@ if str(ROOT) not in sys.path:
 
 from core.exceptions import DataSourceError, DataValidationError
 from data.universe_utils import _finalize_stock_basic_aliases, _promote_local_stock_basic_aliases, get_all_stocks
-from tests_support import temporary_env
+from tests.support import temporary_env
 
 pytestmark = pytest.mark.unit
 

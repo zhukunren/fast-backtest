@@ -22,7 +22,7 @@ pytestmark = pytest.mark.unit
 @pytest.fixture
 def inventory_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     sources = {
-        "core/runtime.py": "value = 1\n",
+        "src/core/runtime.py": "value = 1\n",
         "tests/test_runtime.py": "def test_runtime():\n    assert True\n",
         "tools/check.py": 'if __name__ == "__main__":\n    pass\n',
         "web/routes.py": '@app.get("/health")\ndef health():\n    return {}\n',
@@ -46,7 +46,7 @@ def inventory_workspace(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
             }
         ],
         "tool_entrypoint_policy": {"entries": {"tools/check.py": {"category": "public"}}},
-        "public_surface_metrics": {"facade_modules": ["core/runtime.py"], "compatibility_entries": []},
+        "public_surface_metrics": {"facade_modules": ["src/core/runtime.py"], "compatibility_entries": []},
         "quality_sources": {"coverage_manifest": "coverage.json", "coverage_floors": floors},
     }
     path = tmp_path / "inventory.json"
@@ -126,13 +126,13 @@ def test_module_inventory_rejects_duplicate_registry_keys(inventory_workspace, d
 
 @pytest.mark.parametrize("module", ["factor_runtime", "tools.paper_q2_study.analyze_formal"])
 def test_module_inventory_rejects_v1_import_of_experimental_surface(tmp_path: Path, module: str) -> None:
-    source = tmp_path / "app" / "bad.py"
-    source.parent.mkdir()
+    source = tmp_path / "src/app/bad.py"
+    source.parent.mkdir(parents=True)
     source.write_text(f"import {module}\n", encoding="utf-8")
 
-    failures = _validate_experimental_import_boundaries(("app/bad.py",), tmp_path)
+    failures = _validate_experimental_import_boundaries(("src/app/bad.py",), tmp_path)
 
-    assert failures == [f"app/bad.py: V1 core imports experimental surface ['{module}']"]
+    assert failures == [f"src/app/bad.py: V1 core imports experimental surface ['{module}']"]
 
 
 def test_module_inventory_rejects_unclassified_tool_entrypoint(inventory_workspace) -> None:
@@ -178,7 +178,7 @@ def test_invalid_tool_record_produces_a_failed_audit_report(inventory_workspace,
 
 
 @pytest.mark.parametrize(
-    "path", ["core/runtime.py", "tools/../core/runtime.py", "tools\\check.py", "/tools/check.py", "tools/check.md"]
+    "path", ["src/core/runtime.py", "tools/../core/runtime.py", "tools\\check.py", "/tools/check.py", "tools/check.md"]
 )
 def test_invalid_tool_path_cannot_create_a_registry_entry(inventory_workspace, path):
     root, candidate = inventory_workspace
@@ -228,7 +228,7 @@ def test_module_inventory_reports_added_tests_and_routes_without_manual_counts(i
 
 def test_module_inventory_rejects_missing_declared_surface(inventory_workspace) -> None:
     root, candidate = inventory_workspace
-    (root / "core" / "runtime.py").unlink()
+    (root / "src/core/runtime.py").unlink()
     result = audit_inventory(candidate, root=root)
 
     assert result["ok"] is False
@@ -239,7 +239,7 @@ def test_module_inventory_rejects_missing_declared_surface(inventory_workspace) 
 def test_module_inventory_rejects_malformed_surface_lists(inventory_workspace, field: str) -> None:
     root, candidate = inventory_workspace
     payload = json.loads(candidate.read_text(encoding="utf-8"))
-    payload["public_surface_metrics"][field] = "core/runtime.py"
+    payload["public_surface_metrics"][field] = "src/core/runtime.py"
     candidate.write_text(json.dumps(payload), encoding="utf-8")
 
     result = audit_inventory(candidate, root=root)
@@ -261,31 +261,31 @@ def test_module_inventory_command_writes_generated_statistics(inventory_workspac
 
 
 def test_module_inventory_ignores_deleted_cached_python_paths(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    kept = tmp_path / "core" / "kept.py"
-    kept.parent.mkdir()
+    kept = tmp_path / "src/core/kept.py"
+    kept.parent.mkdir(parents=True)
     kept.write_text("value = 1\n", encoding="utf-8")
 
     monkeypatch.setattr(
         source_inventory.subprocess,
         "run",
         lambda *args, **kwargs: type(
-            "Completed", (), {"stdout": b"core/deleted.py\0core/kept.py\0", "returncode": 0}
+            "Completed", (), {"stdout": b"src/core/deleted.py\0src/core/kept.py\0", "returncode": 0}
         )(),
     )
 
-    assert inventory_module.workspace_python_paths(tmp_path) == ["core/kept.py"]
+    assert inventory_module.workspace_python_paths(tmp_path) == ["src/core/kept.py"]
 
 
 @pytest.fixture
 def git_source_workspace(tmp_path):
     subprocess.run(["git", "init", "--quiet", str(tmp_path)], check=True, capture_output=True)
     files = {
-        "app/deleted.py": "value = 1\n",
-        "app/ignored_scratch.py": "def broken(\n",
-        "app/ignored_tracked.py": "value = 2\n",
-        "app/kept.py": "value = 3\n",
-        "app/with space.py": "value = 4\n",
-        "app/量化.py": "value = 5\n",
+        "src/app/deleted.py": "value = 1\n",
+        "src/app/ignored_scratch.py": "def broken(\n",
+        "src/app/ignored_tracked.py": "value = 2\n",
+        "src/app/kept.py": "value = 3\n",
+        "src/app/with space.py": "value = 4\n",
+        "src/app/量化.py": "value = 5\n",
         "tools/command.py": '"""Public test command."""\n',
         "tools/ignored_scratch.py": "def broken(\n",
     }
@@ -293,14 +293,14 @@ def git_source_workspace(tmp_path):
         path = tmp_path / name
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(content, encoding="utf-8")
-    (tmp_path / ".gitignore").write_text("app/ignored_*.py\ntools/ignored_*.py\n", encoding="utf-8")
+    (tmp_path / ".gitignore").write_text("src/app/ignored_*.py\ntools/ignored_*.py\n", encoding="utf-8")
     subprocess.run(
-        ["git", "add", "--force", "--", "app/kept.py", "app/ignored_tracked.py", "app/deleted.py"],
+        ["git", "add", "--force", "--", "src/app/kept.py", "src/app/ignored_tracked.py", "src/app/deleted.py"],
         cwd=tmp_path,
         check=True,
         capture_output=True,
     )
-    (tmp_path / "app/deleted.py").unlink()
+    (tmp_path / "src/app/deleted.py").unlink()
     return tmp_path
 
 
@@ -316,7 +316,13 @@ def test_source_consumers_preserve_git_membership_and_unicode_paths(git_source_w
             "syntax": lambda: syntax_check.collect_python_files([Path(".")], root=root),
         }[consumer]()
         actual = [path.relative_to(root).as_posix() for path in paths]
-    assert actual == ["app/ignored_tracked.py", "app/kept.py", "app/with space.py", "app/量化.py", "tools/command.py"]
+    assert actual == [
+        "src/app/ignored_tracked.py",
+        "src/app/kept.py",
+        "src/app/with space.py",
+        "src/app/量化.py",
+        "tools/command.py",
+    ]
 
 
 def test_local_scratch_stays_out_of_index_and_default_syntax_but_can_be_checked_explicitly(git_source_workspace):

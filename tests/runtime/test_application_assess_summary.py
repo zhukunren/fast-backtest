@@ -17,7 +17,7 @@ from app.console import WarningCollector
 from app.run_summary_service import RunSummaryService, build_assess_summary_metrics, build_universe_summary_line
 from core.exceptions import ConfigurationError
 from strategies.api import LoadedStrategyDescriptor
-from tests_support.run_result_factory import assess_result
+from tests.support.run_result_factory import assess_result
 
 pytestmark = pytest.mark.unit
 

@@ -26,9 +26,9 @@ def test_progressive_mypy_manifest_references_existing_sources_without_escape_ha
     config = _read_progressive_config()
     paths = [Path(item.strip()) for item in config["files"].split(",") if item.strip()]
     assert paths, "Progressive Mypy needs an explicit source scope"
-    assert Path("backtest/costs.py") in paths
-    assert Path("backtest/constraints.py") in paths
-    assert Path("backtest/broker/engine_primitives.py") in paths
+    assert Path("src/backtest/costs.py") in paths
+    assert Path("src/backtest/constraints.py") in paths
+    assert Path("src/backtest/broker/engine_primitives.py") in paths
     assert len({path.as_posix().casefold() for path in paths}) == len(paths)
     for path in paths:
         assert not path.is_absolute() and ".." not in path.parts and path.suffix == ".py", path

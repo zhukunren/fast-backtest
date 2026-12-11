@@ -14,7 +14,7 @@ from backtest.allocation.trade_extraction import build_all_trade_segments
 from backtest.broker.plan import build_trade_plan
 from core.contracts.execution import ExecutionPolicy
 from core.runtime.artifact_paths import pytest_workspace_root
-from tests_support.panel_native_fixtures import make_panel_selection
+from tests.support.panel_native_fixtures import make_panel_selection
 
 
 def _segment_cfg():

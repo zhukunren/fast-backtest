@@ -30,7 +30,6 @@ ACTIVE_SOURCE_ROOTS = {
     "strategies",
     "strategy_library",
     "tests",
-    "tests_support",
     "tools",
     "trading",
     "web",

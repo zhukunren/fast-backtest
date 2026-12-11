@@ -59,8 +59,8 @@ git show <commit>^:<original-path>
 - 本目录中的旧清理计划、2026-09-04 文档整理记录、中文系统投稿规划、V2/V3 隔离说明、
   panel-native 已完成计划和旧论文草稿。当前入口见 [项目索引](../README.md)。
 - 因子研究的增强总结、两份任务完成报告、旧新功能速查与完整演示。当前操作集中于
-  [因子研究快速入门](../FACTOR_RESEARCH_QUICKSTART.md)、[模板说明](../../factor_library/templates/README.md)
-  和[运行时说明](../../factor_runtime/README.md)。根目录历史 CHANGELOG 中的旧文档路径按 Git 历史查询。
+  [因子研究快速入门](../FACTOR_RESEARCH_QUICKSTART.md)、[模板说明](../../projects/factor_research/src/factor_library/templates/README.md)
+  和[运行时说明](../../projects/factor_research/src/factor_runtime/README.md)。根目录历史 CHANGELOG 中的旧文档路径按 Git 历史查询。
 - `research/papers/paper_submission/` 中旧 ESWA V1/V3 投稿计划、旧启动指南和执行清单、V2 实验蓝图、
   SoftwareX Current-Version V2 设计与待补证据草稿，以及被当前论文路线替代的 CAS Q2 V2/V3 计划和交接。
   已发布快照的正文、图表、复现协议与声明继续保留；当前入口见 [论文索引](../../research/papers/paper_submission/README.md)。

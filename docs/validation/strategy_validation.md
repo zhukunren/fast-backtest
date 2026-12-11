@@ -63,7 +63,7 @@ output/strategy_validation/<run_id>_<strategy_slug>/
 
 - 每个 case 都使用独立输出目录，避免污染主 `output/`
 - `run_meta/<case_run_id>.json` 仍是原回测主链生成的元信息
-- 诊断文件仍由 `app/diagnostics_service.py` 生成
+- 诊断文件仍由 `src/app/diagnostics_service.py` 生成
 - 策略模块在每个新 session 中重新加载；环境解析后的参数写入 `StrategySpec.runtime_parameters`，用于复现实验而不是依赖进程首次 import 的隐式值
 - 报告身份包含策略源码、协议、case resolved config、数据和 Git 标识；promotion 会重新核对源码 hash
 
@@ -282,15 +282,15 @@ audit 中可能只是 warning。
 
 当前实现按协议、执行与报告职责组织：
 
-- `app/strategy_validation_service.py`
+- `src/app/strategy_validation_service.py`
   - 供 `tools/validate_strategy.py` 调用，拥有验证编排、单 case 执行、路径覆盖与结果序列化
-- `app/strategy_validation/models.py`
+- `src/app/strategy_validation/models.py`
   - 协议 dataclass 定义
-- `app/strategy_validation/protocol.py`
+- `src/app/strategy_validation/protocol.py`
   - 协议 JSON loader / serializer
-- `app/strategy_validation/gates.py`
+- `src/app/strategy_validation/gates.py`
   - gate 计算与最终 verdict 汇总
-- `app/strategy_validation/reporting.py`
+- `src/app/strategy_validation/reporting.py`
   - JSON/Markdown 报告写盘
 
 这样做的目的：
@@ -301,7 +301,7 @@ audit 中可能只是 warning。
 
 ## 实现位置
 
-- `app/strategy_validation_service.py`
-- `app/strategy_validation/`
+- `src/app/strategy_validation_service.py`
+- `src/app/strategy_validation/`
 - `tools/validate_strategy.py`
 - `docs/validation/strategy_validation_protocol_template.json`

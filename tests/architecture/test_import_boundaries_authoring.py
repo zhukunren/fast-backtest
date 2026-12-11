@@ -43,16 +43,16 @@ def test_strategy_author_modules_use_only_strategies_api() -> None:
 
 def test_main_project_code_has_no_static_research_imports():
     targets = [
-        ROOT / "app",
-        ROOT / "backtest",
+        ROOT / "src" / "app",
+        ROOT / "src" / "backtest",
         ROOT / "config",
-        ROOT / "core",
+        ROOT / "src" / "core",
         ROOT / "data",
         ROOT / "strategies",
         ROOT / "strategy_library",
         ROOT / "tools",
         ROOT / "web",
-        ROOT / "tests_support",
+        ROOT / "tests" / "support",
     ]
     for base in targets:
         for path in sorted(
@@ -67,12 +67,12 @@ def test_main_project_code_has_no_static_research_imports():
 
 def test_main_project_v2_bridge_entrypoints_stay_removed() -> None:
     removed_paths = (
-        ROOT / "app" / "session_engine_selector.py",
-        ROOT / "app" / "engine_v2_session_runner.py",
-        ROOT / "app" / "engine_v2_rule_loader.py",
+        ROOT / "src" / "app" / "session_engine_selector.py",
+        ROOT / "src" / "app" / "engine_v2_session_runner.py",
+        ROOT / "src" / "app" / "engine_v2_rule_loader.py",
         ROOT / "tools" / "strategy_authoring" / "v2_signal_contract.py",
         ROOT / "tools" / "strategy_authoring" / "v2_rule_contract.py",
-        ROOT / "tests_support" / "v2_runtime_smoke.py",
+        ROOT / "tests" / "support" / "v2_runtime_smoke.py",
         ROOT / "tools" / "v2_acceptance_support.py",
         ROOT / "tools" / "real_backtest_acceptance_matrix.py",
         ROOT / "projects" / "engine_v2" / "src" / "engine_v2" / "adapters" / "production" / "consumer_cutover.py",
@@ -219,21 +219,21 @@ print(json.dumps({
 
 
 def test_session_metadata_updates_are_centralized_in_helper():
-    bootstrap_imported = _imported_modules(ROOT / "app" / "runtime_bootstrap_service.py")
-    session_imported = _imported_modules(ROOT / "app" / "backtest_session_service.py")
+    bootstrap_imported = _imported_modules(ROOT / "src" / "app" / "runtime_bootstrap_service.py")
+    session_imported = _imported_modules(ROOT / "src" / "app" / "backtest_session_service.py")
 
     assert "session_metadata" in bootstrap_imported
     assert "session_metadata" in session_imported
 
 
 def test_strategy_validation_service_uses_session_and_protocol_components():
-    imported = _imported_modules(ROOT / "app" / "strategy_validation_service.py")
+    imported = _imported_modules(ROOT / "src" / "app" / "strategy_validation_service.py")
 
     assert "strategy_validation.models" in imported
     assert "strategy_validation.protocol" in imported
     assert "strategy_validation.runner" not in imported
     assert {"backtest_session_service", "runtime_request", "diagnostics_service"}.issubset(imported)
-    assert not (ROOT / "app" / "strategy_validation" / "runner.py").exists()
+    assert not (ROOT / "src" / "app" / "strategy_validation" / "runner.py").exists()
     assert not any(
         _module_matches_prefix(module, prefix) for module in imported for prefix in ("web", "tools", "factor_runtime")
     )
@@ -242,7 +242,7 @@ def test_strategy_validation_service_uses_session_and_protocol_components():
 
 
 def test_diagnostics_service_uses_backtest_reporting_without_business_entrypoints():
-    imported = _imported_modules(ROOT / "app" / "diagnostics_service.py")
+    imported = _imported_modules(ROOT / "src" / "app" / "diagnostics_service.py")
 
     assert "backtest.reporting.diagnostics" in imported
     assert "diagnostics.multi_start" in imported
@@ -252,14 +252,14 @@ def test_diagnostics_service_uses_backtest_reporting_without_business_entrypoint
 
 
 def test_run_summary_service_uses_result_and_reporting_contracts():
-    imported = _imported_modules(ROOT / "app" / "run_summary_service.py")
+    imported = _imported_modules(ROOT / "src" / "app" / "run_summary_service.py")
 
     assert {"backtest.result", "backtest.reporting.benchmark", "backtest.reporting.market_state"} <= imported
 
 
 def test_engine_metrics_uses_execution_semantics_helper_layer():
-    main_path = ROOT / "backtest" / "metrics" / "engine_metrics.py"
-    fastpath_path = ROOT / "backtest" / "metrics" / "engine_metrics_fastpath.py"
+    main_path = ROOT / "src" / "backtest" / "metrics" / "engine_metrics.py"
+    fastpath_path = ROOT / "src" / "backtest" / "metrics" / "engine_metrics_fastpath.py"
 
     main_imported = _imported_modules(main_path)
     fastpath_imported = _imported_modules(fastpath_path)

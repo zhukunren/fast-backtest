@@ -145,7 +145,7 @@ def test_seeding_keeps_existing_source_and_description(tmp_path):
 def test_workspace_uses_the_admitted_custom_preset_for_source_and_task(tmp_path, workspace_repo, monkeypatch):
     from core.exceptions import DataValidationError
     from strategies.api import load_strategy_descriptor
-    from tests_support.codex_input_contract import extended_catalog
+    from tests.support.codex_input_contract import extended_catalog
     from web.strategies.execution_plan import StrategyExecutionPlan
 
     catalog, labels = extended_catalog()

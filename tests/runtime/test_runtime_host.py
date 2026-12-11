@@ -20,7 +20,7 @@ from app.runtime_resources import CancellationToken, ResourceBudget
 from app.runtime_resources import RuntimeHostError as ResourceRuntimeHostError
 from app.runtime_service import close_runtime_host, get_runtime_host
 from core.caching.plan_cache import ExecutionCache
-from tests_support.cache_fixtures import make_node_key
+from tests.support.cache_fixtures import make_node_key
 
 
 def _request(

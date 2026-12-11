@@ -22,9 +22,9 @@ from config import apply_config_overrides, get_config
 from core.contracts.execution import get_execution_policy
 from strategies.api import load_strategy
 from strategies.spec import get_strategy_spec
-from tests_support import build_price_frame, stub_tushare_trade_calendar, temporary_env, write_local_market_dataset
-from tests_support.backtest_execution import build_test_context
-from tests_support.local_data import with_synthetic_previous_close
+from tests.support import build_price_frame, stub_tushare_trade_calendar, temporary_env, write_local_market_dataset
+from tests.support.backtest_execution import build_test_context
+from tests.support.local_data import with_synthetic_previous_close
 
 pytestmark = pytest.mark.integration
 
@@ -185,7 +185,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
     from backtest.engines.decision_program_executor import DecisionProgramExecutor
     from backtest.result import CurvePayload
     from strategies.descriptor import LoadedStrategyDescriptor
-    from tests_support.backtest_execution import compute_test_backtest
+    from tests.support.backtest_execution import compute_test_backtest
 
     dates = pd.bdate_range("2023-01-03", periods=12)
     stub_tushare_trade_calendar(monkeypatch, dates)

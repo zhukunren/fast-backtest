@@ -3,7 +3,7 @@ from __future__ import annotations
 import numpy as np
 import pandas as pd
 
-from tests_support.strategy_cases.single_rsi import Strategy
+from tests.support.strategy_cases.single_rsi import Strategy
 
 
 def _original_rsi_strategy(

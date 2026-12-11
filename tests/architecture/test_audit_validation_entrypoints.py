@@ -42,7 +42,7 @@ def test_strategy_implementations_are_exempt_from_maintainability_gates(path: st
 @pytest.mark.parametrize(
     "path",
     [
-        "app/strategy_validation_service.py",
+        "src/app/strategy_validation_service.py",
         "strategies/static_check.py",
         "strategies/templates/template.py",
         "strategies/templates/runtime.py",
@@ -67,7 +67,7 @@ def test_codex_strategy_production_surfaces_are_exempt_from_maintainability_gate
     "path",
     [
         "strategy_library/published/published_example/runtime_support.py",
-        "core/strategy_library/generated/not_a_strategy.py",
+        "src/core/strategy_library/generated/not_a_strategy.py",
         "tools/generated/strategy.py",
         "strategies/base.py",
         "strategies/strategy_loader.py",
@@ -95,9 +95,9 @@ def test_maintainability_scope_policy_keeps_legacy_reason_alias() -> None:
 def test_maintainability_scope_skips_individually_inaccessible_paths(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    readable = tmp_path / "app" / "readable.py"
-    blocked = tmp_path / "app" / "blocked.py"
-    readable.parent.mkdir()
+    readable = tmp_path / "src/app/readable.py"
+    blocked = tmp_path / "src/app/blocked.py"
+    readable.parent.mkdir(parents=True)
     readable.write_text("value = 1\n", encoding="utf-8")
     blocked.write_text("value = 2\n", encoding="utf-8")
     original_is_file = Path.is_file
@@ -109,7 +109,7 @@ def test_maintainability_scope_skips_individually_inaccessible_paths(
 
     monkeypatch.setattr(Path, "is_file", _is_file)
     monkeypatch.setattr(
-        maintainability_scope, "workspace_python_paths", lambda _root: ["app/readable.py", "app/blocked.py"]
+        maintainability_scope, "workspace_python_paths", lambda _root: ["src/app/readable.py", "src/app/blocked.py"]
     )
 
     assert maintainability_scope.collect_gated_python_files(tmp_path, active_roots=("app",)) == [readable]
@@ -146,12 +146,14 @@ def test_maintainability_audit_warns_for_resolved_budget() -> None:
 
 def test_complexity_audit_rejects_new_growth_and_stale_budgets() -> None:
     records = [
-        audit_complexity.ComplexityRecord(path="core/new.py", symbol="new_hotspot", complexity=31, line=10),
-        audit_complexity.ComplexityRecord(path="core/old.py", symbol="old_hotspot", complexity=42, line=20),
+        audit_complexity.ComplexityRecord(path="src/core/new.py", symbol="new_hotspot", complexity=31, line=10),
+        audit_complexity.ComplexityRecord(path="src/core/old.py", symbol="old_hotspot", complexity=42, line=20),
     ]
 
     payload = audit_complexity.evaluate_complexity(
-        records, threshold=30, budgets={"core/old.py::old_hotspot": 40, "core/resolved.py::resolved_hotspot": 35}
+        records,
+        threshold=30,
+        budgets={"src/core/old.py::old_hotspot": 40, "src/core/resolved.py::resolved_hotspot": 35},
     )
 
     kinds = {item["kind"] for item in payload["violations"]}

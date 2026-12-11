@@ -288,7 +288,7 @@ Web 管理端定向检查分页和授权、未发布 Panel 时的报告读取、
   检查仅发生在真实订单尝试和每次待卖重试，不对全部行情预计算成交约束。
 - 现金路径缺失 `pre_close` 时仅可回退同一证券上一行收盘价，显式合法 `pre_close` 仍优先。
   `tests/portfolio/test_quote_exhaustion.py` 覆盖涨停、无量、缺量买入、跨证券轮换与逐次重试。
-- 作者目标评估与反馈归 `app/agent_backtest_feedback.py`。原 CLI 导出、JSON 字段和
+- 作者目标评估与反馈归 `src/app/agent_backtest_feedback.py`。原 CLI 导出、JSON 字段和
   策略生产合同由现有回归覆盖，依赖边界测试防止回测服务反向调用实验工具。
 - 本地定向回归、清单审计、offline smoke、perf/hotpath quick 分别验证相关路径；quick 不是
   canonical 性能非回退证明。完整作者门禁和 required CI 仍须单独检查，不以定向通过替代。
@@ -579,7 +579,7 @@ tracemalloc 峰值与采样进程 RSS，保留全部样本；它只描述该固�
 
 E07 的 `tests/backtest/test_execution_entrypoints.py` 验证 CLI 使用既定 SessionRequest 合同、Web 只解析一次配置、
 隔离 descriptor 在实际会话调用期间存活，以及诊断复跑在成功和失败后关闭独立宿主。
-旧混合计算入口、重复 session 参数和整批缓存 API 不再导出；测试辅助组合只位于 `tests_support`，
+旧混合计算入口、重复 session 参数和整批缓存 API 不再导出；测试辅助组合只位于 `tests.support`，
 生产代码不得导入。节点缓存测试保留数组只读与容量、不同键并发、失败唤醒、信号重新计算、
 预算拒绝后的原缓存留存、清理失败计费与宿主释放；列序、长度和 bool mask 由真实 ColumnStore 验证。
 信任检查保留目录、内容 hash、文件大小和 manifest 拒绝，另测试会话后源码复核及动态目标的独立
@@ -643,7 +643,7 @@ inventory 在同次审计中共用工具入口列表；下一次审计重新读�
 `tests/runtime/test_session_request.py` 验证标准会话将同一个 descriptor 交给执行链，计划解析由后续执行承担。
 `tests/runtime/test_runtime_reset.py` 覆盖显式进程重置在个别回调失败后继续收尾并保留异常信息。
 
-回测交易日历统一由 `backtest/trade_calendar.py` 校验。`tests/backtest/test_backtest_trade_calendar.py` 对列表、
+回测交易日历统一由 `src/backtest/trade_calendar.py` 校验。`tests/backtest/test_backtest_trade_calendar.py` 对列表、
 DatetimeIndex、trade_date/cal_date 表验证同一日期合同：不丢弃缺失日、不隐式转换时区或将数字当作
 epoch 纳秒，日归一化越过纳秒范围时拒绝而不是溢出到其他年份。普通日历继续排序去重，严格执行
 日历则拒绝乱序、重复和超出请求窗口的日期；窗口边界与日历值使用同一校验。
@@ -743,8 +743,8 @@ offline 引擎阶段保持覆盖。
 回归实际运行无内置 specs 的自定义横截面，验证完整截面、键行/OHLCV 保持、前缀及输入顺序一致；
 公开合同测试覆盖模式限制、未知数据状态、能力目录完整性和两类生成提示的接线，不新增研究达标门槛。
 
-迭代反馈的 `diagnostics_summary` 使用 `core/research/diagnostics.py` 的有界数据合同。
-`backtest/reporting/iteration_observations.py` 生成完整表统计并纳入渐进类型清单；共享作者合同的
+迭代反馈的 `diagnostics_summary` 使用 `src/core/research/diagnostics.py` 的有界数据合同。
+`src/backtest/reporting/iteration_observations.py` 生成完整表统计并纳入渐进类型清单；共享作者合同的
 `iteration_prompt` 服务普通生成与原生研究。基础观察在会话结果投影阶段统一生成，canonical runner 和
 可选诊断报告都读取本轮 `RunResult.diagnostics`；择时计数由 selection 单独拥有，经结果通道传递，
 覆盖 curve/assess、无信号和关闭详细产物的情况。具体计数口径见作者反馈参考，
@@ -956,7 +956,7 @@ Web 索引浏览的详情读取区分回测结果与策略定义。已登记但�
 相应 API、数据空态和按需加载验证由 `tests/web/library/test_strategy_library_catalog.py` 及前端目录/详情测试覆盖。
 
 Web 策略测试按 `strategy_library/published/*/config.ini` 动态发现发布条目，并读取该配置实际绑定的源码。统一目录审计校验模块存在、描述哈希和重复源码，冻结的旧双库基线留在历史验收流程。
-`tests_support/web_strategy_inventory.py` 要求每个配置解析到统一库中声明 `Strategy` 类的源码。
+`tests/support/web_strategy_inventory.py` 要求每个配置解析到统一库中声明 `Strategy` 类的源码。
 缺源码、无效配置、越界路径及重复发布名称均使验证失败。历史迁移对照从受审计的
 `config/web_strategy_drift_baseline.json` 读取冻结清单，仅在历史协议验收时要求完整的冻结名单；
 新增原生策略不要求存在同名旧源码，自动进入 `tests/strategies/test_publication_product_panel_contract.py` 的
@@ -1272,7 +1272,7 @@ tests/web/test_codex_worker_standby.py 检查待命进程的一次性派发和�
   `exec_allow_after_hours_fixed_price_sell=1` 且股票池前缀是非空 `300/301/688` 子集时才会放行；
   这是一种盘后固定价格成交假设，不等价于真实盘后成交保证。
   application 和批量工具会把 `backtest.engines.ENGINE_REGISTRY` 的只读 catalog view 显式传入
-  config validator；`core/` 不反向 import `backtest/`，也不保存第二份 engine ID 白名单。
+  config validator；`src/core/` 不反向 import `src/backtest/`，也不保存第二份 engine ID 白名单。
 - 运行时配置校验不要求 TuShare token。`check_trade_calendar` 的完整性检查和 curve/assess 执行日序列
   都来自本地 `trade_calendar.csv`；股票池来自本地 `stock_basic.csv`。默认从 `panel.path` 同目录读取，
   `LOCAL_DATA_DIR` / `SAMPLE_DATA_DIR` 或两个专用 path 环境变量可覆盖。价格 panel 不能替代日历。
@@ -1551,7 +1551,7 @@ manifest 归并继续核对 JSON 字节、必需/可选产物、hash/CSV 行数�
 日常 `web_strategy_drift --current-catalog` 按当前 `config.ini` 发现 owner；信任清单只控制执行准入。
 新增、剔除和独立参考漂移仅作诊断，活动条目缺源码、语法/Strategy 声明错误、非法模块或引擎仍失败。
 显式 `--check-baseline`/`--update-baseline` 独立处理冻结来源，不与当前目录模式混用；正式配对合同不变。
-框架使用 builtin/模板及 `tests_support/strategy_cases/` 的最小能力样例，当前 owner 另作参数化 exact 检查；
+框架使用 builtin/模板及 `tests/support/strategy_cases/` 的最小能力样例，当前 owner 另作参数化 exact 检查；
 不复制完整业务策略，也不要求同名 CLI/Web 公式一致。覆盖目录增删、描述绑定、配置引用、图/hook 和目标仓位。
 retired-panel 默认检查模板、builtin/validated、CLI 已配置来源及活动 Web；`--include-drafts` 显式诊断其余草稿。
 `verify_changed` 仅对 Git 确认的纯删除改用目录/描述/配置引用检查；未知缺失及新增修改仍要求真实目标回测。

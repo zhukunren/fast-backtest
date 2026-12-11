@@ -19,10 +19,10 @@ from quant_runtime.row_space import RowSpace
 from quant_runtime.stores import BaseColumnStore, BaseRef
 from strategies.api import load_strategy_descriptor
 from strategies.native_feature_runtime import make_native_date_feature_node, make_native_stock_feature_graph
-from tests_support.cache_fixtures import make_node_key
-from tests_support.local_data import with_synthetic_previous_close
-from tests_support.panel_native_fixtures import date_statistic_oracle
-from tests_support.web_strategy_inventory import discover_web_strategy_cases
+from tests.support.cache_fixtures import make_node_key
+from tests.support.local_data import with_synthetic_previous_close
+from tests.support.panel_native_fixtures import date_statistic_oracle
+from tests.support.web_strategy_inventory import discover_web_strategy_cases
 from trading.market_rules import infer_execution_limit_pct, limit_price
 
 

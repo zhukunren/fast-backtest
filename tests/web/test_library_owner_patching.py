@@ -2,7 +2,7 @@ from unittest.mock import patch
 
 import pytest
 
-from tests_support import library_owners as owners
+from tests.support import library_owners as owners
 
 
 def test_patch_restores_real_owner_after_failure():

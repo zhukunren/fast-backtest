@@ -17,8 +17,8 @@ if str(ROOT) not in sys.path:
 
 import web.runs.config as run_config
 import web.server as server_module
-from tests_support.library_owners import library, patch_library
-from tests_support.run_result_factory import curve_result
+from tests.support.library_owners import library, patch_library
+from tests.support.run_result_factory import curve_result
 from web.library import cache_publication as library_cache_publication
 from web.library import metadata as library_metadata
 from web.library import queue_runtime as library_queue_runtime

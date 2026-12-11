@@ -11,6 +11,7 @@ from typing import Any, Sequence
 
 import pandas as pd
 
+from core import package_source_path
 from core.contracts.factor_authoring import FactorAuthoring
 from core.runtime.artifact_paths import REPOSITORY_ROOT
 from factor_runtime import authoring_tools
@@ -37,7 +38,7 @@ from quant_runtime.universe import StaticSnapshotUniverseProvider
 ROOT = REPOSITORY_ROOT
 _authoring: FactorAuthoring = authoring_tools
 
-GENERATED_ROOT = ROOT / "factor_library" / "generated"
+GENERATED_ROOT = package_source_path(ROOT, "factor_library/generated")
 _NAME_RE = re.compile(r"^[a-z][a-z0-9_]{0,79}$")
 
 

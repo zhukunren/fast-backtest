@@ -6,7 +6,7 @@
 - Web 由 `server.py` 组合页面、策略、因子、运维和启动 owner，提供策略研究和因子研究两个独立工作区；
   策略 catalog/detail/compare 保持 V1 合同，因子 catalog/detail/compare 使用独立 schema、generation root
   和静态股票池 evidence。
-- `quant_runtime/`、`factor_runtime/`、`factor_library/`、`web/shared/`、`web/domains/factors/` 与
+- `src/quant_runtime/`、`factor_runtime/`、`factor_library/`、`web/shared/`、`web/domains/factors/` 与
   `web/frontend/src/app/` 已接入生产只读入口；因子 evaluate、PortfolioExperiment、执行引擎接线和管理操作
   仍被拒绝，不能把 M5 的 Diagnostic generation 描述为真实绩效证据。因子 Web owner 的 `config.ini`
   由 `factor_runtime.config` 统一解析，canonical hash 纳入 RunContract；配置与已发布合同不一致时
@@ -22,73 +22,73 @@
 
 ```text
 main.py
--> app/                         session/application orchestration
-   -> backtest/orchestration/   mode router and composition root
-      -> backtest/panel_native/ sealed panel, aligned arrays and selection
-      -> backtest/decisions/    immutable decision and quote contracts
-      -> backtest/engines/      six statically composed presets
-      -> backtest/result/       schema-v2 run result contracts
-   -> backtest/reporting/       artifact projection and explicit sources
-   -> backtest/artifacts/       immutable generation publication and reading
+-> src/app/                         session/application orchestration
+   -> src/backtest/orchestration/   mode router and composition root
+      -> src/backtest/panel_native/ sealed panel, aligned arrays and selection
+      -> src/backtest/decisions/    immutable decision and quote contracts
+      -> src/backtest/engines/      six statically composed presets
+      -> src/backtest/result/       schema-v2 run result contracts
+   -> src/backtest/reporting/       artifact projection and explicit sources
+   -> src/backtest/artifacts/       immutable generation publication and reading
 ```
 
 目录职责：
 
-- `app/`：单次会话编排、配置校验、策略加载、诊断、摘要和元数据。
-- `app/run_protocol/`：compiled plan、research audit 和 experiment record 的协议实现；
-  `app/run_protocol_artifacts.py` 直接拥有 artifact manifest、稳定编排入口与写盘/meta mutation 顺序。
+- `src/app/`：单次会话编排、配置校验、策略加载、诊断、摘要和元数据。
+- `src/app/run_protocol/`：compiled plan、research audit 和 experiment record 的协议实现；
+  `src/app/run_protocol_artifacts.py` 直接拥有 artifact manifest、稳定编排入口与写盘/meta mutation 顺序。
 - `config/`：配置 dataclass、INI/env 解析和显式覆盖。
 - `strategies/`：策略运行时契约、模板、loader、元信息校验、静态分析和源码安全库。
 - `strategy_library/`：CLI 和 Web 的统一源码库。`published/<名称>/config.ini` 将公开名称绑定到模块，其余后端策略保持原可见范围。
-- `backtest/orchestration/`：`mode_runners.py` 分别拥有 `single/curve/assess/fixed_rebalance` 的模式执行，
+- `src/backtest/orchestration/`：`mode_runners.py` 分别拥有 `single/curve/assess/fixed_rebalance` 的模式执行，
   `runner.py` 只保留模式路由、共享 pipeline/engine request、生命周期和稳定 facade；
   `result_projection.py` 负责 execution/artifact/TopN 投影与净值日志，`assessment_projection.py` 负责
   显式 assessment source 到 assess summary 的分派。
-- `backtest/panel_native/`：`PricePanel`、`PanelIndex`、`ColumnStore`、`PanelView`、
+- `src/backtest/panel_native/`：`PricePanel`、`PanelIndex`、`ColumnStore`、`PanelView`、
   `FeatureBatch`、`SignalBatch`、`SelectionBatch`、`QuoteStore`，以及数组型 market/filter/TopN 与
   最终 DataFrame 投影。
-- `backtest/decisions/`：由 `SelectionBatch + QuoteStore` 构成的 engine-level `DecisionBatch`，以及共享
+- `src/backtest/decisions/`：由 `SelectionBatch + QuoteStore` 构成的 engine-level `DecisionBatch`，以及共享
   `QuoteStore` 的 `TargetWeightDecision` / 策略程序 `TargetWeightProgramDecision`。
-- `backtest/engines/`：`legacy/slot/slot_broker/broker/fixed_rebalance/target_weight` 六个 preset 与不可变
+- `src/backtest/engines/`：`legacy/slot/slot_broker/broker/fixed_rebalance/target_weight` 六个 preset 与不可变
   内置 registry；engine 不调用策略代码，不提供运行期注册或外部发现入口。
-- `backtest/result/`：schema-v2 `RunResult`、discriminated payload、显式 execution artifacts，以及
-  orders 与 shadow rejections 的确定性合并；旧 `backtest/ledger_rejections.py` 薄模块已退役。
-- `backtest/pipeline_result.py`：编排内部的 batch、selection、allocation 和 trade-segment 合同。
-- `backtest/allocation/`：`state.py` 声明只读输入、slot/candidate 状态、诊断计数、trade-day runtime
+- `src/backtest/result/`：schema-v2 `RunResult`、discriminated payload、显式 execution artifacts，以及
+  orders 与 shadow rejections 的确定性合并；旧 `src/backtest/ledger_rejections.py` 薄模块已退役。
+- `src/backtest/pipeline_result.py`：编排内部的 batch、selection、allocation 和 trade-segment 合同。
+- `src/backtest/allocation/`：`state.py` 声明只读输入、slot/candidate 状态、诊断计数、trade-day runtime
   和 `AllocationResultProjector`，
   `transition.py` 的 `AllocationTransitionOwner` 单一拥有候选递延、可分配校验、segment 写入及 slot/day
   状态迁移；`allocator.py` 保留输入/行情准备、状态初始化和进度编排 facade。
   `trade_extraction.py` 拥有实际 TopN 段落报告与公开原始信号提取；旧 `segment.py` 适配链已退役。
-- `backtest/broker/`：`plan.py` 构造静态交易计划，`execution_contracts.py` 持有逐标的 `PriceMeta`
+- `src/backtest/broker/`：`plan.py` 构造静态交易计划，`execution_contracts.py` 持有逐标的 `PriceMeta`
   与执行状态 Protocol，`entry_execution.py` / `exit_execution.py` 分别拥有买卖预检、数量准备和成交提交；
   `risk_portfolio_overlay.py` 返回 typed `RiskOverlayResult`，`result.py` 的 `BrokerResultProjector` 拥有
   orders/fills/NAV/risk projection。`risk_fills.py` 将组合报价和成交交给共享的逐日回放，并输出日终及持仓快照。
   `runner.py` 向共享账户阶段提供买卖执行与日末持仓投影，现金、仓位和成交只由 `SimpleBroker` 修改。
-- `backtest/execution_state_machine.py`：`ExecutionStateMachine` 保留通用日期/阶段调度；
+- `src/backtest/execution_state_machine.py`：`ExecutionStateMachine` 保留通用日期/阶段调度；
   `AccountPhases` / `run_account_days()` 固定真实账户的结算、开盘准备、开盘卖/买、收盘卖/买、
   同日退出、日末快照和收盘决策顺序。broker、fixed-rebalance、target-weight 都使用该合同，
   不再由各 runner 决定阶段排序。`AccountDay` 记录当日首笔成交的位置，日内统计不混入前日成交。
-- `backtest/portfolio_quotes.py`：统一拥有 `AccountMark`、阶段报价、账户估值和 `DailySnapshot` 构建。
+- `src/backtest/portfolio_quotes.py`：统一拥有 `AccountMark`、阶段报价、账户估值和 `DailySnapshot` 构建。
   动态目标路径使用严格估值，缺有效当前/历史标记或账户状态不合法时拒绝；信号 broker 和固定调仓保留
   原有缺价回退政策。估值标记不等于允许成交，成交限制继续由相应政策和 `SimpleBroker` 检查。
-- `backtest/trade_calendar.py`：统一拥有交易日期、执行日历和窗口边界校验；列表、索引及日历表使用
+- `src/backtest/trade_calendar.py`：统一拥有交易日期、执行日历和窗口边界校验；列表、索引及日历表使用
   同一有效日期合同，拒绝缺失值、时区、数字 epoch 和纳秒范围溢出。普通日历保留排序去重，
   固定调仓与执行状态机严格拒绝乱序或重复日期；`static_allocation_contracts` 保留已有导入入口。
-- `backtest/ledger_contracts.py`：统一拥有 `OrderIntent`、`FillEvent`、`RejectEvent`、`DailySnapshot`、
+- `src/backtest/ledger_contracts.py`：统一拥有 `OrderIntent`、`FillEvent`、`RejectEvent`、`DailySnapshot`、
   `RiskEvent` 及 order/fill/snapshot 账本不变量；P2/P3 的 broker、slot 和风险入口只通过该合同交换事件。
-- `backtest/risk/ledger.py` 为 broker 和 slot-broker 准备日期及成交输入，并按状态变化、策略成交回放、
+- `src/backtest/risk/ledger.py` 为 broker 和 slot-broker 准备日期及成交输入，并按状态变化、策略成交回放、
   风控调仓和日终估值的顺序推进账本。组合提供持仓快照投影，槽位提供跨槽资金划转和独立日收益投影。
-- `backtest/risk/limits.py` 读取同一风控配置合同，判定净值、回撤状态及仓位上限。
+- `src/backtest/risk/limits.py` 读取同一风控配置合同，判定净值、回撤状态及仓位上限。
   风控状态机、动态目标账户和 Broker 评估共用该判定，各自负责观察与执行时点。
   风控重建缺失持仓、执行标记或日收益时使用共享收益内核。
-- `backtest/reporting/`：`diagnostic_projection.py` 单一拥有权益/交易/成交摘要、集中度和多起始点窗口
+- `src/backtest/reporting/`：`diagnostic_projection.py` 单一拥有权益/交易/成交摘要、集中度和多起始点窗口
   投影；`diagnostics.py` 负责问题判定、execution 解包与稳定公共报告入口，其他 owner 负责 benchmark、
   market state、artifact 写盘和成交账本投影。
-- `backtest/evaluation/`：`assess_broker_projection.py` 单一拥有 broker fills 的显式输入校验、现金流
+- `src/backtest/evaluation/`：`assess_broker_projection.py` 单一拥有 broker fills 的显式输入校验、现金流
   规范化、部分成交重建和实际交易段投影；`assess.py` 保留风险权重与摘要聚合，并通过稳定 facade 导出
   既有 assess API，避免成交重建与风险摘要互相复制。
   未使用的逐股字典汇总入口已退役，当前交易段与成交账本评估路径保持。
-- `backtest/artifacts/`：frozen `ArtifactSpec` catalog、显式 `ArtifactSource`、release 隔离的
+- `src/backtest/artifacts/`：frozen `ArtifactSpec` catalog、显式 `ArtifactSource`、release 隔离的
   generation staging/publish、完整性 reader 和 current 指针回切。
   行情快照与回测产物共用 `core.runtime.output` 的原子 JSON 写入及原有规范字节编码。
 - `data/`：行情、交易日历、股票池和 panel 数据读取；`market_data.py` 保留 reader facade，直接拥有配置和读取编排，
@@ -104,9 +104,9 @@ main.py
   显式 `[panel] pit_snapshot_root/pit_snapshot_id/pit_snapshot_version` 才启用 PIT provider；空值继续使用
   现有冻结 sidecar 合同。
   原 `preload_support` iterator 已内联 facade，以一出一进保持运行时模块预算不变。
-- `core/`：通用基础设施，不反向依赖 app/backtest/web/data；其中 research identity 与 panel
+- `src/core/`：通用基础设施，不反向依赖 src/app/backtest/web/data；其中 research identity 与 panel
   snapshot 只提供数据身份和发布控制面，不提供第二套回测 runtime。
-- `trading/`：市场规则和信号 guardrails；`market_rules.infer_limit_pct` 单一拥有板块/ST 幅度，
+- `src/trading/`：市场规则和信号 guardrails；`market_rules.infer_limit_pct` 单一拥有板块/ST 幅度，
   `backtest.constraints.check_execution_quote` 统一成交报价校验。分配、broker、cash、风险成交、
   fixed-rebalance 只适配成交日报价，不各自判断全天 OHLC 是否封板；全局 ST 注册表已删除。
   `backtest.execution_semantics` 定义待卖重试采用开盘报价。Legacy 与现金槽位用待卖状态表达重试，
@@ -115,7 +115,7 @@ main.py
   PIT provider 在加载时生成 `__universe_eligible` 和历史名称列，筛选/截面复用该掩码，行情行不删除。
 - `app.runtime_reset` 在显式重置时组装 V1 引擎、行情与策略清理函数，CLI 和 worker 共用。`core.runtime.reset` 按顺序执行传入的回调并汇总异常。`runtime_lifecycle.reset` 保留原有公开调用方式。
 - `web/`：策略库 UI/API。
-- `quant_runtime/`：共享 RowSpace、typed stores、Feature/Label graph、plan lowering 和节点执行合同；
+- `src/quant_runtime/`：共享 RowSpace、typed stores、Feature/Label graph、plan lowering 和节点执行合同；
   panel 策略生产计划通过 descriptor-owned `SharedStrategyPlan` 消费其中的 feature nodes。因子研究仍可
   复用 typed stores，但不拥有策略交易执行链。
 - `projects/factor_research/src/` 提供因子模板、定义、评价和结构化结果。Web 因子入口消费只读配置和版本化产物。

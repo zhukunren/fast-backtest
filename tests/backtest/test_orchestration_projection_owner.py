@@ -8,7 +8,7 @@ import pytest
 from backtest.engines import LedgerAssessmentSource
 from backtest.orchestration import assessment_projection as assessment_owner
 from backtest.orchestration import result_projection as result_owner
-from tests_support.run_result_factory import ledger_execution
+from tests.support.run_result_factory import ledger_execution
 
 
 def test_execution_projection_uses_explicit_schema_v2_artifact_types() -> None:

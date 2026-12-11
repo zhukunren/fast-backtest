@@ -11,6 +11,7 @@ Last verified: 2026-11-10
 
 ```powershell
 python -m pip install -r requirements.txt
+python -m pip install --no-deps -e .
 python tests/test_offline_smoke.py
 ```
 

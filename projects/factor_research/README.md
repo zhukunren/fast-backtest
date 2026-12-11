@@ -4,7 +4,7 @@
 两条命令接受同样的参数并返回相同的退出码。
 
 - [通用模板与配置](src/factor_library/templates/README.md)位于 `src/factor_library/templates/`。
-  模板模块通过 `factor_library.templates.<名称>` 加载，脚手架将候选源码和配置写入 `factor_library/generated/`。
+  模板模块通过 `factor_library.templates.<名称>` 加载，脚手架将候选源码和配置写入 `projects/factor_research/src/factor_library/generated/`。
 - 因子计算、因果性检查、评估、报告与 CLI 在 `src/factor_runtime/`，通过 `factor_runtime` 提供 Python 接口。
   特征图、标签图和 RowSpace 使用主仓库的 `quant_runtime`。
 
@@ -19,7 +19,7 @@
 
 [M5 五日动量示例](workloads/m5/README.md)给出了完整命令和新旧入口的对照测试。
 模板、字段、中性化和比较方法见[因子研究快速入门](../../docs/FACTOR_RESEARCH_QUICKSTART.md)。
-版本化结果的读取见[因子运行时的 Web 集成](../../factor_runtime/README.md#web-集成)。
+版本化结果的读取见[因子运行时的 Web 集成](src/factor_runtime/README.md#web-集成)。
 
 ## 独立安装原型
 

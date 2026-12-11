@@ -19,7 +19,7 @@ from backtest.pipeline_result import TradeSegmentsBuildResult
 from backtest.reporting.artifact_outputs import write_run_result_outputs
 from backtest.reporting.stage_outputs import write_execution_outputs
 from core.exceptions import DataValidationError
-from tests_support.run_result_factory import (
+from tests.support.run_result_factory import (
     assess_result,
     curve_result,
     ledger_execution,

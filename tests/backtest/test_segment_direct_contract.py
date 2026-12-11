@@ -10,7 +10,7 @@ from backtest.allocation.trade_extraction import _segment_frame
 from backtest.broker.plan import build_trade_plan, ordered_selection_rows
 from backtest.panel_native import PricePanel
 from core.exceptions import ConfigurationError, DataValidationError, TradeSegmentError
-from tests_support.panel_native_fixtures import make_panel_selection
+from tests.support.panel_native_fixtures import make_panel_selection
 
 pytestmark = pytest.mark.unit
 

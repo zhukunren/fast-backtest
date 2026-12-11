@@ -21,9 +21,9 @@ from backtest.panel_native import ColumnStore
 from backtest.pipeline_result import SignalPipelineResult
 from backtest.result import AssessPayload, CurvePayload, RebalanceExecutionArtifacts, SinglePayload
 from core.exceptions import DataSourceError, DataValidationError
-from tests_support.backtest_execution import build_test_context, compute_test_backtest
-from tests_support.panel_native_fixtures import make_panel_selection, make_quote_store
-from tests_support.run_result_factory import ledger_execution, vectorized_execution
+from tests.support.backtest_execution import build_test_context, compute_test_backtest
+from tests.support.panel_native_fixtures import make_panel_selection, make_quote_store
+from tests.support.run_result_factory import ledger_execution, vectorized_execution
 
 pytestmark = pytest.mark.integration
 

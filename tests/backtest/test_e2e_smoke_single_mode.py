@@ -11,7 +11,7 @@ import pandas as pd
 import pytest
 
 from backtest.artifacts.keys import SINGLE_PRICE, SINGLE_SIGNAL, SINGLE_TRADES
-from tests_support import build_price_frame, temporary_env, write_local_market_dataset
+from tests.support import build_price_frame, temporary_env, write_local_market_dataset
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -93,7 +93,7 @@ def test_e2e_smoke_single_mode_runs_full_pipeline(tmp_path: Path):
             from config import apply_config_overrides, get_config
             from core.contracts.execution import get_execution_policy
             from strategies.api import load_strategy_descriptor
-            from tests_support.backtest_execution import compute_test_backtest
+            from tests.support.backtest_execution import compute_test_backtest
 
             cfg = apply_config_overrides(get_config(reload=True), {"panel.daily_fields": ()})
             descriptor = load_strategy_descriptor(cfg.strategy.module)

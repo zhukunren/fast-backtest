@@ -16,8 +16,8 @@ from backtest.netvalue.positions import (
 )
 from config import get_config
 from core.contracts.execution import ExecutionPolicy, get_execution_policy
-from tests_support import temporary_env
-from tests_support.panel_native_fixtures import make_quote_store
+from tests.support import temporary_env
+from tests.support.panel_native_fixtures import make_quote_store
 
 pytestmark = pytest.mark.unit
 

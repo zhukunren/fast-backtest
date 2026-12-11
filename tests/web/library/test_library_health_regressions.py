@@ -14,9 +14,9 @@ if str(ROOT) not in sys.path:
 
 import web.library.metadata as metadata
 from strategies.source_policy import find_strategy_dependency_issues
-from tests_support.library_owners import library, patch_library
-from tests_support.strategy_inventory import active_web_strategy_names
-from tests_support.web_cache import publish_web_cache_fixture
+from tests.support.library_owners import library, patch_library
+from tests.support.strategy_inventory import active_web_strategy_names
+from tests.support.web_cache import publish_web_cache_fixture
 from web.server import app
 from web.tools import check_strategy_library_health as health_tool
 

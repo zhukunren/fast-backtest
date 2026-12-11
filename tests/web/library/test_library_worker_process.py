@@ -15,7 +15,7 @@ from app.offline_smoke_service import (
     materialize_offline_smoke_data,
     offline_smoke_environment,
 )
-from tests_support.library_owners import library, patch_library
+from tests.support.library_owners import library, patch_library
 from web.cache.generation import resolve_current_web_cache
 from web.library.queue_runtime import run_queued_library_task
 from web.library.worker_process import LibraryWorkerProcess

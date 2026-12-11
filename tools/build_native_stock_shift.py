@@ -32,7 +32,7 @@ Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments '-ar
 _VERIFY_SHIFT_DLL = """
 import sys
 from pathlib import Path
-sys.path.insert(0, sys.argv[1])
+sys.path[:0] = [sys.argv[1], str(Path(sys.argv[1]) / 'src')]
 import numpy as np
 from strategies.native_stock_shift import load_windows_stock_shift
 
@@ -55,7 +55,7 @@ for dtype in (np.int32, np.int64):
 _VERIFY_ROLLING_DLL = """
 import sys
 from pathlib import Path
-sys.path.insert(0, sys.argv[1])
+sys.path[:0] = [sys.argv[1], str(Path(sys.argv[1]) / 'src')]
 import numpy as np
 from strategies.native_stock_rolling_mean import load_windows_stock_rolling_mean
 
@@ -84,7 +84,7 @@ _VERIFY_RETURNS_DLL = """
 import sys
 from itertools import product
 from pathlib import Path
-sys.path.insert(0, sys.argv[1])
+sys.path[:0] = [sys.argv[1], str(Path(sys.argv[1]) / 'src')]
 import numpy as np
 from core.market.positions import load_windows_positions_and_returns
 from core.market.returns import compute_positions_and_returns

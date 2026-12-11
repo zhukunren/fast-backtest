@@ -71,7 +71,7 @@ import json
 import os
 from pathlib import Path
 
-from tests_support.pytest_temp import ManagedPytestRun
+from tests.support.pytest_temp import ManagedPytestRun
 
 
 def test_force_managed_run_close_failure(request, tmp_path):

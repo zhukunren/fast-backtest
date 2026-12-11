@@ -221,8 +221,8 @@ python tools/codex_factor.py scaffold-template macd_template my_macd
 `FactorDefinition(name=...)`、`source_file`、标题、公式描述、周期、方向和其他重复声明；然后使用：
 
 ```powershell
-python tools/codex_factor.py check --module factor_library.generated.my_momentum --config factor_library/generated/my_momentum.config.ini
-python tools/codex_factor.py evaluate --module factor_library.generated.my_momentum --config factor_library/generated/my_momentum.config.ini --panel <panel_path> --calendar <trade_calendar_path> --output output/factor_runs/my_momentum
+python tools/codex_factor.py check --module factor_library.generated.my_momentum --config projects/factor_research/src/factor_library/generated/my_momentum.config.ini
+python tools/codex_factor.py evaluate --module factor_library.generated.my_momentum --config projects/factor_research/src/factor_library/generated/my_momentum.config.ini --panel <panel_path> --calendar <trade_calendar_path> --output output/factor_runs/my_momentum
 ```
 
 ### 3. 组合多个特征
@@ -403,6 +403,6 @@ python tools/benchmark_quant_runtime.py paired --repeat 3 --stocks 10 --dates 20
 ## 参考
 
 - 因子运行时合同见 [contracts.py](../../factor_runtime/contracts.py)。
-- 特征图 API：`quant_runtime/features/graph.py`
+- 特征图 API：`src/quant_runtime/features/graph.py`
 - 评价器文档：`factor_runtime/README.md`
 - 工具命令：`tools/codex_factor.py --help`

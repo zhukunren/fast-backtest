@@ -10,11 +10,11 @@ import pytest
 
 import web.domains.codex.service as service
 from strategies.authoring import run_validity
-from tests_support.authoring_execution import execution_for_request
-from tests_support.codex_authoring_fixtures import codex_candidate as codex_candidate
-from tests_support.codex_authoring_fixtures import codex_request_data as codex_request_data
-from tests_support.codex_authoring_fixtures import codex_summary as codex_summary
-from tests_support.codex_authoring_fixtures import selected_request
+from tests.support.authoring_execution import execution_for_request
+from tests.support.codex_authoring_fixtures import codex_candidate as codex_candidate
+from tests.support.codex_authoring_fixtures import codex_request_data as codex_request_data
+from tests.support.codex_authoring_fixtures import codex_summary as codex_summary
+from tests.support.codex_authoring_fixtures import selected_request
 from web.domains.codex.requests.contract import (
     authoring_prompt,
     execution_overrides,

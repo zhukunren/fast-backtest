@@ -21,7 +21,7 @@ from app.session_metadata import (
     write_completed_metadata,
     write_completed_metadata_or_fail,
 )
-from tests_support.run_result_factory import curve_result
+from tests.support.run_result_factory import curve_result
 
 
 @pytest.mark.parametrize("broken", [None, "logger", "metadata", "events", "all"])
@@ -102,7 +102,7 @@ def test_session_projects_observations_before_optional_artifacts(monkeypatch, mo
 
     from backtest.engines.contracts import resolve_execution
     from backtest.result import RunDiagnostics
-    from tests_support.run_result_factory import assess_result, target_weight_execution
+    from tests.support.run_result_factory import assess_result, target_weight_execution
 
     execution = target_weight_execution(
         fills_df=pd.DataFrame({"stock_code": ["AAA.SZ"], "commission": [2.0]}),

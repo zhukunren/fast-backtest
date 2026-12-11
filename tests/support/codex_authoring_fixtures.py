@@ -9,7 +9,7 @@ import pytest
 
 from web.domains.codex.requests.contract import execution_overrides, normalize_request
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 
 
 @pytest.fixture(name="request_data")

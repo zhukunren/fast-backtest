@@ -17,7 +17,7 @@ from core.contracts.config_validation import validate_config
 from core.exceptions import DataValidationError
 from tests.backtest import test_prepared_backtest as preparation_fixtures
 from tests.backtest.test_execution_profiles import _assert_exact
-from tests_support.run_protocol_artifacts import build_run_protocol_context
+from tests.support.run_protocol_artifacts import build_run_protocol_context
 from web.domains.codex.requests import contract as codex_contract
 
 pytestmark = pytest.mark.unit

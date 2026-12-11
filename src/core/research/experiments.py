@@ -6,7 +6,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-ROOT = Path(__file__).resolve().parents[2]
+from core.runtime.artifact_paths import REPOSITORY_ROOT as ROOT
+
 DEFAULT_AGENT_MEMORY_DIR = ROOT / "output" / "agent_memory"
 
 

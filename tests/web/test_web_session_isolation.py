@@ -9,7 +9,7 @@ from app.runtime_bootstrap_service import RuntimeBootstrapService
 from backtest.reporting.single_stock_outputs import write_single_stock_outputs
 from backtest.reporting.stage_outputs import write_execution_outputs
 from config import apply_config_overrides, get_config
-from tests_support.run_result_factory import vectorized_execution
+from tests.support.run_result_factory import vectorized_execution
 from web.runs import config as run_config
 
 _OUTPUT_PATHS = (

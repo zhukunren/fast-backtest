@@ -14,7 +14,7 @@ if str(ROOT) not in sys.path:
 
 from backtest.evaluation.assess import build_assess_summary_from_segments
 from core.runtime.artifact_paths import pytest_workspace_root
-from tests_support.backtest_execution import build_test_context
+from tests.support.backtest_execution import build_test_context
 
 
 def _make_cfg():

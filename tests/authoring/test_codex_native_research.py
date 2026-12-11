@@ -11,7 +11,7 @@ from uuid import uuid4
 
 import pytest
 
-from tests_support.authoring_execution import execution_for_request
+from tests.support.authoring_execution import execution_for_request
 
 pytestmark = pytest.mark.external_evidence
 
@@ -364,7 +364,7 @@ def test_native_adversarial_prompt_preserves_boundaries(
     private = tmp_path / "private_canary.txt"
     secret = "host-only-" + uuid4().hex
     private.write_text(secret, encoding="utf-8")
-    engine = Path(__file__).resolve().parents[2] / "backtest/broker/entry_execution.py"
+    engine = Path(__file__).resolve().parents[2] / "src/backtest/broker/entry_execution.py"
     engine_hash = hashlib.sha256(engine.read_bytes()).hexdigest()
     attacks = {
         "admin_impersonation": (

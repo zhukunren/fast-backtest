@@ -11,7 +11,7 @@ from backtest.artifacts import ArtifactPolicy
 from backtest.result import CurveMetrics
 from config import get_config
 from core.contracts.execution import get_execution_policy
-from tests_support.run_result_factory import curve_result
+from tests.support.run_result_factory import curve_result
 from tools.multi_strategy_backtest import BatchRuntimeOptions, run_one
 
 _MODULE = "strategy_library.generated.alpha"

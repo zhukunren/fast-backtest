@@ -68,7 +68,7 @@ def test_llm_authoring_documents_and_templates_do_not_teach_retired_contracts() 
 def test_iteration_diagnostic_contract_requires_authoring_and_runtime_validation() -> None:
     from tools.verify_changed import build_plan
 
-    plan = build_plan(["core/research/diagnostics.py"])
+    plan = build_plan(["src/core/research/diagnostics.py"])
     assert not plan.unknown_paths
     assert {"authoring", "offline_smoke", "perf"} <= set(plan.local_gates)
 

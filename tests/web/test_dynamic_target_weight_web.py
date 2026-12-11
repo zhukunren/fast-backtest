@@ -9,8 +9,8 @@ import pytest
 
 from config import apply_config_overrides, get_config
 from strategies.strategy_loader import load_strategy_descriptor
-from tests_support.library_owners import patch_library
-from tests_support.run_result_factory import curve_result, target_weight_execution
+from tests.support.library_owners import patch_library
+from tests.support.run_result_factory import curve_result, target_weight_execution
 from web.cache.contracts import validate_payload
 from web.domains.library.catalog_entry import build_library_entry
 from web.exporter import build_daily_holdings_payload
@@ -28,7 +28,7 @@ def dynamic_reference(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     directory = tmp_path / "strategy_library" / "published" / "target_weight_fixture"
     directory.mkdir(parents=True)
     (directory / "strategy.py").write_bytes((root / "strategy_library/builtin/target_weight_smoke.py").read_bytes())
-    (directory / "config.ini").write_bytes((root / "tests_support/target_weight_fixture.config.ini").read_bytes())
+    (directory / "config.ini").write_bytes((root / "tests/support/target_weight_fixture.config.ini").read_bytes())
     patch_library(monkeypatch, "LIBRARY_ROOT", directory.parent)
     monkeypatch.setattr(health_tool, "LIBRARY_ROOT", directory.parent)
     return directory

@@ -144,7 +144,9 @@ def _start_web_worker(
     *, source_root: Path, spec_path: Path, stdout_path: Path, stderr_path: Path
 ) -> tuple[subprocess.Popen[str], list[str], threading.Thread, threading.Thread, Any, dict[int, Any]]:
     env = os.environ.copy()
-    env["PYTHONPATH"] = str(source_root.resolve())
+    from core import checkout_import_roots
+
+    env["PYTHONPATH"] = os.pathsep.join(map(str, checkout_import_roots(source_root.resolve())))
     env["PYTHONDONTWRITEBYTECODE"] = "1"
     process = subprocess.Popen(
         [sys.executable, "-c", _WEB_WORKER_SCRIPT, str(spec_path.resolve())],

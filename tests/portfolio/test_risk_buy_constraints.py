@@ -8,7 +8,7 @@ import pytest
 
 from backtest.broker.risk_fill_primitives import RiskLedger
 from backtest.risk.execution import RiskOrderRules, reconcile_risk_positions, strategy_buy_guard, strategy_buy_rejection
-from tests_support.slot_broker import cost_config, primitive_day
+from tests.support.slot_broker import cost_config, primitive_day
 
 
 @pytest.mark.parametrize(

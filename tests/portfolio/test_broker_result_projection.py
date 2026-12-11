@@ -120,15 +120,15 @@ def test_broker_result_owners_keep_one_way_dependencies_and_size() -> None:
         tree = ast.parse((ROOT / relative_path).read_text(encoding="utf-8"))
         return {node.module for node in ast.walk(tree) if isinstance(node, ast.ImportFrom) and node.module is not None}
 
-    result_imports = imported_modules("backtest/broker/result.py")
-    risk_imports = imported_modules("backtest/broker/risk_portfolio_overlay.py")
-    runner_imports = imported_modules("backtest/broker/runner.py")
+    result_imports = imported_modules("src/backtest/broker/result.py")
+    risk_imports = imported_modules("src/backtest/broker/risk_portfolio_overlay.py")
+    runner_imports = imported_modules("src/backtest/broker/runner.py")
     assert "runner" not in result_imports | risk_imports
     assert "result" in runner_imports
 
     relative_paths = (
-        "backtest/broker/runner.py",
-        "backtest/broker/result.py",
-        "backtest/broker/risk_portfolio_overlay.py",
+        "src/backtest/broker/runner.py",
+        "src/backtest/broker/result.py",
+        "src/backtest/broker/risk_portfolio_overlay.py",
     )
     assert all(len((ROOT / path).read_text(encoding="utf-8").splitlines()) < 500 for path in relative_paths)

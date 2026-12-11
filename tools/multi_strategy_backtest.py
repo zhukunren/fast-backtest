@@ -495,21 +495,9 @@ def _build_strategy_cfg(base_cfg, *, module: str, out_root: Path):
     )
 
 
-def _named_research_target(token: str) -> str | None:
-    from core.strategy_catalog import generated_source_path, is_research_strategy
-
-    path = Path(token)
-    if token.endswith(".py") and path.parent != Path("."):
-        source = generated_source_path(_resolve_cli_path(token), ROOT)
-    else:
-        stem = token.removeprefix("strategy_library.generated.").removesuffix(".py")
-        if not stem.isidentifier():
-            return None
-        source = generated_source_path(ROOT / "strategy_library/generated" / f"{stem}.py", ROOT)
-    return _path_to_module(source) if is_research_strategy(source, ROOT) else None
-
-
 def _select_targets(argv: Iterable[str], discovered: List[str]) -> List[str]:
+    from core.strategy_catalog import named_research_source
+
     if not argv:
         return discovered
     wanted = []
@@ -521,8 +509,8 @@ def _select_targets(argv: Iterable[str], discovered: List[str]) -> List[str]:
         matches = [module for module in discovered if _module_matches_token(module, token)]
         if matches:
             wanted.extend(matches)
-        elif research := _named_research_target(token):
-            wanted.append(research)
+        elif research := named_research_source(token, ROOT):
+            wanted.append(f"strategy_library.generated.{research.stem}")
         else:
             missing.append(token)
     wanted = sorted(dict.fromkeys(wanted), key=str.casefold)
@@ -532,7 +520,13 @@ def _select_targets(argv: Iterable[str], discovered: List[str]) -> List[str]:
 
 
 def _select_targets_in_dir(argv: Iterable[str], strategy_dir: Path, discovered: List[Path]) -> List[str]:
-    from core.strategy_catalog import PUBLISHED_STRATEGIES, STRATEGY_LIBRARY, publication_directories, published_source
+    from core.strategy_catalog import (
+        PUBLISHED_STRATEGIES,
+        STRATEGY_LIBRARY,
+        named_research_source,
+        publication_directories,
+        published_source,
+    )
 
     if not argv:
         return [_normalize_strategy_target(p) for p in discovered]
@@ -569,9 +563,9 @@ def _select_targets_in_dir(argv: Iterable[str], strategy_dir: Path, discovered: 
     available.update(_normalize_strategy_target(p) for p in publications.values() if p is not None)
     if strategy_dir.resolve() in {STRATEGY_LIBRARY.resolve(), STRATEGY_LIBRARY.resolve() / "generated"}:
         for index, module in enumerate(wanted):
-            if module not in available and (research := _named_research_target(module)):
-                wanted[index] = research
-                available.add(research)
+            if module not in available and (research := named_research_source(module, ROOT)):
+                wanted[index] = _normalize_strategy_target(research)
+                available.add(wanted[index])
     missing = [m for m in wanted if m not in available]
     if missing:
         print(f"[WARN] 未找到策略: {', '.join(missing)}")

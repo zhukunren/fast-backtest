@@ -17,9 +17,9 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from backtest.result import CurveMetrics
-from tests_support.library_owners import library, patch_library
-from tests_support.run_result_factory import curve_result, ledger_execution
-from tests_support.strategy_inventory import active_web_strategy_names
+from tests.support.library_owners import library, patch_library
+from tests.support.run_result_factory import curve_result, ledger_execution
+from tests.support.strategy_inventory import active_web_strategy_names
 from web.cache.generation import resolve_current_web_cache
 from web.domains.library.catalog_entry import build_library_entry
 from web.library import cache_publication as library_cache_publication

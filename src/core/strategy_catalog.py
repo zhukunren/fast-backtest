@@ -8,7 +8,9 @@ import json
 import re
 from pathlib import Path
 
-STRATEGY_LIBRARY = Path(__file__).resolve().parents[1] / "strategy_library"
+from core.runtime.artifact_paths import REPOSITORY_ROOT
+
+STRATEGY_LIBRARY = REPOSITORY_ROOT / "strategy_library"
 PUBLISHED_STRATEGIES = STRATEGY_LIBRARY / "published"
 STRATEGY_FAMILIES = ("builtin", "custom", "generated", "validated")
 _MODULE = re.compile(r"strategy_library\.(builtin|custom|generated|validated)\.([A-Za-z][A-Za-z0-9_]*)")
@@ -75,10 +77,25 @@ def generated_source_path(path: Path, repo_root: Path) -> Path:
     return path
 
 
+def named_research_source(token: str, repo_root: Path) -> Path | None:
+    """Resolve one explicitly requested research strategy without listing historical files."""
+    token = token.strip()
+    path = Path(token)
+    if token.endswith(".py") and path.parent != Path("."):
+        path = path.resolve() if path.is_file() else (repo_root / path).resolve()
+    else:
+        stem = token.removeprefix("strategy_library.generated.").removesuffix(".py")
+        if not stem.isidentifier():
+            return None
+        path = repo_root / "strategy_library/generated" / f"{stem}.py"
+    source = generated_source_path(path, repo_root)
+    return source if is_research_strategy(source, repo_root) else None
+
+
 def research_strategy_sources(library: Path, *, include_experiments: bool = False) -> list[Path]:
     root = library.resolve().parent
     directories = research_import_directories(root) if include_experiments else (research_strategy_directory(root),)
-    return sorted(
+    sources = sorted(
         (
             source
             for directory in directories
@@ -90,6 +107,13 @@ def research_strategy_sources(library: Path, *, include_experiments: bool = Fals
         ),
         key=lambda source: source.as_posix().casefold(),
     )
+    if include_experiments:
+        owners: dict[str, Path] = {}
+        for source in sources:
+            owner = owners.setdefault(source.stem.casefold(), source)
+            if owner != source:
+                raise ValueError(f"Ambiguous research strategy module: {owner} and {source}")
+    return sources
 
 
 def strategy_module_from_path(path: Path, repo_root: Path) -> str | None:

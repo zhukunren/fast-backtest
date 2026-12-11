@@ -8,8 +8,10 @@ CLI、Web、作者工具和验证入口共用 V1 会话服务。策略拥有自�
 
 ## 2. 分层
 
-- `app/` 解析配置、会话请求和运行政策。`backtest/` 装配策略、执行引擎和账户。`trading/` 提供交易规则。
-- `data/` 读取行情、交易日历、股票资料和 PIT 输入。`core/` 保存共享合同、面板数据结构及基础服务。`quant_runtime/` 提供图计划、行空间和数组计算。
+共享框架采用 `src/` 源码布局；Python 导入名由可编辑安装和 wheel 一致提供。测试基础设施在 `tests/support/`，因子子项目的运行时、模板与候选在 `projects/factor_research/src/`。
+
+- `src/app/` 解析配置、会话请求和运行政策。`src/backtest/` 装配策略、执行引擎和账户。`src/trading/` 提供交易规则。
+- `data/` 读取行情、交易日历、股票资料和 PIT 输入。`src/core/` 保存共享合同、面板数据结构及基础服务。`src/quant_runtime/` 提供图计划、行空间和数组计算。
 - `strategies/` 提供作者 API 与策略加载器。`strategy_library/` 拥有产品策略和发布配置。`projects/factor_research/src/` 提供因子运行时与模板。
 - `web/` 提供目录、任务、报告和管理服务。测试从 `tests/` 收集。各层的依赖方向和共享合同见[运行时分层](RUNTIME_LAYERS.md)。
 

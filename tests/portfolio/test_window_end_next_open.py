@@ -7,7 +7,7 @@ from unittest.mock import patch
 
 import pandas as pd
 
-from tests_support import temporary_env
+from tests.support import temporary_env
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -24,8 +24,8 @@ from config import get_config
 from core.contracts.execution import get_execution_policy
 from strategies.api import BaseStrategy
 from strategies.spec import get_strategy_spec
-from tests_support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
-from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames as run_broker_portfolio
+from tests.support.panel_native_fixtures import build_trade_segments_from_frames as build_trade_segments
+from tests.support.panel_native_fixtures import run_broker_portfolio_from_frames as run_broker_portfolio
 
 
 class AllocatorStrategy(BaseStrategy):

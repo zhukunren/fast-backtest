@@ -13,7 +13,7 @@ from core.contracts.artifacts import (
     NET_VALUE_SCHEMA_VERSION,
     TRADES_SCHEMA_VERSION,
 )
-from tests_support.run_result_factory import curve_result, vectorized_execution
+from tests.support.run_result_factory import curve_result, vectorized_execution
 from web.exporter import (
     build_daily_holdings_payload,
     build_market_state_payload,

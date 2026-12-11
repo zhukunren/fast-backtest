@@ -13,7 +13,7 @@ from backtest.allocation.static import (
 from backtest.decisions import DecisionIdentity, TargetWeightDecision, TargetWeightDecisionArtifacts
 from backtest.engines.contracts import SHARED_REBALANCE, EngineServices
 from backtest.engines.rebalance import FixedRebalancePreset
-from tests_support.panel_native_fixtures import make_quote_store
+from tests.support.panel_native_fixtures import make_quote_store
 
 
 def _frame(code: str, opens: list[float], closes: list[float]) -> pd.DataFrame:

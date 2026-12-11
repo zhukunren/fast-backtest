@@ -7,8 +7,8 @@ import pandas as pd
 import pytest
 
 from backtest.artifacts import generation as artifact_generation
-from tests_support.library_owners import library, patch_library
-from tests_support.run_result_factory import curve_result, signal_artifacts
+from tests.support.library_owners import library, patch_library
+from tests.support.run_result_factory import curve_result, signal_artifacts
 from web.cache.generation import (
     activate_web_cache_generation,
     list_web_cache_generations,

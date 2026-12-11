@@ -21,9 +21,9 @@ from backtest.pipeline_result import SignalPipelineResult
 from backtest.result import AssessPayload
 from core.exceptions import DataValidationError
 from core.runtime.artifact_paths import pytest_workspace_root
-from tests_support.backtest_execution import build_test_context
-from tests_support.panel_native_fixtures import make_panel_selection
-from tests_support.run_result_factory import ledger_execution
+from tests.support.backtest_execution import build_test_context
+from tests.support.panel_native_fixtures import make_panel_selection
+from tests.support.run_result_factory import ledger_execution
 
 pytestmark = pytest.mark.integration
 

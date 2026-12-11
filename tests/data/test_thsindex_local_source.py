@@ -11,7 +11,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from data.market_data import read_thsindex_daily
-from tests_support import temporary_env
+from tests.support import temporary_env
 
 pytestmark = pytest.mark.unit
 

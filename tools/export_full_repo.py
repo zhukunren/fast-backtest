@@ -16,7 +16,7 @@ import os
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -296,6 +296,9 @@ def check_export(target: Path) -> list[str]:
 
 def _include(relative: str) -> bool:
     normalized = relative.replace("\\", "/")
+    if normalized.startswith("src/"):
+        parts = PurePosixPath(normalized).parts
+        return len(parts) >= 3 and parts[1] in SOURCE_ROOTS and normalized.endswith(".py")
     if normalized.startswith("research/"):
         return False
     if normalized.startswith("projects/"):
@@ -332,12 +335,12 @@ def _include(relative: str) -> bool:
             "factor_library/generated/__init__.py",
             "factor_library/README.md",
         } or normalized.startswith("factor_library/templates/")
+    if normalized.startswith("tests/support/") or normalized == "tests/__init__.py":
+        return normalized.endswith((".py", ".md"))
     if normalized.startswith("tests/"):
         return normalized in PUBLIC_TEST_FILES or (
             Path(normalized).name.startswith("test_public_") and normalized.endswith(".py")
         )
-    if normalized.startswith("tests_support/"):
-        return normalized.endswith(".py") or normalized.endswith(".md")
     if normalized.startswith(("tools/", "web/")):
         excludes = TOOL_EXCLUDES if normalized.startswith("tools/") else WEB_EXCLUDES
         return not any(normalized == prefix.rstrip("/") or normalized.startswith(prefix) for prefix in excludes)

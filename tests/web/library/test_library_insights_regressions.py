@@ -13,8 +13,8 @@ ROOT = Path(__file__).resolve().parents[3]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tests_support.library_owners import library, patch_library
-from tests_support.web_cache import publish_web_cache_fixture
+from tests.support.library_owners import library, patch_library
+from tests.support.web_cache import publish_web_cache_fixture
 from web.cache.management import prune_web_cache_generations
 from web.domains.library import results
 from web.insights import strategy_analysis

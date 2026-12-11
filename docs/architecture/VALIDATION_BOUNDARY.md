@@ -7,7 +7,7 @@
 - 运行时依赖：`test_runtime_import_footprint.py` 对真实 `legacy + curve` 路径执行可选模块禁入和模块数量预算门禁。
 - LLM 策略生产能力：`tools/llm_authoring_gate.py` 是永久门禁，以确定性自动化代理验证 rule、factor、
   panel scaffold/template 仍能生成并执行当前 `strategies.api` 合同，capability 与作者文档不教授已退役
-  surface，`backtest/validate/capabilities/fields/scaffold/check` 六个 canonical 命令和结构化 worker
+  surface，`src/backtest/validate/capabilities/fields/scaffold/check` 六个 canonical 命令和结构化 worker
   artifacts 保持可用，并至少完成一轮真实 offline V1 回测。它不依赖外部模型的随机输出；验证的是 LLM
   所依赖的模板、契约、反馈和工具闭环。`run_curated_regression.py --group gate` 与
   `full_quality_gate.py` 必须持续包含该步骤；full gate 只在该步骤使用 `--skip-offline-smoke`，因为随后

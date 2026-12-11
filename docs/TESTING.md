@@ -10,7 +10,7 @@ Last verified: 2026-11-10
 
 - `tests/` 按配置、行情、策略、账户、执行、研究、发布和架构等职责分组。`tests/test_offline_smoke.py` 同时保留为可直接运行的脚本。
 - `tests/web/` 收集 Web 服务、任务生命周期、维护台、缓存和业务接口回归。
-- `tests_support/`：共享合成输入、策略清单与跨测试辅助；具体 fixture 也可位于测试文件内。
+- `tests/support/`：共享合成输入、策略清单与跨测试辅助；具体 fixture 也可位于测试文件内。
 - 根 `conftest.py`：测试运行环境隔离与公共 fixture。
 - `web/frontend/`：前端单元测试、类型和构建，命令见其 [README](../web/frontend/README.md)。
 

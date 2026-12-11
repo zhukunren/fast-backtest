@@ -9,7 +9,7 @@ import pytest
 import data.akshare_source as akshare_source
 import data.timing_readers as timing_readers
 from data.akshare_source import _akshare_symbol, read_board_index_daily_from_akshare, read_index_daily_from_akshare
-from tests_support import temporary_env
+from tests.support import temporary_env
 
 pytestmark = pytest.mark.unit
 

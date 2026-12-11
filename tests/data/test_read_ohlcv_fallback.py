@@ -6,7 +6,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from tests_support.env import temporary_env
+from tests.support.env import temporary_env
 
 # Ensure repo root is on sys.path when running from tests/.
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,7 +18,7 @@ from core.exceptions import PriceCacheError
 from core.runtime.artifact_paths import pytest_workspace_root
 from data import market_data
 from data.market_data_frames import _build_ohlcv_keep_columns
-from tests_support import build_price_frame
+from tests.support import build_price_frame
 
 
 @pytest.fixture

@@ -8,7 +8,7 @@ from pathlib import Path
 
 from flask import Flask, jsonify
 
-from tests_support.factor_web_fixture import publish_factor
+from tests.support.factor_web_fixture import publish_factor
 from web.domains.factors.catalog import FactorLibrary
 from web.domains.factors.routes import create_factor_blueprint
 from web.domains.library.catalog import get_library_catalog_summary

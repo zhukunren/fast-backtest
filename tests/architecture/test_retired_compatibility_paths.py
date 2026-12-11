@@ -38,7 +38,7 @@ def test_retired_terminal_close_protocol_stays_out_of_runtime_sources() -> None:
         if found := sorted(token for token in retired if any(token in name for name in names)):
             violations.append((relative, found))
     assert violations == []
-    merge = _tree("backtest/netvalue/merge.py")
+    merge = _tree("src/backtest/netvalue/merge.py")
     assert not any(
         isinstance(node, ast.Call)
         and (getattr(node.func, "id", None) == "setattr" or getattr(node.func, "attr", None) == "setattr")
@@ -79,7 +79,7 @@ def test_runtime_compatibility_aliases_stay_removed() -> None:
     assert "pick_env_aliases" not in _module_functions("config/loader_utils.py")
     sections_runtime = (ROOT / "config" / "sections_runtime.py").read_text(encoding="utf-8")
     assert 'run_mode in {"signal", "single_stock"}' not in sections_runtime
-    assert "_FORCE_CLOSE_ALIASES" not in (ROOT / "core" / "contracts" / "config_validation.py").read_text(
+    assert "_FORCE_CLOSE_ALIASES" not in (ROOT / "src" / "core" / "contracts" / "config_validation.py").read_text(
         encoding="utf-8"
     )
     assert "_LIBRARY_KEY_ALIASES" not in (ROOT / "web" / "runs" / "config.py").read_text(encoding="utf-8")
@@ -88,9 +88,11 @@ def test_runtime_compatibility_aliases_stay_removed() -> None:
     )
     assert "__getattr__" not in _module_functions("data/market_data.py")
     assert "_resolve_tushare_runtime" not in _module_functions("data/trade_calendar.py")
-    assert {"factor_config_hash", "config_hash"}.isdisjoint(_class_methods("quant_runtime/contracts.py", "RunContract"))
+    assert {"factor_config_hash", "config_hash"}.isdisjoint(
+        _class_methods("src/quant_runtime/contracts.py", "RunContract")
+    )
     assert "start" not in _class_methods("web/tasks/progress.py", "SharedProgressState")
-    assert "check" not in _class_methods("backtest/constraints.py", "HardRuleConstraint")
+    assert "check" not in _class_methods("src/backtest/constraints.py", "HardRuleConstraint")
 
 
 def test_panel_cli_has_no_private_helper_mirroring() -> None:

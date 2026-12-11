@@ -115,12 +115,19 @@ packages = [
 ]
 
 [tool.setuptools.package-dir]
-"factor_library.templates" = "projects/factor_research/src/factor_library/templates"
+app = "src/app"
+backtest = "src/backtest"
+core = "src/core"
+quant_runtime = "src/quant_runtime"
+runtime_lifecycle = "src/runtime_lifecycle"
+trading = "src/trading"
+factor_library = "projects/factor_research/src/factor_library"
 factor_runtime = "projects/factor_research/src/factor_runtime"
 
 [tool.setuptools.package-data]
 config = ["strategy-deployment.json"]
 "factor_library.templates" = ["*_template.config.ini", "README.md"]
+"factor_library.generated" = ["*.config.ini"]
 strategy_library = ["published/*/config.ini", "published/*/strategy_description.json", "published/*/strategy.py"]
 web = [
     "templates/*.html",
@@ -161,13 +168,13 @@ extend-select = ["I", "N801", "N802", "N803"]
 exclude = ["strategy_library/generated/**", "strategy_library/published/**", "research/strategies/**"]
 
 [tool.ruff.lint.isort]
+known-first-party = ["factor_library", "factor_runtime"]
 split-on-trailing-comma = false
 
 [tool.ruff.lint.per-file-ignores]
 "config/__init__.py" = ["F401"]
 "strategy_library/**/*.py" = ["E402"]
 "tests/**/*.py" = ["E402"]
-"tests_support/**/*.py" = ["E402"]
 "tools/**/*.py" = ["E402"]
 "research/paper_q2_study/*.py" = ["E402"]
 "research/eswa_experiments/*.py" = ["E402"]

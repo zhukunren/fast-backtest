@@ -248,7 +248,7 @@ def scaffold_from_template(
     if not template_path.exists():
         return {"status": "error", "message": f"Template not found: {template_name}"}
 
-    output_path = repo_root / "factor_library" / "generated" / f"{output_name}.py"
+    output_path = factor_template_directory(repo_root).parent / "generated" / f"{output_name}.py"
     config_path = output_path.with_suffix(".config.ini")
     for path in (output_path, config_path):
         if path.exists():

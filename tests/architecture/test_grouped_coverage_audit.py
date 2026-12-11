@@ -32,7 +32,7 @@ EXPECTED_FLOOR_RATCHETS = {
     "strategies_runtime_static_checks": {"statement": 83.80, "branch": 65.10, "combined": 79.10},
     "web_backend": {"statement": 81.90, "branch": 69.10, "combined": 78.50},
 }
-TEST_PATHS = ("config/0.py", "data/1.py", "backtest/2.py", "app/3.py", "strategies/4.py", "web/5.py")
+TEST_PATHS = ("config/0.py", "data/1.py", "src/backtest/2.py", "src/app/3.py", "strategies/4.py", "web/5.py")
 
 
 def _policy(value: float = 0.0) -> dict[str, float]:
@@ -56,15 +56,15 @@ def _manifest() -> dict:
                 "web",
             ],
             "product_roots": [
-                "app",
-                "backtest",
+                "src/app",
+                "src/backtest",
                 "config",
-                "core",
+                "src/core",
                 "data",
-                "runtime_lifecycle",
+                "src/runtime_lifecycle",
                 "strategies",
                 "strategy_library",
-                "trading",
+                "src/trading",
                 "web",
             ],
             "exclusions": [],
@@ -156,7 +156,7 @@ def test_grouped_coverage_fails_for_floor_regression(tmp_path: Path) -> None:
 def test_grouped_coverage_rejects_ungrouped_and_multiply_grouped_files(tmp_path: Path) -> None:
     manifest = _manifest()
     manifest["groups"][1]["patterns"].append(TEST_PATHS[0])
-    paths = [*TEST_PATHS, "core/new.py"]
+    paths = [*TEST_PATHS, "src/core/new.py"]
 
     payload = audit.audit_grouped_coverage(
         root=tmp_path,
@@ -202,12 +202,12 @@ def test_grouped_coverage_requires_branch_data(tmp_path: Path) -> None:
 
 
 def test_product_inventory_includes_untracked_files_and_deduplicates(tmp_path: Path, monkeypatch) -> None:
-    for relative_path in ("web/z.py", "backtest/a.py", "app/B.py", "tests/ignored.py"):
+    for relative_path in ("web/z.py", "src/backtest/a.py", "src/app/B.py", "tests/ignored.py"):
         path = tmp_path / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("", encoding="utf-8")
     commands: list[tuple[str, ...]] = []
-    outputs = iter((b"web/z.py\0backtest/a.py\0", b"backtest/a.py\0app/B.py\0tests/ignored.py\0"))
+    outputs = iter((b"web/z.py\0src/backtest/a.py\0", b"src/backtest/a.py\0src/app/B.py\0tests/ignored.py\0"))
 
     def fake_run(command, **_kwargs):
         commands.append(tuple(command))
@@ -215,9 +215,9 @@ def test_product_inventory_includes_untracked_files_and_deduplicates(tmp_path: P
 
     monkeypatch.setattr(grouping.subprocess, "run", fake_run)
 
-    paths = audit.collect_tracked_product_files(root=tmp_path, product_roots=("app", "backtest", "web"))
+    paths = audit.collect_tracked_product_files(root=tmp_path, product_roots=("src/app", "src/backtest", "web"))
 
-    assert paths == ["app/B.py", "backtest/a.py", "web/z.py"]
+    assert paths == ["src/app/B.py", "src/backtest/a.py", "web/z.py"]
     assert commands == [
         ("git", "ls-files", "-z", "--", "*.py"),
         ("git", "ls-files", "--others", "--exclude-standard", "-z", "--", "*.py"),
@@ -225,11 +225,11 @@ def test_product_inventory_includes_untracked_files_and_deduplicates(tmp_path: P
 
 
 def test_untracked_product_file_cannot_bypass_group_classification(tmp_path: Path, monkeypatch) -> None:
-    for relative_path in ("config/0.py", "backtest/unclassified.py"):
+    for relative_path in ("config/0.py", "src/backtest/unclassified.py"):
         path = tmp_path / relative_path
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text("", encoding="utf-8")
-    outputs = iter((b"config/0.py\0", b"backtest/unclassified.py\0"))
+    outputs = iter((b"config/0.py\0", b"src/backtest/unclassified.py\0"))
 
     def fake_run(command, **_kwargs):
         return subprocess.CompletedProcess(command, 0, stdout=next(outputs), stderr=b"")
@@ -244,7 +244,7 @@ def test_untracked_product_file_cannot_bypass_group_classification(tmp_path: Pat
     )
 
     assert "ungrouped_product_file" in _kinds(payload)
-    assert {item.get("path") for item in payload["violations"]} >= {"backtest/unclassified.py"}
+    assert {item.get("path") for item in payload["violations"]} >= {"src/backtest/unclassified.py"}
 
 
 @pytest.mark.parametrize("failing_call", (0, 1), ids=("tracked", "untracked"))
@@ -288,7 +288,9 @@ def test_current_manifest_exactly_classifies_tracked_product_inventory() -> None
     assert grouped["strategies_runtime_static_checks"]
     execution_paths = set(grouped["execution_netvalue_trading"])
     dynamic_paths = {
-        path for path in paths if path == "backtest/portfolio_quotes.py" or path.startswith("backtest/target_weight/")
+        path
+        for path in paths
+        if path == "src/backtest/portfolio_quotes.py" or path.startswith("src/backtest/target_weight/")
     }
     assert dynamic_paths
     assert dynamic_paths <= execution_paths

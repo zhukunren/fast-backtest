@@ -3,13 +3,14 @@ include README.md
 include LICENSE
 include requirements.txt
 include constraints-ci.txt
-recursive-include app *.py
-recursive-include backtest *.py
+recursive-include src/app *.py
+recursive-include src/backtest *.py
 recursive-include config *.py *.ini
 include config/strategy-deployment.json
-recursive-include core *.py
+recursive-include src/core *.py
+recursive-include src/quant_runtime *.py
 recursive-include data *.py
-recursive-include runtime_lifecycle *.py
+recursive-include src/runtime_lifecycle *.py
 recursive-include strategies *.py
 include strategy_library/*.py
 include strategy_library/builtin/*.py
@@ -19,7 +20,7 @@ include strategy_library/validated/*.py
 include strategy_library/published/*/strategy.py
 include strategy_library/published/*/config.ini
 include strategy_library/published/*/strategy_description.json
-recursive-include trading *.py
+recursive-include src/trading *.py
 include web/*.py
 recursive-include web/assistant *.py
 recursive-include web/cache *.py
@@ -53,7 +54,8 @@ exclude tools/eswa_protocol_audit.py
 exclude tools/eswa_result_extract.py
 prune data/panel_cache
 prune projects
-include factor_runtime/__init__.py
+include projects/factor_research/src/factor_library/__init__.py
+recursive-include projects/factor_research/src/factor_library/generated *.py *.config.ini
 include projects/factor_research/__main__.py
 include projects/factor_research/src/factor_runtime/*.py
 include projects/factor_research/src/factor_library/templates/__init__.py
@@ -61,7 +63,6 @@ include projects/factor_research/src/factor_library/templates/*_template.py
 include projects/factor_research/src/factor_library/templates/*_template.config.ini
 include projects/factor_research/src/factor_library/templates/README.md
 prune tests
-prune tests_support
 prune .agents
 prune .githooks
 prune plugins

@@ -14,9 +14,9 @@ from core.constants import COL_UNIVERSE_ELIGIBLE
 from strategies.api import load_strategy_descriptor
 from strategies.spec import get_strategy_spec
 from strategies.strategy_loader import import_strategy_module
-from tests_support.panel_native_fixtures import run_panel_strategy
-from tests_support.panel_native_fixtures import strategy_contract_panel as _panel_frame
-from tests_support.web_strategy_inventory import all_active_v1_strategy_modules
+from tests.support.panel_native_fixtures import run_panel_strategy
+from tests.support.panel_native_fixtures import strategy_contract_panel as _panel_frame
+from tests.support.web_strategy_inventory import all_active_v1_strategy_modules
 from tools.audit_module_inventory import audit_inventory
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -123,7 +123,7 @@ def test_active_v1_strategy_modes_and_capabilities_are_fully_inventoried() -> No
 
 @pytest.mark.parametrize("stock_count", [1, 3])
 def test_generated_family_range_is_row_aligned_and_matches_direct_price_windows(stock_count):
-    from tests_support.strategy_cases.family_features import compute_family_features
+    from tests.support.strategy_cases.family_features import compute_family_features
 
     frame = _panel_frame(periods=9).iloc[: stock_count * 9].copy()
     frame.index = np.arange(len(frame)) * 7 + 101

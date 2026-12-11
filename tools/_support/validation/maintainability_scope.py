@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path, PurePosixPath
 from typing import Iterable
 
-from tools._support.module_inventory import load_tool_entries, workspace_python_paths
+from tools._support.module_inventory import import_relative_path, load_tool_entries, workspace_python_paths
 
 STRATEGY_IMPLEMENTATION_EXEMPTION_PATTERNS = (
     "strategy_library/{builtin,custom,generated,validated}/**",
@@ -71,7 +71,7 @@ _CODEX_STRATEGY_PRODUCTION_TEST_PREFIXES = (
 
 def normalize_repo_path(path: str | Path) -> str:
     raw = str(path).replace("\\", "/")
-    return PurePosixPath(raw).as_posix().removeprefix("./")
+    return import_relative_path(PurePosixPath(raw).as_posix().removeprefix("./"))
 
 
 def is_strategy_implementation_path(path: str | Path) -> bool:

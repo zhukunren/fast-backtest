@@ -11,8 +11,11 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
-if str(ROOT) not in sys.path:
-    sys.path.insert(0, str(ROOT))
+SOURCE_ROOTS = tuple(str(path) for path in (ROOT, ROOT / "src", ROOT / "projects/factor_research/src"))
+
+
+def _source_environment() -> dict[str, str]:
+    return dict(os.environ, PYTHONUTF8="1", PYTHONIOENCODING="utf-8", PYTHONPATH=os.pathsep.join(SOURCE_ROOTS))
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -21,15 +24,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--skip-frontend-tests", action="store_true")
     args = parser.parse_args(argv)
 
-    env = dict(os.environ)
-    env.update({"PYTHONUTF8": "1", "PYTHONIOENCODING": "utf-8"})
+    sys.path[:0] = SOURCE_ROOTS
+    env = _source_environment()
     _run([sys.executable, "tools/audit_full_public_surface.py"], env=env)
     _run([sys.executable, "-m", "pytest", "tests/test_offline_smoke.py", "tests/backtest/test_basic.py", "-q"], env=env)
     _check_desktop_authoring(env)
-    _run(
-        [sys.executable, "-m", "compileall", "-q", "app", "backtest", "config", "core", "data", "strategies", "web"],
-        env=env,
-    )
+    _run([sys.executable, "-m", "compileall", "-q", "src", "config", "data", "strategies", "web"], env=env)
 
     if not args.skip_web_build:
         _run([_npm(), "ci"], cwd=ROOT / "web" / "frontend", env=env)
@@ -97,7 +97,7 @@ def _check_desktop_authoring(env: dict[str, str]) -> None:
                     "--worker-timeout",
                     "120",
                 ],
-                env=env | dict(os.environ),
+                env=_source_environment(),
             )
         summary = json.loads((work / "run" / "summary.json").read_text(encoding="utf-8"))
         if summary["status"] != "completed" or summary["run_valid"] is not True:

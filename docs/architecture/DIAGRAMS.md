@@ -23,7 +23,7 @@ flowchart LR
     end
 
     subgraph APP["应用与服务层"]
-        app["app/\nSession 编排与运行协议"]
+        app["src/app/\nSession 编排与运行协议"]
         web_api["web/\nFlask composition + API"]
         web_runtime["Web catalog / runtime\ncache / export"]
         factor["factor_runtime/\nquant_runtime/\n只读研究面"]
@@ -32,24 +32,24 @@ flowchart LR
     subgraph DOMAIN["V1 回测域"]
         strategies["strategies/\nAPI / loader / descriptor"]
         strategy_impl["strategy_library/\n具体 V1 策略 owner"]
-        orchestration["backtest/orchestration/\n模式路由与 SignalDecisionPipeline"]
-        panel["backtest/panel_native/\nsealed panel / arrays / selection"]
-        decisions["backtest/decisions/\nDecisionBatch / TargetWeightDecision"]
-        engines["backtest/engines/\n冻结 EngineCatalog + 六个内置 preset"]
-        allocation["backtest/allocation/\ntrade segments"]
-        broker["backtest/broker/\norders / fills / ledger"]
-        static_alloc["backtest/allocation/static.py\n目标权重执行"]
-        netvalue["backtest/netvalue/\n现金 / 持仓 / NAV"]
-        evaluation["backtest/evaluation/ + reporting/\n评估与结果投影"]
-        result["backtest/result/\nschema-v2 RunResult"]
-        artifacts["backtest/artifacts/\n生成、校验与发布"]
+        orchestration["src/backtest/orchestration/\n模式路由与 SignalDecisionPipeline"]
+        panel["src/backtest/panel_native/\nsealed panel / arrays / selection"]
+        decisions["src/backtest/decisions/\nDecisionBatch / TargetWeightDecision"]
+        engines["src/backtest/engines/\n冻结 EngineCatalog + 六个内置 preset"]
+        allocation["src/backtest/allocation/\ntrade segments"]
+        broker["src/backtest/broker/\norders / fills / ledger"]
+        static_alloc["src/backtest/allocation/static.py\n目标权重执行"]
+        netvalue["src/backtest/netvalue/\n现金 / 持仓 / NAV"]
+        evaluation["src/backtest/evaluation/ + reporting/\n评估与结果投影"]
+        result["src/backtest/result/\nschema-v2 RunResult"]
+        artifacts["src/backtest/artifacts/\n生成、校验与发布"]
     end
 
     subgraph FOUNDATION["基础与数据层"]
         config["config/\nAppConfig / session scope"]
-        core["core/\ncontracts / invariants / logging"]
+        core["src/core/\ncontracts / invariants / logging"]
         data["data/\n行情 panel / PIT / calendar"]
-        trading["trading/\n市场规则与 guardrails"]
+        trading["src/trading/\n市场规则与 guardrails"]
         storage["Parquet / SQLite / output\n本地数据与运行产物"]
     end
 
@@ -115,10 +115,10 @@ flowchart LR
 ### 分层要点
 
 - `main.py` 和 Web API 是两类入口；Web 的策略回测最终进入 `app.backtest_session_service`，不维护第二套 V1 执行引擎。
-- `app/` 负责配置、策略 descriptor、session 生命周期和结果收口；`backtest/orchestration/` 负责模式路由及决策编排。
-- `data/` 读取并校验行情，`backtest/panel_native/` 将其密封为按行对齐的数组合同；策略只通过 `strategies/` 公共合同提供特征和信号。
-- `backtest/engines/` 从冻结 EngineCatalog 组合 engine preset（默认含六个内置预设）；执行、净值、评估、结果和 artifact 是相互分工的 owner。
-- `factor_runtime/`、`quant_runtime/` 当前是只读研究面，不进入标准 V1 回测生产链；`../engine_v2/` 和 `../engine_v3/` 是独立项目。
+- `src/app/` 负责配置、策略 descriptor、session 生命周期和结果收口；`src/backtest/orchestration/` 负责模式路由及决策编排。
+- `data/` 读取并校验行情，`src/backtest/panel_native/` 将其密封为按行对齐的数组合同；策略只通过 `strategies/` 公共合同提供特征和信号。
+- `src/backtest/engines/` 从冻结 EngineCatalog 组合 engine preset（默认含六个内置预设）；执行、净值、评估、结果和 artifact 是相互分工的 owner。
+- `factor_runtime/`、`src/quant_runtime/` 当前是只读研究面，不进入标准 V1 回测生产链；`../engine_v2/` 和 `../engine_v3/` 是独立项目。
 
 ## 自动生成的模块依赖图
 

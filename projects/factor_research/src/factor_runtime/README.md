@@ -330,6 +330,6 @@ Web 因子库位于 `web/factor_library/<name>/`：
 ## 参考
 
 - 策略研究合同：`strategies/API.md`
-- 量化运行时：`quant_runtime/`
+- 量化运行时：`src/quant_runtime/`
 - Web 因子域：`web/domains/factors/`
 - 工具入口：`tools/codex_factor.py`

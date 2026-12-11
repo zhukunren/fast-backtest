@@ -101,6 +101,8 @@ for name, module in tuple(sys.modules.items()):
         relative = Path(raw_path).resolve().relative_to(root)
     except (OSError, ValueError):
         continue
+    if relative.parts[:1] == ("src",):
+        relative = relative.relative_to("src")
     if relative.parts and relative.parts[0] in runtime_roots:
         modules.add(name)
 print('RUNTIME_IMPORTS=' + json.dumps(sorted(modules)))
@@ -134,7 +136,7 @@ def test_legacy_curve_runtime_does_not_load_optional_modes_or_engines() -> None:
         "core.runtime",
     }
     for name in loaded & owners:
-        initializer = ROOT.joinpath(*name.split("."), "__init__.py")
+        initializer = (ROOT / "src").joinpath(*name.split("."), "__init__.py")
         body = ast.parse(initializer.read_text(encoding="utf-8")).body
         assert len(body) == 1 and isinstance(body[0], ast.Expr) and isinstance(body[0].value, ast.Constant)
         assert isinstance(body[0].value.value, str)

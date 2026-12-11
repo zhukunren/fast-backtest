@@ -34,7 +34,6 @@ ACTIVE_SOURCE_PATHS = (
     "strategies",
     "strategy_library",
     "tests",
-    "tests_support",
     "tools",
     "trading",
     "web",

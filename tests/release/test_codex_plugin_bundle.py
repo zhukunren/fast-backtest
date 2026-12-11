@@ -260,7 +260,7 @@ def test_installed_market_research_reads_prices_and_a_real_strategy_run(tmp_path
 
 
 def test_reference_skeleton_emits_no_signals_or_indicator_preferences() -> None:
-    from tests_support.panel_native_fixtures import run_panel_strategy
+    from tests.support.panel_native_fixtures import run_panel_strategy
 
     module = ModuleType("bundled_neutral_skeleton")
     exec(compile(REFERENCE_SKELETON.read_text(encoding="utf-8"), str(REFERENCE_SKELETON), "exec"), module.__dict__)

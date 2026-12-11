@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pandas as pd
 import pytest
 
-from tests_support.local_data import with_synthetic_previous_close
+from tests.support.local_data import with_synthetic_previous_close
 
 ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
@@ -19,8 +19,8 @@ from backtest.netvalue.result import PositionAccountingResult
 from config import get_config
 from core.contracts.execution import ExecutionPolicy, get_execution_policy
 from strategies.spec import get_strategy_risk_config, get_strategy_spec
-from tests_support.net_value_merge import make_trading_df as _make_trading_df
-from tests_support.net_value_merge import merge_options as _merge_options
+from tests.support.net_value_merge import make_trading_df as _make_trading_df
+from tests.support.net_value_merge import merge_options as _merge_options
 
 pytestmark = pytest.mark.integration
 

@@ -15,6 +15,7 @@ from pathlib import Path
 from tools._support.performance.build_web27_protocol_support import EXPECTED_WEB_OWNER_COUNT, file_digest
 
 _PRODUCT_ROOTS = {
+    "src",
     "app",
     "backtest",
     "config",
@@ -128,7 +129,13 @@ for config in sorted((published if unified else Path('web/strategy_library')).gl
         'requirements':descriptor.requirements.to_dict(),'meta':meta})
 print(json.dumps({'owners':owners},default=str))
 """
-    env = {**os.environ, "PYTHONPATH": str(source_root), "ALLOW_UNSAFE_STRATEGY_PATH": "1"}
+    from core import checkout_import_roots
+
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(map(str, checkout_import_roots(source_root))),
+        "ALLOW_UNSAFE_STRATEGY_PATH": "1",
+    }
     completed = subprocess.run(
         [sys.executable, "-B", "-c", script],
         cwd=source_root,

@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tests_support import load_tool_module as _load_tool
+from tests.support import load_tool_module as _load_tool
 
 ROOT = Path(__file__).resolve().parents[2]
 EXPECTED_COMMIT = "a" * 40

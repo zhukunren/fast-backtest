@@ -14,13 +14,13 @@ from pathlib import Path
 import pytest
 
 from core.runtime.artifact_paths import pytest_workspace_root
-from tests_support.pytest_contract_probes import (
+from tests.support.pytest_contract_probes import (
     CONCURRENT_TEMP_PROBE,
     ENVIRONMENT_ISOLATION_PROBE,
     FAILED_CLOSE_PROBE,
     TEMP_PROBE,
 )
-from tests_support.pytest_temp import ACTIVE_MARKER_SUFFIX, cleanup_stale_entries
+from tests.support.pytest_temp import ACTIVE_MARKER_SUFFIX, cleanup_stale_entries
 
 ROOT = Path(__file__).resolve().parents[2]
 PYTEST_INI = ROOT / "pytest.ini"

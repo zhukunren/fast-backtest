@@ -17,8 +17,8 @@ from app.console import WarningCollector
 from app.run_summary_service import RunSummaryService
 from backtest.evaluation.trade_segment_summary import build_trade_segments_summary_df
 from backtest.result import compute_curve_metrics
-from tests_support.panel_native_fixtures import build_all_trade_segments_from_frames as build_all_trade_segments
-from tests_support.run_result_factory import curve_result, vectorized_execution
+from tests.support.panel_native_fixtures import build_all_trade_segments_from_frames as build_all_trade_segments
+from tests.support.run_result_factory import curve_result, vectorized_execution
 
 pytestmark = pytest.mark.integration
 
