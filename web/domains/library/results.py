@@ -9,8 +9,12 @@ from web.cache.generation import WebCacheSnapshot
 from web.library.cache import _cache_current_for_config, _read_snapshot_artifact, _resolve_library_cache_snapshot
 
 
-def _read_snapshot_net_value(snapshot: WebCacheSnapshot) -> dict[str, Any] | None:
-    return normalize_net_value_payload(_read_snapshot_artifact(snapshot, "net_value.json"))
+def _read_snapshot_net_value(snapshot: WebCacheSnapshot, *, with_benchmark: bool = False) -> dict[str, Any] | None:
+    payload = normalize_net_value_payload(_read_snapshot_artifact(snapshot, "net_value.json"))
+    if payload is not None and with_benchmark:
+        benchmark = _read_snapshot_artifact(snapshot, "benchmark.json")
+        payload.update(normalize_benchmark_fields(benchmark, dates=payload["dates"]))
+    return payload
 
 
 def get_library_net_value(
@@ -20,12 +24,7 @@ def get_library_net_value(
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None or not _cache_current_for_config(name, snapshot=snapshot):
         return None
-    payload = _read_snapshot_net_value(snapshot)
-    if payload is None:
-        return None
-    benchmark = _read_snapshot_artifact(snapshot, "benchmark.json")
-    payload.update(normalize_benchmark_fields(benchmark, dates=payload["dates"]))
-    return payload
+    return _read_snapshot_net_value(snapshot, with_benchmark=True)
 
 
 def get_library_trades(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:

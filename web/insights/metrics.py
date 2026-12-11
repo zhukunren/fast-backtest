@@ -83,32 +83,24 @@ def _drawdown_period_metrics(dates: list[str], nv_arr: list[float], dd_arr: list
     }
 
 
-def _add_return_metrics(
-    result: dict[str, Any],
-    points: list[dict[str, Any]],
-    dates: list[str],
-    nv_arr: list[float],
-    dd_arr: list[float],
-    ann_return: float | None,
-) -> None:
-    total_return_ratio = nv_arr[-1]
-    result["cum_return"] = round(total_return_ratio - 1.0, 6)
-    result["ann_return"] = _round_optional(ann_return)
-
-    daily_rets = _daily_returns_from_points(points, initial_value=1.0)
-    if daily_rets:
-        mean_r = sum(daily_rets) / len(daily_rets)
-        variance = sum((value - mean_r) ** 2 for value in daily_rets) / len(daily_rets)
+def compute_return_metrics(
+    daily_returns: list[float], *, cum_return: float, max_drawdown: float, annualized_return: float | None
+) -> dict[str, float | None]:
+    result = {"cum_return": round(cum_return, 6), "ann_return": _round_optional(annualized_return)}
+    if daily_returns:
+        mean_r = sum(daily_returns) / len(daily_returns)
+        variance = sum((value - mean_r) ** 2 for value in daily_returns) / len(daily_returns)
         std_r = math.sqrt(variance) if variance > 0 else 0.0
         if std_r > 1e-12:
             result["sharpe"] = round((mean_r / std_r) * math.sqrt(250), 4)
         else:
             result["sharpe"] = 0.0 if abs(mean_r) <= 1e-12 else None
 
-    max_dd = abs(min(dd_arr)) if dd_arr else 0.0
-    result["max_drawdown"] = round(max_dd, 6)
-    result["calmar"] = round(ann_return / max_dd, 4) if ann_return is not None and max_dd > 0 else None
-    result.update(_drawdown_period_metrics(dates, nv_arr, dd_arr))
+    result["max_drawdown"] = round(max_drawdown, 6)
+    result["calmar"] = (
+        round(annualized_return / max_drawdown, 4) if annualized_return is not None and max_drawdown > 0 else None
+    )
+    return result
 
 
 def _monthly_return_metrics(dates: list[str], nv_arr: list[float]) -> dict[str, Any]:
@@ -184,7 +176,15 @@ def _compute_derived_metrics_from_payloads(
     dd_arr = _drawdown_series_from_values(nv_arr, initial_value=1.0)
     result: dict[str, Any] = {}
     pnl_values = _add_trade_metrics(result, trades_data)
-    _add_return_metrics(result, points, dates, nv_arr, dd_arr, annualized_return)
+    result.update(
+        compute_return_metrics(
+            _daily_returns_from_points(points, initial_value=1.0),
+            cum_return=nv_arr[-1] - 1.0,
+            max_drawdown=abs(min(dd_arr)),
+            annualized_return=annualized_return,
+        )
+    )
+    result.update(_drawdown_period_metrics(dates, nv_arr, dd_arr))
     result.update(_monthly_return_metrics(dates, nv_arr))
     result.update(_pnl_metrics(pnl_values))
 

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_right
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -383,17 +384,34 @@ def normalize_drawdown_metric(value: Any) -> Any:
     return abs(number) if math.isfinite(number) else value
 
 
-def derive_curve_metrics(nv_data: Any) -> dict[str, float]:
-    if not isinstance(nv_data, dict):
+@dataclass(frozen=True, slots=True)
+class StrategyCurve:
+    """The ordered NAV observations and unrounded totals for one analysis."""
+
+    payload: dict[str, Any]
+    points: list[dict[str, Any]]
+    cum_return: float
+    max_drawdown: float
+
+    @classmethod
+    def from_payload(cls, payload: dict[str, Any] | None) -> StrategyCurve | None:
+        if not isinstance(payload, dict):
+            return None
+        points = _extract_net_value_points(payload)
+        if not points:
+            return None
+        values = [point["net_value"] for point in points]
+        return cls(payload, points, values[-1] - 1.0, _curve_max_drawdown([1.0, *values]))
+
+
+def derive_curve_metrics(nv_data: StrategyCurve | dict[str, Any] | None) -> dict[str, float]:
+    curve = nv_data if isinstance(nv_data, StrategyCurve) else StrategyCurve.from_payload(nv_data)
+    if curve is None:
         return {}
-    points = _extract_net_value_points(nv_data)
-    if not points:
-        return {}
-    values = [float(point["net_value"]) for point in points]
-    derived = {"final_net_value": round(values[-1], 6), "cum_return": round(values[-1] - 1.0, 6)}
-    if len(values) >= 2:
-        derived["max_drawdown"] = round(_curve_max_drawdown([1.0, *values]), 6)
-    return derived
+    metrics = {"final_net_value": round(curve.points[-1]["net_value"], 6), "cum_return": round(curve.cum_return, 6)}
+    if len(curve.points) >= 2:
+        metrics["max_drawdown"] = round(curve.max_drawdown, 6)
+    return metrics
 
 
 def full_curve_annualized_return(dates: list[str], values: list[Any], *, end_time: str) -> float | None:

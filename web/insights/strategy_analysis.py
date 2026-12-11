@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import web.insights.metrics as metrics
 from backtest.reporting.market_state import compute_market_state_from_net_value_payload
 from web.cache.generation import WebCacheSnapshot
 from web.domains.library.catalog import get_library_catalog
@@ -14,8 +15,8 @@ from web.domains.library.results import (
     get_library_trades,
 )
 from web.http.request_support import normalize_compare_curve
-from web.insights.metrics import _compute_derived_metrics_from_payloads
 from web.library.analysis import (
+    StrategyCurve,
     _analysis_diagnostic,
     _analysis_warning,
     _build_period_stats,
@@ -23,10 +24,8 @@ from web.library.analysis import (
     _build_trade_profile,
     _coerce_finite_float,
     _correlation,
-    _curve_max_drawdown,
     _daily_returns_from_points,
     _display_yyyymmdd,
-    _extract_net_value_points,
 )
 from web.library.cache import _resolve_library_cache_snapshot
 
@@ -36,23 +35,23 @@ def compute_library_strategy_analysis(name: str, *, snapshot: WebCacheSnapshot |
     snapshot = snapshot or _resolve_library_cache_snapshot(name)
     if snapshot is None:
         return None
-    nv_data = get_library_net_value(name, snapshot=snapshot, include_benchmark=False)
-    if not isinstance(nv_data, dict):
-        return None
-    points = _extract_net_value_points(nv_data)
-    if len(points) < 2:
+    curve = StrategyCurve.from_payload(get_library_net_value(name, snapshot=snapshot))
+    return analyze_strategy_curve(name, snapshot, curve)
+
+
+def analyze_strategy_curve(name: str, snapshot: WebCacheSnapshot, curve: StrategyCurve | None) -> dict[str, Any] | None:
+    if curve is None or len(curve.points) < 2:
         return None
 
-    values = [float(point["net_value"]) for point in points]
+    points = curve.points
     daily_returns = _daily_returns_from_points(points, initial_value=1.0)
-    cum_return = values[-1] - 1.0
-    max_drawdown = _curve_max_drawdown([1.0, *values])
-    trades_data = get_library_trades(name, snapshot=snapshot)
-    metrics = (
-        _compute_derived_metrics_from_payloads(nv_data, trades_data, annualized_return=snapshot.annualized_return) or {}
+    cum_return = curve.cum_return
+    max_drawdown = curve.max_drawdown
+    return_metrics = metrics.compute_return_metrics(
+        daily_returns, cum_return=cum_return, max_drawdown=max_drawdown, annualized_return=snapshot.annualized_return
     )
+    trade_profile = _build_trade_profile(get_library_trades(name, snapshot=snapshot))
     holdings_data = get_library_daily_holdings(name, snapshot=snapshot)
-    trade_profile = _build_trade_profile(trades_data)
 
     holding_dates = holdings_data.get("dates") if isinstance(holdings_data, dict) else []
     holding_date_count = len(holding_dates) if isinstance(holding_dates, list) else 0
@@ -77,12 +76,12 @@ def compute_library_strategy_analysis(name: str, *, snapshot: WebCacheSnapshot |
     positive_month_ratio = positive_months / len(monthly_stats) if monthly_stats else None
     positive_day_ratio = sum(1 for value in daily_returns if value > 0) / len(daily_returns) if daily_returns else None
     market_state = get_library_market_state(name, snapshot=snapshot) or compute_market_state_from_net_value_payload(
-        nv_data, name=name
+        curve.payload, name=name
     )
 
-    ann_return = _coerce_finite_float(metrics.get("ann_return"))
-    sharpe = _coerce_finite_float(metrics.get("sharpe"))
-    calmar = _coerce_finite_float(metrics.get("calmar"))
+    ann_return = _coerce_finite_float(return_metrics["ann_return"])
+    sharpe = _coerce_finite_float(return_metrics.get("sharpe"))
+    calmar = _coerce_finite_float(return_metrics["calmar"])
     win_rate = _coerce_finite_float(trade_profile.get("win_rate"))
     concentration = _coerce_finite_float(trade_profile.get("profit_concentration"))
 
@@ -180,11 +179,11 @@ def compute_library_strategy_analysis(name: str, *, snapshot: WebCacheSnapshot |
             "warnings": warnings,
         },
         "return_profile": {
-            "cum_return": round(cum_return, 6),
-            "ann_return": round(ann_return, 6) if ann_return is not None else None,
-            "max_drawdown": round(max_drawdown, 6),
-            "sharpe": round(sharpe, 4) if sharpe is not None else None,
-            "calmar": round(calmar, 4) if calmar is not None else None,
+            "cum_return": return_metrics["cum_return"],
+            "ann_return": ann_return,
+            "max_drawdown": return_metrics["max_drawdown"],
+            "sharpe": sharpe,
+            "calmar": calmar,
             "positive_day_ratio": (round(positive_day_ratio, 6) if positive_day_ratio is not None else None),
             "positive_month_ratio": (round(positive_month_ratio, 6) if positive_month_ratio is not None else None),
         },

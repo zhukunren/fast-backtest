@@ -25,8 +25,7 @@ from web.domains.library.catalog_views import build_catalog_filters as _build_ca
 from web.domains.library.catalog_views import build_catalog_overview as _build_catalog_overview
 from web.domains.library.catalog_views import build_catalog_summary
 from web.library import cache as library_cache
-from web.library.analysis import _round_optional
-from web.library.analysis import derive_curve_metrics as _derive_curve_metrics
+from web.library.analysis import StrategyCurve, _round_optional, derive_curve_metrics
 from web.library.analysis import normalize_drawdown_metric as _normalize_drawdown_metric
 from web.library.metadata import (
     LIBRARY_ROOT,
@@ -180,23 +179,23 @@ def _definition_detail(directory: Path, cache: library_cache.LibraryCacheContext
     }
 
 
-def read_library_detail_with_snapshot(
-    name: str, *, snapshot: WebCacheSnapshot | None = None
-) -> tuple[dict[str, Any] | None, WebCacheSnapshot | None]:
-    """Return the detail and the exact data source for further reads in the same view."""
+def read_library_detail_with_curve(
+    name: str, *, snapshot: WebCacheSnapshot | None = None, with_benchmark: bool = False
+) -> tuple[dict[str, Any] | None, WebCacheSnapshot | None, StrategyCurve | None]:
+    """Project the detail and retain its curve for analysis within the same request."""
     if not name or name in {".", ".."} or "/" in name or "\\" in name:
-        return None, None
+        return None, None, None
     directory = LIBRARY_ROOT / name
     if directory.resolve().parent != LIBRARY_ROOT.resolve():
-        return None, None
+        return None, None, None
     if snapshot is not None and snapshot.strategy_dir.resolve() != directory.resolve():
-        return None, None
+        return None, None, None
     cache = library_cache._resolve_library_cache_context(name, snapshot=snapshot)
     if snapshot is not None and cache.meta is None:
-        return None, None
+        return None, None, None
     snapshot, meta = cache.snapshot, cache.meta
     if snapshot is None or meta is None:
-        return _definition_detail(directory, cache), None
+        return _definition_detail(directory, cache), None, None
     has_config = (directory / "config.ini").is_file()
     failed = meta_status(meta) in {"failed", "config_failed", "error"}
     detail = dict(meta)
@@ -228,10 +227,12 @@ def read_library_detail_with_snapshot(
     detail["cache_generation_id"] = snapshot.generation_id
     from web.domains.library.results import _read_snapshot_net_value
 
+    curve = None
     curve_metrics: dict[str, Any] = {}
     result = detail.get("result")
     if has_config and not failed:
-        curve_metrics.update(_derive_curve_metrics(_read_snapshot_net_value(snapshot)))
+        curve = StrategyCurve.from_payload(_read_snapshot_net_value(snapshot, with_benchmark=with_benchmark))
+        curve_metrics.update(derive_curve_metrics(curve))
         curve_metrics["ann_return"] = _round_optional(snapshot.annualized_return)
         if "annualized_return" in detail or (isinstance(result, dict) and "annualized_return" in result):
             curve_metrics["annualized_return"] = curve_metrics["ann_return"]
@@ -246,7 +247,14 @@ def read_library_detail_with_snapshot(
         detail["result"] = normalized_result
     if has_config:
         detail["catalog_entry"] = _build_library_entry(directory, cache=cache)
-    return detail, snapshot
+    return detail, snapshot, curve
+
+
+def read_library_detail_with_snapshot(
+    name: str, *, snapshot: WebCacheSnapshot | None = None
+) -> tuple[dict[str, Any] | None, WebCacheSnapshot | None]:
+    detail, selected, _ = read_library_detail_with_curve(name, snapshot=snapshot)
+    return detail, selected
 
 
 def get_library_detail(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
@@ -260,5 +268,6 @@ __all__ = [
     "get_library_detail",
     "invalidate_library_catalog_cache",
     "list_library",
+    "read_library_detail_with_curve",
     "read_library_detail_with_snapshot",
 ]

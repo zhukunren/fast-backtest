@@ -1,13 +1,16 @@
 from __future__ import annotations
 
 import json
+from collections import Counter
+from unittest.mock import Mock
 
 import pytest
 
 from tests_support.library_owners import patch_library
 from tests_support.web_cache import publish_web_cache_fixture
 from web.cache.management import prune_web_cache_generations
-from web.domains.library import reports
+from web.domains.library import reports, results
+from web.insights import metrics
 from web.server import app
 
 
@@ -28,7 +31,7 @@ def test_report_uses_recorded_module_training_period(monkeypatch, validation, ex
         "strategy_meta": {"validation": validation},
         "result": {"cum_return": 0.0},
     }
-    monkeypatch.setattr(reports, "read_library_detail_with_snapshot", lambda name, *, snapshot: (detail, None))
+    monkeypatch.setattr(reports, "read_library_detail_with_curve", lambda name, **kwargs: (detail, None, None))
     report = reports.build_strategy_markdown_report("demo")
     assert f"| 训练样本区间 | {expected} |" in report
     assert "| 回测区间 | 20250101 至 20260922 |" in report
@@ -38,8 +41,27 @@ def test_report_uses_recorded_module_training_period(monkeypatch, validation, ex
 
 
 def test_unknown_strategy_has_no_report(monkeypatch):
-    monkeypatch.setattr(reports, "read_library_detail_with_snapshot", lambda name, *, snapshot: (None, None))
+    monkeypatch.setattr(reports, "read_library_detail_with_curve", lambda name, **kwargs: (None, None, None))
     assert reports.build_strategy_markdown_report("missing") is None
+
+
+def test_single_point_report_keeps_return_without_research_ratios(tmp_path, monkeypatch):
+    directory = tmp_path / "single"
+    source = directory / "cache"
+    source.mkdir(parents=True)
+    (directory / "config.ini").write_text("[strategy]\nmodule = strategy.py\n", encoding="utf-8")
+    (directory / "strategy.py").write_text("STRATEGY_META = {}\n", encoding="utf-8")
+    (source / "meta.json").write_text("{}", encoding="utf-8")
+    (source / "net_value.json").write_text('{"dates":["2025-01-02"],"net_value":[0.8]}', encoding="utf-8")
+    publish_web_cache_fixture(directory, with_cache_config=False)
+    patch_library(monkeypatch, "LIBRARY_ROOT", tmp_path)
+
+    report = reports.build_strategy_markdown_report("single")
+    assert report is not None
+    assert "| 累计收益 | -20.00% |" in report
+    assert "| 年化收益 | - |" in report
+    assert "| 夏普比率 | - |" in report
+    assert "无法生成研究诊断" in report
 
 
 def test_detail_resources_and_report_follow_the_opened_generation(tmp_path, monkeypatch):
@@ -92,16 +114,29 @@ def test_detail_resources_and_report_follow_the_opened_generation(tmp_path, monk
             assert response.status_code == 200, resource
             before[resource] = response.get_json()
 
-        read_detail = reports.read_library_detail_with_snapshot
+        read_detail = reports.read_library_detail_with_curve
 
-        def publish_after_detail(name, *, snapshot):
-            selected = read_detail(name, snapshot=snapshot)
+        def publish_after_detail(name, **kwargs):
+            selected = read_detail(name, **kwargs)
             publish("version-B", "B", ["2025-02-03", "2025-02-04"], 0.99)
             return selected
 
+        reads = Counter()
+        read_artifact = results._read_snapshot_artifact
+        return_metrics = Mock(wraps=metrics.compute_return_metrics)
+
+        def count_reads(snapshot, filename):
+            if filename in {"net_value.json", "trades.json"}:
+                reads[snapshot.generation_id, filename] += 1
+            return read_artifact(snapshot, filename)
+
         with monkeypatch.context() as publication:
-            publication.setattr(reports, "read_library_detail_with_snapshot", publish_after_detail)
+            publication.setattr(reports, "read_library_detail_with_curve", publish_after_detail)
+            publication.setattr(results, "_read_snapshot_artifact", count_reads)
+            publication.setattr(metrics, "compute_return_metrics", return_metrics)
             interleaved = client.get(base + "report").get_data(as_text=True)
+        assert reads == {("version-A", "net_value.json"): 1, ("version-A", "trades.json"): 1}
+        return_metrics.assert_called_once()
         pinned = {"generation": opened["cache_generation_id"]}
         for resource in resources:
             assert client.get(base + resource, query_string=pinned).get_json() == before[resource], resource
