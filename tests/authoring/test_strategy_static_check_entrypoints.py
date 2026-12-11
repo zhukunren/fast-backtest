@@ -214,6 +214,9 @@ def test_static_check_rejects_global_config_and_removed_meta() -> None:
         ('out["close"].shift(-1)', "future_data_shift"),
         ('out["close"].pct_change(-2)', "future_data_pct_change"),
         ('out["close"].rolling(5, center=True).mean()', "future_data_centered_rolling"),
+        ('out["close"].rolling(5, 1, True).mean()', "future_data_centered_rolling"),
+        ('out["close"].bfill()', "future_data_backward_fill"),
+        ('out["close"].fillna(method="bfill")', "future_data_backward_fill"),
     ],
 )
 def test_static_check_rejects_future_data(expression: str, code: str) -> None:

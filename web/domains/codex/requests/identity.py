@@ -87,17 +87,13 @@ def authorize_codex_request():
             # A loopback reverse proxy must not turn a researcher who omits a
             # bearer credential into the implicit local operator.
             return jsonify({"error": "codex_auth_required"}), 401
-        error = authorize_sensitive_request()
+        error = authorize_sensitive_request(allow_access_token=False)
         if error is None:
             g.codex_principal = OPERATOR
         return error
     scheme, separator, token = authorization.partition(" ")
     if scheme.casefold() != "bearer" or not separator or not 32 <= len(token) <= 256 or not token.isascii():
         return jsonify({"error": "codex_auth_required"}), 401
-    access_token = os.environ.get("WEB_ACCESS_TOKEN", "")
-    if access_token and hmac.compare_digest(access_token, token):
-        g.codex_principal = OPERATOR
-        return None
     operator_token = os.environ.get("WEB_ADMIN_TOKEN", "")
     if operator_token and hmac.compare_digest(operator_token, token):
         g.codex_principal = OPERATOR

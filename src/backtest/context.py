@@ -58,7 +58,11 @@ class PreparedBacktest:
 
     def __post_init__(self) -> None:
         from backtest.trade_calendar import normalize_trade_date_bound
-        from core.contracts.config_validation import panel_price_adjustment_errors, portfolio_operation_errors
+        from core.contracts.config_validation import (
+            after_hours_stock_code_errors,
+            panel_price_adjustment_errors,
+            portfolio_operation_errors,
+        )
 
         if self.execution_policy is None:
             raise DataValidationError("prepared backtest requires an execution policy")
@@ -73,8 +77,11 @@ class PreparedBacktest:
         if adjustment_errors:
             raise DataValidationError("; ".join(adjustment_errors))
         if getattr(getattr(self.cfg, "portfolio", None), "account_corporate_actions", False):
-            if self.execution.engine_id not in {"broker", "slot_broker"} or self.execution.data_scope == "single_stock":
-                raise DataValidationError("corporate action accounting requires broker or slot_broker")
+            if (
+                self.execution.engine_id not in {"broker", "slot_broker", "target_weight", "fixed_rebalance"}
+                or self.execution.data_scope == "single_stock"
+            ):
+                raise DataValidationError("corporate action accounting requires a supported portfolio share ledger")
             if self.pit_snapshot is None:
                 from data.pit_snapshot import configured_pit_snapshot
 
@@ -90,6 +97,18 @@ class PreparedBacktest:
             raise DataValidationError("prepared backtest requires start_time <= end_time")
         if self.stock_code_list is not None:
             object.__setattr__(self, "stock_code_list", tuple(self.stock_code_list))
+        if self.execution.decision_kind == "signal":
+            codes: tuple[str, ...]
+            if self.execution.data_scope == "single_stock":
+                code = str(getattr(getattr(self.cfg, "backtest", None), "default_stock_code", "") or "")
+                codes = (code,) if code else ()
+            elif self.stock_code_list is not None:
+                codes = self.stock_code_list
+            else:
+                codes = self.universe_resolution.stock_code_list if self.universe_resolution is not None else ()
+            timing_errors = after_hours_stock_code_errors(self.cfg, self.execution_policy, codes) if codes else []
+            if timing_errors:
+                raise DataValidationError(timing_errors[0])
         historical_st = bool(getattr(getattr(self.cfg, "backtest", None), "exclude_st", False))
         object.__setattr__(
             self,

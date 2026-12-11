@@ -1,4 +1,4 @@
-import { trackBacktest } from '../../stores/workspaceTasks'
+import { registerLocalTaskPolling, trackBacktest } from '../../stores/workspaceTasks'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import {
   fetchBacktestStatus,
@@ -56,6 +56,10 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
   let trackedTaskId = initialTaskId
   let trackingEpoch = 0
   let disposed = false
+  const releaseTaskPolling = registerLocalTaskPolling(
+    (task) => trackingActive && task.kind === 'backtest' && task.id === trackedTaskId,
+  )
+  onBeforeUnmount(releaseTaskPolling)
   const handledResultKeys = new Set<string>()
 
   const busy = computed(() => progress.value.running || actionPending.value)
@@ -185,6 +189,7 @@ export function useCatalogBacktestPolling(options: UseCatalogBacktestPollingOpti
       const nextProgress = await fetchBacktestStatus(trackedTaskId)
       if (disposed || requestEpoch !== trackingEpoch) return
       const nextTaskId = String(nextProgress.task_id || '').trim()
+      if (nextTaskId === trackedTaskId) trackBacktest(nextProgress)
       const hasSettledTask = Boolean(
         nextTaskId &&
         !nextProgress.running &&

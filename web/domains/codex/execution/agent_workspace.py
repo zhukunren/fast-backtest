@@ -5,6 +5,7 @@ from __future__ import annotations
 import ast
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess
@@ -12,7 +13,9 @@ from pathlib import Path
 from pprint import pformat
 from typing import TYPE_CHECKING
 
+from web.domains.codex.execution.process_environment import checkout_python
 from web.domains.codex.requests.contract import PROFILE_FIELDS, authoring_template, request_execution, single_template
+from web.http.security import redact_ini_secrets
 
 if TYPE_CHECKING:
     from backtest.engines.contracts import ResolvedExecution
@@ -142,6 +145,14 @@ def seed_task_files(
             json.dump(payload, stream, ensure_ascii=False, indent=2)
 
 
+def _backtest_command(root: Path) -> str:
+    script = ".codex-task/backtest.py"
+    executable = str(checkout_python(root))
+    if os.name == "nt":
+        return "& '" + executable.replace("'", "''") + "' '" + script + "'"
+    return shlex.join((executable, script))
+
+
 def prepare_workspace(
     root: Path,
     run_root: Path,
@@ -151,10 +162,15 @@ def prepare_workspace(
     *,
     execution_plan: StrategyExecutionPlan | None = None,
 ) -> Path:
+    root = root.resolve()
     workspace = run_root / "workspace"
     marker = workspace / ".codex-task" / "task.json"
+    backtest_command = _backtest_command(root)
     if marker.is_file():
-        read_task_file(marker, workspace)
+        task = json.loads(read_task_file(marker, workspace))
+        if task.get("backtest_command") != backtest_command:
+            task["backtest_command"] = backtest_command
+            write_task_json(marker, task, workspace)
         # Refresh only the host-owned submission command on resume. Preserve
         # the agent's strategy, diagnostics, source snapshot and thread state.
         command = workspace / ".codex-task/backtest.py"
@@ -174,6 +190,10 @@ def prepare_workspace(
         .decode()
         .split("\0")
     )
+    user_file = os.environ.get("WEB_CODEX_USERS_FILE", "").strip()
+    private_paths = {(root / "config/users.json").resolve()}
+    if user_file:
+        private_paths.add(Path(user_file).resolve())
     for name in sorted(set(paths), key=str.casefold):
         relative = Path(name)
         if not name or relative.is_absolute() or ".." in relative.parts:
@@ -183,12 +203,19 @@ def prepare_workspace(
         if name.startswith("web/data/") or relative.name.startswith(".env"):
             continue
         source, destination = root / relative, workspace / relative
-        if source.is_file() and not source.is_symlink():
-            destination.parent.mkdir(parents=True, exist_ok=True)
+        resolved = source.resolve()
+        if (
+            resolved in private_paths
+            or not resolved.is_relative_to(root)
+            or source.is_symlink()
+            or not source.is_file()
+        ):
+            continue
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if relative.as_posix().casefold() == "config/config.ini":
+            destination.write_text(redact_ini_secrets(source.read_text(encoding="utf-8-sig")), encoding="utf-8")
+        else:
             shutil.copyfile(source, destination)
-    # Runtime dependencies are shared read-only under the workspace sandbox.
-    if (root / ".venv").is_dir() and not (workspace / ".venv").exists():
-        (workspace / ".venv").symlink_to(root / ".venv", target_is_directory=True)
     control = workspace / ".codex-task"
     for directory in ("requests", "responses", "runs"):
         (control / directory).mkdir(parents=True, exist_ok=True)
@@ -201,7 +228,7 @@ def prepare_workspace(
             "source": "strategy_library/generated/" + source_name,
             "description": ".codex-task/strategy_description.json",
             "template": authoring_template(request, execution=execution),
-            "backtest_command": ".venv/bin/python .codex-task/backtest.py",
+            "backtest_command": backtest_command,
             "request": request,
             "command_timeout_sec": timeout,
         },

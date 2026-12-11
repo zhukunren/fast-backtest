@@ -14,6 +14,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tools._support import bootstrap_checkout
+
+bootstrap_checkout()
+
 from app.authoring_worker import BACKTEST_WORKER_PATH, run_trusted_backtest, run_trusted_validation
 
 _VALIDATION_MODULE_PREFIXES = (

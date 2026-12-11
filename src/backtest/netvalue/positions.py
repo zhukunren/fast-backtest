@@ -167,8 +167,7 @@ def _resolve_execution_requests(
         effective_entry[idx] = buy_now
         explicit_exit_requested = bool(exit_arr[idx])
         exit_requested = explicit_exit_requested or pending_exit
-        terminal_fresh_exit = idx == len(entry_arr) - 1 and buy_now and bool(exit_arr[idx]) and not allow_intraday
-        can_sell = was_held or (buy_now and allow_intraday) or terminal_fresh_exit
+        can_sell = was_held or (buy_now and allow_intraday)
         sell_now = False
         if can_sell and exit_requested:
             price_type = exit_attempt_price_type(default_sell_price_type, pending=pending_exit)

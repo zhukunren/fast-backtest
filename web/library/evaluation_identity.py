@@ -12,13 +12,13 @@ from typing import Any, Mapping
 
 from backtest.result import CurvePayload, RunResult
 from config import apply_config_overrides
+from web.http.security import is_sensitive_config_key
 
 EVALUATION_IDENTITY_SCHEMA_VERSION = 1
-_SENSITIVE_CONFIG_KEYS = frozenset({"access_key", "api_key", "password", "secret", "secret_key", "token"})
 
 
 def _canonical_identity_value(value: Any, *, key: str = "") -> Any:
-    if key.casefold() in _SENSITIVE_CONFIG_KEYS:
+    if is_sensitive_config_key(key):
         return "<set>" if value not in (None, "") else ""
     if isinstance(value, Path):
         return str(value)
@@ -37,6 +37,30 @@ def _canonical_identity_value(value: Any, *, key: str = "") -> Any:
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     return str(value)
+
+
+def public_evaluation_identity(identity: Mapping[str, Any]) -> dict[str, Any]:
+    public = {
+        key: identity[key]
+        for key in (
+            "schema",
+            "id",
+            "context_id",
+            "run_kind",
+            "default_eligible",
+            "data_cutoff",
+            "resolved_config_hash",
+            "execution_config_hash",
+            "data_manifest_hash",
+        )
+        if key in identity
+    }
+    window = identity.get("effective_window")
+    if isinstance(window, Mapping):
+        public["effective_window"] = {
+            key: window[key] for key in ("start_time", "end_time") if isinstance(window.get(key), str)
+        }
+    return public
 
 
 def _stable_identity_hash(payload: Mapping[str, Any]) -> str:

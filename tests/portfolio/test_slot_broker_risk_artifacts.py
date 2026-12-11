@@ -131,13 +131,14 @@ def test_merge_attaches_slot_broker_risk_fills():
     assert isinstance(risk_orders_df, pd.DataFrame)
     assert not risk_fills_df.empty
     assert not risk_orders_df.empty
-    assert risk_fills_df["slot_id"].tolist() == ["df_1_1", "df_1_1"]
-    assert risk_fills_df["side"].tolist() == ["sell", "sell"]
-    assert risk_fills_df["qty"].tolist() == [50, 2]
+    assert risk_fills_df["slot_id"].tolist() == ["df_1_1"]
+    assert risk_fills_df["side"].tolist() == ["sell"]
+    assert risk_fills_df["qty"].tolist() == [50]
+    assert pd.to_datetime(risk_fills_df["trade_date"]).tolist() == [pd.Timestamp("2024-01-04")]
     assert set(risk_fills_df["source"].astype(str)) == {"risk"}
-    assert risk_orders_df["order_id"].tolist() == ["risk_2", "risk_3"]
-    assert risk_orders_df["status"].tolist() == ["filled", "filled"]
-    assert risk_orders_df["reason"].tolist() == ["净值风控触发", "净值风控触发"]
+    assert risk_orders_df["order_id"].tolist() == ["risk_2"]
+    assert risk_orders_df["status"].tolist() == ["filled"]
+    assert risk_orders_df["reason"].tolist() == ["净值风控触发"]
     risk_row = risk_fills_df.iloc[0]
     processed = result.processed_dfs["df_1_1"]
     closure_error = (
@@ -179,7 +180,7 @@ def test_merge_attaches_slot_broker_risk_fills():
     assert int(summary_row["raw_strategy_buy_cnt"]) == 1
     assert int(summary_row["raw_strategy_sell_cnt"]) == 0
     assert int(summary_row["buy_cnt"]) == 1
-    assert int(summary_row["sell_cnt"]) == 2
+    assert int(summary_row["sell_cnt"]) == 1
     assert float(summary_row["commission"]) == pytest.approx(float(processed["commission"].sum()))
     assert float(summary_row["stamp_tax"]) == pytest.approx(float(processed["stamp_tax"].sum()))
     assert float(summary_row["slippage_cost"]) == pytest.approx(float(processed["slippage_cost"].sum()))
@@ -216,9 +217,9 @@ def test_merge_attaches_slot_broker_risk_fills():
             risk_cfg=risk_cfg,
         )
     no_cost_processed = no_cost_result.processed_dfs["df_1_1"]
-    assert no_cost_processed["net_value"].tolist() == pytest.approx([1.0, 1.05, 1.075])
-    assert no_cost_processed["cash"].tolist() == pytest.approx([1000.0, 525.0, 547.0])
-    assert no_cost_processed["shares"].tolist() == [0, 50, 48]
+    assert no_cost_processed["net_value"].tolist() == pytest.approx([1.0, 1.05, 1.10])
+    assert no_cost_processed["cash"].tolist() == pytest.approx([1000.0, 0.0, 550.0])
+    assert no_cost_processed["shares"].tolist() == [0, 100, 50]
     assert (no_cost_processed["risk_total_cost"] == 0.0).all()
     assert (no_cost_processed["cash"] + no_cost_processed["position_value_abs"]).tolist() == pytest.approx(
         no_cost_processed["equity"].tolist()

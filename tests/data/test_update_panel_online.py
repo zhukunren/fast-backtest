@@ -16,6 +16,7 @@ import pytest
 from core.exceptions import DataSourceError, DataValidationError
 from data.catalog_paths import validate_sidecar_bundle
 from tools._support.data import panel_online_io
+from tools._support.data.panel_daily_catalog import fetch_trade_calendar
 from tools._support.data.panel_daily_checkpoint import QueryCheckpoint
 from tools._support.data.panel_daily_sink import merge_daily_frames
 from tools._support.data.panel_daily_sources import ENDPOINTS, fetch_endpoint
@@ -23,6 +24,20 @@ from tools._support.data.panel_name_history import HistoricalNames, normalize_na
 from tools.update_panel_online import build_parser, update_panel
 
 pytestmark = pytest.mark.unit
+
+
+def test_trade_calendar_queries_bounded_dates_and_preserves_calendar_order():
+    calls = []
+
+    def request(_endpoint, **query):
+        calls.append((query["start_date"], query["end_date"]))
+        if query["start_date"] == "20231229":
+            return pd.DataFrame({"cal_date": [20231229], "is_open": [1], "pretrade_date": [20231228]})
+        return pd.DataFrame({"cal_date": ["20240102"], "is_open": ["1"], "pretrade_date": ["20231229"]})
+
+    calendar = fetch_trade_calendar(request, start="20231229", end="20240103")
+    assert calls == [("20231229", "20231231"), ("20240101", "20240103")]
+    assert calendar["cal_date"].tolist() == ["20231229", "20240102"]
 
 
 class Vendor:
@@ -136,14 +151,31 @@ def test_full_daily_includes_delisted_stock_and_preserves_units_and_sidecars(tmp
 
 def test_full_segmented_incremental_and_repair_have_identical_values(tmp_path):
     vendor = Vendor()
-    whole = update_panel(args(tmp_path / "whole"), cfg=cfg(tmp_path), request=vendor)
-    update_panel(args(tmp_path / "split", end="20240102"), cfg=cfg(tmp_path), request=vendor)
+
+    def request(endpoint, **query):
+        rows = vendor(endpoint, **query)
+        if endpoint == "namechange":
+            renamed = rows["ts_code"].eq("000001.SZ")
+            st_rows = rows.loc[renamed].assign(name="*ST当日", start_date="20240103", ann_date="20240103")
+            rows.loc[renamed, "end_date"] = "20240102"
+            return pd.concat([rows, st_rows], ignore_index=True)
+        return rows
+
+    whole = update_panel(args(tmp_path / "whole"), cfg=cfg(tmp_path), request=request)
+    expected = pd.read_parquet(whole["output"])
+    assert expected.loc[expected["stock_code"].eq("000001.SZ"), "stock_name"].tolist() == [
+        "普通股票",
+        "*ST当日",
+        "*ST当日",
+    ]
+    assert "stock_name_available_at" not in expected
+    update_panel(args(tmp_path / "split", end="20240102"), cfg=cfg(tmp_path), request=request)
     split = update_panel(
-        args(tmp_path / "split", start="20240103", mode="incremental"), cfg=cfg(tmp_path), request=vendor
+        args(tmp_path / "split", start="20240103", mode="incremental"), cfg=cfg(tmp_path), request=request
     )
-    repaired = update_panel(args(tmp_path / "split", mode="repair"), cfg=cfg(tmp_path), request=vendor)
-    for result in (split, repaired):
-        pd.testing.assert_frame_equal(pd.read_parquet(whole["output"]), pd.read_parquet(result["output"]))
+    pd.testing.assert_frame_equal(pd.read_parquet(split["output"]), expected)
+    repaired = update_panel(args(tmp_path / "split", mode="repair"), cfg=cfg(tmp_path), request=request)
+    pd.testing.assert_frame_equal(pd.read_parquet(repaired["output"]), expected)
 
 
 def test_field_repair_preserves_all_original_values_and_keys(tmp_path):
@@ -325,20 +357,23 @@ def test_invalid_factor_is_rejected(value):
         )
 
 
-def test_historical_name_before_query_window_and_future_availability():
+@pytest.mark.parametrize("announcement_date", [None, "20240104"])
+def test_historical_name_uses_effective_dates_with_or_without_announcement(announcement_date):
     raw = pd.DataFrame(
         {
             "ts_code": ["000001.SZ", "000001.SZ"],
-            "name": ["ST旧名", "新名"],
-            "start_date": ["20200101", "20240103"],
+            "name": ["旧名", "*ST新名"],
+            "start_date": ["20200101", "20240104"],
             "end_date": ["20240102", None],
-            "ann_date": ["20191231", "20240103"],
         }
     )
+    if announcement_date is not None:
+        raw["ann_date"] = [None, announcement_date]
     names = HistoricalNames(normalize_name_history(raw))
-    aligned = names.align(pd.DataFrame({"stock_code": ["000001.SZ"] * 2, "trade_date": ["20240102", "20240103"]}))
-    assert aligned["stock_name"].tolist() == ["ST旧名", "新名"]
-    assert aligned["stock_name_available_at"].iloc[1] == pd.Timestamp("20240104")
+    prices = pd.DataFrame({"stock_code": ["000001.SZ"] * 3, "trade_date": [20240102, 20240103, 20240104]})
+    aligned = names.align(prices)
+    assert aligned["stock_name"].fillna("").tolist() == ["旧名", "", "*ST新名"]
+    assert names.align(prices.iloc[2:])["stock_name"].tolist() == ["*ST新名"]
 
 
 def test_overlapping_names_are_rejected():
@@ -380,7 +415,7 @@ def test_conflicting_names_preserve_prices_and_report_only_the_ambiguous_dates()
     assert result.stock_name_source.iloc[1] == "tushare.namechange.conflict"
 
 
-def test_equivalent_overlapping_names_do_not_delay_earlier_known_metadata():
+def test_equivalent_overlapping_names_keep_the_daily_name():
     raw = pd.DataFrame(
         {
             "ts_code": ["000001.SZ"] * 2,
@@ -393,7 +428,7 @@ def test_equivalent_overlapping_names_do_not_delay_earlier_known_metadata():
     names = HistoricalNames(normalize_name_history(raw))
     prices = pd.DataFrame({"stock_code": ["000001.SZ"] * 2, "trade_date": ["20240102", "20240103"]})
     result = names.align(prices)
-    assert not names.conflicts and result.stock_name_available_at.eq(pd.Timestamp("20200101")).all()
+    assert not names.conflicts and result.stock_name.tolist() == ["A", "A"]
 
 
 def test_checkpoint_hash_and_parent_protocol_are_enforced(tmp_path):

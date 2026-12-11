@@ -17,28 +17,28 @@ from core.numerics.array_ops import group_index, rank_values
 _NATIVE_KERNEL = None
 _NATIVE_LOCK = Lock()
 _OPERATIONS = {"median": 0, "positive_ratio": 1, "threshold_ratio": 2, "below_ratio": 3, "std": 4}
+_CANCELLATION_SCALE = np.sqrt(np.finfo(np.float64).eps)
 
 
 def _std_exact(valid):
-    count = 0
-    mean = squared = compensation = previous = 0.0
-    consecutive = 0
-    for value in valid:
-        numeric = float(value)
-        consecutive = consecutive + 1 if numeric == previous else 1
+    if len(valid) < 2:
+        return np.nan
+    low, high = float(np.min(valid)), float(np.max(valid))
+    if low == high:
+        return 0.0
+    # Center narrowly dispersed samples before variance updates can lose
+    # precision to the common offset. Keep the ordinary reducer's rounding.
+    origin = float(valid[0]) if high - low < max(abs(low), abs(high)) * _CANCELLATION_SCALE else 0.0
+    mean = squared = compensation = 0.0
+    for count, value in enumerate(valid, 1):
+        centered = float(value) - origin
         previous_mean = mean - compensation
-        adjusted = numeric - compensation
+        adjusted = centered - compensation
         delta = adjusted - mean
         compensation = delta + mean - adjusted
-        count += 1
         mean += delta / count
-        squared += (numeric - previous_mean) * (numeric - mean)
-        previous = numeric
-    if count <= 1:
-        return np.nan
-    if consecutive >= count:
-        return 0.0
-    return np.sqrt(squared / (count - 1))
+        squared += (centered - previous_mean) * (centered - mean)
+    return np.sqrt(squared / (len(valid) - 1))
 
 
 def _build_native_kernel():
@@ -160,7 +160,11 @@ class DateReductionExecutor:
                 rows = block_rows[start:end]
                 samples = {name: array[start:end] for name, array in packed.items()}
                 for name, field, operation, threshold in specifications:
-                    statistics[name][position] = self.reducer(samples[field], operation, threshold)
+                    sample = samples[field]
+                    if operation == "std":
+                        statistics[name][position] = _std_exact(sample[np.isfinite(sample)])
+                    else:
+                        statistics[name][position] = self.reducer(sample, operation, threshold)
                 for name, field in rank_columns:
                     sample = samples[field]
                     valid = np.isfinite(sample)

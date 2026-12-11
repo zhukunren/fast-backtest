@@ -19,7 +19,6 @@ from types import MappingProxyType
 import numpy as np
 import pandas as pd
 
-from core.caching.price_frame import normalize_price_cache_code
 from core.constants import COL_UNIVERSE_ELIGIBLE
 from core.exceptions import DataValidationError
 from core.panel.storage import has_mapped_storage
@@ -421,12 +420,6 @@ class BatchPanelInputs:
         columns = dict(panel.columns)
         codes = pd.Series(panel.index.stock_codes, dtype=object)
         asset_ids = panel.index.stock_id_by_row
-        if "stock_name" not in columns:
-            catalog = self.stock_basic(cfg=cfg)
-            if "stock_name" in catalog.columns:
-                names = catalog.assign(stock_code=catalog["stock_code"].map(normalize_price_cache_code))
-                lookup = names.drop_duplicates("stock_code").set_index("stock_code")["stock_name"]
-                columns["stock_name"] = codes.map(lookup).to_numpy()[asset_ids]
         if industry_map is not None and "industry" not in columns:
             columns["industry"] = codes.map(industry_map).to_numpy()[asset_ids]
         self.annotation_map_sec += time.perf_counter() - started

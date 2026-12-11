@@ -11,6 +11,7 @@ from typing import Any, Generic, Protocol, TypeVar, cast
 
 import pandas as pd
 
+from backtest.broker.engine_primitives import T1Settlement
 from backtest.broker.shadow_costs import apply_shadow_strategy_fills
 from backtest.costs import fill_totals
 from backtest.ledger_contracts import DailySnapshot, Side
@@ -98,6 +99,7 @@ class RiskLedgerReplay(Generic[_LedgerT, _DayT]):
     slot_id: str | None = None
     _previous_state: tuple[str, str] = field(default=("NORMAL", "NORMAL"), init=False)
     _has_prior_risk_reduction: bool = field(default=False, init=False)
+    _settlement: T1Settlement = field(default_factory=T1Settlement, init=False)
 
     def settle_actions(self, ledger: _LedgerT, date: str) -> None:
         account = getattr(ledger, "action_account", None)
@@ -122,6 +124,9 @@ class RiskLedgerReplay(Generic[_LedgerT, _DayT]):
         reported_ratios: tuple[Any, Any] | None = None,
     ) -> RiskLedgerDayResult:
         self.settle_actions(ledger, day.trade_date_text)
+        settlement = self._settlement if self.rules.enforce_t1 else None
+        if settlement is not None:
+            settlement.advance(day.trade_date_text)
         event_prefix = self.slot_id or ""
         current_state = (day.risk_state, day.dd_state)
         if current_state != self._previous_state:
@@ -157,6 +162,7 @@ class RiskLedgerReplay(Generic[_LedgerT, _DayT]):
                 valuation_price=self.valuation_price,
             ),
             rejections=ledger.strategy_rejections,
+            settlement=settlement,
         )
         rejected_rows = ledger.strategy_rejections[rejected_start:]
         if self.slot_id is not None:
@@ -186,6 +192,7 @@ class RiskLedgerReplay(Generic[_LedgerT, _DayT]):
             execution_quote=partial(self.execution_quote, day),
             valuation_price=self.valuation_price,
             event_prefix=event_prefix,
+            settlement=settlement,
         )
         self._has_prior_risk_reduction |= bool(reduced)
         risk_rows = ledger.rows[emitted_start:]

@@ -21,7 +21,7 @@ def _finite(value: Any) -> float | None:
     return result if math.isfinite(result) else None
 
 
-def _curve_values(equity_curve: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+def _curve_values(equity_curve: pd.DataFrame) -> tuple[pd.Series, pd.Series, bool]:
     if not isinstance(equity_curve, pd.DataFrame) or equity_curve.empty:
         raise ObjectiveError("equity curve must be a non-empty DataFrame")
     work = equity_curve.copy()
@@ -40,7 +40,8 @@ def _curve_values(equity_curve: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     if len(values) < 2:
         raise ObjectiveError("equity curve needs at least two finite values")
     dates = work.loc[values.index, "_metric_date"]
-    return dates.reset_index(drop=True), values.reset_index(drop=True)
+    normalized = value_column in {"sum_net_value", "net_value"}
+    return dates.reset_index(drop=True), values.reset_index(drop=True), normalized
 
 
 def summarize_metrics(
@@ -66,15 +67,23 @@ def summarize_metrics(
     if equity_curve is None:
         return output
     try:
-        dates, values = _curve_values(equity_curve)
+        dates, values, normalized = _curve_values(equity_curve)
     except ObjectiveError:
         return output
-    returns = values.pct_change(fill_method=None).replace([np.inf, -np.inf], np.nan).dropna()
-    if output["cum_return"] is None:
-        output["cum_return"] = float(values.iloc[-1] / values.iloc[0] - 1.0)
+    previous = values.shift()
+    opening_value = 1.0 if normalized else float(values.iloc[0])
+    if normalized:
+        previous.iloc[0] = opening_value
+    returns = (values.div(previous.where(previous.gt(0))) - 1).replace([np.inf, -np.inf], np.nan).dropna()
+    growth = float(values.iloc[-1]) / opening_value if opening_value > 0 else None
+    if output["cum_return"] is None and growth is not None:
+        output["cum_return"] = _finite(growth - 1.0)
     if output["max_drawdown"] is None:
-        drawdown = values / values.cummax() - 1.0
-        output["max_drawdown"] = float(max(0.0, -drawdown.min()))
+        peak = values.cummax().clip(lower=opening_value)
+        drawdown = values.div(peak.where(peak.gt(0))) - 1.0
+        worst = _finite(drawdown.min())
+        if worst is not None:
+            output["max_drawdown"] = max(0.0, -worst)
     if len(returns) > 1:
         mean = float(returns.mean())
         std = float(returns.std(ddof=1))
@@ -84,8 +93,9 @@ def summarize_metrics(
         output["sortino"] = mean / downside_dev * math.sqrt(252.0) if downside_dev > 0.0 else None
         day_count = max(1, len(returns))
         years = day_count / 252.0
-        total = max(float(values.iloc[-1] / values.iloc[0]), 0.0)
-        output["annualized_return"] = float(total ** (1.0 / years) - 1.0) if total > 0.0 else -1.0
+        if growth is not None:
+            with np.errstate(over="ignore", invalid="ignore"):
+                output["annualized_return"] = _finite(np.power(max(0.0, growth), 1.0 / years) - 1.0)
     max_drawdown = _finite(output["max_drawdown"])
     annualized = _finite(output["annualized_return"])
     if max_drawdown is not None and annualized is not None and max_drawdown > 0.0:
@@ -97,29 +107,23 @@ def summarize_metrics(
 
 
 def turnover_from_execution(execution: Any, equity_curve: pd.DataFrame | None) -> float | None:
-    """Compute turnover only when executed quantity and price are explicit."""
-    fills = getattr(execution, "fills_df", None)
-    if not isinstance(fills, pd.DataFrame) or fills.empty or not {"qty", "price"}.issubset(fills.columns):
+    """Divide the notional of all observed fills by mean monetary equity."""
+    if not isinstance(equity_curve, pd.DataFrame) or "equity" not in equity_curve:
         return None
-    qty = pd.to_numeric(fills["qty"], errors="coerce").abs()
-    price = pd.to_numeric(fills["price"], errors="coerce").abs()
-    notional = (qty * price).replace([np.inf, -np.inf], np.nan).dropna()
-    if not len(notional):
+    equity = pd.to_numeric(equity_curve["equity"], errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
+    mean_equity = float(equity.mean())
+    if not math.isfinite(mean_equity) or mean_equity <= 0:
         return None
-    if not isinstance(equity_curve, pd.DataFrame) or equity_curve.empty:
-        return None
-    value_column = (
-        "equity"
-        if "equity" in equity_curve.columns
-        else "sum_net_value"
-        if "sum_net_value" in equity_curve.columns
-        else "net_value"
-        if "net_value" in equity_curve.columns
-        else ""
-    )
-    if not value_column:
-        return None
-    equity = pd.to_numeric(equity_curve[value_column], errors="coerce").replace([np.inf, -np.inf], np.nan).dropna()
-    if not len(equity) or float(equity.mean()) <= 0.0:
-        return None
-    return float(notional.sum() / equity.mean())
+    notionals: list[float] = []
+    for attribute in ("fills_df", "risk_fills_df"):
+        fills = getattr(execution, attribute, None)
+        if not isinstance(fills, pd.DataFrame) or fills.empty:
+            continue
+        if not {"qty", "price"}.issubset(fills.columns):
+            return None
+        qty = pd.to_numeric(fills["qty"], errors="coerce").abs()
+        price = pd.to_numeric(fills["price"], errors="coerce").abs()
+        notional = (qty * price).replace([np.inf, -np.inf], np.nan).dropna()
+        if not notional.empty:
+            notionals.append(float(notional.sum()))
+    return math.fsum(notionals) / mean_equity if notionals else None

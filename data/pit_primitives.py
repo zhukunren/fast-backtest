@@ -9,6 +9,7 @@ from typing import Any
 import pandas as pd
 
 from core.frames.invariants import assert_price_frame_preserved
+from core.frames.normalizers import parse_local_calendar_dates
 from core.research_identity import stable_hash
 
 PIT_CONTRACT_SCHEMA_VERSION = 1
@@ -109,7 +110,7 @@ class PITDatasetSpec:
 def parse_pit_dates(values: pd.Series, *, source: str, column: str, allow_missing: bool) -> pd.Series:
     raw = values.copy()
     missing = raw.isna() | raw.astype(str).str.strip().str.casefold().isin({"", "nat", "none", "null", "nan"})
-    parsed = pd.to_datetime(raw, errors="coerce", utc=True).dt.tz_convert(None).dt.normalize()
+    parsed = parse_local_calendar_dates(raw)
     invalid = parsed.isna() & ~missing
     if invalid.any():
         sample = raw.loc[invalid].head(5).tolist()

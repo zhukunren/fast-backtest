@@ -21,10 +21,11 @@ def task_codex_home(host_home: Path, workspace: Path) -> Path:
     if auth.is_file() and not (home / "auth.json").exists():
         shutil.copyfile(auth, home / "auth.json")
         (home / "auth.json").chmod(0o600)
-    for name in ("AGENTS.md", "skills", "plugins", "rules", "hooks"):
-        source, target = host_home / name, home / name
-        if source.exists() and not target.exists() and not target.is_symlink():
-            target.symlink_to(source, target_is_directory=source.is_dir())
+    if os.name == "posix":
+        for name in ("AGENTS.md", "skills", "plugins", "rules", "hooks"):
+            source, target = host_home / name, home / name
+            if source.exists() and not target.exists() and not target.is_symlink():
+                target.symlink_to(source, target_is_directory=source.is_dir())
     return home
 
 

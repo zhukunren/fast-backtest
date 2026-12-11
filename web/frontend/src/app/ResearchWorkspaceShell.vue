@@ -142,6 +142,12 @@ function handleNavigation(event: MouseEvent) {
   if (!source || source.target || source.hasAttribute('download')) return
   const destination = new URL(source.href, window.location.href)
   if (destination.origin !== window.location.origin || !isResearchPath(destination.pathname)) return
+  if (
+    destination.pathname === window.location.pathname &&
+    destination.search === window.location.search &&
+    destination.hash
+  )
+    return
   event.preventDefault()
   window.history.pushState(window.history.state, '', `${destination.pathname}${destination.search}${destination.hash}`)
   syncRoute()

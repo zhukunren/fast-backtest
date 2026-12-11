@@ -103,21 +103,9 @@ def merge_net_value_result_from_trading_dfs(
         )
     if not processed:
         raise DataValidationError("processed 为空，无法合并净值。")
-    trade_segments_df = build_trade_segments_from_processed_dfs(raw_processed)
-    trade_segments_summary_df = build_trade_segments_summary_df(trade_segments_df, prefix="实际交易段")
     _validate_processed_dates(processed, trade_days_idx=trade_days_idx)
     build_risk_accounting = accounting_mode == "cash" and bool(risk_cfg.enabled)
-    (
-        portfolio_orders_df,
-        portfolio_fills_df,
-        risk_orders_df,
-        risk_fills_df,
-        strategy_rejections_df,
-        ledger_risk_events_df,
-        risk_daily_by_slot,
-        no_cost_risk_daily_by_slot,
-        risk_action_journal,
-    ) = _artifacts.build_slot_broker_artifacts(
+    ledger = _artifacts.build_slot_broker_artifacts(
         collect_ledger_artifacts=collect_ledger_artifacts,
         build_risk_accounting=build_risk_accounting,
         cfg=cfg,
@@ -126,30 +114,33 @@ def merge_net_value_result_from_trading_dfs(
         risk_processed=processed,
         accounting_results=accounting_results,
         quote_store=quote_store,
+        enforce_t1=not execution_policy.allow_intraday or execution_policy.shift_t1_sell,
     )
     if check_cancelled is not None:
         check_cancelled()
     initial_slot_capital = _slot_initial_capital(cfg, spec=spec)
     if build_risk_accounting:
         _artifacts.apply_slot_risk_accounting(
-            processed, daily_accounting_by_slot=risk_daily_by_slot, initial_slot_capital=initial_slot_capital
+            processed, daily_accounting_by_slot=ledger.daily_by_slot, initial_slot_capital=initial_slot_capital
         )
         _validate_processed_dates(processed, trade_days_idx=trade_days_idx)
+    trade_segments_df = ledger.actual_segments
+    if trade_segments_df is None:
+        trade_segments_df = build_trade_segments_from_processed_dfs(raw_processed)
+    trade_segments_summary_df = build_trade_segments_summary_df(trade_segments_df, prefix="实际交易段")
     risk_summary_df = _build_risk_summary_df(processed) if risk_cfg.enabled else None
-    risk_events_df = _build_risk_events_df(processed) if risk_cfg.enabled else None
-    if isinstance(ledger_risk_events_df, pd.DataFrame) and not ledger_risk_events_df.empty:
-        risk_events_df = (
-            pd.concat([risk_events_df, ledger_risk_events_df], ignore_index=True, sort=False)
-            if isinstance(risk_events_df, pd.DataFrame) and not risk_events_df.empty
-            else ledger_risk_events_df
-        )
+    risk_events_df = (
+        ledger.risk_events
+        if build_risk_accounting
+        else (_build_risk_events_df(processed) if risk_cfg.enabled else None)
+    )
     merge_sources = {name: _align_slot_curve(df, trade_days_idx) for name, df in processed.items()}
     cost_df = _build_cost_summary_df(accounting_results)
     if build_risk_accounting:
         cost_df = _artifacts.augment_cost_summary_with_risk(
             cost_df,
             processed=processed,
-            no_cost_daily_by_slot=no_cost_risk_daily_by_slot,
+            no_cost_daily_by_slot=ledger.no_cost_daily_by_slot,
             initial_slot_capital=initial_slot_capital,
         )
     _artifacts.log_cost_summary(cost_df, quiet=bool(cfg.run.quiet))
@@ -158,8 +149,10 @@ def merge_net_value_result_from_trading_dfs(
         merged_df = _build_single_merged_df(name, frame)
     else:
         merged_df = _merge_multiple_sources(merge_sources)
+    if collect_ledger_artifacts and "sum_net_value" in merged_df.columns:
+        merged_df["equity"] = merged_df["sum_net_value"] * initial_slot_capital * len(merge_sources)
     return _build_merge_result(
-        corporate_actions=risk_action_journal
+        corporate_actions=ledger.actions
         if build_risk_accounting
         else tuple(
             {**event, "slot_id": slot}
@@ -173,11 +166,11 @@ def merge_net_value_result_from_trading_dfs(
         risk_summary_df=risk_summary_df,
         risk_events_df=risk_events_df,
         cost_df=cost_df,
-        portfolio_orders_df=portfolio_orders_df,
-        portfolio_fills_df=portfolio_fills_df,
-        risk_orders_df=risk_orders_df,
-        risk_fills_df=risk_fills_df,
-        strategy_rejections_df=strategy_rejections_df,
+        portfolio_orders_df=ledger.orders,
+        portfolio_fills_df=ledger.fills,
+        risk_orders_df=ledger.risk_orders,
+        risk_fills_df=ledger.risk_fills,
+        strategy_rejections_df=ledger.rejections,
     )
 
 

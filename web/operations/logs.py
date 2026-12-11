@@ -14,7 +14,6 @@ import math
 import os
 import re
 import threading
-from collections import deque
 from datetime import datetime
 from pathlib import Path
 from typing import Any
@@ -24,6 +23,7 @@ from core.runtime.artifact_paths import operational_log_dir
 _LOGGER_NAME = "web.operations.logs"
 _SAFE_LOG_FILE = re.compile(r"^[A-Za-z0-9_.-]+\.jsonl$")
 _MAX_TEXT_LENGTH = 2000
+_MAX_LOG_TAIL_BYTES = 1024 * 1024
 _MAX_LIST_ITEMS = 80
 _MAX_DICT_ITEMS = 120
 _SENSITIVE_KEY_PARTS = ("password", "passwd", "secret", "token", "api_key", "access_key", "credential")
@@ -267,12 +267,14 @@ def read_log_tail(filename: str | None = None, *, lines: int = 200) -> dict[str,
     if path is None:
         return {"file": "", "lines": line_count, "entries": []}
 
-    tail: deque[str] = deque(maxlen=line_count)
-    with path.open("r", encoding="utf-8") as handle:
-        for raw_line in handle:
-            line = raw_line.rstrip("\r\n")
-            if line:
-                tail.append(line)
+    with path.open("rb") as handle:
+        end = handle.seek(0, os.SEEK_END)
+        start = max(0, end - _MAX_LOG_TAIL_BYTES)
+        handle.seek(start)
+        data = handle.read(end - start)
+    if start and b"\n" in data:
+        data = data.split(b"\n", 1)[1]
+    tail = [line for line in data.decode("utf-8", errors="replace").splitlines() if line][-line_count:]
 
     return {"file": path.name, "lines": line_count, "entries": [_parse_log_line(line) for line in tail]}
 

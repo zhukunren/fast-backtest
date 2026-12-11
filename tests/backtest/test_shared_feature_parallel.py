@@ -251,6 +251,9 @@ def test_date_native_block_matches_independent_reducers_with_ties_and_large_valu
         ).execute(specifications, ranks)
     for name in expected[0]:
         np.testing.assert_array_equal(list(actual[0][name].values()), list(expected[0][name].values()))
+    for date, value in actual[0]["std"].items():
+        sample = large[ids == date]
+        np.testing.assert_allclose(value, np.std(sample - sample[0], ddof=1), atol=1e-16)
     np.testing.assert_array_equal(actual[1]["rank"], expected[1]["rank"])
 
 

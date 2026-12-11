@@ -108,11 +108,14 @@ class _ExecutionPort:
             raise IsolationExecutionError("candidate_target_result_invalid")
         return result["weights"]
 
-    def single_unchecked(self, frame):
+    def _single_result(self, frame):
         result = self.session.call("single", frame=frame_payload(frame))
         if set(result) != {"frame"}:
             raise IsolationExecutionError("candidate_single_result_invalid")
-        output = received_frame(result["frame"], expected_rows=len(frame))
+        return received_frame(result["frame"], expected_rows=len(frame))
+
+    def single_unchecked(self, frame):
+        output = self._single_result(frame)
         from core.frames.invariants import assert_price_frame_preserved, capture_price_frame_invariants
 
         assert_price_frame_preserved(
@@ -125,7 +128,7 @@ class _ExecutionPort:
     def single(self, frame):
         from .financial_validation import validate_isolated_single
 
-        validate_isolated_single(self.binding["descriptor"], frame, self.single_unchecked)
+        validate_isolated_single(self.binding["descriptor"], frame, self._single_result)
         return self.single_unchecked(frame)
 
     def validate_panel(self, panel, compute_features):

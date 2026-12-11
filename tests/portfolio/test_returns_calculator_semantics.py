@@ -75,6 +75,19 @@ def test_compute_exec_flags_handles_empty_intraday_and_terminal_flat() -> None:
     assert sell.tolist() == [False, False]
 
 
+def test_close_jit_keeps_a_fresh_terminal_buy_open_when_intraday_is_disabled() -> None:
+    from backtest.netvalue.close_jit import compile_close_return_jit
+
+    compute = compile_close_return_jit(False)
+    if compute is None:
+        pytest.skip("Numba is unavailable")
+    positions, buys, sells, _, _, _ = compute(
+        _floats([10.0, 10.0]), _floats([10.0, 11.0]), _bools([False, True]), _bools([False, True]), False
+    )
+    assert positions.tolist() == [0, 1]
+    assert buys[1] == 10.0 and np.isnan(sells[1])
+
+
 @pytest.mark.parametrize(
     ("allow_intraday", "buy_timing", "sell_timing", "expected"),
     [

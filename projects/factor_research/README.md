@@ -21,6 +21,18 @@
 模板、字段、中性化和比较方法见[因子研究快速入门](../../docs/FACTOR_RESEARCH_QUICKSTART.md)。
 版本化结果的读取见[因子运行时的 Web 集成](src/factor_runtime/README.md#web-集成)。
 
+## 收益标签口径
+
+`decision_time` 决定标签的建仓日和开仓价格，`label_price` 决定终点价格。
+例如，收盘观察、次日开盘建仓和 1 日收盘收益取次日收盘价除以次日开盘价，再减 1。
+开盘到开盘和收盘到收盘的 1 日持有期跨一个交易日。配置校验要求决策时点不早于观察时点，
+`label_tail` 须覆盖从决策时点计算的最远终点。建仓或终点缺失时，该条标签为空。
+
+面板可同时提供 `adj_open` 和所需的复权终点列，也可提供原始报价及逐行 `adj_factor`。
+评估对两个标签端点使用同一价格口径，并在 RunContract 中记录价格口径与标签图哈希。
+仅含原始报价的兼容面板按输入价格计算，RunContract 将其记为 `unadjusted`。
+启用基准且起终点价格阶段不同时，提供对应的基准分时列，例如 `benchmark_open` 和 `benchmark_close`。
+
 ## 独立安装原型
 
 在仓库的开发环境运行 `python tools/build_factor_research.py`。构建器从当前源码快照生成

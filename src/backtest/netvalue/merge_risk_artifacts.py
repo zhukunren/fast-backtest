@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass, field
+
 import numpy as np
 import pandas as pd
 
@@ -14,6 +16,42 @@ from .merge_helpers import slot_initial_capital, strategy_fills_without_costs
 from .result import PositionAccountingResult
 
 
+@dataclass
+class SlotBrokerArtifacts:
+    orders: pd.DataFrame | None = None
+    fills: pd.DataFrame | None = None
+    risk_orders: pd.DataFrame | None = None
+    risk_fills: pd.DataFrame | None = None
+    rejections: pd.DataFrame | None = None
+    risk_events: pd.DataFrame | None = None
+    daily_by_slot: dict[str, pd.DataFrame] = field(default_factory=dict)
+    no_cost_daily_by_slot: dict[str, pd.DataFrame] = field(default_factory=dict)
+    actions: tuple[dict, ...] = ()
+    actual_segments: pd.DataFrame | None = None
+
+
+def _project_slot_trade_segments(result) -> pd.DataFrame:
+    from backtest.evaluation.assess_broker_projection import build_assess_trades_from_broker_fills
+    from backtest.evaluation.trade_segment_summary import empty_trade_segments_df
+
+    segments = []
+    for slot, marks in sorted(result.terminal_marks_by_slot.items(), key=lambda item: item[0].casefold()):
+        strategy = result.strategy_fills_df
+        strategy = strategy.loc[strategy["slot_id"].eq(slot)] if not strategy.empty else strategy
+        risk = result.fills_df.loc[result.fills_df["slot_id"].eq(slot)]
+        actions = tuple(event for event in result.corporate_actions if event["slot_id"] == slot)
+        projected = build_assess_trades_from_broker_fills(
+            strategy, risk_fills_df=risk, terminal_marks=marks, require_terminal_marks=True, corporate_actions=actions
+        )
+        if not projected.empty:
+            segments.append(projected.assign(slot_id=slot))
+    if not segments:
+        return empty_trade_segments_df()
+    return pd.concat(segments, ignore_index=True).sort_values(
+        ["买入日", "stock_code", "卖出日", "slot_id"], kind="mergesort", ignore_index=True
+    )
+
+
 def build_slot_broker_artifacts(
     *,
     collect_ledger_artifacts: bool,
@@ -24,19 +62,10 @@ def build_slot_broker_artifacts(
     risk_processed: dict[str, pd.DataFrame],
     accounting_results: dict[str, PositionAccountingResult],
     quote_store,
-) -> tuple[
-    pd.DataFrame | None,
-    pd.DataFrame | None,
-    pd.DataFrame | None,
-    pd.DataFrame | None,
-    pd.DataFrame | None,
-    pd.DataFrame,
-    dict[str, pd.DataFrame],
-    dict[str, pd.DataFrame],
-    tuple[dict, ...],
-]:
+    enforce_t1: bool,
+) -> SlotBrokerArtifacts:
     if not collect_ledger_artifacts and not build_risk_accounting:
-        return None, None, None, None, None, pd.DataFrame(), {}, {}, ()
+        return SlotBrokerArtifacts()
     from backtest.broker.slot_risk_fills import build_slot_broker_risk_fill_result
 
     from ..slot_broker import build_slot_broker_orders_and_fills, build_slot_broker_risk_orders
@@ -84,6 +113,7 @@ def build_slot_broker_artifacts(
         "require_buy_eligibility": getattr(cfg, "require_buy_eligibility", False),
         "quote_resolver": quote_resolver,
         "corporate_actions": getattr(cfg, "corporate_actions", None),
+        "enforce_t1": enforce_t1,
         "rebalance_on_reentry": build_risk_accounting and bool(getattr(cfg.portfolio, "rebalance_on_reentry", False)),
     }
     risk_result = build_slot_broker_risk_fill_result(
@@ -101,36 +131,30 @@ def build_slot_broker_artifacts(
             **common,
         )
         no_cost_daily = no_cost_result.daily_accounting_by_slot
+    artifacts = SlotBrokerArtifacts(
+        daily_by_slot=risk_result.daily_accounting_by_slot,
+        no_cost_daily_by_slot=no_cost_daily,
+        actions=risk_result.corporate_actions,
+        risk_events=risk_result.risk_events_df,
+    )
     if not collect_ledger_artifacts:
-        return (
-            None,
-            None,
-            None,
-            None,
-            None,
-            risk_result.risk_events_df,
-            risk_result.daily_accounting_by_slot,
-            no_cost_daily,
-            risk_result.corporate_actions,
-        )
+        return artifacts
     if not isinstance(fills_df, pd.DataFrame):
         fills_df = pd.DataFrame()
     if not isinstance(orders_df, pd.DataFrame):
         orders_df = pd.DataFrame()
     if build_risk_accounting:
+        from backtest.broker.risk_portfolio_overlay import project_strategy_orders
+
         fills_df = risk_result.strategy_fills_df
-    risk_fills_df = risk_result.fills_df
-    return (
-        orders_df,
-        fills_df,
-        build_slot_broker_risk_orders(risk_fills_df),
-        risk_fills_df,
-        risk_result.strategy_rejections_df,
-        risk_result.risk_events_df,
-        risk_result.daily_accounting_by_slot,
-        no_cost_daily,
-        risk_result.corporate_actions,
-    )
+        orders_df = project_strategy_orders(orders_df, fills_df, risk_result.strategy_rejections_df)
+        artifacts.actual_segments = _project_slot_trade_segments(risk_result)
+    artifacts.orders = orders_df
+    artifacts.fills = fills_df
+    artifacts.risk_fills = risk_result.fills_df
+    artifacts.risk_orders = build_slot_broker_risk_orders(artifacts.risk_fills)
+    artifacts.rejections = risk_result.strategy_rejections_df
+    return artifacts
 
 
 def apply_slot_risk_accounting(

@@ -30,11 +30,11 @@ def main():
     os.environ["RUN_QUIET"] = "1"
     import numpy as np
     import pandas as pd
+    from tests_support.broker_fixtures import make_broker_cfg, make_broker_spec, make_execution_policy
+    from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames
 
     from backtest.broker.engine import BrokerConfig, SimpleBroker
     from backtest.evaluation.assess_broker_projection import build_actual_trade_segments_from_broker
-    from tests_support.broker_fixtures import make_broker_cfg, make_broker_spec, make_execution_policy
-    from tests_support.panel_native_fixtures import run_broker_portfolio_from_frames
 
     dates = pd.bdate_range("2024-01-02", periods=4)
     codes = ["300001.SZ", "300002.SZ", "300003.SZ"]

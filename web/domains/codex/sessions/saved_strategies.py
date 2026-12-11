@@ -7,6 +7,7 @@ from web.domains.codex.requests.result_projection import public_error, summary_f
 from web.domains.codex.sessions import run_state as runs
 from web.domains.codex.sessions.run_state import CodexRequestError
 from web.strategies.artifact_store import save_user_strategy
+from web.tasks.lease import TaskOwnershipError
 
 
 def save_completed_run(task_id, principal):
@@ -60,7 +61,7 @@ def start_saved_strategy_run(strategy_id, *, principal, execute_run):
     import threading
     from uuid import uuid4
 
-    from web.domains.codex.execution.isolation_lifecycle import reconcile_pending_sandboxes
+    from web.domains.codex.execution.isolation_lifecycle import reconcile_web_sandboxes
     from web.domains.codex.requests.contract import normalize_request
     from web.strategies.artifact_store import load_strategy_revision
 
@@ -70,26 +71,35 @@ def start_saved_strategy_run(strategy_id, *, principal, execute_run):
     request = normalize_request({**record["request"], "iterations": 1})
     task_id = "codex-" + uuid4().hex
     state = runs.run_state(task_id)
-    reconcile_pending_sandboxes(state.task_store, runs.PREFIX)
+    reconcile_web_sandboxes(state.task_store)
     lease = state.start_task(total=1, task_id=task_id)
     if lease is None:
         raise CodexRequestError("正在回测或维护，请等待当前任务完成。", 409)
-    lease.update_metadata(
-        request=request,
-        owner_id=principal.user_id,
-        execution_backend="isolated_preview",
-        artifact_storage_version=2,
-        strategy_id=strategy_id,
-        strategy_revision=record["revision"],
-        saved_strategy=strategy_id,
-        saved_revision=record["revision"],
-        save_status="saved",
-        cancellation_requested=False,
-        status="starting",
-        iteration=0,
-    )
     candidate = {"source": record["source"], "description": json.dumps(record["description"], ensure_ascii=False)}
-    threading.Thread(
-        target=execute_run, args=(lease, request), kwargs={"replay_candidate": candidate}, daemon=True, name=task_id
-    ).start()
+    try:
+        lease.update_metadata(
+            request=request,
+            owner_id=principal.user_id,
+            execution_backend="isolated_preview",
+            artifact_storage_version=2,
+            strategy_id=strategy_id,
+            strategy_revision=record["revision"],
+            saved_strategy=strategy_id,
+            saved_revision=record["revision"],
+            save_status="saved",
+            cancellation_requested=False,
+            status="starting",
+            iteration=0,
+        )
+        threading.Thread(
+            target=execute_run, args=(lease, request), kwargs={"replay_candidate": candidate}, daemon=True, name=task_id
+        ).start()
+    except Exception as exc:
+        try:
+            runs.finish(lease, "failed", error=public_error(exc))
+        except TaskOwnershipError:
+            pass
+        finally:
+            lease.stop_heartbeat()
+        raise
     return runs.get_run(task_id, principal=principal)

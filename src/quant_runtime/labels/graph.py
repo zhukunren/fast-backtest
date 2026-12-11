@@ -26,6 +26,9 @@ class LabelNodeSpec:
     benchmark_ref: BaseRef | None = None
     params: Mapping[str, Any] = field(default_factory=dict)
     missing_policy: str = "nan"
+    entry_offset: int = 0
+    target_offset: int | None = None
+    benchmark_target_ref: BaseRef | None = None
 
     def __post_init__(self) -> None:
         if self.output.node_id != self.node_id:
@@ -36,6 +39,9 @@ class LabelNodeSpec:
             raise ContractError("label horizon must be positive")
         if self.missing_policy not in {"nan", "error"}:
             raise ContractError("label missing_policy must be nan or error")
+        target_offset = self.horizon if self.target_offset is None else self.target_offset
+        if self.entry_offset < 0 or target_offset < self.entry_offset:
+            raise ContractError("label offsets must be non-negative and in execution order")
         object.__setattr__(self, "horizon", int(self.horizon))
         object.__setattr__(self, "params", MappingProxyType(dict(self.params)))
 
@@ -68,6 +74,9 @@ class LabelGraph:
         node_id: str | None = None,
         benchmark_ref: BaseRef | None = None,
         missing_policy: str = "nan",
+        entry_offset: int = 0,
+        target_offset: int | None = None,
+        benchmark_target_ref: BaseRef | None = None,
     ) -> LabelRef:
         resolved_id = str(node_id or output_name or f"forward_return_{int(horizon)}")
         output = LabelRef(output_name or resolved_id, node_id=resolved_id)
@@ -81,6 +90,9 @@ class LabelGraph:
                 output=output,
                 benchmark_ref=benchmark_ref,
                 missing_policy=missing_policy,
+                entry_offset=entry_offset,
+                target_offset=target_offset,
+                benchmark_target_ref=benchmark_target_ref,
             )
         )
 
@@ -94,24 +106,38 @@ class CompiledLabelPlan:
         if not base_store.sealed:
             raise ContractError("BaseColumnStore must be sealed before label execution")
         output = LabelStore(row_space)
+        rows_by_offset = {0: np.arange(row_space.n_rows, dtype=np.int64)}
+
+        def rows(offset: int) -> np.ndarray:
+            if offset not in rows_by_offset:
+                rows_by_offset[offset] = HorizonMap.build(row_space, calendar, offset).target_row_by_row
+            return rows_by_offset[offset]
+
         for node in self.nodes:
-            horizon_map = HorizonMap.build(row_space, calendar, node.horizon)
-            current = np.asarray(base_store.get(node.current_ref), dtype=float)
-            target_values = np.asarray(base_store.get(node.target_ref), dtype=float)
-            target_rows = horizon_map.target_row_by_row
+            entry_rows = rows(node.entry_offset)
+            target_rows = rows(node.horizon if node.target_offset is None else node.target_offset)
             result = np.full(row_space.n_rows, np.nan, dtype=float)
-            valid_target = target_rows >= 0
-            if node.missing_policy == "error" and not bool(np.all(valid_target)):
-                raise ContractError(f"label {node.node_id} has terminal or missing target rows")
-            target_index = np.where(valid_target, target_rows, 0)
-            target = target_values[target_index]
-            valid = valid_target & np.isfinite(current) & np.isfinite(target) & (current > 0) & (target > 0)
+            has_quotes = (entry_rows >= 0) & (target_rows >= 0)
+            if node.missing_policy == "error" and not bool(np.all(has_quotes)):
+                raise ContractError(f"label {node.node_id} has terminal or missing target or entry rows")
+            entry_index = np.where(has_quotes, entry_rows, 0)
+            target_index = np.where(has_quotes, target_rows, 0)
+            current = np.asarray(base_store.get(node.current_ref), dtype=float)[entry_index]
+            target = np.asarray(base_store.get(node.target_ref), dtype=float)[target_index]
+            valid = has_quotes & np.isfinite(current) & np.isfinite(target) & (current > 0) & (target > 0)
             if node.operation_id == "excess_return":
                 if node.benchmark_ref is None:
                     raise ContractError("excess_return requires benchmark_ref")
-                benchmark_values = np.asarray(base_store.get(node.benchmark_ref), dtype=float)
-                benchmark_target = benchmark_values[target_index]
-                valid &= np.isfinite(benchmark_target) & (benchmark_values > 0)
+                benchmark_values = np.asarray(base_store.get(node.benchmark_ref), dtype=float)[entry_index]
+                benchmark_target = np.asarray(
+                    base_store.get(node.benchmark_target_ref or node.benchmark_ref), dtype=float
+                )[target_index]
+                valid &= (
+                    np.isfinite(benchmark_target)
+                    & np.isfinite(benchmark_values)
+                    & (benchmark_target > 0)
+                    & (benchmark_values > 0)
+                )
                 with np.errstate(divide="ignore", invalid="ignore"):
                     result[valid] = (target[valid] / current[valid]) - (
                         benchmark_target[valid] / benchmark_values[valid]
@@ -137,8 +163,11 @@ class LabelCompiler:
                 "current": node.current_ref.name,
                 "target": node.target_ref.name,
                 "horizon": node.horizon,
+                "entry_offset": node.entry_offset,
+                "target_offset": node.target_offset,
                 "output": node.output.name,
                 "benchmark": node.benchmark_ref.name if node.benchmark_ref else "",
+                "benchmark_target": node.benchmark_target_ref.name if node.benchmark_target_ref else "",
                 "params": node.params,
             }
             for node in nodes

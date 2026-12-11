@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
 
+from tests.support.env import try_test_symlink
 from web.domains.codex.execution.agent_workspace import (
     prepare_workspace,
     read_task_file,
@@ -33,7 +35,7 @@ def workspace_repo(tmp_path):
     return root
 
 
-def test_workspace_contains_actual_uncommitted_project_and_preserves_source(tmp_path, workspace_repo):
+def test_workspace_contains_actual_uncommitted_project_and_preserves_source(tmp_path, workspace_repo, monkeypatch):
     root, output = workspace_repo, tmp_path / "runs"
     (root / "AGENTS.md").write_text("original")
     subprocess.run(["git", "add", "AGENTS.md"], cwd=root, check=True)
@@ -43,6 +45,11 @@ def test_workspace_contains_actual_uncommitted_project_and_preserves_source(tmp_
     (root / "output").mkdir()
     (root / "output/old_result").write_text("not source")
     (root / ".venv").mkdir()
+    (root / "config").mkdir()
+    (root / "config/config.ini").write_text("[test]\napi_token = fixture-secret\nsetting = retained\n")
+    users = root / "config/principals.json"
+    users.write_text("{}")
+    monkeypatch.setenv("WEB_CODEX_USERS_FILE", str(users))
     (root / "web/domains/codex/execution/agent_cli.py").write_text("task command")
     workspace = prepare_workspace(
         root, output, "task.py", {"iterations": 1, "portfolio_num_j": 3, "portfolio_num_i": 2}, 60
@@ -50,7 +57,11 @@ def test_workspace_contains_actual_uncommitted_project_and_preserves_source(tmp_
     assert (workspace / "AGENTS.md").read_text() == "uncommitted rules"
     assert (workspace / "new_source.py").read_text() == "untracked code"
     assert not (workspace / ".env").exists() and not (workspace / "output").exists()
-    assert (workspace / ".venv").resolve() == root / ".venv"
+    task_file = workspace / ".codex-task/task.json"
+    assert Path(sys.executable).name in json.loads(task_file.read_text(encoding="utf-8"))["backtest_command"]
+    assert not (workspace / ".venv").exists()
+    assert not (workspace / "config/principals.json").exists()
+    assert (workspace / "config/config.ini").read_text() == "[test]\napi_token = <redacted>\nsetting = retained\n"
     (workspace / "new_source.py").write_text("edited by agent")
     source = workspace / "strategy_library/generated/task.py"
     description = workspace / ".codex-task/strategy_description.json"
@@ -63,7 +74,7 @@ def test_workspace_contains_actual_uncommitted_project_and_preserves_source(tmp_
     assert source.read_text() == "agent's strategy"
     assert description.read_text() == '{"agent":"description"}'
     assert (workspace / ".codex-task/backtest.py").read_text() == "updated submission protocol"
-    assert json.loads((workspace / ".codex-task/task.json").read_text())["source"].endswith("task.py")
+    assert json.loads(task_file.read_text(encoding="utf-8"))["source"].endswith("task.py")
 
 
 @pytest.mark.parametrize(
@@ -99,11 +110,12 @@ def test_seeded_strategies_compile_with_fixed_contract_and_require_description(
     request = normalize_request(raw)
     module_name = f"startup_{engine}_{mode}"
     workspace = prepare_workspace(workspace_repo, tmp_path / "runs", module_name + ".py", request, 60)
-    task = json.loads((workspace / ".codex-task/task.json").read_text())
+    task = json.loads((workspace / ".codex-task/task.json").read_text(encoding="utf-8"))
     assert task["template"] == authoring_template(request)
-    assert task["backtest_command"] == ".venv/bin/python .codex-task/backtest.py"
-    source = (workspace / task["source"]).read_text()
-    description = json.loads((workspace / task["description"]).read_text())
+    assert Path(sys.executable).name in task["backtest_command"]
+    assert ".codex-task/backtest.py" in task["backtest_command"]
+    source = (workspace / task["source"]).read_text(encoding="utf-8")
+    description = json.loads((workspace / task["description"]).read_text(encoding="utf-8"))
     with pytest.raises(ValueError, match=r"profile.title"):
         validate_candidate({"source": source, "description": description}, request)
 
@@ -191,25 +203,29 @@ def test_seeding_rejects_source_paths_outside_generated(tmp_path, source_name):
         seed_task_files(tmp_path, source_name, {})
 
 
-def test_task_files_reject_symlinks_escape_and_oversize(tmp_path):
+def test_task_files_reject_symlinks_escape(tmp_path):
     workspace = tmp_path / "workspace"
     workspace.mkdir()
     outside = tmp_path / "private"
     outside.write_text("private")
     linked = workspace / "linked"
-    linked.symlink_to(outside)
+    if not try_test_symlink(linked, outside):
+        pytest.skip("creating a symbolic link requires host permission")
     with pytest.raises(ValueError, match="外部"):
         read_task_file(linked, workspace)
     with pytest.raises(ValueError, match="外部"):
         write_task_json(linked, {}, workspace)
-    path = workspace / "file"
-    path.write_text("12345")
-    with pytest.raises(ValueError, match="大小"):
-        read_task_file(path, workspace, 4)
     target = workspace / "nested"
-    target.symlink_to(tmp_path, target_is_directory=True)
+    assert try_test_symlink(target, tmp_path, directory=True)
     with pytest.raises(ValueError, match="外部"):
         write_task_json(target / "new.json", {}, workspace)
+
+
+def test_task_files_reject_oversize(tmp_path):
+    path = tmp_path / "file"
+    path.write_text("12345")
+    with pytest.raises(ValueError, match="大小"):
+        read_task_file(path, tmp_path, 4)
 
 
 def test_external_runtime_has_its_own_credentials_state_and_readonly_host_skills(tmp_path):
@@ -228,7 +244,7 @@ def test_external_runtime_has_its_own_credentials_state_and_readonly_host_skills
     if __import__("os").name == "posix":
         assert home.stat().st_mode & 0o777 == 0o700
         assert (home / "auth.json").stat().st_mode & 0o777 == 0o600
-    assert (home / "skills").resolve() == host / "skills"
+        assert (home / "skills").resolve() == host / "skills"
     assert (home / "config.toml").read_text() == (host / "config.toml").read_text()
     (home / "auth.json").write_text("updated-in-task")
     assert "private-credential-sentinel" in (host / "auth.json").read_text()

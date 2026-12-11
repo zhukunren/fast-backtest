@@ -82,7 +82,7 @@ def check_strategy_path(path: str | Path, *, profile: str = DRAFT_CHECK_PROFILE)
                 if isinstance(issue, dict) and str(issue.get("severity") or "").casefold() == "error":
                     blocking_issues.append(dict(issue))
 
-    if selected == PROMOTION_CHECK_PROFILE and not compile_check["ok"]:
+    if not compile_check["ok"]:
         blocking_issues.append(
             {
                 "severity": "error",

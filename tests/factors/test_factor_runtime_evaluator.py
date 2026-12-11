@@ -14,6 +14,7 @@ from factor_runtime import (
     QualificationObjective,
 )
 from factor_runtime.evaluator import build_horizon_decay, build_layer_analysis
+from factor_runtime.input import base_column_values, label_price_columns
 from quant_runtime.contracts import RunContract, UniverseEvidence
 from quant_runtime.exceptions import ContractError, EvaluationError
 from quant_runtime.labels import LabelCompiler, LabelGraph, TradingCalendar
@@ -56,6 +57,37 @@ def _fixture() -> tuple[RowSpace, FeatureStore, object, object]:
         evaluation=FactorEvaluationSpec(horizons=(1,), quantiles=3, minimum_breadth=3),
     )
     return row_space, feature_store, labels, (label_ref, contract, definition)
+
+
+def test_factor_labels_start_at_executable_price_and_keep_adjustments_consistent() -> None:
+    dates = pd.bdate_range("2025-01-06", periods=4)
+    panel = pd.DataFrame(
+        {
+            "stock_code": ["A"] * 4,
+            "trade_date": dates,
+            "open": [10.0, 8.0, 4.0, 4.5],
+            "close": [10.0, 8.0, 4.5, 5.0],
+            "adj_factor": [1.0, 1.0, 2.0, 2.0],
+            "industry": ["材料"] * 4,
+        }
+    )
+    adjusted, entry, exit_, basis = label_price_columns(panel, entry_price="open", label_price="close")
+    assert basis == "hfq" and adjusted["close"].equals(panel["close"])
+    rows = RowSpace.from_frame(adjusted, trading_dates=dates)
+    base = BaseColumnStore(rows)
+    for name in (entry, exit_):
+        base.register(BaseRef(name), base_column_values(adjusted[name], dtype="float64"))
+    industry = BaseRef("industry", dtype="object")
+    base.register(industry, base_column_values(adjusted["industry"], dtype=industry.dtype))
+    base.seal()
+    graph = LabelGraph()
+    same_session = graph.add_forward_return(BaseRef(entry), BaseRef(exit_), horizon=1, entry_offset=1, target_offset=1)
+    next_session = graph.add_forward_return(BaseRef(entry), BaseRef(exit_), horizon=2, entry_offset=1, target_offset=2)
+    labels = LabelCompiler().compile(graph).execute(base, row_space=rows, calendar=TradingCalendar.from_values(dates))
+    assert labels.get(same_session)[0] == pytest.approx(0.0)
+    assert labels.get(next_session)[0] == pytest.approx(9 / 8 - 1)
+    assert np.isnan(labels.get(same_session)[-1])
+    assert base.get(industry).tolist() == ["材料"] * 4
 
 
 def test_factor_evaluator_matches_perfect_positive_rank_signal_and_layers() -> None:

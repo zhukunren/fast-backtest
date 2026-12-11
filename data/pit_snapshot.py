@@ -12,7 +12,7 @@ import pandas as pd
 
 from core.frames.pit_identity import pit_snapshot_from_root, pit_snapshot_identity_from_config
 
-from .pit_primitives import PITContractError, PITDatasetSpec, validate_pit_frame
+from .pit_primitives import PITContractError, PITDatasetSpec, parse_pit_dates, validate_pit_frame
 from .pit_providers import CorporateActionProvider, IndustryProvider, PITDataProvider, UniverseProvider
 
 
@@ -31,7 +31,7 @@ def _read_dataset(path: Path, *, fmt: str, name: str) -> pd.DataFrame:
         if fmt in {"parquet", "pq"} or path.suffix.casefold() == ".parquet":
             return pd.read_parquet(path)
         if fmt in {"csv", "txt"} or path.suffix.casefold() in {".csv", ".txt"}:
-            return pd.read_csv(path)
+            return pd.read_csv(path, dtype={key: "string" for key in ("stock_code", "ts_code", "symbol", "ticker")})
     except Exception as exc:
         raise PITContractError(f"failed to read PIT dataset {name!r}: {exc}") from exc
     raise PITContractError(f"unsupported PIT dataset format: {name}={fmt!r}")
@@ -149,14 +149,10 @@ class PitSnapshot:
         if frame.empty:
             raise PITContractError(f"required PIT reference dataset is empty: {name}")
         out = frame.loc[:, ["trade_date", "available_at", *value_columns]].copy()
-        out["trade_date"] = (
-            pd.to_datetime(out["trade_date"], errors="coerce", utc=True).dt.tz_convert(None).dt.normalize()
-        )
-        out["available_at"] = (
-            pd.to_datetime(out["available_at"], errors="coerce", utc=True).dt.tz_convert(None).dt.normalize()
-        )
-        if out[["trade_date", "available_at"]].isna().any().any():
-            raise PITContractError(f"PIT reference dataset contains invalid dates: {name}")
+        for column in ("trade_date", "available_at"):
+            out[column] = parse_pit_dates(
+                out[column], source=f"PIT reference dataset {name}", column=column, allow_missing=False
+            )
         if out["available_at"].gt(out["trade_date"]).any():
             raise PITContractError(f"PIT reference available_at must be <= trade_date: {name}")
         if out.duplicated(subset=["trade_date", "available_at"], keep=False).any():
@@ -199,15 +195,7 @@ class PitSnapshot:
         entry = self.dataset_entry(name)
         frame = self.load_dataset(name)
         return provider_type(
-            frame,
-            spec={
-                "name": name,
-                "key_columns": entry.get("key_columns", ("stock_code",)),
-                "value_columns": entry.get("value_columns", entry.get("fields", ())),
-                "required": entry.get("required", True),
-            },
-            source=f"pit.{name}",
-            snapshot_identity=self.identity,
+            frame, spec=_resolved_spec(name, entry, None, frame), source=f"pit.{name}", snapshot_identity=self.identity
         )
 
     def universe_provider(self, *, name: str = "universe") -> UniverseProvider:

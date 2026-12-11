@@ -189,7 +189,7 @@ def test_full_curve_result_is_parallel_equivalent(monkeypatch, tmp_path):
 
     dates = pd.bdate_range("2023-01-03", periods=12)
     stub_tushare_trade_calendar(monkeypatch, dates)
-    stock_codes = tuple(f"00000{index}.SZ" for index in range(1, 4))
+    stock_codes = tuple(f"30000{index}.SZ" for index in range(1, 4))
     rows = []
     for stock_index, code in enumerate(stock_codes):
         for day_index, date in enumerate(dates):

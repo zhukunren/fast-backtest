@@ -33,6 +33,11 @@ class ResolvedExecutionSemantics:
     allow_intraday: bool
     allow_terminal_buy: bool
 
+    @property
+    def shift_early_sell_signal(self) -> bool:
+        """The following signal row is the buy day only for next-open entries."""
+        return self.shift_t1_sell and self.buy_timing == "next_open"
+
 
 @dataclass(frozen=True, slots=True)
 class ResolvedTradeWindow:
@@ -217,7 +222,7 @@ def build_trade_flags_from_direction(
         trade_dates=None,
         stock_code=stock_code,
         print_on_shift=False,
-        shift_t1_sell=semantics.shift_t1_sell,
+        shift_t1_sell=semantics.shift_early_sell_signal,
         allow_terminal_buy=semantics.allow_terminal_buy,
         aggregate_t1_stats=aggregate_t1_stats,
         cfg=cfg,

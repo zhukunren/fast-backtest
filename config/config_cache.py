@@ -12,7 +12,9 @@ from typing import Optional
 
 from .models import AppConfig
 
-TRACKED_CONFIG_ENV_KEYS: tuple[str, ...] = (
+# Runtime settings are safe to project into a backtest worker. Project
+# credentials belong only in the fingerprint inputs below.
+RUNTIME_CONFIG_ENV_KEYS: tuple[str, ...] = (
     "ALLOW_MISSING_STOCK_DATA",
     "BENCHMARK_CODE",
     "BENCHMARK_NAME",
@@ -135,10 +137,9 @@ TRACKED_CONFIG_ENV_KEYS: tuple[str, ...] = (
     "TRADE_CAL_START",
     "TRADE_CALENDAR_MISSING_WARN_RATIO",
     "TRADE_DATA_DIR",
-    "TS_TOKEN",
     "TUSHARE_EXCHANGE",
-    "TUSHARE_TOKEN",
 )
+TRACKED_CONFIG_ENV_KEYS = (*RUNTIME_CONFIG_ENV_KEYS, "TS_TOKEN", "TUSHARE_TOKEN")
 
 
 def compute_env_fingerprint(extra_keys: tuple[str, ...] = ()) -> str:

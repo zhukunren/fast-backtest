@@ -20,6 +20,7 @@ export interface WorkspaceTask {
   elapsed: number
   started: number
   syncError?: string
+  syncBlocked?: boolean
   lastSynced?: number
 }
 const STORAGE_KEY = 'jshs.workspace-tasks.v1'
@@ -30,6 +31,16 @@ let timer: ReturnType<typeof setTimeout> | undefined
 let controller: AbortController | undefined
 let enabled = false
 let epoch = 0
+const localPollingOwners = new Set<(task: WorkspaceTask) => boolean>()
+
+export function registerLocalTaskPolling(owns: (task: WorkspaceTask) => boolean): () => void {
+  localPollingOwners.add(owns)
+  return () => localPollingOwners.delete(owns)
+}
+
+function canPoll(task: WorkspaceTask): boolean {
+  return task.running && !task.syncBlocked && !Array.from(localPollingOwners).some((owns) => owns(task))
+}
 
 function persist() {
   try {
@@ -169,7 +180,7 @@ export function trackAssistant(name: string, conversation: AssistantConversation
 export async function refreshWorkspaceTasks() {
   const requestEpoch = epoch
   const signal = controller?.signal
-  const tasks = workspaceTasks.value.filter((task) => task.running)
+  const tasks = workspaceTasks.value.filter(canPoll)
   // Production has a shared list endpoint; fetch it once per tick.
   const production = tasks.some((task) => task.kind === 'production')
     ? getJson<{ runs: Run[] }>('/api/codex/runs', signal, true)
@@ -181,6 +192,7 @@ export async function refreshWorkspaceTasks() {
       const isCurrent = () =>
         requestEpoch === epoch &&
         !signal?.aborted &&
+        canPoll(task) &&
         workspaceTasks.value.find((item) => item.key === task.key) === task
       try {
         if (task.kind === 'backtest') {
@@ -200,6 +212,7 @@ export async function refreshWorkspaceTasks() {
         if (!isCurrent()) return
         const current = workspaceTasks.value.find((item) => item.key === task.key)
         if (!current) return
+        current.syncBlocked = reason instanceof HttpError && [401, 403, 404].includes(reason.status)
         current.syncError =
           reason instanceof HttpError && reason.status === 401
             ? '连接已过期，请打开任务重新连接；后台状态待确认'

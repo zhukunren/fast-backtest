@@ -142,9 +142,16 @@ def cancel(task_id: str):
 
 
 @codex_api.post("/runs/<task_id>/install")
-@exclusive_maintenance_task("codex_strategy_install")
 def install(task_id: str):
-    return jsonify({"strategy": install_run(task_id, principal=current_principal())})
+    principal = current_principal()
+    if principal.operator:
+        return _install_operator_strategy(task_id, principal=principal)
+    return jsonify({"strategy": install_run(task_id, principal=principal)})
+
+
+@exclusive_maintenance_task("codex_strategy_install")
+def _install_operator_strategy(task_id: str, *, principal):
+    return jsonify({"strategy": install_run(task_id, principal=principal)})
 
 
 @codex_api.get("/strategies")

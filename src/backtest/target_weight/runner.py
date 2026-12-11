@@ -77,6 +77,7 @@ class TargetWeightRunner:
                 enforce_t1=True,
             ),
             runtime_config.transaction_cost,
+            action_schedule=getattr(runtime_config, "corporate_actions", None),
         )
         self.book = TargetOrderBook(program, self.broker, runtime_config)
         self.risk = TargetWeightRisk(risk_policy, capital)
@@ -192,6 +193,7 @@ class TargetWeightRunner:
                 )
 
     def _snapshot(self, day: pd.Timestamp, first_fill: int) -> None:
+        self.broker.end_trade_day(day.date().isoformat())
         mark = mark_account(self.broker, self.program.quote_store, day, column="close")
         self._last_close_mark = (day, mark)
         capital = float(self.cfg.portfolio.initial_capital)
@@ -239,6 +241,9 @@ class TargetWeightRunner:
         if self.pending is not None and self.pending.execution_date == day.date:
             self.book.activate(self.pending, day.date, opening)
             self.pending = None
+        elif self.broker.action_account:
+            actions = self.broker.action_account.schedule.openings.get(day.date.date().isoformat(), ())
+            self.book.refresh_on_ex_date({event.code for phase, event in actions if phase == "ex"}, day.date, opening)
 
     def _decide_close(self, day: AccountDay) -> None:
         if day.date in self.schedule or self.risk.enabled:
@@ -267,7 +272,8 @@ class TargetWeightRunner:
             check_cancelled=self._check_cancelled,
         )
         self.book.finish()
-        validate_ledger_invariants(self.broker.orders, self.broker.fills, self.daily_rows)
+        actions = tuple(self.broker.action_account.journal) if self.broker.action_account else ()
+        validate_ledger_invariants(self.broker.orders, self.broker.fills, self.daily_rows, corporate_actions=actions)
         orders, fills, intents = self.book.frames()
         risk_orders, risk_fills = pd.DataFrame(), pd.DataFrame()
         if self.risk.enabled:
@@ -307,6 +313,7 @@ class TargetWeightRunner:
             ),
             daily_state_df=equity,
             daily_position_snapshots=tuple(self.position_snapshots),
+            corporate_actions=actions,
             targets_df=(
                 pd.DataFrame(self.target_rows) if self.target_rows else pd.DataFrame(columns=TARGET_ROW_COLUMNS)
             ),

@@ -5,28 +5,24 @@
       "sha256": "f54643970a5c75ec004ffc55edb37c328bb2408ffbfa3d8f58d755a9219c7147"
     },
     {
-      "path": "strategy_library/published/bulk_0215_rsi_reclaim/strategy.py",
-      "sha256": "a5334c1b9537a9e63721cf8a03725375de2a103747258bba98df4b11467d8223"
+      "path": "strategy_library/generated/ab_current_01_impulse_trailing_3x2_20261116.py",
+      "sha256": "faf2aae27372ac495dddc19a9660a38869572247b6b7e3c1e5151bade5d57302"
     },
     {
-      "path": "strategy_library/published/bulk_0312_rsi_reclaim/strategy.py",
-      "sha256": "5c7e3d5eb782ab5b9909ed7a28520bf5d47ff996a2745b84419b9326b47a84e1"
+      "path": "strategy_library/generated/ab_current_02_rsi_repair_3x2_20261116.py",
+      "sha256": "ce7f0da69e22a123da6df1b760942e01538e0042a87a193f19dee14bec80419a"
     },
     {
-      "path": "strategy_library/published/bulk_0315_rsi_reclaim/strategy.py",
-      "sha256": "2831e48f9d1185bacc2dbe2063fcabdfbb8745aea0cfe826c4093685a16aee0d"
+      "path": "strategy_library/generated/ab_current_03_trend_pullback_3x2_20261116.py",
+      "sha256": "56d7d45ee0e0a4e3446a0a5329fc4c8fe5fd83cd3b6f5cfdabc4873787d97514"
     },
     {
-      "path": "strategy_library/published/bulk_0316_rsi_reclaim/strategy.py",
-      "sha256": "4776cf8a1990383169481ad89709491cd56dd1b77afc67e29a7401372ab9d650"
+      "path": "strategy_library/generated/ab_old_01_breadth_pullback_3x2_20261116.py",
+      "sha256": "9331a13d96cdd45a0858b3f34d2f5d4ea9ccc0b4421df4c3da10370114afc1ee"
     },
     {
-      "path": "strategy_library/generated/web_12e8bc2e83eb49999c33ce8d171bb1b7.py",
-      "sha256": "952fc1fbc89a956000d92d8dda22c25a1e8ec82491baa551017e2cc28c93be2a"
-    },
-    {
-      "path": "strategy_library/published/codex_2021_now_breadth_rotation_leaders_3x2/strategy.py",
-      "sha256": "1848583be316839fcecf885d234efb78c2e6cf3259696d69059431f8cf731c29"
+      "path": "strategy_library/generated/ab_old_02_dual_repair_3x2_20261116.py",
+      "sha256": "9e99eab9c36d72c9c9cac76516478458493647598cb1bf011c710cb92f2cca1a"
     },
     {
       "path": "strategy_library/generated/codex_2021_now_breadth_thrust_leaders_3x2.py",
@@ -37,32 +33,8 @@
       "sha256": "5b5bf4507de109014b56178eadee96055cdcdcf2a0202d21bf5f6a0b2b1456f5"
     },
     {
-      "path": "strategy_library/published/codex_2021_now_dormant_range_breakout_3x2/strategy.py",
-      "sha256": "d7a7e48e94cace1f62352daeec79db006796cfb2ae97e512d6ddcd805724b6e6"
-    },
-    {
-      "path": "strategy_library/published/codex_2021_now_dual_horizon_restart_3x2/strategy.py",
-      "sha256": "1c77b2adf56efaeeafab587f809721d56849f85222e049a82aadfe7355435031"
-    },
-    {
-      "path": "strategy_library/published/codex_2021_now_failed_floor_reclaim_3x2/strategy.py",
-      "sha256": "7d18b240f1612834b6ab265fcddc6dd72ada0d464f3820ee4228b98811bf4429"
-    },
-    {
-      "path": "strategy_library/published/codex_2021_now_gap_repair_impulse_3x2/strategy.py",
-      "sha256": "a8ebe69ebf58c7f26958ac585313103640b18a003b32d5da1c17af541a959cfb"
-    },
-    {
       "path": "strategy_library/generated/codex_2021_now_growth_acceptance_3x2.py",
       "sha256": "3316d8b5e89a422e495cee1d35bca281388fa01809c6c9fb89ff9f4bf5195bd7"
-    },
-    {
-      "path": "strategy_library/published/codex_2021_now_growth_pullback_rebound_3x2/strategy.py",
-      "sha256": "822bf4ac5e26170e90bb9cfb48d5d85dbef435903ced0a2bf5e849c77a1bff79"
-    },
-    {
-      "path": "strategy_library/published/codex_2021_now_index_confirmed_acceleration_3x2/strategy.py",
-      "sha256": "82c957e127e83bfb0744f7140e7af6a8ad4c06fc9ad418da3ab3cbd1dc5b9739"
     },
     {
       "path": "strategy_library/generated/codex_2021_now_intraday_repair_reclaim_3x2.py",
@@ -73,20 +45,8 @@
       "sha256": "44601b3635303fe5a7d92ff8cc5c947d40fdb8cdf319dbd9ededa814f59ee081"
     },
     {
-      "path": "strategy_library/published/codex_2021_now_post_burst_flag_reclaim_3x2/strategy.py",
-      "sha256": "5643e3e97cd10ced3d3f58861794eac26c60ef4800a93ca5f18c64df78716e2a"
-    },
-    {
-      "path": "strategy_library/published/codex_2021_now_star_chinext_3x2/strategy.py",
-      "sha256": "6f51be11d0ee9f800910e421eededcecfc13cdd01c7cdbfb241c53b7a53f84c1"
-    },
-    {
       "path": "strategy_library/generated/codex_2021_now_trend_pullback_reentry_3x2.py",
       "sha256": "12b87f8043bcb4622283c501795621fc33744c3bc66c47c11dd94f68a479fe34"
-    },
-    {
-      "path": "strategy_library/published/codex_2024_2025_shock_reclaim_confirm/strategy.py",
-      "sha256": "31e1730eef2d0738283c6c3f699dd5fc2c51fb465d494d12119166da16825ec1"
     },
     {
       "path": "strategy_library/generated/codex_2024_2026_qualified_reclaim_chase.py",
@@ -109,16 +69,8 @@
       "sha256": "15981e90b84426703aa431c38e234e770aeb62e3c9a043738826a01f8cd5832b"
     },
     {
-      "path": "strategy_library/published/codex_chase_momentum_breakout/strategy.py",
-      "sha256": "fb035b82f9043a2c05e6db0a75a84a0e24c884a832f3269592233be8b68402c3"
-    },
-    {
       "path": "strategy_library/generated/codex_dual_momentum_breakout.py",
-      "sha256": "bb5dba193c9b564e99118e90847cbf60edac64951e6514e2a7f436215e6662e2"
-    },
-    {
-      "path": "strategy_library/published/codex_focus_medium_frontier_ge2/strategy.py",
-      "sha256": "e982f77374b36fdf85acef646afb4005ad7e03d083c9f5018dcde71360be32f7"
+      "sha256": "84b3522545b4e7a02a8f61d95c9ac370ea052544d4b3eecd91718904cf527878"
     },
     {
       "path": "strategy_library/generated/codex_fresh_accel_chase_breakout.py",
@@ -130,43 +82,11 @@
     },
     {
       "path": "strategy_library/generated/codex_vol_contraction_acceleration.py",
-      "sha256": "b2eb3776df2832aa5e23059c9d7e6e4d10142afb6f6223ed9067bec442478957"
+      "sha256": "c4f45ea015f6141c13de9e35b07b067bd2626abb1667d2cceb35f32d7f0de8ac"
     },
     {
       "path": "strategy_library/generated/fresh_20261027_volatility_release.py",
       "sha256": "6c61278dfacc97e1a97fa2e98712e54f096647a345c00c7c39e1d3254b8e2063"
-    },
-    {
-      "path": "strategy_library/generated/strategy_20261105_01.py",
-      "sha256": "8f1e2c3aede434ba86ce979e7c0eb7ee0765985ecc8aefb1e55bcca1d6f04ae8"
-    },
-    {
-      "path": "strategy_library/published/target_weight_reference/strategy.py",
-      "sha256": "89be84ab65f9d15a31ad2886a1a7b0c725a5d3b2c42af52c4b6a93db1913222d"
-    },
-    {
-      "path": "strategy_library/published/trend_vol_adaptive_v1/strategy.py",
-      "sha256": "bceac3defcfd239be5aaddb615bfbc664cc284460c53a9f8d066866551a039f3"
-    },
-    {
-      "path": "strategy_library/generated/ab_current_01_impulse_trailing_3x2_20261116.py",
-      "sha256": "faf2aae27372ac495dddc19a9660a38869572247b6b7e3c1e5151bade5d57302"
-    },
-    {
-      "path": "strategy_library/generated/ab_current_02_rsi_repair_3x2_20261116.py",
-      "sha256": "ce7f0da69e22a123da6df1b760942e01538e0042a87a193f19dee14bec80419a"
-    },
-    {
-      "path": "strategy_library/generated/ab_current_03_trend_pullback_3x2_20261116.py",
-      "sha256": "56d7d45ee0e0a4e3446a0a5329fc4c8fe5fd83cd3b6f5cfdabc4873787d97514"
-    },
-    {
-      "path": "strategy_library/generated/ab_old_01_breadth_pullback_3x2_20261116.py",
-      "sha256": "9331a13d96cdd45a0858b3f34d2f5d4ea9ccc0b4421df4c3da10370114afc1ee"
-    },
-    {
-      "path": "strategy_library/generated/ab_old_02_dual_repair_3x2_20261116.py",
-      "sha256": "9e99eab9c36d72c9c9cac76516478458493647598cb1bf011c710cb92f2cca1a"
     },
     {
       "path": "strategy_library/generated/lab_impulse_support_reclaim_20261121.py",
@@ -175,6 +95,14 @@
     {
       "path": "strategy_library/generated/lab_volume_breakout_gap_20261121.py",
       "sha256": "3767841855ebce2cbe9da959a097ca668cee76c48f59a077e169e6774ea898cb"
+    },
+    {
+      "path": "strategy_library/generated/strategy_20261105_01.py",
+      "sha256": "011b57d544b8dd148e4ca923d9eeb6f975ebe6a90cc1f849855b59dfde7f84d2"
+    },
+    {
+      "path": "strategy_library/generated/web_12e8bc2e83eb49999c33ce8d171bb1b7.py",
+      "sha256": "952fc1fbc89a956000d92d8dda22c25a1e8ec82491baa551017e2cc28c93be2a"
     }
   ],
   "version": 1

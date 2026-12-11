@@ -7,7 +7,8 @@ from typing import Iterable
 import pandas as pd
 
 from core.constants import COL_STOCK_CODE
-from core.frames.quality import DataQualityIssue, DataQualityReport, _add_issue, _parse_date_series, _safe_sample
+from core.frames.normalizers import parse_local_calendar_dates
+from core.frames.quality import DataQualityIssue, DataQualityReport, _add_issue, _safe_sample
 
 
 def check_pit_dataset_frame(
@@ -65,9 +66,9 @@ def check_pit_dataset_frame(
             normalized = normalized.str.upper()
         normalized_keys[column] = normalized
 
-    effective_from = _parse_date_series(work[effective_from_col])
-    effective_to = _parse_date_series(work[effective_to_col])
-    available_at = _parse_date_series(work[available_at_col])
+    effective_from = parse_local_calendar_dates(work[effective_from_col])
+    effective_to = parse_local_calendar_dates(work[effective_to_col])
+    available_at = parse_local_calendar_dates(work[available_at_col])
     for column, parsed, allow_missing in (
         (effective_from_col, effective_from, False),
         (effective_to_col, effective_to, allow_open_ended),
@@ -133,7 +134,7 @@ def check_pit_dataset_frame(
                 count=1,
             )
         else:
-            trade_dates = _parse_date_series(work[trade_date_col])
+            trade_dates = parse_local_calendar_dates(work[trade_date_col])
             future = available_at.notna() & trade_dates.notna() & available_at.gt(trade_dates)
             if future.any():
                 _add_issue(

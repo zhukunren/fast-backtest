@@ -107,9 +107,6 @@ class ResourceHold:
         return self._released
 
     def release(self) -> None:
-        if self._released:
-            return
-        self._released = True
         self._budget._release_resident(self)
 
     close = release
@@ -131,12 +128,11 @@ class ResourceReservation:
 
     def promote(self, *, key: str, memory_bytes: int) -> ResourceHold | None:
         amount = int(memory_bytes)
-        if amount < 0 or amount > self.memory_bytes:
+        if amount < 0:
             raise ValueError("resident promotion exceeds active reservation")
         if amount == 0:
             return None
         self._budget._promote(self, amount)
-        self.memory_bytes -= amount
         return ResourceHold(self._budget, key=key, memory_bytes=amount)
 
     def expand(self, *, memory_bytes: int = 0, cpu_tokens: int = 0) -> None:
@@ -152,18 +148,9 @@ class ResourceReservation:
         cpu = int(cpu_tokens)
         if memory < 0 or cpu < 0:
             raise ValueError("reservation expansion values must be >= 0")
-        if self._released:
-            raise RuntimeHostError("cannot expand a released reservation")
-        if memory == 0 and cpu == 0:
-            return
         self._budget._expand(self, memory, cpu)
-        self.memory_bytes += memory
-        self.cpu_tokens += cpu
 
     def release(self) -> None:
-        if self._released:
-            return
-        self._released = True
         self._budget._release(self)
 
     close = release
@@ -310,6 +297,7 @@ class ResourceBudget:
                 raise ValueError("resident promotion exceeds active reservation")
             self._active_memory_bytes -= memory_bytes
             self._resident_memory_bytes += memory_bytes
+            reservation.memory_bytes -= memory_bytes
 
     def _expand(self, reservation: ResourceReservation, memory_bytes: int, cpu_tokens: int) -> None:
         with self._lock:
@@ -333,14 +321,22 @@ class ResourceBudget:
                 )
             self._active_memory_bytes = active_memory_after
             self._active_cpu_tokens = cpu_after
+            reservation.memory_bytes += memory_bytes
+            reservation.cpu_tokens += cpu_tokens
 
     def _release(self, reservation: ResourceReservation) -> None:
         with self._lock:
+            if reservation._released:
+                return
+            reservation._released = True
             self._active_memory_bytes = max(0, self._active_memory_bytes - reservation.memory_bytes)
             self._active_cpu_tokens = max(0, self._active_cpu_tokens - reservation.cpu_tokens)
 
     def _release_resident(self, hold: ResourceHold) -> None:
         with self._lock:
+            if hold._released:
+                return
+            hold._released = True
             self._resident_memory_bytes = max(0, self._resident_memory_bytes - hold.memory_bytes)
 
 

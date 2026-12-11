@@ -349,6 +349,24 @@ def test_sdk_environment_does_not_inherit_host_secrets_or_plugin_configuration(t
     assert env["HOME"] == str(tmp_path)
 
 
+def test_project_and_backtest_controls_inherit_only_their_runtime_settings(tmp_path, monkeypatch):
+    from web.domains.codex.execution.process_environment import (
+        backtest_process_environment,
+        project_process_environment,
+    )
+
+    private = {"WEB_ADMIN_TOKEN", "WEB_ACCESS_TOKEN", "WEB_CODEX_USERS_FILE", "TUSHARE_TOKEN", "DATABASE_PASSWORD"}
+    for name in sorted(private, key=str.casefold):
+        monkeypatch.setenv(name, "fixture-private")
+    monkeypatch.setenv("OPENAI_API_KEY", "fixture-provider")
+    monkeypatch.setenv("PRICE_PANEL_PATH", str(tmp_path / "panel.parquet"))
+    project = project_process_environment(executable=tmp_path / "python", workspace=tmp_path)
+    backtest = backtest_process_environment()
+    assert not private.intersection(project) and not private.intersection(backtest)
+    assert project["OPENAI_API_KEY"] == "fixture-provider" and "OPENAI_API_KEY" not in backtest
+    assert backtest["PRICE_PANEL_PATH"] == str(tmp_path / "panel.parquet")
+
+
 def test_account_home_migrates_only_credentials_and_never_legacy_context(tmp_path, monkeypatch):
     from web.domains.codex.execution import sdk_process as bridge
 

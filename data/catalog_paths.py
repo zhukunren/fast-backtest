@@ -13,6 +13,7 @@ from core.panel.snapshot_paths import panel_manifest_path
 from core.runtime.data_paths import resolve_local_data_dir
 
 ConfigLoader = Callable[[], object]
+DEFAULT_PANEL_PARQUET_PATH = "data/panel_cache/stock_daily.parquet"
 STOCK_BASIC_FILENAME = "stock_basic.csv"
 TRADE_CALENDAR_FILENAME = "trade_calendar.csv"
 
@@ -25,42 +26,31 @@ def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None):
     raise ConfigurationError("无法定位本地数据目录：请显式传入 cfg，或设置 LOCAL_DATA_DIR/SAMPLE_DATA_DIR。")
 
 
-def _resolve_panel_path(*, cfg, config_loader: ConfigLoader | None) -> Path:
-    resolved_cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
-    panel = getattr(resolved_cfg, "panel", None)
-    raw_panel_path = str(getattr(panel, "path", "") or "data/panel_cache/stock_daily.parquet").strip()
-    panel_path = Path(raw_panel_path).expanduser()
+def panel_path_from_env(default: str = DEFAULT_PANEL_PARQUET_PATH, cfg=None) -> str:
+    panel = getattr(cfg, "panel", None)
+    if panel is not None and hasattr(panel, "path"):
+        return str(getattr(panel, "path", "") or default).strip() or default
+    return str(os.environ.get("PRICE_PANEL_PATH") or default).strip() or default
+
+
+def resolve_panel_path(raw_path: str | os.PathLike[str] | None, *, cfg) -> Path:
+    """Pin the panel file used by both the data reader and its sidecars."""
+    panel_path = Path(str(raw_path or panel_path_from_env(cfg=cfg)).strip()).expanduser()
     if not panel_path.is_absolute():
-        paths = getattr(resolved_cfg, "paths", None)
-        repo_root = getattr(paths, "repo_root", None) or getattr(resolved_cfg, "repo_root", None)
+        repo_root = getattr(cfg, "repo_root", None) or getattr(getattr(cfg, "paths", None), "repo_root", None)
         panel_path = Path(repo_root or Path.cwd()) / panel_path
-    return panel_path.resolve()
+    resolved = panel_path.resolve()
+    if resolved.is_dir() and (resolved / "current.json").is_file():
+        from core.panel.snapshot import resolve_panel_snapshot
 
-
-def _resolve_panel_parent(*, cfg, config_loader: ConfigLoader | None) -> Path:
-    resolved = _resolve_panel_path(cfg=cfg, config_loader=config_loader)
-    # ``data.market_panel`` accepts both a single parquet file and a parquet
-    # dataset directory. Sidecars belong beside the dataset in either form:
-    # a file uses its parent, while a directory uses itself.
-    if resolved.exists() and resolved.is_dir():
-        return resolved
-    if resolved.exists() and resolved.is_file():
-        return resolved.parent
-    if resolved.suffix.casefold() == ".parquet":
-        return resolved.parent
-    # A non-existent path without a suffix is conventionally a dataset
-    # directory (for example ``stock_daily``), so keep it as the sidecar root.
-    if not resolved.suffix:
-        return resolved
-    return resolved.parent
+        return resolve_panel_snapshot(resolved).panel_path
+    return resolved
 
 
 def _bundle_root(panel_path: Path) -> Path:
-    if panel_path.exists() and panel_path.is_dir():
+    if panel_path.is_dir() or (not panel_path.suffix and not panel_path.is_file()):
         return panel_path
-    if panel_path.suffix.casefold() == ".parquet":
-        return panel_path.parent
-    return panel_path
+    return panel_path.parent
 
 
 def _sha256_file(path: Path) -> str:
@@ -112,8 +102,8 @@ def _validate_manifest_sidecars(
         raise DataValidationError(f"Parquet panel manifest sidecars 格式无效: {manifest_path}")
 
     expected = {
-        "stock_basic": resolve_stock_basic_path(cfg=cfg, config_loader=config_loader),
-        "trade_calendar": resolve_trade_calendar_path(cfg=cfg, config_loader=config_loader),
+        "stock_basic": resolve_stock_basic_path(cfg=cfg, config_loader=config_loader, panel_path=panel_path),
+        "trade_calendar": resolve_trade_calendar_path(cfg=cfg, config_loader=config_loader, panel_path=panel_path),
     }
     bundle_root = _bundle_root(panel_path).resolve()
     expected_default = {
@@ -127,19 +117,21 @@ def _validate_manifest_sidecars(
         _validate_sidecar_record(name=name, expected_name=expected_name, path=path, record=records.get(name))
 
 
-def validate_sidecar_bundle(*, cfg=None, config_loader: ConfigLoader | None = None) -> None:
+def validate_sidecar_bundle(
+    *, cfg=None, config_loader: ConfigLoader | None = None, panel_path: Path | None = None
+) -> None:
     """Fail closed when a built panel's catalog sidecars are inconsistent.
 
     Hand-built fixtures without a panel manifest remain supported. A schema-v3
     manifest, however, must declare both sidecars and their content hashes.
     Explicit sidecar path overrides are intentionally outside the bundle hash.
     """
-    if cfg is None and config_loader is None and resolve_local_data_dir() is not None:
-        return
-    try:
-        panel_path = _resolve_panel_path(cfg=cfg, config_loader=config_loader)
-    except ConfigurationError:
-        return
+    if panel_path is None:
+        try:
+            cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
+        except ConfigurationError:
+            return
+        panel_path = resolve_panel_path(None, cfg=cfg)
 
     manifest_path = panel_manifest_path(panel_path)
     if not manifest_path.is_file():
@@ -151,7 +143,12 @@ def validate_sidecar_bundle(*, cfg=None, config_loader: ConfigLoader | None = No
 
 
 def _resolve_catalog_path(
-    filename: str, *, explicit_env: str, cfg=None, config_loader: ConfigLoader | None = None
+    filename: str,
+    *,
+    explicit_env: str,
+    cfg=None,
+    config_loader: ConfigLoader | None = None,
+    panel_path: Path | None = None,
 ) -> Path:
     if cfg is None and config_loader is not None:
         cfg = config_loader()
@@ -163,18 +160,32 @@ def _resolve_catalog_path(
     if explicit:
         return Path(explicit).expanduser().resolve()
 
-    return _resolve_panel_parent(cfg=cfg, config_loader=config_loader) / filename
+    if panel_path is None:
+        panel_path = resolve_panel_path(None, cfg=_resolve_cfg(cfg=cfg, config_loader=config_loader))
+    return _bundle_root(panel_path) / filename
 
 
-def resolve_stock_basic_path(*, cfg=None, config_loader: ConfigLoader | None = None) -> Path:
+def resolve_stock_basic_path(
+    *, cfg=None, config_loader: ConfigLoader | None = None, panel_path: Path | None = None
+) -> Path:
     return _resolve_catalog_path(
-        STOCK_BASIC_FILENAME, explicit_env="STOCK_BASIC_PATH", cfg=cfg, config_loader=config_loader
+        STOCK_BASIC_FILENAME,
+        explicit_env="STOCK_BASIC_PATH",
+        cfg=cfg,
+        config_loader=config_loader,
+        panel_path=panel_path,
     )
 
 
-def resolve_trade_calendar_path(*, cfg=None, config_loader: ConfigLoader | None = None) -> Path:
+def resolve_trade_calendar_path(
+    *, cfg=None, config_loader: ConfigLoader | None = None, panel_path: Path | None = None
+) -> Path:
     return _resolve_catalog_path(
-        TRADE_CALENDAR_FILENAME, explicit_env="TRADE_CALENDAR_PATH", cfg=cfg, config_loader=config_loader
+        TRADE_CALENDAR_FILENAME,
+        explicit_env="TRADE_CALENDAR_PATH",
+        cfg=cfg,
+        config_loader=config_loader,
+        panel_path=panel_path,
     )
 
 

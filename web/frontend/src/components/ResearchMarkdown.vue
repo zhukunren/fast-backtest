@@ -19,7 +19,7 @@ export default defineComponent({
         else if (token.startsWith('`')) nodes.push(h('code', token.slice(1, -1)))
         else if (token.startsWith('[')) {
           const link = /^\[([^\]]+)\]\(([^)]+)\)$/.exec(token)!
-          const safe = /^(https?:\/\/|\/(?!\/)|#)/i.test(link[2]!)
+          const safe = /^(https?:\/\/|\/(?![/\\])|#)/i.test(link[2]!)
           nodes.push(safe ? h('a', { href: link[2], target: '_blank', rel: 'noopener noreferrer' }, link[1]) : link[1])
         } else {
           if (!props.evidenceEnabled) {

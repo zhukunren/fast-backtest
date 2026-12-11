@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import threading
@@ -77,6 +78,12 @@ def build_data_update_tasks(payload: dict[str, Any]) -> list[MaintenanceTask]:
 
 def start_data_update(payload: dict[str, Any]) -> bool:
     tasks = build_data_update_tasks(payload)
+    try:
+        idle_timeout = float(os.environ.get("WEB_DATA_UPDATE_IDLE_TIMEOUT_SEC", "1800"))
+    except ValueError as exc:
+        raise MaintenanceRequestError("行情更新无进展超时必须是有限正数", status_code=503) from exc
+    if not 0 < idle_timeout < float("inf"):
+        raise MaintenanceRequestError("行情更新无进展超时必须是有限正数", status_code=503)
     task_lease = start_maintenance_task(total=len(tasks))
     if task_lease is None:
         return False
@@ -112,10 +119,11 @@ def start_data_update(payload: dict[str, Any]) -> bool:
                         def sync_progress() -> None:
                             nonlocal last_progress
                             checkpoint_task(task_lease)
-                            if not progress_path.is_file():
+                            try:
+                                progress = json.loads(progress_path.read_text(encoding="utf-8"))
+                            except (FileNotFoundError, json.JSONDecodeError):
                                 return
-                            progress = json.loads(progress_path.read_text(encoding="utf-8"))
-                            if progress != last_progress:
+                            if isinstance(progress, dict) and progress != last_progress:
                                 task_lease.update_metadata(data_progress=progress)
                                 last_progress = progress
 
@@ -124,7 +132,13 @@ def start_data_update(payload: dict[str, Any]) -> bool:
                             task_lease.update_metadata(data_log={"stdout": stdout, "stderr": stderr})
 
                         tracked_task = replace(task, command=(*task.command, "--progress-json", str(progress_path)))
-                        result = run_command(tracked_task, on_tick=sync_progress, on_output=sync_output)
+                        result = run_command(
+                            tracked_task,
+                            idle_timeout=idle_timeout,
+                            activity=lambda: last_progress,
+                            on_tick=sync_progress,
+                            on_output=sync_output,
+                        )
                 if result["status"] == "failed":
                     has_failure = True
                     failed_count += 1

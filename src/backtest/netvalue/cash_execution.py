@@ -12,7 +12,7 @@ from core.constants import FLOAT_TOLERANCE
 from trading.lot_rules import buy_qty_for_budget
 
 from ..constraints import check_execution_quote, volume_limited_qty
-from ..costs import ExecutionCost, apply_slippage, calculate_execution_cost, fit_buy_execution_to_cash
+from ..costs import ExecutionCost, apply_slippage, calculate_execution_cost, cash_can_settle, fit_buy_execution_to_cash
 from ..ledger_contracts import FillEvent, OrderIntent, OrderStatus, Side
 from .cash_quotes import SlotQuote
 from .cost_helpers import _require_portfolio_fraction
@@ -60,6 +60,7 @@ class _CashExecutionState:
     active_stock_code: str | None = None
     cycle_buy_cash: float = 0.0
     cycle_sell_cash: float = 0.0
+    last_buy_date: str = ""
     last_sell_attempt_date: str | None = None
     locked_shares: int = 0
     receivable: float = 0.0
@@ -486,14 +487,14 @@ def _execute_sell(
     execution = calculate_execution_cost(
         raw_price, side="sell", qty=qty, cfg=ctx.cfg, cost_enabled=ctx.cost_enabled, execution_price=exec_price
     )
-    if execution is None:
+    if execution is None or not cash_can_settle(state.cash, execution.cash_delta):
         _record_unfilled_order(
             ctx,
             row=row,
             side="sell",
             qty=requested_qty,
             price=exec_price,
-            reason="notional<=0",
+            reason="notional<=0" if execution is None else "insufficient_cash_for_fees",
             state=state,
             price_type=price_type,
             status="rejected",

@@ -8,6 +8,7 @@ minimal stable facade for commonly used types/functions.
 from __future__ import annotations
 
 import os
+import sys
 from importlib import import_module
 from pathlib import Path
 from typing import Any
@@ -49,6 +50,12 @@ def package_source_path(root: Path, relative: str | Path) -> Path:
 def checkout_import_roots(root: Path) -> tuple[Path, ...]:
     """Python search roots for processes explicitly launched against a particular checkout."""
     return tuple(p for p in (root, root / "src", root / "projects/factor_research/src") if p.is_dir())
+
+
+def use_checkout_import_roots(root: Path) -> None:
+    """Give the selected checkout precedence over installed copies in a CLI process."""
+    roots = tuple(map(str, checkout_import_roots(root)))
+    sys.path[:] = [*roots, *(entry for entry in sys.path if entry not in roots)]
 
 
 def resolve_worker_count(requested: int | None, *, default: int = 1) -> int:
@@ -96,4 +103,5 @@ __all__ = [
     "get_execution_policy",
     "package_source_path",
     "resolve_worker_count",
+    "use_checkout_import_roots",
 ]

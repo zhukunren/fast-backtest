@@ -56,6 +56,11 @@ collector uses `daily`, `trade_cal`, `stock_basic`, `adj_factor`, `daily_basic`,
 `moneyflow`, `stk_limit` and `namechange`. Check the required access for your
 account with [TuShare's interface permissions](https://tushare.pro/document/1?doc_id=108).
 
+Daily price records define the panel's stock and trading-date keys. The collector
+fills `stock_name` from the `namechange` interval in effect on that date. When
+`exclude_st=1`, the backtest uses the recorded daily name and excludes rows with
+unknown names from the eligible universe.
+
 For an open Codex desktop workspace, set the Token yourself in the ignored
 `config/config.local.ini` file. Merge this section into any existing overrides:
 

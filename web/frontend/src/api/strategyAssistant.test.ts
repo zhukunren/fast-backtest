@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { storeAccessToken } from './access-auth'
+import { storeAdminToken } from './admin-auth'
 import {
   assistantConversation,
   assistantConversations,
@@ -13,12 +13,12 @@ import {
 
 afterEach(() => {
   vi.unstubAllGlobals()
-  storeAccessToken('')
+  storeAdminToken('')
 })
 
 describe('strategy assistant API', () => {
   it('scopes every operation and download to the chosen strategy and conversation with authorization', async () => {
-    storeAccessToken('customer-token')
+    storeAdminToken('operator-token')
     const conversation = { id: 'chat' }
     const fetch = vi.fn(async () => new Response(JSON.stringify({ conversation }), { status: 200 }))
     vi.stubGlobal('fetch', fetch)
@@ -36,7 +36,7 @@ describe('strategy assistant API', () => {
       calls.every(
         ([url, options]) =>
           url.startsWith('/api/strategies/alpha%20name/assistant/') &&
-          (options.headers as Record<string, string>)['X-Web-Access-Token'] === 'customer-token',
+          (options.headers as Record<string, string>)['X-Web-Admin-Token'] === 'operator-token',
       ),
     ).toBe(true)
     expect(calls[2]![0]).toContain('/conversations/chat%2Fid')

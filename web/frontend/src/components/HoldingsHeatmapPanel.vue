@@ -194,11 +194,12 @@ function buildCalendarOption(): EChartsOption {
   return {
     animation: false,
     tooltip: {
+      renderMode: 'richText',
       position: 'top',
       formatter: (params: any) => {
         const date = params.data[3]
         const value = params.data[2]
-        return `${date}<br/>仓位: ${Number(value).toFixed(2)}%`
+        return `${date}\n仓位: ${Number(value).toFixed(2)}%`
       },
     },
     visualMap: {
@@ -320,13 +321,14 @@ function buildTimelineOption(): EChartsOption {
   return {
     animation: false,
     tooltip: {
+      renderMode: 'richText',
       trigger: 'axis',
       backgroundColor: 'rgba(15, 23, 42, 0.88)',
       borderColor: 'rgba(148, 163, 184, 0.24)',
       textStyle: { color: '#e2e8f0' },
       formatter: (params: any) => {
         const item = params[0]
-        return `${item.axisValue}<br/>仓位: ${item.value}%`
+        return `${item.axisValue}\n仓位: ${item.value}%`
       },
     },
     grid: { left: isCompact ? 48 : 56, right: isCompact ? 12 : 24, top: 40, bottom: 48 },

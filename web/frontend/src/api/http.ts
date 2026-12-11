@@ -1,4 +1,5 @@
 import { withAccessToken } from './access-auth'
+import { withAdminToken } from './admin-auth'
 import { withCodexToken } from './codex-auth'
 
 const NETWORK_ERROR_MESSAGE = '无法连接 Web 服务，请确认服务正在运行后刷新页面重试。'
@@ -50,15 +51,17 @@ async function fetchResponse(...args: Parameters<typeof fetch>): Promise<Respons
   }
 }
 
-export async function getJson<T>(url: string, signal?: AbortSignal, adminAuth: boolean | 'codex' = false): Promise<T> {
-  const headers = { Accept: 'application/json' }
+type RequestAuth = boolean | 'codex' | 'admin'
+
+function authorizeHeaders(url: string, headers: Record<string, string>, auth: RequestAuth) {
+  if (auth === 'admin') return withAdminToken(headers)
+  if (auth === 'codex' || (auth && url.startsWith('/api/codex/'))) return withCodexToken(headers)
+  return auth ? withAccessToken(headers) : headers
+}
+
+export async function getJson<T>(url: string, signal?: AbortSignal, adminAuth: RequestAuth = false): Promise<T> {
   const response = await fetchResponse(url, {
-    headers:
-      adminAuth === 'codex' || (adminAuth && url.startsWith('/api/codex/'))
-        ? withCodexToken(headers)
-        : adminAuth
-          ? withAccessToken(headers)
-          : headers,
+    headers: authorizeHeaders(url, { Accept: 'application/json' }, adminAuth),
     signal,
     cache: url.startsWith('/api/') ? 'no-store' : undefined,
   })
@@ -80,7 +83,7 @@ export interface JsonResult<T> {
 export async function postJson<T>(
   url: string,
   payload: unknown,
-  adminAuth: boolean | 'codex' = false,
+  adminAuth: RequestAuth = false,
 ): Promise<JsonResult<T>> {
   const headers = {
     'Content-Type': 'application/json',
@@ -88,12 +91,7 @@ export async function postJson<T>(
   }
   const response = await fetchResponse(url, {
     method: 'POST',
-    headers:
-      adminAuth === 'codex' || (adminAuth && url.startsWith('/api/codex/'))
-        ? withCodexToken(headers)
-        : adminAuth
-          ? withAccessToken(headers)
-          : headers,
+    headers: authorizeHeaders(url, headers, adminAuth),
     body: JSON.stringify(payload ?? {}),
   })
 
@@ -120,15 +118,9 @@ export async function postForm<T>(url: string, payload: FormData): Promise<JsonR
 }
 
 export async function deleteJson<T>(url: string, adminAuth = false): Promise<JsonResult<T>> {
-  const headers = { Accept: 'application/json' }
   const response = await fetchResponse(url, {
     method: 'DELETE',
-    headers:
-      adminAuth && url.startsWith('/api/codex/')
-        ? withCodexToken(headers)
-        : adminAuth
-          ? withAccessToken(headers)
-          : headers,
+    headers: authorizeHeaders(url, { Accept: 'application/json' }, adminAuth),
   })
   return responseJsonResult<T>(response)
 }

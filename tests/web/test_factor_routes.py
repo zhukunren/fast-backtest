@@ -39,7 +39,7 @@ def test_candidate_factor_routes_keep_factor_payloads_separate(tmp_path: Path) -
     assert client.get("/api/factors/compare?names=factor_a").status_code == 400
 
 
-def test_factor_run_returns_typed_task_id_and_task_routes_are_scoped(tmp_path: Path) -> None:
+def test_factor_run_returns_typed_task_id_and_task_routes_are_scoped(tmp_path: Path, monkeypatch) -> None:
     app, _coordinator = _app(tmp_path)
     client = app.test_client()
     submitted = client.post("/api/factor-runs", json={"target_names": ["factor_a"], "run_contract_hash": "a" * 64})
@@ -47,10 +47,20 @@ def test_factor_run_returns_typed_task_id_and_task_routes_are_scoped(tmp_path: P
     task = submitted.get_json()
     assert task["kind"] == "factor_evaluation"
     task_id = task["task_id"]
-    assert client.get(f"/api/tasks/{task_id}").get_json()["task_id"] == task_id
+    monkeypatch.setenv("WEB_ACCESS_TOKEN", "site-reader")
+    headers = {"X-Web-Access-Token": "site-reader"}
+    assert client.get(f"/api/tasks/{task_id}").status_code == 401
+    assert client.post(f"/api/tasks/{task_id}/cancel", json={}).status_code == 401
+    assert (
+        client.post(
+            f"/api/tasks/{task_id}/cancel", headers={**headers, "Origin": "https://example.invalid"}, json={}
+        ).status_code
+        == 403
+    )
+    assert client.get(f"/api/tasks/{task_id}", headers=headers).get_json()["task_id"] == task_id
     busy = client.post("/api/factor-runs", json={"target_names": ["factor_b"], "run_contract_hash": "b" * 64})
     assert busy.status_code == 409
-    cancelled = client.post(f"/api/tasks/{task_id}/cancel", json={"reason": "test"})
+    cancelled = client.post(f"/api/tasks/{task_id}/cancel", headers=headers, json={"reason": "test"})
     assert cancelled.status_code == 200
     assert cancelled.get_json()["status"] == "cancelled"
 

@@ -139,7 +139,7 @@ def test_sidecar_bundle_validation_rejects_missing_and_tampered_files(tmp_path: 
     with pytest.raises(DataValidationError, match="sidecar hash 不匹配"):
         validate_sidecar_bundle(cfg=_cfg(tmp_path))
     with pytest.raises(DataValidationError, match="sidecar hash 不匹配"):
-        market_panel.latest_panel_trade_date(cfg=_cfg(tmp_path), path=panel_path)
+        market_panel.latest_panel_trade_date(cfg=_cfg(tmp_path, path="other/read.parquet"), path=panel_path)
 
     sidecars["trade_calendar"][0].unlink()
     with pytest.raises(DataValidationError, match="sidecar 不存在"):

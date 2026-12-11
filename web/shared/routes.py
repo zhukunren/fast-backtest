@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-
 from flask import Blueprint, jsonify, request
 
+from web.http.security import authorize_sensitive_request
 from web.shared.research_tasks import ResearchTaskCoordinator, TaskNotFoundError
 
 DYNAMIC_API_PREFIXES = (
@@ -19,10 +18,9 @@ DYNAMIC_API_PREFIXES = (
 )
 
 
-def create_task_blueprint(
-    coordinator: ResearchTaskCoordinator, *, authorize_cancel: Callable[[], bool] | None = None
-) -> Blueprint:
+def create_task_blueprint(coordinator: ResearchTaskCoordinator) -> Blueprint:
     blueprint = Blueprint("research_tasks", __name__)
+    blueprint.before_request(authorize_sensitive_request)
 
     @blueprint.get("/api/tasks/<task_id>")
     def task_status(task_id: str):
@@ -34,8 +32,6 @@ def create_task_blueprint(
 
     @blueprint.post("/api/tasks/<task_id>/cancel")
     def cancel_task(task_id: str):
-        if authorize_cancel is not None and not authorize_cancel():
-            return jsonify({"error": "unauthorized"}), 401
         body = request.get_json(silent=True)
         reason = str(body.get("reason") or "cancelled") if isinstance(body, dict) else "cancelled"
         try:

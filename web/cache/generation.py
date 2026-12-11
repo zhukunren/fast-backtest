@@ -8,6 +8,7 @@ import os
 import shutil
 import tempfile
 import threading
+from collections import OrderedDict
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
@@ -154,7 +155,8 @@ class _ValidatedCurrentSnapshot:
     snapshot: WebCacheSnapshot
 
 
-_VALIDATED_CURRENT_SNAPSHOTS: dict[Path, _ValidatedCurrentSnapshot] = {}
+_VALIDATED_CURRENT_SNAPSHOTS: OrderedDict[Path, _ValidatedCurrentSnapshot] = OrderedDict()
+_VALIDATED_CURRENT_SNAPSHOT_LIMIT = 256
 _VALIDATED_CURRENT_SNAPSHOTS_LOCK = threading.RLock()
 
 
@@ -244,10 +246,15 @@ def _cache_validated_current_snapshot(strategy_dir: Path, snapshot: WebCacheSnap
     identity = _current_pointer_identity(strategy_dir)
     if identity.generation_id != snapshot.generation_id:
         raise ArtifactGenerationError("current generation changed during validation")
+    _remember_validated_snapshot(_strategy_cache_key(strategy_dir), identity.manifest_sha256, snapshot)
+
+
+def _remember_validated_snapshot(cache_key: Path, manifest_sha256: str, snapshot: WebCacheSnapshot) -> None:
     with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
-        _VALIDATED_CURRENT_SNAPSHOTS[_strategy_cache_key(strategy_dir)] = _ValidatedCurrentSnapshot(
-            identity.manifest_sha256, snapshot
-        )
+        _VALIDATED_CURRENT_SNAPSHOTS[cache_key] = _ValidatedCurrentSnapshot(manifest_sha256, snapshot)
+        _VALIDATED_CURRENT_SNAPSHOTS.move_to_end(cache_key)
+        if len(_VALIDATED_CURRENT_SNAPSHOTS) > _VALIDATED_CURRENT_SNAPSHOT_LIMIT:
+            _VALIDATED_CURRENT_SNAPSHOTS.popitem(last=False)
 
 
 def invalidate_web_cache_snapshot_cache(strategy_dir: Path | None = None) -> None:
@@ -446,10 +453,7 @@ def install_prepared_web_cache(prepared: PreparedWebCacheGeneration, *, activate
             exc.add_note(f"could not move uncommitted Web cache generation back to staging: {rollback_error}")
         raise
     if activate:
-        with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
-            _VALIDATED_CURRENT_SNAPSHOTS[_strategy_cache_key(strategy_dir)] = _ValidatedCurrentSnapshot(
-                identity.manifest_sha256, snapshot
-            )
+        _remember_validated_snapshot(_strategy_cache_key(strategy_dir), identity.manifest_sha256, snapshot)
     return snapshot
 
 
@@ -460,20 +464,20 @@ def _resolve_web_cache_snapshot(
     if not force_validate:
         with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
             cached = _VALIDATED_CURRENT_SNAPSHOTS.get(cache_key)
-        if (
-            cached is not None
-            and cached.snapshot.generation_id == identity.generation_id
-            and cached.manifest_sha256 == identity.manifest_sha256
-        ):
-            return cached.snapshot
+            if (
+                cached is not None
+                and cached.snapshot.generation_id == identity.generation_id
+                and cached.manifest_sha256 == identity.manifest_sha256
+            ):
+                _VALIDATED_CURRENT_SNAPSHOTS.move_to_end(cache_key)
+                return cached.snapshot
     try:
         generation = resolve_current_generation(web_cache_output_root(strategy_dir), pointer=pointer)
         snapshot = _validate_snapshot(strategy_dir, generation)
     except Exception:
         invalidate_web_cache_snapshot_cache(strategy_dir)
         raise
-    with _VALIDATED_CURRENT_SNAPSHOTS_LOCK:
-        _VALIDATED_CURRENT_SNAPSHOTS[cache_key] = _ValidatedCurrentSnapshot(identity.manifest_sha256, snapshot)
+    _remember_validated_snapshot(cache_key, identity.manifest_sha256, snapshot)
     return snapshot
 
 

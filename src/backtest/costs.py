@@ -219,6 +219,12 @@ def legacy_cost_rate(cfg, *, side: Side) -> float:
     return max(float(rate), 0.0)
 
 
+def cash_can_settle(cash: float, cash_delta: float) -> bool:
+    """Fees may exceed sale proceeds only when existing cash covers the difference."""
+    remaining = float(cash) + float(cash_delta)
+    return math.isfinite(remaining) and remaining >= -1e-9
+
+
 def calculate_execution_cost(
     raw_price: object,
     *,

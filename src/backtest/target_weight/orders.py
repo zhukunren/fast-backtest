@@ -149,6 +149,7 @@ class TargetOrderBook:
         self._last_attempt: pd.Timestamp | None = None
         self._last_activation: pd.Timestamp | None = None
         self._open_attempt: OpenOrderAttempt | None = None
+        self._active_snapshot: TargetSnapshot | None = None
 
     def _sizing_price(self, code: str, day: pd.Timestamp) -> tuple[float | None, str]:
         quotes = self.program.quote_store
@@ -178,6 +179,7 @@ class TargetOrderBook:
             if intent.status == "pending":
                 intent.status, intent.reason = "cancelled", "superseded"
         self._last_activation = day
+        self._active_snapshot = snapshot
         if snapshot.source == "risk":
             self.risk_targets[snapshot.target_id] = {
                 "risk_state": snapshot.risk_state,
@@ -185,11 +187,29 @@ class TargetOrderBook:
                 "risk_cap": snapshot.risk_cap,
             }
         self.active = []
-        codes = sorted(set(snapshot.weights) | set(self.broker.positions), key=str.casefold)
-        for code in codes:
+        self._size_intents(snapshot, day, mark, set(snapshot.weights) | set(self.broker.positions))
+
+    def refresh_on_ex_date(self, codes: set[str], day: pd.Timestamp, mark: AccountMark) -> None:
+        """Rebuild outstanding quantities affected by a new price/share basis."""
+        snapshot = self._active_snapshot
+        if snapshot is None or not codes:
+            return
+        affected = set()
+        for intent in self.active:
+            if intent.status == "pending" and intent.stock_code in codes:
+                intent.status, intent.reason = "cancelled", "corporate_action"
+                affected.add(intent.stock_code)
+        self._size_intents(snapshot, day, mark, affected, suffix=f":{day.date().isoformat()}")
+
+    def _size_intents(
+        self, snapshot: TargetSnapshot, day: pd.Timestamp, mark: AccountMark, codes: set[str], *, suffix: str = ""
+    ) -> None:
+        for code in sorted(codes, key=str.casefold):
             current = self.broker.position_qty(code)
             weight = snapshot.weights.get(code, 0.0)
-            price, source = self._sizing_price(code, day)
+            price, source = (
+                (mark.prices[code], "last_known_close") if code in mark.stale_codes else self._sizing_price(code, day)
+            )
             wanted = int(math.floor(mark.equity * weight / price)) if price and weight else 0
             if snapshot.source == "risk":
                 # Overnight relative gaps must never turn a forced reduction
@@ -213,7 +233,7 @@ class TargetOrderBook:
                 reason = "below_lot_size"
             target_qty = current + qty if side == "buy" else current - qty
             intent = TargetIntent(
-                intent_id=f"{snapshot.target_id}:{code}:{side}",
+                intent_id=f"{snapshot.target_id}:{code}:{side}{suffix}",
                 target_id=snapshot.target_id,
                 stock_code=code,
                 side=side,
@@ -350,16 +370,14 @@ class TargetOrderBook:
         cash = self.broker.cash + execution.cash_delta
         if equity <= 0 or cash < max(0.0, self.policy.cash_buffer * equity) - 1e-9:
             return False
-        if equity - cash > min(self.policy.max_gross_exposure, self.risk_exposure_cap) * equity + 1e-9:
+        if (
+            equity - cash - self.broker.cash_receivable
+            > min(self.policy.max_gross_exposure, self.risk_exposure_cap) * equity + 1e-9
+        ):
             return False
-        for symbol in sorted(set(self.broker.positions) | {code}, key=str.casefold):
-            quantity = self.broker.position_qty(symbol) + (execution.qty if symbol == code else 0)
-            value = quantity * (price if symbol == code else mark.prices[symbol])
-            previous_value = self.broker.position_qty(symbol) * (price if symbol == code else mark.prices[symbol])
-            allowed_weight = max(self.policy.max_single_weight, previous_value / mark.equity)
-            if value > allowed_weight * equity + 1e-9:
-                return False
-        return True
+        previous_value = self.broker.position_qty(code) * price
+        allowed_weight = max(self.policy.max_single_weight, previous_value / mark.equity)
+        return previous_value + execution.qty * price <= allowed_weight * equity + 1e-9
 
     def _risk_limited_qty(self, code: str, qty: int, price: float, mark: AccountMark) -> int:
         def evaluate(candidate_qty: int) -> ExecutionCost | None:

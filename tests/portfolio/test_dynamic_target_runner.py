@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from backtest.corporate_actions import CorporateActionSchedule
 from backtest.decisions import DecisionIdentity, TargetWeightProgramDecision
 from backtest.engines import EngineRequest, EngineRuntimeConfig, EngineServices, EngineSpec, RunSpec
 from backtest.engines.contracts import SHARED_LEDGER
@@ -114,6 +115,41 @@ def _dated_targets(targets):
 
 def _dates(frame):
     return pd.to_datetime(frame.trade_date).dt.strftime("%Y-%m-%d").tolist()
+
+
+def test_dynamic_target_records_ex_date_equity_and_keeps_bonus_lots_locked():
+    dates = ["2025-01-03", "2025-01-06", "2025-01-07", "2025-01-08", "2025-01-09"]
+    code = "000001.SZ"
+    raw_ex_prices = dict.fromkeys(dates[2:], 5.0)
+    program, cfg, _ = _program(
+        _frame(dates, opens=raw_ex_prices, closes=raw_ex_prices), _dated_targets({dates[0]: {code: 0.8}, dates[2]: {}})
+    )
+    events = pd.DataFrame(
+        [
+            {
+                "stock_code": code,
+                "event_id": "split",
+                "available_at": dates[0],
+                "effective_from": dates[0],
+                "record_date": dates[1],
+                "ex_date": dates[2],
+                "pay_date": dates[2],
+                "share_credit_date": dates[3],
+                "share_trade_date": dates[4],
+                "cash_per_share": 0,
+                "bonus_per_share": 1,
+            }
+        ]
+    )
+    runtime = replace(
+        EngineRuntimeConfig.from_app_config(cfg),
+        corporate_actions=CorporateActionSchedule.compile(events, dates, [code]),
+    )
+    result = run_target_weight_program(program, runtime_config=runtime, start_time="20250106", end_time="20250109")
+    assert result.equity_curve["equity"].tolist() == pytest.approx([10_000.0] * 4)
+    assert result.fills_df.qty.tolist() == [800, 800, 800]
+    assert _dates(result.fills_df) == [dates[1], dates[3], dates[4]]
+    assert sum(row["bonus_qty"] for row in result.corporate_actions) == 800
 
 
 def test_prior_close_target_executes_next_open_and_receives_actual_close_account():

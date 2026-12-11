@@ -274,22 +274,26 @@ class RuntimeHost:
             requested_memory += request.scratch_bytes + active.cache_reservation_bytes
             return self.budget.reserve(request, run_id=active.request.run_id, memory_bytes=requested_memory)
 
-    def _account_cache_memory(self, memory_bytes: int) -> None:
+    def _account_cache_memory(self, memory_bytes: int) -> bool:
         with self._cache_account_lock:
             active = self._active
             reservation = active.reservation if active is not None else None
             if reservation is not None and reservation.released:
                 reservation = None
             previous = reservation.memory_bytes if reservation is not None else 0
-            self._cache_hold = self.budget.resize_resident(
-                self._cache_hold,
-                key="execution_cache",
-                memory_bytes=memory_bytes,
-                reservation=reservation,
-                transferable_bytes=active.cache_reservation_bytes if active is not None else 0,
-            )
+            try:
+                self._cache_hold = self.budget.resize_resident(
+                    self._cache_hold,
+                    key="execution_cache",
+                    memory_bytes=memory_bytes,
+                    reservation=reservation,
+                    transferable_bytes=active.cache_reservation_bytes if active is not None else 0,
+                )
+            except ResourceBudgetError:
+                return False
             if active is not None and reservation is not None:
                 active.cache_reservation_bytes -= previous - reservation.memory_bytes
+            return True
 
     def _retain_success_resources(self, active: _ActiveRun) -> None:
         reservation = active.reservation

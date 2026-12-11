@@ -70,15 +70,15 @@ def test_first_failure_is_current_and_catalog_reports_failure(tmp_path, monkeypa
     assert entry["cache_status"] == "failed"
     assert entry["status"] == "failed"
     assert entry["status_label"] == "回测失败"
-    assert entry["error"] == "database unavailable"
+    assert entry["error"] == "回测失败，详细原因见运行日志"
     assert entry["latest_attempt_generation_id"] == "demo_failed"
     assert entry["latest_attempt_status"] == "failed"
-    assert entry["latest_attempt_error"] == "database unavailable"
+    assert entry["latest_attempt_error"] == "近期回测失败，详细原因见运行日志"
     assert entry["latest_attempt_activated"] is True
     detail = library.get_library_detail("demo")
     assert detail is not None
     assert detail["status"] == "failed"
-    assert detail["error"] == "database unavailable"
+    assert detail["error"] == entry["error"]
     assert detail["result"] == {}
     assert "cum_return" not in detail
     assert "max_drawdown" not in detail
@@ -142,10 +142,10 @@ def test_failed_rerun_replaces_last_known_good_current(tmp_path, monkeypatch):
     assert latest_pointer["activated"] is True
     assert catalog_entry["cache_status"] == "failed"
     assert catalog_entry["status"] == "failed"
-    assert catalog_entry["error"] == "temporary data source failure"
+    assert catalog_entry["error"] == "回测失败，详细原因见运行日志"
     assert catalog_entry["latest_attempt_generation_id"] == "failed-run"
     assert catalog_entry["latest_attempt_status"] == "failed"
-    assert catalog_entry["latest_attempt_error"] == "temporary data source failure"
+    assert catalog_entry["latest_attempt_error"] == "近期回测失败，详细原因见运行日志"
     assert catalog_entry["latest_attempt_activated"] is True
     detail = library.get_library_detail("demo")
     assert detail is not None

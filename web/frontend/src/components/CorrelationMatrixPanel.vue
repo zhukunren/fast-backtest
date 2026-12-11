@@ -150,10 +150,11 @@ function buildMatrixOption(): EChartsOption {
     animation: false,
     aria: { enabled: true, decal: { show: false } },
     tooltip: {
+      renderMode: 'richText',
       position: 'top',
       formatter: (params: any) => {
         const [x, y, value] = params.data
-        return `${names[y]} vs ${names[x]}<br/>相关系数: ${value.toFixed(3)}`
+        return `${names[y]} vs ${names[x]}\n相关系数: ${value.toFixed(3)}`
       },
     },
     grid: {
@@ -225,13 +226,14 @@ function buildRollingOption(): EChartsOption {
       subtextStyle: { color: '#64748b', fontSize: 12 },
     },
     tooltip: {
+      renderMode: 'richText',
       trigger: 'axis',
       backgroundColor: 'rgba(15, 23, 42, 0.88)',
       borderColor: 'rgba(148, 163, 184, 0.24)',
       textStyle: { color: '#e2e8f0' },
       formatter: (params: any) => {
         const item = params[0]
-        return `${item.axisValue}<br/>相关系数: ${item.value.toFixed(3)}`
+        return `${item.axisValue}\n相关系数: ${item.value.toFixed(3)}`
       },
     },
     grid: { left: 56, right: 24, top: 80, bottom: 48 },

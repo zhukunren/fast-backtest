@@ -495,11 +495,12 @@ class SQLiteTaskStore:
         with self._write_transaction() as connection:
             if RESTART_PENDING.is_set():
                 return False
+            active = self._active_group_records(connection, exclusive_group=exclusive_group)
             if admit is None:
-                if self._active_group_records(connection, exclusive_group=exclusive_group):
+                if active:
                     return False
             else:
-                admit(self.running_records(connection, exclusive_group=exclusive_group))
+                admit(active)
             now = time.time()
             started = dict(payload)
             if "updated_at" in started:

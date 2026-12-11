@@ -123,7 +123,9 @@ def _send_worker_command(process: subprocess.Popen[bytes], command: dict) -> Non
 
 
 def _backtest_environment() -> dict[str, str]:
-    env = os.environ.copy()
+    from web.domains.codex.execution.process_environment import backtest_process_environment
+
+    env = backtest_process_environment()
     for key in (
         "KERNEL_THREADS",
         "OMP_NUM_THREADS",

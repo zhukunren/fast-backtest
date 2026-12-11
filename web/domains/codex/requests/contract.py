@@ -331,7 +331,7 @@ def _project_authoring_prompt(root, request, *, memory_bytes):
 
     return (
         "在当前项目快照中持续修改同一策略，遵守 strategies/templates/README.md 与 CONTRACT.md。"
-        "用 .venv/bin/python .codex-task/backtest.py 提交正式回测，提交后释放本回合，等待宿主反馈。"
+        "运行 .codex-task/task.json 的 backtest_command 提交正式回测，提交后释放本回合，等待宿主反馈。"
         f"正式回测 RSS 硬上限为 {memory_bytes / 1024**2:.0f} MiB；超限先修复内存再优化绩效。"
         "固定日期、股票池、费用、组合规则和目标；因果性、键、行序、OHLCV 不变量始终成立。"
         "首次有效且所有目标达标后立即停止；诊断统计不替代正式回测。"

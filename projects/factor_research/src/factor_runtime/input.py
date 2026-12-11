@@ -8,6 +8,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from core.frames.normalizers import adjust_price_columns
+
 
 def normalize_trade_dates(values: pd.Series) -> pd.Series:
     dates = pd.to_datetime(values.astype("string").str.strip(), errors="raise", format="mixed").dt.normalize()
@@ -49,6 +51,38 @@ def read_factor_panel(path: Path) -> pd.DataFrame:
         if lower in frame and upper in frame and (frame[lower] > frame[upper]).any():
             raise ValueError(f"panel OHLC invariant violated: {lower} > {upper}")
     return frame.sort_values(["stock_code", "trade_date"], kind="mergesort").reset_index(drop=True)
+
+
+def label_price_columns(
+    panel: pd.DataFrame, *, entry_price: str, label_price: str
+) -> tuple[pd.DataFrame, str, str, str]:
+    exit_price = label_price.removeprefix("adj_")
+    prices = sorted({entry_price, exit_price}, key=str.casefold)
+    adjusted_entry, adjusted_exit = f"adj_{entry_price}", f"adj_{exit_price}"
+    if {adjusted_entry, adjusted_exit}.issubset(panel.columns):
+        return panel, adjusted_entry, adjusted_exit, "provided_adjusted"
+    if not set(prices).issubset(panel.columns):
+        raise ValueError(f"factor labels require entry and exit quote columns: {prices}")
+    if panel.attrs.get("price_adjustment") == "hfq":
+        return panel, entry_price, exit_price, "hfq"
+    if "adj_factor" not in panel:
+        if label_price.startswith("adj_"):
+            raise ValueError("adjusted factor labels require both adjusted quote columns or adj_factor")
+        return panel, entry_price, exit_price, "unadjusted"
+
+    factors = pd.to_numeric(panel["adj_factor"], errors="coerce").to_numpy(dtype=float, na_value=np.nan)
+    if not bool((np.isfinite(factors) & (factors > 0)).all()):
+        raise ValueError("factor panel adj_factor must contain finite positive values")
+    adjusted = panel.loc[:, prices].copy()
+    adjust_price_columns(adjusted, factors)
+    panel = panel.assign(**{f"adj_{price}": adjusted[price] for price in prices})
+    return panel, adjusted_entry, adjusted_exit, "hfq"
+
+
+def base_column_values(values: pd.Series, *, dtype: str) -> np.ndarray:
+    if dtype == "object":
+        return values.to_numpy(dtype=object, na_value=None)
+    return pd.to_numeric(values, errors="coerce").to_numpy(dtype=dtype, na_value=np.nan)
 
 
 def read_factor_calendar(path: Path) -> list[pd.Timestamp]:

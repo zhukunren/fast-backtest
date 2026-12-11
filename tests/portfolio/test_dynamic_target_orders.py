@@ -6,6 +6,7 @@ import pandas as pd
 import pytest
 
 from backtest.broker.engine import BrokerConfig, SimpleBroker
+from backtest.broker.order import Position
 from backtest.panel_native import PricePanel
 from backtest.portfolio_quotes import mark_account
 from backtest.target_weight.orders import TargetOrderBook, TargetSnapshot
@@ -85,6 +86,22 @@ def test_target_snapshot_detaches_mutable_weights_and_eligibility():
     assert snapshot.eligible_codes == frozenset({"000001.SZ"})
     with pytest.raises(TypeError):
         snapshot.weights["000001.SZ"] = 0.9
+
+
+def test_trading_cost_does_not_block_another_stock_when_a_holding_has_drifted_above_its_cap():
+    existing, new = "000001.SZ", "000002.SZ"
+    date = "2025-01-06"
+    book, broker = _book(
+        {existing: {date: 10.0}, new: {date: 10.0}},
+        policy=ResolvedPortfolioPolicy(1.0, 0.0, 0.5),
+        cost_overrides={"transaction_cost.enable": True, "transaction_cost.min_commission": 5.0},
+    )
+    broker.positions[existing] = Position(existing, 600, 10.0, 10.0)
+    broker.cash = 4000.0
+    _activate(book, {existing: 0.6, new: 0.2}, day=date)
+    book.execute_open(pd.Timestamp(date))
+    assert [(fill.stock_code, fill.qty) for fill in broker.fills] == [(new, 200)]
+    assert broker.position_qty(existing) == 600
 
 
 def test_opening_sides_preserve_frozen_targets_and_same_day_idempotency():

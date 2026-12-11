@@ -42,7 +42,7 @@ python -m web
 
 ## 统一策略库
 
-CLI 与 Web 共用根目录 `strategy_library/` 中的策略源码。Web 展示范围由 `strategy_library/published/<名称>/config.ini` 决定。例如，Web 条目 `assess_20261123_001` 绑定发布目录内的 `strategy.py`，也可用 `strategy_library.published.assess_20261123_001.strategy` 从 CLI 选择。发布配置保留该条目的回测参数，描述文件绑定真实源码的 SHA-256。迁移时保留旧模块供既有 CLI 命令和研究复算使用，整库批跑按源码出处与字节内容识别迁移副本。
+CLI 与 Web 共用根目录 `strategy_library/` 中的策略源码。Web 展示范围由 `strategy_library/published/<名称>/config.ini` 决定。例如，Web 条目 `assess_20261123_001` 通过发布配置绑定 `strategy_library.generated.distinct100_board_spread`，CLI 可指定同一个模块。发布配置保留该条目的回测参数，描述文件绑定真实源码的 SHA-256。迁移时保留旧模块供既有 CLI 命令和研究复算使用，整库批跑按源码出处与字节内容识别迁移副本。
 
 预备跨目录迁移的便携策略和回退材料时，使用离线迁移批次工具。 [发布策略迁移预备](tools/README.md#发布策略迁移预备)
 
@@ -159,6 +159,7 @@ python -m web
 默认访问 `http://127.0.0.1:5000`
 
 策略详情的 AI 助手支持下载诊断摘要、净值和成交结果；诊断沿用会话冻结的费用与组合配置，历史 PIT 快照无法验证时明确拒绝重跑。
+策略助手使用管理凭据，Codex 页面接受管理员令牌或个人令牌。共享访问令牌用于普通回测服务。
 
 研究总览 `/` 提供可切换的近期回测快照、全库覆盖情况、我的关注和风格分布。策略目录 `/strategies` 以卡片并排展示策略，点击“查看档案”可进入净值、持仓、账本、规则与研究诊断。
 目录支持分类筛选、分页、策略对比、导出和按日期区间发起回测。未回测策略也可阅读规则。
@@ -587,6 +588,8 @@ start_time = 20240102
 end_time = 20260623
 universe_prefixes = 300,301,688  # 创业板、科创板
 exclude_st = 1
+
+[run]
 signal_available_at = after_close
 exec_buy_timing = next_open
 exec_sell_timing = signal_close

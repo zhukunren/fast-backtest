@@ -49,11 +49,13 @@ describe('factor API endpoints', () => {
     fetchResearchTask('task/1')
     cancelResearchTask('task/1', 'stop')
     fetchFactorCompare(['a', 'b'])
-    expect(http.postJson).toHaveBeenNthCalledWith(1, '/api/factor-runs', {
-      target_names: ['a', 'b'],
-      run_contract_hash: 'hash',
-    })
-    expect(http.getJson).toHaveBeenNthCalledWith(1, '/api/tasks/task%2F1')
+    expect(http.postJson).toHaveBeenNthCalledWith(
+      1,
+      '/api/factor-runs',
+      { target_names: ['a', 'b'], run_contract_hash: 'hash' },
+      true,
+    )
+    expect(http.getJson).toHaveBeenNthCalledWith(1, '/api/tasks/task%2F1', undefined, true)
     expect(http.postJson).toHaveBeenNthCalledWith(2, '/api/tasks/task%2F1/cancel', { reason: 'stop' }, true)
     expect(http.getJson).toHaveBeenNthCalledWith(2, '/api/factors/compare?names=a%2Cb')
   })

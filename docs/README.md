@@ -16,17 +16,20 @@
 
 - 编写策略从[作者入口](../strategies/templates/README.md)开始，接口与能力分别见[作者合同](../strategies/templates/CONTRACT.md)和[能力目录](../strategies/templates/CAPABILITIES.md)。[本地草稿](../strategies/templates/README.md#本地工作区草稿)提供可选的独立输出目录。动态目标仓位见[实际账户 NAV/DD 风控](../strategies/templates/reference/target_weight.md#实际账户-navdd-风控)。
 - 批量研究见[Strategy Lab](../projects/strategy_lab/README.md)。因子公式、评价和模板见[因子研究快速入门](FACTOR_RESEARCH_QUICKSTART.md)与[因子研究子项目](../projects/factor_research/README.md)。
+- [收益标签口径](../projects/factor_research/README.md#收益标签口径)说明交易时点、复权输入和结果身份。
 - [Codex 桌面插件](agent/CODEX_PLUGIN.md)说明中文选股、查询策略胜率、TuShare 行情更新、公开 V1 运行包及安装验收。[Agent 文档索引](agent/README.md)收录 runner 和正式研究工作流。
 
 ## Web 与前端
 
 [Web 使用与维护 `web/README.md`](../web/README.md)涵盖目录、报告、固定回测版本的策略对比和后台任务。[前端架构](../web/frontend/ARCHITECTURE.md)与[Web 安全模型](../web/SECURITY.md)说明界面和权限边界。
+[Web 安全模型](../web/SECURITY.md#认证和公开数据)列出任务、服务凭据和公开结果的边界。
+带命令能力的[策略助手](../web/README.md#ai-助手)及 Codex 操作员使用管理凭据。
 
 ## 验证与数据
 
 - [变更到验证命令 `docs/CHANGE_RECIPES.md`](CHANGE_RECIPES.md)与[测试指南](TESTING.md)说明如何按改动范围运行检查。
 - [验证索引 `docs/validation/README.md`](validation/README.md)汇集金融、运行时和发布合同。不在索引重复测试数量、覆盖率或单次运行结果。
-- [配置参考](configuration/README.md)、[行情接入](full/data_onboarding.md)和[数据字段字典](strategy_field_dictionary.md)提供字段与输入要求。[存储治理](STORAGE_GOVERNANCE.md)说明运行产物和验证证据的保留位置。
+- [配置参考](configuration/README.md)、[行情接入与历史 ST 口径](full/data_onboarding.md#build-and-update-the-tushare-panel)和[数据字段字典](strategy_field_dictionary.md)提供字段与输入要求。[存储治理](STORAGE_GOVERNANCE.md)说明运行产物和验证证据的保留位置。
 
 ## 论文与发布
 

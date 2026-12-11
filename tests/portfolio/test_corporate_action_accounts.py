@@ -81,6 +81,9 @@ def fixture_run(tmp_path, engine, case, risk, enabled=True, mode="curve"):
     prices = pd.read_csv(path).sort_values("trade_date", kind="stable").reset_index(drop=True)
     dates = pd.DatetimeIndex(pd.to_datetime(prices.trade_date.astype(str))).strftime("%Y-%m-%d")
     after_ex_date = prices.index >= 3
+    if engine == "fixed_rebalance":
+        prices["amount"] = 10_000.0
+        prices["net_mf_amount"] = 0.0
     for name in ("open", "high", "low", "close", "pre_close"):
         prices[name] = 10.0
         if case in {"cash", "shares"}:
@@ -107,6 +110,7 @@ def fixture_run(tmp_path, engine, case, risk, enabled=True, mode="curve"):
                 "transaction_cost.enable": False,
                 "run.exec_buy_timing": "next_open",
                 "run.signal_available_at": "after_close",
+                **({"fixed_rebalance.target_weights": f"{CODE}=1.0"} if engine == "fixed_rebalance" else {}),
             },
         )
         d = load_strategy_descriptor(cfg.strategy.module)
@@ -132,6 +136,10 @@ def fixture_run(tmp_path, engine, case, risk, enabled=True, mode="curve"):
 def test_account_reconciles_entitlements_through_public_engine(tmp_path, engine, risk, case):
     result, dates = fixture_run(tmp_path, engine, case, risk)
     execution = result.payload.execution
+    if engine == "slot_broker":
+        assert execution.equity_curve["equity"].tolist() == pytest.approx(
+            (execution.equity_curve["sum_net_value"] * 1500).tolist()
+        )
     fills = execution.fills_df
     assert fills.loc[fills.side == "buy", "qty"].sum() == 100
     journal = execution.corporate_actions
@@ -161,6 +169,16 @@ def test_account_without_events_preserves_baseline(tmp_path, engine):
     a, _ = fixture_run(tmp_path / "a", engine, "none", False, False)
     b, _ = fixture_run(tmp_path / "b", engine, "none", False, True)
     assert financial_digest_from_result(a) == financial_digest_from_result(b)
+
+
+@pytest.mark.parametrize("case", ["cash", "shares"])
+def test_fixed_rebalance_accounts_for_corporate_actions_through_the_prepared_run(tmp_path, case):
+    result, _ = fixture_run(tmp_path, "fixed_rebalance", case, False)
+    execution = result.payload.execution
+    assert execution.equity_curve["equity"].tolist() == pytest.approx([1500.0] * len(execution.equity_curve))
+    assert {row["phase"] for row in execution.corporate_actions} >= {"register", "ex"}
+    assert sum(row["cash_paid"] for row in execution.corporate_actions) == (100 if case == "cash" else 0)
+    assert sum(row["bonus_qty"] for row in execution.corporate_actions) == (100 if case == "shares" else 0)
 
 
 def test_duplicate_delivery_and_future_disclosure():

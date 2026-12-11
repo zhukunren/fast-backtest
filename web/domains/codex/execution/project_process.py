@@ -8,6 +8,7 @@ import shutil
 from pathlib import Path
 from uuid import uuid4
 
+from web.domains.codex.execution.process_environment import project_process_environment
 from web.domains.codex.execution.process_resources import ROOT, codex_worker_memory_bytes
 from web.domains.codex.execution.process_transport import CodexProcessTransport
 
@@ -60,7 +61,9 @@ class CodexBridge(CodexProcessTransport):
             command = systemd_command(
                 command, workspace=workspace, home=home, unit=unit, memory=codex_worker_memory_bytes()
             )
-        process = self._launch_worker(command, cwd=ROOT)
+        environment = project_process_environment(executable=executable, workspace=workspace)
+        Path(environment["TMPDIR"]).mkdir(parents=True, exist_ok=True)
+        process = self._launch_worker(command, cwd=ROOT, env=environment)
         if unit is not None:
             setattr(process, "codex_cgroup", Path("/sys/fs/cgroup/system.slice") / unit / "cgroup.procs")
         try:

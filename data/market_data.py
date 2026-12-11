@@ -270,12 +270,21 @@ def preload_ohlcv_frames(
     if cfg is None and config_loader is not None:
         cfg = config_loader()
     if normalized_symbol_type == "stock" and _get_local_data_dir(cfg) is None:
-        from .market_panel import panel_source_from_env, preload_panel_ohlcv_frames
+        from .market_panel import preload_panel_ohlcv_frames
 
-        if panel_source_from_env(cfg) == "parquet":
-            return preload_panel_ohlcv_frames(
-                requested, start_date=start_date, end_date=end_date, cfg=cfg, config_loader=config_loader
-            )
+        resolved_cfg = _resolve_cfg(cfg=cfg, config_loader=config_loader)
+        frames = preload_panel_ohlcv_frames(
+            requested,
+            start_date=start_date,
+            end_date=end_date,
+            columns=_resolve_ohlcv_base_columns(resolved_cfg),
+            cfg=resolved_cfg,
+        )
+        if not allow_missing:
+            missing = sorted({code.upper() for code in requested} - set(frames), key=str.casefold)
+            if missing:
+                raise PriceDataError(f"行情缺少请求区间的证券: {missing[:5]}")
+        return frames
     cache: dict[str, pd.DataFrame] = {}
     iterator = _build_preload_ohlcv_iterator(requested, progress_desc=progress_desc, show_progress=show_progress)
     for code in _iter_unique_nonempty_symbol_codes(iterator):

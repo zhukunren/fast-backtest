@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+from web.domains.codex.execution.process_environment import checkout_python
+
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -13,7 +15,7 @@ def context_instructions(root: Path) -> str:
         "你可以自主读取源码和结果、搜索相关资料、编写与运行诊断脚本、分析信号、生成图表和报告。"
         "策略及框架源码、原回测文件只读，不能修改、替换或通过服务间接更改；只能在当前 analysis 目录写入分析产物。"
         "不要创建或执行修改策略逻辑的副本；自建脚本计算的结果必须标记为探索性分析，不能冒充正式回测。"
-        "项目只读源码在 " + str(ROOT) + "，项目 Python 为 " + str(ROOT / ".venv/bin/python") + "。"
+        "项目只读源码在 " + str(ROOT) + "，项目 Python 为 " + str(checkout_python(ROOT)) + "。"
         "正式重跑通过当前目录 request_backtest.py 提交，可选 --start YYYYMMDD --end YYYYMMDD；"
         "参数缺省时使用 scope.json 记录的条件。提交后立即结束当前回合，后端会运行原策略并恢复同一线程提供真实结果。"
         "每次请求最多三次诊断回测。需要新工具时可在 analysis 内创建，不限于固定查询接口。"

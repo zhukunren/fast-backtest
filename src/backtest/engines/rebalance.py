@@ -55,6 +55,7 @@ class FixedRebalancePreset:
                 ),
                 trade_constraints=getattr(runtime, "trade_constraints", None),
                 normalize_weights=decision.normalize_weights,
+                corporate_actions=getattr(runtime, "corporate_actions", None),
             ),
             check_cancelled=request.services.check_cancelled,
         )
@@ -71,6 +72,7 @@ class FixedRebalancePreset:
             daily_state_df=result.merged_df,
             positions_df=result.positions_df,
             diagnostics=diagnostics,
+            corporate_actions=result.corporate_actions,
         )
         return EngineResult(engine_id=self.engine_id, execution=execution, diagnostics=diagnostics)
 

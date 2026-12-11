@@ -259,7 +259,70 @@ def read_library_detail_with_snapshot(
 
 def get_library_detail(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
     detail, _ = read_library_detail_with_snapshot(name, snapshot=snapshot)
-    return detail
+    if detail is None:
+        return None
+
+    metrics = (
+        "cum_return",
+        "ann_return",
+        "annualized_return",
+        "max_drawdown",
+        "sharpe",
+        "calmar",
+        "win_rate",
+        "trade_count",
+        "final_net_value",
+        "actual_segment_trade_count",
+        "actual_segment_win_rate",
+    )
+    projected = {
+        key: detail[key]
+        for key in (
+            "name",
+            "view",
+            "title",
+            "run_id",
+            "evaluation_id",
+            "evaluation_context_id",
+            "timestamp",
+            "status_label",
+            "cache_generation_id",
+            "initial_cash",
+            "initial_capital",
+            "catalog_entry",
+            "strategy_description",
+            *metrics,
+        )
+        if key in detail
+    }
+    projected["status"] = meta_status(detail) or "cached"
+    entry = detail.get("catalog_entry")
+    if isinstance(entry, dict) and entry.get("error"):
+        projected["error"] = entry["error"]
+    result = detail.get("result")
+    if isinstance(result, dict):
+        projected["result"] = {key: result[key] for key in metrics if key in result}
+    marker = detail.get("cache_projection")
+    if isinstance(marker, dict):
+        projected["cache_projection"] = {
+            key: marker[key]
+            for key in (
+                "kind",
+                "display_semantics",
+                "execution_semantics",
+                "execution_ledger",
+                "previous_generation_id",
+            )
+            if isinstance(marker.get(key), str)
+        }
+    config = detail.get("config")
+    if isinstance(config, dict):
+        projected["config"] = {
+            section: {key: config[section][key]}
+            for section, key in (("portfolio", "initial_capital"), ("backtest", "benchmark_code"))
+            if isinstance(config.get(section), dict) and key in config[section]
+        }
+    return projected
 
 
 __all__ = [

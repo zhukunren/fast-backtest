@@ -4,9 +4,9 @@ import AssistantDiagnosticSummary from './AssistantDiagnosticSummary.vue'
 import ResearchMarkdown from '../../../components/ResearchMarkdown.vue'
 import { readLocalState, writeLocalState } from '../../../utils/localState'
 import { createClientId } from '../../../utils/clientId'
-import { trackAssistant } from '../../../stores/workspaceTasks'
+import { registerLocalTaskPolling, trackAssistant } from '../../../stores/workspaceTasks'
 import { Download, MessageCircle, Plus, Send, Square, X } from '@lucide/vue'
-import { storeAccessToken } from '../../../api/access-auth'
+import { storeAdminToken } from '../../../api/admin-auth'
 import { HttpError } from '../../../api/http'
 import {
   assistantConversation,
@@ -147,6 +147,10 @@ const examples = [
   '当前回测的主要回撤来自哪些交易？',
 ]
 let timer: ReturnType<typeof setTimeout> | undefined
+let pollFailures = 0
+const releaseTaskPolling = registerLocalTaskPolling(
+  (task) => task.kind === 'assistant' && task.name === props.name && task.id === selected.value?.id,
+)
 let epoch = 0,
   disposed = false
 let controller = new AbortController()
@@ -156,11 +160,12 @@ let returnFocus: HTMLElement | null = null,
 function fail(reason: unknown) {
   if (reason instanceof HttpError && reason.status === 401) {
     authRequired.value = true
-    error.value = '请输入有效的访问令牌。'
+    error.value = '请输入有效的管理员令牌。'
   } else error.value = reason instanceof Error ? reason.message : '分析服务暂不可用，请稍后重试'
 }
 function resetPolling() {
   epoch += 1
+  pollFailures = 0
   clearTimeout(timer)
   controller.abort()
   controller = new AbortController()
@@ -172,24 +177,32 @@ async function refreshFiles(currentEpoch: number) {
 }
 function schedulePoll() {
   clearTimeout(timer)
-  if (!active.value || disposed) return
+  if (!active.value || disposed || authRequired.value || pollFailures >= 4) return
   const currentEpoch = epoch,
     cid = selected.value!.id
-  timer = setTimeout(async () => {
-    try {
-      const result = await assistantConversation(props.name, cid, controller.signal)
-      if (disposed || currentEpoch !== epoch) return
-      const changed = JSON.stringify(selected.value?.messages) !== JSON.stringify(result.conversation.messages)
-      selected.value = result.conversation
-      trackAssistant(props.name, result.conversation)
-      if (following.value) await scrollToEnd()
-      else if (changed) hasNewContent.value = true
-      if (!active.value) await refreshFiles(currentEpoch)
-    } catch (reason) {
-      if (!disposed && currentEpoch === epoch) fail(reason)
-    }
-    if (!disposed && currentEpoch === epoch) schedulePoll()
-  }, 1200)
+  timer = setTimeout(
+    async () => {
+      try {
+        const result = await assistantConversation(props.name, cid, controller.signal)
+        if (disposed || currentEpoch !== epoch) return
+        pollFailures = 0
+        const changed = JSON.stringify(selected.value?.messages) !== JSON.stringify(result.conversation.messages)
+        selected.value = result.conversation
+        trackAssistant(props.name, result.conversation)
+        if (following.value) await scrollToEnd()
+        else if (changed) hasNewContent.value = true
+        if (!active.value) await refreshFiles(currentEpoch)
+      } catch (reason) {
+        if (!disposed && currentEpoch === epoch) {
+          fail(reason)
+          if (reason instanceof HttpError && [401, 403, 404].includes(reason.status)) return
+          pollFailures += 1
+        }
+      }
+      if (!disposed && currentEpoch === epoch) schedulePoll()
+    },
+    1200 * 2 ** pollFailures,
+  )
 }
 async function scrollToEnd() {
   following.value = true
@@ -250,7 +263,7 @@ async function load() {
   }
 }
 async function authorize() {
-  storeAccessToken(token.value.trim())
+  storeAdminToken(token.value.trim())
   await load()
 }
 async function send() {
@@ -372,6 +385,7 @@ onMounted(async () => {
 })
 onBeforeUnmount(() => {
   disposed = true
+  releaseTaskPolling()
   resetPolling()
   wideScreen.removeEventListener('change', updateLayout)
   delete document.body.dataset.assistantDocked
@@ -452,7 +466,7 @@ onBeforeUnmount(() => {
           当前定义与历史源码未验证一致，历史原因分析存在证据限制，诊断重跑暂不可用。
         </p>
         <form v-if="authRequired" class="assistant-auth" @submit.prevent="authorize">
-          <label for="assistant-token">访问令牌</label
+          <label for="assistant-token">管理员令牌</label
           ><input id="assistant-token" v-model="token" type="password" autocomplete="off" />
           <button class="primary-btn" :disabled="!token.trim() || loading">连接</button>
         </form>

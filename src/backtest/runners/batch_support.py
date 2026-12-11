@@ -168,15 +168,6 @@ def load_and_seal_panel(
         )
     elif daily_st and market_inputs is None:
         panel_frame = annotate_historical_st(panel_frame)
-    elif "stock_name" not in panel_frame.columns:
-        names_frame = get_all_stocks(cfg=cfg) if universe_df is None else universe_df
-        if "stock_name" in names_frame.columns:
-            names = (
-                names_frame.assign(stock_code=names_frame["stock_code"].map(_normalize_stock_code_key))
-                .drop_duplicates("stock_code")
-                .set_index("stock_code")["stock_name"]
-            )
-            panel_frame["stock_name"] = panel_frame["stock_code"].map(names)
     if advanced.auxiliary_data or advanced.reference_series:
         from strategies.point_in_time import apply_declared_data_inputs
 

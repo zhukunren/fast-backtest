@@ -457,7 +457,7 @@ class AgentSession:
                 prompt = (
                     "继续同一任务。先读本轮 summary 和诊断，定位失败阶段或未达标指标；"
                     "沿用已读合同，未变化的资料不重复读。修改同一策略与说明文件，然后运行 "
-                    ".venv/bin/python .codex-task/backtest.py；该命令保存请求并返回 yield_turn=true。"
+                    ".codex-task/task.json 的 backtest_command。该命令保存请求并返回 yield_turn=true。"
                     "提交后立即结束当前回合，不要等待结果、再次提交或运行其他命令；"
                     "后端释放会话进程并执行回测后，会恢复同一线程提供真实反馈。"
                     "未收到 stop=true 前请继续修复或优化。上一轮交付反馈：\n" + json.dumps(feedback, ensure_ascii=False)
@@ -471,13 +471,15 @@ class AgentSession:
                 return self.terminal, self.error
             raise
         finally:
-            self.lease.update_metadata(
-                agent_elapsed_sec=self.previous_elapsed + time.monotonic() - self.started,
-                agent_memory_usage={
-                    "scope": "codex_project_session_tree_rss",
-                    "limit_bytes": self.memory,
-                    "peak_rss_bytes": self.memory_peak,
-                },
-            )
-            if self.bridge is not None:
-                self.bridge.close()
+            try:
+                self.lease.update_metadata(
+                    agent_elapsed_sec=self.previous_elapsed + time.monotonic() - self.started,
+                    agent_memory_usage={
+                        "scope": "codex_project_session_tree_rss",
+                        "limit_bytes": self.memory,
+                        "peak_rss_bytes": self.memory_peak,
+                    },
+                )
+            finally:
+                if self.bridge is not None:
+                    self.bridge.close()

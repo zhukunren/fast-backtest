@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping
 from typing import Any
 
-from backtest.costs import calculate_execution_cost
+from backtest.costs import calculate_execution_cost, cash_can_settle
 from backtest.ledger_contracts import RiskEvent, RiskEventType, Side
 
 
@@ -13,7 +13,7 @@ def new_risk_row(
     ledger: Any, day: Any, *, code: str, side: Side, qty: int, price: float, cost_cfg: Any
 ) -> dict[str, Any] | None:
     execution = calculate_execution_cost(price, side=side, qty=qty, cfg=cost_cfg)
-    if execution is None:
+    if execution is None or not cash_can_settle(ledger.cash, execution.cash_delta):
         return None
     row = {
         "order_id": f"risk_{ledger.next_order_idx}",

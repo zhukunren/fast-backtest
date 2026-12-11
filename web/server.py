@@ -21,6 +21,12 @@ _frontend_root = _web_root / "frontend"
 _frontend_dist_root = _frontend_root / "dist"
 if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
+_source_root = _project_root / "src"
+if (_source_root / "core" / "__init__.py").is_file():
+    sys.path.insert(0, str(_source_root))
+    from core import use_checkout_import_roots
+
+    use_checkout_import_roots(_project_root)
 
 from web.assistant.routes import create_strategy_assistant_blueprint
 from web.cache.generation import resolve_web_cache_generation
@@ -43,6 +49,7 @@ from web.http.security import (
     SENSITIVE_API_ENDPOINTS,
     apply_security_response_headers,
     authorize_sensitive_request,
+    is_sensitive_request,
     redact_ini_secrets,
 )
 from web.insights.health import get_library_health
@@ -185,9 +192,8 @@ def create_app() -> Flask:
 
     @web_app.before_request
     def authorize_sensitive_api_request():
-        if request.blueprint == codex_api.name:
-            # The Codex blueprint has its own principal-aware authorization;
-            # other sensitive APIs remain restricted to operators.
+        if request.blueprint in {codex_api.name, "research_tasks", "strategy_assistant"}:
+            # These blueprints authorize their own request boundary.
             return None
         if request.endpoint in SENSITIVE_API_ENDPOINTS:
             return authorize_sensitive_request()
@@ -195,7 +201,7 @@ def create_app() -> Flask:
 
     @web_app.after_request
     def compress_browser_response(response):
-        if request.blueprint == "admin_api" or request.endpoint in SENSITIVE_API_ENDPOINTS:
+        if is_sensitive_request():
             return response
         return compress_response(response, request=request)
 

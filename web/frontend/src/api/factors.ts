@@ -40,14 +40,15 @@ export function fetchFactorCompare(names: string[]): Promise<FactorCompareRespon
 }
 
 export function submitFactorRun(targetNames: string[], runContractHash = '') {
-  return postJson<ResearchTask>('/api/factor-runs', {
-    target_names: targetNames,
-    run_contract_hash: runContractHash,
-  })
+  return postJson<ResearchTask>(
+    '/api/factor-runs',
+    { target_names: targetNames, run_contract_hash: runContractHash },
+    true,
+  )
 }
 
-export function fetchResearchTask(taskId: string): Promise<ResearchTask> {
-  return getJson<ResearchTask>(`/api/tasks/${encodeURIComponent(taskId)}`)
+export function fetchResearchTask(taskId: string, signal?: AbortSignal): Promise<ResearchTask> {
+  return getJson<ResearchTask>(`/api/tasks/${encodeURIComponent(taskId)}`, signal, true)
 }
 
 export function cancelResearchTask(taskId: string, reason = 'cancelled') {

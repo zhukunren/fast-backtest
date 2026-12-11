@@ -14,8 +14,8 @@ import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
+from core.frames.normalizers import adjust_price_columns
 
-_PRICE_COLUMNS = ("open", "high", "low", "close", "pre_close", "change", "up_limit", "down_limit")
 _REQUIRED_COLUMNS = ("adj_factor", "pre_close")
 
 
@@ -62,17 +62,3 @@ def apply_price_adjustment(frame: pd.DataFrame, *, cfg, copy_frame: bool = True)
     adjust_price_columns(out, factors)
     out.attrs["price_adjustment"] = mode
     return out
-
-
-def adjust_price_columns(out: pd.DataFrame, factors: np.ndarray) -> None:
-    """Apply already-validated, row-aligned factors to the available quote columns."""
-    for name in _PRICE_COLUMNS:
-        if name not in out.columns:
-            continue
-        values = pd.to_numeric(out[name], errors="coerce").to_numpy(dtype=np.float64, na_value=np.nan)
-        with np.errstate(over="ignore", invalid="ignore"):
-            adjusted = values * factors
-        # Optional quote columns may be null; a finite price must stay finite.
-        if bool(np.any(np.isfinite(values) & (~np.isfinite(adjusted) | ((values > 0) & (adjusted <= 0))))):
-            raise DataValidationError(f"复权行情 {name} 乘以 adj_factor 后溢出或下溢")
-        out[name] = adjusted

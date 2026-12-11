@@ -9,6 +9,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 import pandas as pd
 
@@ -121,7 +122,7 @@ class PriceParquetL2Cache:
         code = normalize_price_cache_code(stock_code)
         self.root.mkdir(parents=True, exist_ok=True)
         parquet_path = self.parquet_path(code)
-        tmp_path = parquet_path.with_name(f"{parquet_path.name}.{os.getpid()}.tmp")
+        tmp_path = parquet_path.with_name(f"{parquet_path.name}.{uuid4().hex}.tmp")
         try:
             frame.to_parquet(tmp_path, index=False)
             tmp_path.replace(parquet_path)

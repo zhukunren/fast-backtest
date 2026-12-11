@@ -15,6 +15,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tools._support import bootstrap_checkout
+
+bootstrap_checkout()
+
 from core import package_source_path
 from tools._support.module_inventory import factor_project_source_path
 from tools.audit_dependency_graph import build_dependency_graph, collect_source_files
@@ -91,7 +95,7 @@ def _stage_distribution(root: Path, stage: Path) -> str:
     version = str(project["version"])
     runtime_dependencies = _selected_dependencies(project["dependencies"], ("numpy", "pandas"))
     plot_dependencies = _selected_dependencies(project["optional-dependencies"]["plot"], ("matplotlib",))
-    parquet_dependencies = _selected_dependencies(project["optional-dependencies"]["data"], ("pyarrow",))
+    parquet_dependencies = _selected_dependencies(project["dependencies"], ("pyarrow",))
     files: dict[str, dict[str, str]] = {}
     for target, relative in sorted(_source_paths(root).items(), key=lambda item: item[0].as_posix().casefold()):
         source = root / relative

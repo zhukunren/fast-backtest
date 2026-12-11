@@ -2,20 +2,21 @@ from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field
 from numbers import Real
 from typing import TYPE_CHECKING, Dict, Literal, Optional
 
 from trading.lot_rules import normalize_sell_qty
 
-from ..costs import calculate_execution_cost
+from ..costs import calculate_execution_cost, cash_can_settle
 from .buy_execution import BuyOrderDecision, PreparedBuy, normalize_buy_request, prepare_buy_execution
+from .engine_primitives import T1Settlement
 from .engine_primitives import finite_positive_price as _finite_positive_price
 from .engine_primitives import finite_sum as _finite_sum
 from .order import Fill, Order, Position
 
 if TYPE_CHECKING:
-    from ..corporate_actions import CorporateAction, CorporateActionAccount
+    from ..corporate_actions import CorporateAction, CorporateActionAccount, CorporateActionSchedule
 
 logger = logging.getLogger(__name__)
 
@@ -46,13 +47,17 @@ class SimpleBroker:
     orders: list[Order] = field(default_factory=list)
     fills: list[Fill] = field(default_factory=list)
     _missing_price_logs: set[tuple[str, str]] = field(default_factory=set, init=False, repr=False)
-    _settlement_date: str = field(default="", init=False, repr=False)
+    action_schedule: InitVar[CorporateActionSchedule | None] = field(default=None, kw_only=True)
     action_account: CorporateActionAccount | None = field(default=None, init=False, repr=False)
-    _unsettled_buys: Dict[str, int] = field(default_factory=dict, init=False, repr=False)
+    _settlement: T1Settlement = field(default_factory=T1Settlement, init=False, repr=False)
 
-    def __post_init__(self) -> None:
+    def __post_init__(self, action_schedule: CorporateActionSchedule | None) -> None:
         if self.cash <= 0:
             self.cash = float(self.cfg.initial_cash)
+        if action_schedule is not None:
+            from ..corporate_actions import CorporateActionAccount
+
+            self.action_account = CorporateActionAccount(action_schedule)
 
     def reset(self, *, cash: float | None = None) -> None:
         """Clear run-local state so an explicitly reused instance is clean."""
@@ -61,9 +66,8 @@ class SimpleBroker:
         self.orders.clear()
         self.fills.clear()
         self._missing_price_logs.clear()
-        self._settlement_date = ""
         self.action_account = None
-        self._unsettled_buys.clear()
+        self._settlement = T1Settlement()
 
     def _next_order_id(self) -> str:
         return f"order_{len(self.orders) + 1}"
@@ -73,33 +77,27 @@ class SimpleBroker:
 
     def _record_fill(self, fill: Fill) -> None:
         if self.cfg.enforce_t1:
-            self._advance_settlement(fill.trade_date)
+            self._settlement.advance(fill.trade_date)
             if fill.side == "buy":
-                self._unsettled_buys[fill.stock_code] = self._unsettled_buys.get(fill.stock_code, 0) + int(fill.qty)
+                self._settlement.record_buy(fill.stock_code, int(fill.qty))
         self.fills.append(fill)
-
-    def _advance_settlement(self, trade_date: str) -> None:
-        from datetime import date
-
-        day = date.fromisoformat(trade_date).isoformat()
-        if day < self._settlement_date:
-            raise ValueError("broker settlement dates must be non-decreasing")
-        if day != self._settlement_date:
-            self._unsettled_buys.clear()
-            self._settlement_date = day
 
     def sellable_qty(self, stock_code: str, *, trade_date: str) -> int:
         if self.cfg.enforce_t1:
-            self._advance_settlement(trade_date)
+            self._settlement.advance(trade_date)
         locked = self.action_account.locked.get(stock_code, 0) if self.action_account else 0
-        return max(0, self.position_qty(stock_code) - self._unsettled_buys.get(stock_code, 0) - locked)
+        return max(0, self.position_qty(stock_code) - self._settlement.unsettled_qty(stock_code) - locked)
 
     def begin_trade_day(self, trade_date: str) -> None:
         """Release prior-session inventory at the shared account day boundary."""
         if self.cfg.enforce_t1:
-            self._advance_settlement(trade_date)
+            self._settlement.advance(trade_date)
         if self.action_account:
             self.cash += self.action_account.open_day(trade_date, self._apply_entitlement)
+
+    def end_trade_day(self, trade_date: str) -> None:
+        if self.action_account:
+            self.cash += self.action_account.close_day(trade_date, self.position_qty)
 
     @property
     def cash_receivable(self) -> float:
@@ -193,7 +191,7 @@ class SimpleBroker:
                 raise ValueError("cash_budget must be finite and non-negative")
             available_cash = min(available_cash, budget)
         if self.cfg.enforce_t1:
-            self._advance_settlement(trade_date)
+            self._settlement.advance(trade_date)
         request = normalize_buy_request(
             cfg=self.cfg,
             stock_code=stock_code,
@@ -292,7 +290,7 @@ class SimpleBroker:
         self, *, trade_date: str, stock_code: str, price: float, qty: Optional[int] = None, note: str = ""
     ) -> Optional[Fill]:
         if self.cfg.enforce_t1:
-            self._advance_settlement(trade_date)
+            self._settlement.advance(trade_date)
         raw_price = _finite_positive_price(price)
         if raw_price is None:
             return None
@@ -351,6 +349,16 @@ class SimpleBroker:
             return None
         updated_cash = _finite_sum(float(self.cash), proceeds)
         if updated_cash is None:
+            return None
+        if not cash_can_settle(self.cash, proceeds):
+            self.record_skipped_order(
+                trade_date=trade_date,
+                stock_code=stock_code,
+                side="sell",
+                qty=requested_qty,
+                price=raw_price,
+                reason="insufficient_cash_for_fees",
+            )
             return None
         order_id = self._next_order_id()
         intent_qty = requested_qty if self.cfg.enforce_t1 else qty_to_sell

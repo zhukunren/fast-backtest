@@ -1129,6 +1129,8 @@ fail closed 为 `Invalid`/stale；这与下文的数据行质量审计是两个�
 因子源码、模板配置、新旧入口和打包配置一起交付。隔离构建从 sdist 生成 wheel，在源码树之外
 复验 `factor_runtime`、`factor_library.templates` 与 `python -m projects.factor_research`。
 发布验收检查因子运行包、模板配置及子项目入口的可用性，并校验私有候选和研究任务的导出边界。
+收益标签回归验证决策日开盘与终点收盘的精确日历对齐、复权端点、缺行情空值和原始文本字段。
+RunContract 保存价格口径和标签图哈希，既有结果按原合同读取。
 
 ## 开关
 
@@ -1449,6 +1451,8 @@ tests/web/test_codex_worker_standby.py 检查待命进程的一次性派发和�
 - `panel-manifest` 审计检查 Parquet panel manifest 的行数、股票数、日期范围、重复键、必要列、
   source 配置 hash 和逐股票覆盖摘要；CLI 还会重算当前 Parquet 实际 SHA-256。
   panel/manifest 缺失、`file_sha256` 缺失或实际内容不匹配都是 hard failure，不是 warning。
+- TuShare 更新器在真实行情行上按股票代码和名称生效区间写入当日名称。`exclude_st=1` 使用该名称判断资格。
+  `tests/data/test_update_panel_online.py` 验证名称在生效当天应用，并核对全量、增量和修补结果一致。
 - Panel manifest 当前为 schema-v3；identity 与行级 Pydantic 校验是两层独立合同：稳定 identity 包含 `dataset_id`、
   `content_sha256`、`semantic_fingerprint`、`source_config_hash` 和 canonical manifest hash；
   `created_at_utc`、绝对路径、输出名和 provenance 不参与 identity。普通 session 可读取 manifest/READY
@@ -1620,6 +1624,11 @@ python -m pytest tests/portfolio/test_risk_buy_constraints.py tests/portfolio/te
   broker runner 会按非日内卖出或 `shift_t1_sell` 执行策略自动启用结算约束。`tests/portfolio/test_dynamic_target_runner.py`
   覆盖官方交易日调度、收盘决策/次日开盘成交、数量冻结、重试、加减仓、清仓、窗口末和 prefix
   causality，并验证 `assess` 使用实际成交账本与终端实际标记处理未平仓库存。
+- 现金槽位和两种风控回放按交易日验证可卖股数，使用已结算库存与公司行为锁仓计算实际减仓。
+  `tests/portfolio/test_corporate_action_accounts.py` 和 `test_dynamic_target_runner.py` 覆盖目标权重引擎的
+  除权估值、应收红利和新增股解锁。换手率以成交额及人民币账户权益核对，并计入风控成交。
+- 收盘建仓后下一交易日收盘卖出满足 T+1。禁用日内回转时，末日未结算股份按期末行情估值。
+  盘后固定价格卖出同时核验配置板块和本轮实际股票代码。单股结果在诊断中标明未扣费用的信号投影口径。
 - `tests/portfolio/test_dynamic_target_orders.py` 覆盖受阻卖出不预支资金、比例缩量后的剩余买单重试、PIT
   新买资格（包括 ST 类状态）在执行日变化时只阻止加仓而不阻止减仓、涨跌停方向性拒单、缺开盘报价、
   T+1、板块手数、最低佣金和现金不足。日终成交量参与率不属于严格开盘路径的已知输入。

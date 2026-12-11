@@ -1,14 +1,17 @@
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from time import perf_counter
 from typing import Any
 
 from flask_cors import CORS
 
+from web.http.security import configured_browser_origins
+
 
 def configure_cors(app, raw_origins: object) -> None:
-    origins = [item.strip() for item in str(raw_origins or "").split(",") if item.strip()]
+    origins = [re.compile(rf"^{re.escape(origin)}$") for origin in configured_browser_origins(raw_origins)]
     if origins:
         CORS(app, resources={r"/api/*": {"origins": origins}})
 

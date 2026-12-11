@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import copy
+import logging
 import os
 import socket
 import threading
 from collections.abc import Callable, Mapping
 from pathlib import Path
-from sqlite3 import Connection
+from sqlite3 import Connection, OperationalError
 from typing import Any
 from uuid import uuid4
 
@@ -187,7 +188,14 @@ class SharedProgressState:
 
         def _heartbeat() -> None:
             while not stop.wait(self._heartbeat_sec):
-                if not self._renew_lease(lease):
+                try:
+                    alive = self._renew_lease(lease)
+                except OperationalError as exc:
+                    if "locked" in str(exc).lower() or "busy" in str(exc).lower():
+                        continue
+                    logging.getLogger(__name__).exception("Web task heartbeat failed")
+                    alive = False
+                if not alive:
                     lease.stop_heartbeat()
                     return
 

@@ -323,6 +323,18 @@ def test_stable_identity_and_private_safe_helpers_cover_non_json_values() -> Non
         stable_pit_snapshot_identity([])  # type: ignore[arg-type]
 
 
+def test_pit_dates_use_the_local_trading_calendar() -> None:
+    dates = parse_pit_dates(
+        pd.Series([20250516, 20250516.0, "2025-05-16T01:00:00+08:00", "2025-05-15T17:00:00Z", "2025-05-16 23:00"]),
+        source="fixture",
+        column="available_at",
+        allow_missing=False,
+    )
+    assert dates.tolist() == [pd.Timestamp("2025-05-16")] * 5
+    with pytest.raises(PITContractError, match="invalid dates"):
+        parse_pit_dates(pd.Series([1_747_353_600]), source="fixture", column="available_at", allow_missing=False)
+
+
 def test_pit_primitives_cover_spec_date_key_and_json_edges() -> None:
     with pytest.raises(PITContractError, match="mapping"):
         PITDatasetSpec.from_value("bad")  # type: ignore[arg-type]

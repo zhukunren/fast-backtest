@@ -150,7 +150,7 @@ def build_trade_plan(
             trade_dates=None,
             stock_code=code,
             print_on_shift=False,
-            shift_t1_sell=semantics.shift_t1_sell,
+            shift_t1_sell=semantics.shift_early_sell_signal,
             allow_terminal_buy=semantics.allow_terminal_buy,
             cfg=cfg,
         )
@@ -240,7 +240,7 @@ def build_entry_retry_intents(
             trade_dates=None,
             stock_code=code,
             print_on_shift=False,
-            shift_t1_sell=semantics.shift_t1_sell,
+            shift_t1_sell=semantics.shift_early_sell_signal,
             allow_terminal_buy=semantics.allow_terminal_buy,
             cfg=cfg,
         )

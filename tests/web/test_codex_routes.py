@@ -68,15 +68,18 @@ def test_access_token_cannot_authorize_admin_requests(monkeypatch, header):
     assert client.get("/api/admin/task/status", headers={"X-Web-Admin-Token": "admin-secret"}).status_code == 200
 
 
-def test_access_apis_accept_access_or_admin_credentials(monkeypatch):
-    monkeypatch.setenv("WEB_ADMIN_TOKEN", "admin-secret")
-    monkeypatch.setenv("WEB_ACCESS_TOKEN", "access-secret")
+def test_codex_operator_requires_its_own_credential(monkeypatch):
+    operator_token = "operator" * 5
+    access_token = "reader" * 6
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", operator_token)
+    monkeypatch.setenv("WEB_ACCESS_TOKEN", access_token)
     client = app.test_client()
-    for headers in ({"X-Web-Access-Token": "access-secret"}, {"X-Web-Admin-Token": "admin-secret"}):
+    for headers in ({"X-Web-Admin-Token": operator_token}, {"Authorization": f"Bearer {operator_token}"}):
         response = client.get("/api/codex/capabilities", headers=headers)
         assert response.status_code == 200
         assert response.headers["Cache-Control"] == "no-store"
-    assert client.get("/api/codex/capabilities", headers={"X-Web-Access-Token": "incorrect"}).status_code == 401
+    for headers in ({"X-Web-Access-Token": access_token}, {"Authorization": f"Bearer {access_token}"}):
+        assert client.get("/api/codex/capabilities", headers=headers).status_code == 401
 
 
 def test_remote_user_cannot_replace_server_account(monkeypatch):

@@ -44,6 +44,24 @@ def _allows_after_hours_fixed_price_sell(cfg) -> bool:
     return bool(prefixes) and prefixes.issubset(AFTER_HOURS_FIXED_PRICE_SELL_PREFIXES)
 
 
+def after_hours_stock_code_errors(cfg, execution_policy, stock_codes: tuple[str, ...]) -> list[str]:
+    run = getattr(cfg, "run", None)
+    signal_time = str(getattr(run, "signal_available_at", "after_close") or "after_close")
+    if (
+        signal_time.strip().lower().replace("-", "_") == "before_close"
+        or getattr(execution_policy, "sell_timing", None) != "signal_close"
+        or not _parse_bool(getattr(run, "exec_allow_after_hours_fixed_price_sell", False))
+    ):
+        return []
+    invalid = sorted(
+        {code for code in stock_codes if str(code).strip()[:3] not in AFTER_HOURS_FIXED_PRICE_SELL_PREFIXES},
+        key=lambda code: str(code).casefold(),
+    )
+    if invalid:
+        return [f"after-close signal_close sells require stocks in boards 300,301,688: {invalid[:5]}"]
+    return []
+
+
 def _validate_fixed_rebalance_config(cfg, errors: List[str]) -> None:
     fixed = getattr(cfg, "fixed_rebalance", None)
     if not str(getattr(fixed, "target_weights", "") or "").strip():

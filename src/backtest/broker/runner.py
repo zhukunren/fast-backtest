@@ -195,6 +195,7 @@ def _prepare_broker_execution(
             enforce_t1=(not allow_intraday or bool(getattr(execution_policy, "shift_t1_sell", False))),
         ),
         cost_cfg=cfg.transaction_cost,
+        action_schedule=getattr(cfg, "corporate_actions", None),
     )
     score_col = spec.sort_spec[0][0] if spec.sort_spec else None
     score_values = None
@@ -289,8 +290,7 @@ def _run_broker_day(
     if phase != "snapshot":
         raise DataValidationError(f"unsupported broker execution phase: {phase!r}")
 
-    if broker.action_account:
-        broker.cash += broker.action_account.close_day(date.date().isoformat(), broker.position_qty)
+    broker.end_trade_day(date.date().isoformat())
     close_map_after = _build_price_map_for_codes(
         price_meta, codes=tuple(broker.positions), date_np=date_np, field="close"
     )
@@ -395,11 +395,6 @@ def run_broker_portfolio(
             check_cancelled()
         if isinstance(prepared, BrokerPortfolioResult):
             return prepared
-        schedule = getattr(cfg, "corporate_actions", None)
-        if schedule is not None:
-            from ..corporate_actions import CorporateActionAccount
-
-            prepared.broker.action_account = CorporateActionAccount(schedule)
         _run_broker_days(prepared, check_cancelled=check_cancelled)
         return BrokerResultProjector(prepared).build()
     finally:

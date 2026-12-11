@@ -38,8 +38,8 @@ loopback，启用 threaded Flask 并固定 `use_reloader=False`；远程
 之后。`WEB_THREADS` 默认 4，可配置为 1 至 64。
 生产启动默认要求 `WEB_ADMIN_TOKEN` 至少 32 字符；专用开发部署可通过
 `WEB_ADMIN_TOKEN_MIN_LENGTH` 显式指定正整数长度下限。令牌始终不能为空，修改配置后需重启服务。
-可配置独立 `WEB_ACCESS_TOKEN` 用于策略生产、回测和操作日志，使用 `X-Web-Access-Token` 请求头；
-它不能授权 `/api/admin/*`。管理员仍可通过 `X-Web-Admin-Token` 访问所有敏感接口。
+可配置独立 `WEB_ACCESS_TOKEN` 用于普通回测、共享任务查询与取消及操作日志，使用 `X-Web-Access-Token` 请求头。
+后台、Codex 操作员和带命令能力的策略助手使用 `WEB_ADMIN_TOKEN`。
 配置访问令牌后，生产启动默认要求至少 32 字符，可通过 `WEB_ACCESS_TOKEN_MIN_LENGTH` 显式调整。
 未配置独立访问令牌时沿用管理令牌授权。
 
@@ -196,11 +196,9 @@ Python、BLAS 和 Numba 线程预算统一传入子进程。进程隔离用于�
 每轮提问最多三次诊断回测、总时限 1800 秒，复用既有任务互斥、内存准入、进程树 RSS 上限、worker 租约及取消机制。
 诊断使用当前框架与可用行情，不声明精确复现历史；没有逐条件证据时不能把“未成交”直接解释为“没有信号”。
 
-连接沿用现有 Codex 服务安装与账号配置。远程访问使用 `WEB_ACCESS_TOKEN` 或管理令牌，接口验证同源并设置
-`no-store`。会话另绑定浏览器的 HttpOnly/SameSite Cookie 和访问凭据，同一共享令牌的不同浏览器不能通过
-会话编号访问彼此对话；这不等于多租户数据隔离，现有共享访问令牌也不是按客户划分的策略授权。
-原生命令的读取范围仍由 Codex 沙箱决定，提示词范围不构成跨客户数据访问的强隔离。
-面向独立租户部署时，应使用各租户独立的应用身份及运行环境。
+连接沿用现有 Codex 服务安装与账号配置。远程访问使用管理令牌，接口验证同源并设置 `no-store`。
+会话绑定浏览器的 HttpOnly/SameSite Cookie 和已验证的管理凭据。原生命令的读取范围由 Codex 沙箱决定，
+策略助手按服务器管理工具部署。桥接进程只继承 SDK 所需环境，回测 worker 只继承其运行配置。
 
 `WEB_STRATEGY_ASSISTANT_ROOT` 可指定持久化目录，默认 `~/.local/share/fast-backtest/strategy-assistant`，
 应由服务账号私有持有。目录下每个会话包含只读上下文、可写分析目录、独立诊断运行和 Codex 状态；
@@ -300,7 +298,7 @@ API 使用小数；净值模式至少设置一个目标，交易评估只接受�
 `GET /status`、`POST /login`、`GET /capabilities`、`GET/POST /runs`、`GET /runs/<task_id>`、
 `POST /runs/<task_id>/cancel`、`GET /runs/<task_id>/source`、`POST /runs/<task_id>/install`、
 `POST /runs/<task_id>/message`、`POST /runs/<task_id>/continue`，以及 `/strategies` 下的本人产物查询、下载与重跑。
-管理权限仍使用 `WEB_ADMIN_TOKEN`。Codex 可另用 `Authorization: Bearer ...` 验证普通用户，
+操作员权限使用 `WEB_ADMIN_TOKEN`。Codex 也可用个人 Bearer 令牌验证普通用户，
 用户身份由绝对路径 `WEB_CODEX_USERS_FILE` 指向的配置提供：顶层为 `version=1` 与 `users` 数组，
 每个用户只有 `id` 和 64 位小写十六进制 `token_sha256`；实际高熵 token 留在用户手中，不提交到 Git。
 重复身份/摘要、未知字段或损坏配置拒绝访问；每次请求重新检查。普通用户只能查询、取消和读取本人已登记任务，

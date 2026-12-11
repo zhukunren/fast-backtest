@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from config.sections_trading import normalize_portfolio_allocation_overrides
+
 _LIBRARY_OVERRIDE_KEYS: frozenset[str] = frozenset(
     {
         "strategy.module",
@@ -110,7 +112,8 @@ def build_library_run_overrides(
     strat_cfg: dict[str, str], *, output_root: Path, date_overrides: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     overrides: dict[str, Any] = {}
-    for key, value in sorted(strat_cfg.items(), key=lambda item: item[0].casefold()):
+    normalized = normalize_portfolio_allocation_overrides(strat_cfg)
+    for key, value in sorted(normalized.items(), key=lambda item: item[0].casefold()):
         if key in _LIBRARY_OVERRIDE_KEYS:
             overrides[key] = value
 

@@ -100,6 +100,21 @@ def test_signal_close_exit_same_day() -> None:
     assert equity["position"].iloc[2] == 1, "position should be held before sell day"
 
 
+def test_t1_close_entry_can_sell_on_the_following_close() -> None:
+    policy = ExecutionPolicy(
+        buy_timing="signal_close", sell_timing="signal_close", shift_t1_sell=True, allow_intraday=False
+    )
+    flags = resolve_trade_flags(
+        execution_policy=policy,
+        direction_series=pd.Series(["buy", "sell", ""]),
+        stock_code="300001.SZ",
+        aggregate_t1_stats=False,
+        cfg=_cfg_without_costs(),
+    )
+    assert flags.entry_flags.tolist() == [True, False, False]
+    assert flags.exit_flags.tolist() == [False, True, False]
+
+
 def test_shift_t1_ignored_for_next_open() -> None:
     dates = pd.date_range("2024-01-01", periods=5, freq="D")
     df = pd.DataFrame(

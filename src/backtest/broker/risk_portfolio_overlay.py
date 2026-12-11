@@ -159,6 +159,7 @@ def apply_risk_overlay(run: Any, df_out: pd.DataFrame, fills_df: pd.DataFrame) -
         trade_constraints=run.constraints,
         require_buy_eligibility=getattr(run.cfg, "require_buy_eligibility", False),
         corporate_actions=getattr(run.cfg, "corporate_actions", None),
+        enforce_t1=run.broker.cfg.enforce_t1,
     )
     risk_fills_df = risk_fill_result.fills_df
     accounting_df = risk_fill_result.daily_accounting_df

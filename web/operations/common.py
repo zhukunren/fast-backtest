@@ -189,6 +189,14 @@ def set_last_task_kind(kind: str, *, task_lease: TaskLease) -> None:
 
 
 def start_maintenance_task(*, total: int) -> TaskLease | None:
+    from strategies.isolation.client import IsolationExecutionError
+    from web.domains.codex.execution.isolation_lifecycle import reconcile_web_sandboxes
+
+    try:
+        reconcile_web_sandboxes(MAINTENANCE_PROGRESS.task_store)
+    except IsolationExecutionError as exc:
+        log_event("WARNING", "maintenance", "Sandbox cleanup pending", reason=str(exc))
+        return None
     return MAINTENANCE_PROGRESS.start_task(total=total)
 
 

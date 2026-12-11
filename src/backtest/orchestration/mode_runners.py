@@ -137,7 +137,11 @@ def run_single(runtime: ModeRuntime) -> RunResult:
     if runtime.timer.enabled:
         code = runtime.cfg.backtest.default_stock_code
         runtime.ctx.profile_stock_coverage.update(stock_coverage((code,), (code,) if count else ()))
-    return runtime._base_result(payload=payload, signal_stock_count=count)
+    return runtime._base_result(
+        payload=payload,
+        signal_stock_count=count,
+        diagnostics={"evaluation_basis": "uncosted_signal_projection", "execution_constraints_applied": False},
+    )
 
 
 def run_fixed_rebalance(runtime: ModeRuntime) -> RunResult:

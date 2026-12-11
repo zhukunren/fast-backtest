@@ -77,6 +77,8 @@ def runtime_member(relative: str) -> bool:
         return False
     if path.suffix == ".py":
         return True
+    if relative.startswith("strategies/authoring/skeletons/"):
+        return path.suffix == ".tmpl"
     return relative.startswith(("strategies/templates/", "strategies/authoring/recipes/")) and path.suffix in {
         ".json",
         ".md",

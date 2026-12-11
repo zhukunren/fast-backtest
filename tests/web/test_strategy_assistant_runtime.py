@@ -227,7 +227,7 @@ def test_real_diagnostic_backtest_keeps_original_strategy_and_cache_untouched(tm
         assert result["status"] in {"completed", "no_signal"}, result
         assert result["source_hash"] == before
         assert (root / result["artifacts"] / "trades.json").is_file()
-        meta = json.loads((root / result["artifacts"] / "meta.json").read_text())
+        meta = json.loads((root / result["artifacts"] / "meta.json").read_text(encoding="utf-8"))
         actual = meta["evaluation_identity"]["resolved_config"]["transaction_cost"]
         assert actual["enable"] and actual["commission_rate"] == 0.0009 and actual["slippage_bps"] == 21.0
         assert not meta.get("pit_snapshot")

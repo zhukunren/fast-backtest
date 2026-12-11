@@ -222,11 +222,9 @@ def run_full_quality_gate(
         )
         if immediate_failure:
             return finish(ok=False, status="failed", failed_step=immediate_failure)
-    return finish(
-        ok=deferred_failure is None,
-        status="dry_run" if dry_run and deferred_failure is None else "completed",
-        failed_step=deferred_failure or "",
-    )
+    if deferred_failure is not None:
+        return finish(ok=False, status="failed", failed_step=deferred_failure)
+    return finish(ok=True, status="dry_run" if dry_run else "completed")
 
 
 def main(argv: list[str] | None = None) -> int:

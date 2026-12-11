@@ -12,6 +12,9 @@ recursive-include src/quant_runtime *.py
 recursive-include data *.py
 recursive-include src/runtime_lifecycle *.py
 recursive-include strategies *.py
+recursive-include strategies/authoring/skeletons *.tmpl
+recursive-include strategies/authoring/recipes *.json *.md *.toml
+recursive-include strategies/templates *.md *.ini *.json
 include strategy_library/*.py
 include strategy_library/builtin/*.py
 include strategy_library/custom/*.py
@@ -33,6 +36,10 @@ recursive-include web/runs *.py
 recursive-include web/strategies *.py
 recursive-include web/tasks *.py
 recursive-include web/domains *.py
+recursive-include web/shared *.py
+include web/factor_library/*/config.ini
+include web/factor_library/*/factor.py
+include web/factor_library/*/factor_description.json
 recursive-include web/holdings *.py
 recursive-include web/insights *.py
 recursive-include web/tools *.py

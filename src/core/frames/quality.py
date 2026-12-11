@@ -11,6 +11,7 @@ from typing import Any, Iterable
 import pandas as pd
 
 from core.constants import COL_STOCK_CODE, COL_TRADE_DATE
+from core.frames.normalizers import parse_local_calendar_dates
 from core.panel.identity import PANEL_MANIFEST_SCHEMA_VERSION
 
 DATA_QUALITY_REPORT_SCHEMA_VERSION = 1
@@ -233,16 +234,6 @@ def check_price_frame_quality(
     return report
 
 
-def _parse_date_series(values: pd.Series) -> pd.Series:
-    text = values.astype(str).str.strip()
-    numeric_like = text.str.fullmatch(r"\d{8}", na=False)
-    parsed = pd.to_datetime(text.where(~numeric_like), errors="coerce")
-    if bool(numeric_like.any()):
-        parsed_numeric = pd.to_datetime(text.where(numeric_like), format="%Y%m%d", errors="coerce")
-        parsed = parsed.where(~numeric_like, parsed_numeric)
-    return parsed
-
-
 def check_point_in_time_frame(
     df: pd.DataFrame, *, source: str = "", trade_date_col: str = COL_TRADE_DATE, available_at_col: str = "available_at"
 ) -> DataQualityReport:
@@ -270,8 +261,8 @@ def check_point_in_time_frame(
         return report
 
     work = df.copy()
-    trade_dates = _parse_date_series(work[trade_date_col])
-    available_at = _parse_date_series(work[available_at_col])
+    trade_dates = parse_local_calendar_dates(work[trade_date_col])
+    available_at = parse_local_calendar_dates(work[available_at_col])
     bad_trade_date = trade_dates.isna()
     bad_available_at = available_at.isna()
     if bad_trade_date.any():

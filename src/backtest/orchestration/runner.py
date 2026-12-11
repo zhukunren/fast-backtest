@@ -236,10 +236,11 @@ class BacktestOrchestrator:
             snapshot = self.ctx.pit_snapshot
             if snapshot is None:
                 raise DataValidationError("corporate action accounting requires PIT data")
-            # Both account engines start flat. Only selected and reserve entries can
-            # establish a holding. Filtering the event index does not change selection.
-            rows = np.union1d(decision.selection.selected_rows, decision.selection.candidate_rows)
-            candidate_codes = np.unique(decision.quote_store.stock_code_by_row[rows])
+            if isinstance(decision, DecisionBatch):
+                rows = np.union1d(decision.selection.selected_rows, decision.selection.candidate_rows)
+                candidate_codes = np.unique(decision.quote_store.stock_code_by_row[rows])
+            else:
+                candidate_codes = decision.quote_store.stock_codes
             schedule = CorporateActionSchedule.compile(
                 snapshot.load_dataset("corporate_actions"), decision.trade_days, candidate_codes
             )

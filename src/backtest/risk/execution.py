@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 import pandas as pd
 
@@ -17,6 +17,9 @@ from backtest.risk.lot_rules import feasible_risk_target_quantity as _feasible_t
 from backtest.risk.lot_rules import normalize_risk_sell_qty as _normalize_risk_sell_qty
 from core.exceptions import DataValidationError
 from trading.lot_rules import buy_qty_step, normalize_buy_qty
+
+if TYPE_CHECKING:
+    from backtest.broker.engine_primitives import T1Settlement
 
 _ValuationPrice = Callable[[Any, Any, str], float]
 _TradePrice = Callable[[Any, str], float]
@@ -41,6 +44,7 @@ class RiskOrderRules:
     cost_cfg: Any
     trade_constraints: object | None
     report_unfilled: bool = False
+    enforce_t1: bool = False
 
 
 def constrained_risk_qty(
@@ -406,16 +410,18 @@ def _prepare_risk_order(
     execution_quote: _ExecutionQuote,
     valuation_price: _ValuationPrice,
     event_prefix: str,
+    unsettled_qty: int,
 ) -> tuple[dict[str, Any] | None, str | None]:
     price, rejection = execution_quote(code, side)
     if rejection is not None:
         return None, rejection
+    sellable = None
     if side == "sell":
         account = getattr(ledger, "action_account", None)
-        unlocked = current_qty - (account.locked.get(code, 0) if account else 0)
-        qty = _normalize_risk_sell_qty(
-            code, min(requested_qty, unlocked), position_qty=current_qty, lot_size=rules.lot_size
-        )
+        sellable = max(0, current_qty - (account.locked.get(code, 0) if account else 0) - unsettled_qty)
+        qty = _normalize_risk_sell_qty(code, requested_qty, position_qty=sellable, lot_size=rules.lot_size)
+        if qty <= 0 and unsettled_qty:
+            return None, "t_plus_one"
     else:
         qty = affordable_risk_buy_qty(
             ledger, day, code=code, qty=requested_qty, price=price, rules=rules, valuation_price=valuation_price
@@ -427,7 +433,7 @@ def _prepare_risk_order(
         stock_code=code,
         side=side,
         qty=qty,
-        position_qty=current_qty if side == "sell" else None,
+        position_qty=sellable,
         lot_size=rules.lot_size,
         trade_constraints=rules.trade_constraints,
         events=ledger.risk_events,
@@ -448,6 +454,7 @@ def reconcile_risk_positions(
     execution_quote: _ExecutionQuote,
     valuation_price: _ValuationPrice,
     event_prefix: str = "",
+    settlement: T1Settlement | None = None,
 ) -> set[str]:
     """Reconcile in stable symbol order, applying sells before sizing buys."""
     reduced: set[str] = set()
@@ -471,6 +478,7 @@ def reconcile_risk_positions(
                 execution_quote=execution_quote,
                 valuation_price=valuation_price,
                 event_prefix=event_prefix,
+                unsettled_qty=settlement.unsettled_qty(code) if settlement is not None else 0,
             )
             if rejection is not None:
                 append_risk_event(
@@ -487,6 +495,8 @@ def reconcile_risk_positions(
             append_risk_fill(ledger, row)
             if side == "sell":
                 reduced.add(code)
+            elif settlement is not None:
+                settlement.record_buy(code, int(row["qty"]))
             append_risk_event(
                 ledger.risk_events,
                 day,

@@ -225,6 +225,26 @@ def test_library_cleanup_failure_blocks_new_admission(owned_library_run, monkeyp
     assert owner.get(lease.task_id)["isolation_cleanup_pending"]
 
 
+def test_library_admission_recovers_a_stopped_codex_owner(owned_library_run, monkeypatch):
+    owner, previous = owned_library_run
+    previous.cancel()
+    from web.tasks.progress import SharedProgressState
+
+    codex = SharedProgressState(store=owner.store, state_key="codex-run:cross-cleanup", current_key="current")
+    lease = codex.start_task(total=1, task_id="cross-cleanup")
+    assert lease is not None
+    lease.update_metadata(active_sandbox_names=["fixture-codex-sandbox"], isolation_cleanup_pending=True)
+    lease.cancel()
+    removed = []
+    monkeypatch.setattr(lifecycle, "remove_owned_container", lambda _docker, name: removed.append(name) or True)
+    resumed = owner.enqueue(["after-cleanup"], WebWorkerSettings())
+    try:
+        assert removed == ["fixture-codex-sandbox"]
+        assert not codex.snapshot()["isolation_cleanup_pending"]
+    finally:
+        resumed.cancel()
+
+
 def test_unconfirmed_library_cleanup_keeps_maintenance_excluded(owned_library_run, monkeypatch):
     owner, lease = owned_library_run
     binding = lease.worker_binding()

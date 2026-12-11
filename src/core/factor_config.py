@@ -263,14 +263,6 @@ class FactorConfigData:
         if not normalized_horizons or any(item <= 0 for item in normalized_horizons):
             raise FactorConfigError("horizons must contain positive integers")
         object.__setattr__(self, "horizons", normalized_horizons)
-        label_tail = _at_least_int(
-            self.label_tail,
-            field_name="label_tail",
-            minimum=max(normalized_horizons),
-            default=max(normalized_horizons),
-            error="label_tail must be at least the maximum horizon",
-        )
-        object.__setattr__(self, "label_tail", label_tail)
         for field_name, choices in (
             ("observation_time", _OBSERVATION_TIMES),
             ("decision_time", _DECISION_TIMES),
@@ -278,6 +270,20 @@ class FactorConfigData:
         ):
             value = _choice(getattr(self, field_name), field_name=field_name, choices=choices, lowercase=True)
             object.__setattr__(self, field_name, value)
+        observation_phase = ("open", "before_close", "close", "after_close").index(self.observation_time)
+        decision_phase = {"same_open": 0, "same_close": 2, "next_open": 4, "next_close": 6}[self.decision_time]
+        if decision_phase < observation_phase:
+            raise FactorConfigError("decision_time cannot precede observation_time")
+        longest = max(normalized_horizons)
+        required_tail = max(longest, self.label_target_offset(longest))
+        label_tail = _at_least_int(
+            self.label_tail,
+            field_name="label_tail",
+            minimum=required_tail,
+            default=required_tail,
+            error="label_tail must cover the maximum horizon from the decision time",
+        )
+        object.__setattr__(self, "label_tail", label_tail)
         quantiles = _at_least_int(
             self.quantiles, field_name="quantiles", minimum=2, default=5, error="quantiles must be at least 2"
         )
@@ -371,6 +377,19 @@ class FactorConfigData:
             "schema_version": FACTOR_CONFIG_SCHEMA_VERSION,
             **{item.name: plain_config_value(getattr(self, item.name)) for item in fields(FactorConfigData)},
         }
+
+    @property
+    def label_entry_price(self) -> str:
+        return self.decision_time.rsplit("_", 1)[1]
+
+    @property
+    def label_entry_offset(self) -> int:
+        return int(self.decision_time.startswith("next_"))
+
+    def label_target_offset(self, horizon: int) -> int:
+        exit_after_open = self.label_price.removeprefix("adj_") != "open"
+        same_session = self.label_entry_price == "open" and exit_after_open
+        return self.label_entry_offset + horizon - int(same_session)
 
     def run_contract_fields(self) -> dict[str, Any]:
         return {

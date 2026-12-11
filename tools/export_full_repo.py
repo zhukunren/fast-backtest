@@ -67,17 +67,7 @@ ROOT_FILES = {
     "main.py",
 }
 
-SOURCE_ROOTS = {
-    "app",
-    "backtest",
-    "core",
-    "factor_runtime",
-    "quant_runtime",
-    "runtime_lifecycle",
-    "strategies",
-    "trading",
-    "web",
-}
+FRAMEWORK_SOURCE_ROOTS = {"app", "backtest", "core", "quant_runtime", "runtime_lifecycle", "trading"}
 
 DOC_PREFIXES = ("docs/full/", "docs/validation/")
 
@@ -298,7 +288,7 @@ def _include(relative: str) -> bool:
     normalized = relative.replace("\\", "/")
     if normalized.startswith("src/"):
         parts = PurePosixPath(normalized).parts
-        return len(parts) >= 3 and parts[1] in SOURCE_ROOTS and normalized.endswith(".py")
+        return len(parts) >= 3 and parts[1] in FRAMEWORK_SOURCE_ROOTS and normalized.endswith(".py")
     if normalized.startswith("research/"):
         return False
     if normalized.startswith("projects/"):
@@ -329,12 +319,6 @@ def _include(relative: str) -> bool:
         }
     if normalized.startswith("strategy_library/"):
         return normalized in PUBLIC_STRATEGY_FILES
-    if normalized.startswith("factor_library/"):
-        return normalized in {
-            "factor_library/__init__.py",
-            "factor_library/generated/__init__.py",
-            "factor_library/README.md",
-        } or normalized.startswith("factor_library/templates/")
     if normalized.startswith("tests/support/") or normalized == "tests/__init__.py":
         return normalized.endswith((".py", ".md"))
     if normalized.startswith("tests/"):
@@ -344,7 +328,7 @@ def _include(relative: str) -> bool:
     if normalized.startswith(("tools/", "web/")):
         excludes = TOOL_EXCLUDES if normalized.startswith("tools/") else WEB_EXCLUDES
         return not any(normalized == prefix.rstrip("/") or normalized.startswith(prefix) for prefix in excludes)
-    return any(normalized == root or normalized.startswith(f"{root}/") for root in SOURCE_ROOTS)
+    return normalized.startswith("strategies/")
 
 
 def _committed_paths() -> list[str] | None:

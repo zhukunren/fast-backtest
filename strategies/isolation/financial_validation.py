@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from strategies.api import BehavioralProbeInputs, FeatureBatch, SignalBatch, probe_strategy_behavior
+from strategies.api import BehavioralProbeInputs, FeatureBatch, probe_strategy_behavior
 
 
 def validate_isolated_panel(descriptor, panel, compute_features):
@@ -21,8 +21,6 @@ def validate_isolated_panel(descriptor, panel, compute_features):
         return FeatureBatch({name: store.column(name) for name in store.names})
 
     def actual_signals(view):
-        if descriptor.plan.uses_target_weights:
-            return SignalBatch(np.zeros(view.row_count, dtype=bool), np.zeros(view.row_count, dtype=bool), {})
         batch = descriptor.strategy.compute_signals(view)
         for name, _ascending in descriptor.spec.sort_spec:
             values = batch.columns.get(name)
@@ -69,9 +67,7 @@ def validate_isolated_panel(descriptor, panel, compute_features):
 def validate_isolated_single(descriptor, frame, compute_single):
     proxy = SimpleNamespace(
         STRATEGY_META=descriptor.strategy.STRATEGY_META,
-        build_single_signals=lambda data: compute_single(
-            data.sort_values("trade_date", kind="mergesort").reset_index(drop=True)
-        ),
+        build_single_signals=compute_single,
         reset_runtime_state=descriptor.strategy.reset_runtime_state,
     )
     failed = False

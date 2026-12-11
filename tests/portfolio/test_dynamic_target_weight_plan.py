@@ -247,6 +247,8 @@ def test_feature_entrypoint_keeps_prefix_causality_without_precomputing_targets(
             "backtest.offset_days": 0,
             "performance.kernel_threads": 1,
             "panel.source": "parquet",
+            "portfolio.engine": "target_weight",
+            "run.exec_sell_timing": "next_open",
             "panel.path": str(tmp_path / "fixture_panel.parquet"),
             "backtest.exclude_st": False,
             "backtest.universe_prefixes": (),

@@ -54,15 +54,16 @@ def merge_daily_frames(old: pd.DataFrame, new: pd.DataFrame, *, preserve_keys=Fa
         merged = merged.reindex(columns=columns).sort_values(
             ["stock_code", "trade_date"], kind="mergesort", ignore_index=True
         )
-    if not new.empty and "stock_name_source" in new:
-        conflicts = new.loc[new["stock_name_source"].eq("tushare.namechange.conflict"), ["stock_code", "trade_date"]]
-        if not conflicts.empty:
+    if not new.empty and {"stock_name", "stock_name_source"}.issubset(new.columns):
+        resolved_missing = new["stock_name_source"].isin(("tushare.namechange", "tushare.namechange.conflict")) & (
+            new["stock_name"].isna()
+        )
+        missing_keys = new.loc[resolved_missing, ["stock_code", "trade_date"]]
+        if not missing_keys.empty:
             mask = pd.MultiIndex.from_frame(merged[["stock_code", "trade_date"]]).isin(
-                pd.MultiIndex.from_frame(conflicts)
+                pd.MultiIndex.from_frame(missing_keys)
             )
             merged.loc[mask, "stock_name"] = pd.NA
-            merged.loc[mask, "stock_name_available_at"] = pd.NaT
-            merged.loc[mask, "stock_name_source"] = "tushare.namechange.conflict"
     for field in ("up_limit", "down_limit"):
         if field in merged and (merged[field].dropna() <= 0).any():
             raise DataValidationError(f"invalid {field} in merged panel")
@@ -100,7 +101,7 @@ def stock_schema(columns: list[str], *, existing: pa.Schema | None = None) -> pa
             dtype = existing.field(column).type
         elif column == "trade_date":
             dtype = pa.timestamp("ns")
-        elif column in {"stock_code", "stock_name"}:
+        elif column in {"stock_code", "stock_name", "stock_name_source"}:
             dtype = pa.string()
         else:
             dtype = pa.float64()

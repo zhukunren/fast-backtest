@@ -181,3 +181,8 @@ def reconcile_pending_sandboxes(store, prefix: str, *, skip_running: bool = Fals
             store.write_record(connection, record)
         recovered += 1
     return recovered
+
+
+def reconcile_web_sandboxes(store: SQLiteTaskStore) -> int:
+    """Recover stopped Web task owners before attempting shared admission."""
+    return reconcile_pending_sandboxes(store, "", skip_running=True)

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import Any
 
 from web.cache.contracts import meta_error, meta_status
@@ -12,6 +12,7 @@ from web.library import cache_identity as library_cache_identity
 from web.library.analysis import _coerce_finite_float as parse_metric
 from web.library.analysis import derive_comparable_metrics, normalize_drawdown_metric
 from web.library.cache_identity import CacheEnvironmentSignature
+from web.library.evaluation_identity import public_evaluation_identity
 from web.library.metadata import (
     _STATUS_LABELS,
     _WEB_BACKTEST_END,
@@ -163,6 +164,12 @@ def build_library_entry(
         else None
     )
 
+    display_source = _relative_source_path(source_path)
+    if display_source and (Path(display_source).is_absolute() or PureWindowsPath(display_source).is_absolute()):
+        display_source = None
+    display_module = module
+    if Path(module).is_absolute() or PureWindowsPath(module).is_absolute():
+        display_module = PureWindowsPath(module).name
     return {
         "name": directory.name,
         "title": title,
@@ -174,19 +181,23 @@ def build_library_entry(
         "description_status": profile["description_status"],
         "description_diagnostics": profile["description_diagnostics"],
         "strategy_description": description_manifest,
-        "module": module,
+        "module": display_module,
         "module_short": _module_basename(module),
         "family": family,
         "family_label": family_label,
-        "source_file": _relative_source_path(source_path),
+        "source_file": display_source,
         "local_source_file": source_snapshot,
-        **version_summary,
+        **{
+            key: value
+            for key, value in version_summary.items()
+            if key not in {"git_commit", "git_describe", "git_dirty"}
+        },
         "status": status,
         "status_label": _STATUS_LABELS.get(status, status),
-        "error": error,
+        "error": "回测失败，详细原因见运行日志" if error else "",
         "has_cache": cache_diag.get("cache_status") == "valid" and cached_meta is not None,
         "cache_status": cache_diag.get("cache_status"),
-        "cache_reason": cache_diag.get("cache_reason"),
+        "cache_reason": "缓存校验未通过" if cache_diag.get("cache_reason") else "",
         "cache_generation_id": cache_diag.get("cache_generation_id"),
         "cache_artifact_count": cache_diag.get("cache_artifact_count"),
         "cache_size_bytes": cache_diag.get("cache_size_bytes"),
@@ -195,12 +206,14 @@ def build_library_entry(
         "cache_date_source": cache_diag.get("cache_date_source"),
         "latest_attempt_generation_id": cache_diag.get("latest_attempt_generation_id"),
         "latest_attempt_status": cache_diag.get("latest_attempt_status"),
-        "latest_attempt_error": cache_diag.get("latest_attempt_error"),
+        "latest_attempt_error": "近期回测失败，详细原因见运行日志" if cache_diag.get("latest_attempt_error") else "",
         "latest_attempt_activated": cache_diag.get("latest_attempt_activated"),
         "latest_attempt_evaluation_id": cache_diag.get("latest_attempt_evaluation_id"),
         "latest_attempt_evaluation_context_id": cache_diag.get("latest_attempt_evaluation_context_id"),
         "latest_attempt_run_kind": cache_diag.get("latest_attempt_run_kind"),
-        "evaluation_identity": evaluation_identity,
+        "evaluation_identity": public_evaluation_identity(evaluation_identity)
+        if evaluation_identity is not None
+        else None,
         "evaluation_id": evaluation_id or None,
         "evaluation_context_id": evaluation_context_id or None,
         "evaluation_default_eligible": evaluation_default_eligible,

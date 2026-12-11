@@ -75,18 +75,17 @@ class TargetWeightRisk:
     ) -> tuple[Mapping[str, float] | None, bool]:
         if not self.enabled:
             return requested, False
-        # A new, stricter author target can still clear or rotate the account.
+        if requested is not None:
+            return self.limit(requested), False
         # With no new decision, recovery never resurrects an earlier buy intent.
-        if requested is not None and math.fsum(requested.values()) <= self.cap + 1e-12:
-            return requested, False
-        if requested is None and self.cap_reduced:
+        if self.cap_reduced:
             return self.limit(actual), True
         exposure = math.fsum(actual.values())
         if exposure > self.cap + 1e-12:
             if reduction_pending and not self.cap_reduced:
                 return None, False
             return self.limit(actual), True
-        return (None if requested is None else self.limit(requested)), False
+        return None, False
 
     def limit(self, weights: Mapping[str, float]) -> dict[str, float]:
         total = math.fsum(weights.values())

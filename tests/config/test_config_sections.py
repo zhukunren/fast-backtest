@@ -399,7 +399,7 @@ def test_build_portfolio_defaults_to_slot_broker_engine() -> None:
     assert cfg.force_close_mode == "mark_to_market"
 
 
-def test_build_portfolio_signal_allocation_ignores_retired_portfolio_keys() -> None:
+def test_build_portfolio_signal_allocation_reads_legacy_published_keys() -> None:
     cfg = build_portfolio(
         _parser(
             {
@@ -414,11 +414,11 @@ def test_build_portfolio_signal_allocation_ignores_retired_portfolio_keys() -> N
         )
     )
 
-    assert cfg.slot_assignment_mode == "fixed"
-    assert cfg.enable_group_diversify is False
-    assert cfg.diversify_group_by == "none"
-    assert cfg.max_per_group_per_day == 0
-    assert cfg.group_cap_fallback == "relax"
+    assert cfg.slot_assignment_mode == "round_robin"
+    assert cfg.enable_group_diversify is True
+    assert cfg.diversify_group_by == "industry"
+    assert cfg.max_per_group_per_day == 2
+    assert cfg.group_cap_fallback == "strict"
 
 
 def test_build_trade_constraints_honors_env_override_for_next_bar(monkeypatch) -> None:

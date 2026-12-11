@@ -6,14 +6,13 @@ import os
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Optional
 
 import pandas as pd
 
 from core.exceptions import ConfigurationError, DataSourceError, DataValidationError
 
-from .catalog_paths import validate_sidecar_bundle
+from .catalog_paths import DEFAULT_PANEL_PARQUET_PATH, panel_path_from_env, resolve_panel_path, validate_sidecar_bundle
 from .panel_contract import BASE_PANEL_COLUMNS as _BASE_PANEL_COLUMNS
 from .panel_contract import PANEL_CONTRACT, PanelPreloadResult
 from .panel_contract import PARQUET_FILTERED_ATTR as _PARQUET_FILTERED_ATTR
@@ -27,7 +26,6 @@ from .trade_calendar import _parse_date_yyyymmdd_or_iso
 
 ConfigLoader = Callable[[], object]
 
-DEFAULT_PANEL_PARQUET_PATH = "data/panel_cache/stock_daily.parquet"
 PANEL_SOURCE_PARQUET = "parquet"
 PANEL_SOURCE_HOT = "hot"
 
@@ -66,13 +64,6 @@ def panel_source_from_env(cfg=None) -> str:
     return raw
 
 
-def panel_path_from_env(default: str = DEFAULT_PANEL_PARQUET_PATH, cfg=None) -> str:
-    panel = _cfg_panel(cfg)
-    if panel is not None and hasattr(panel, "path"):
-        return str(getattr(panel, "path", "") or default).strip() or default
-    return str(os.environ.get("PRICE_PANEL_PATH") or default).strip() or default
-
-
 def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
     if cfg is not None:
         return cfg
@@ -81,30 +72,11 @@ def _resolve_cfg(*, cfg, config_loader: ConfigLoader | None = None):
     raise ConfigurationError("data.market_panel 需要显式传入 cfg。")
 
 
-def resolve_panel_path(raw_path: str | os.PathLike[str] | None, *, cfg) -> Path:
-    """Resolve an explicit or configured panel path, including a snapshot's current version."""
-    raw = str(raw_path or panel_path_from_env(cfg=cfg)).strip()
-    path = Path(raw)
-    if not path.is_absolute():
-        repo_root = getattr(cfg, "repo_root", None)
-        if repo_root is None:
-            paths = getattr(cfg, "paths", None)
-            repo_root = getattr(paths, "repo_root", None)
-        base = Path(repo_root) if repo_root is not None else Path.cwd()
-        path = base / path
-    resolved = path.resolve()
-    if resolved.is_dir() and (resolved / "current.json").is_file():
-        from core.panel.snapshot import resolve_panel_snapshot
-
-        return resolve_panel_snapshot(resolved).panel_path
-    return resolved
-
-
 def latest_panel_trade_date(*, cfg, path: str | os.PathLike[str] | None = None) -> str:
     """Return the panel manifest's inclusive maximum trade date."""
     panel_source_from_env(cfg)
     panel_path = resolve_panel_path(path, cfg=cfg)
-    validate_sidecar_bundle(cfg=cfg)
+    validate_sidecar_bundle(cfg=cfg, panel_path=panel_path)
     manifest = PANEL_CONTRACT.load_manifest(panel_path)
     if manifest is None:
         raise DataValidationError(f"Parquet panel 缺少 manifest: {PANEL_CONTRACT.manifest_path(panel_path)}")
@@ -182,7 +154,7 @@ def _read_parquet_window(
     if not panel_path.exists():
         raise DataSourceError(f"Parquet panel 路径不存在: {panel_path}")
 
-    validate_sidecar_bundle(cfg=cfg)
+    validate_sidecar_bundle(cfg=cfg, panel_path=panel_path)
     manifest = PANEL_CONTRACT.load_manifest(panel_path)
     if manifest is None:
         raise DataValidationError(f"Parquet panel 缺少 manifest: {PANEL_CONTRACT.manifest_path(panel_path)}")
@@ -281,7 +253,9 @@ def read_price_panel(
     panel_source = panel_source_from_env(cfg) if source is None else str(source).strip().lower()
     if panel_source == PANEL_SOURCE_HOT:
         if not str(hot_root or "").strip():
-            raise ConfigurationError("hot panel source requires hot_root")
+            from core.runtime.artifact_paths import cache_root
+
+            hot_root = cache_root() / "panel_hot"
         return read_price_panel_from_hot(
             stock_codes,
             root=hot_root,

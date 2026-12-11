@@ -531,7 +531,6 @@
         "tools/v1_d4_*.py",
         "tools/paper_experiments/**",
         "tools/run_paper_experiments.py",
-        "tools/updata_data.py",
         "tools/strategy_migration_digest.py",
         "tools/strategy_migration_identity_map.py",
         "tools/strategy_migration_evidence.py",

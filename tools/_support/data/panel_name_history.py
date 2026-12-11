@@ -1,4 +1,4 @@
-"""Deterministic namechange intervals; raw historical names never use today's catalog."""
+"""Resolve trading-day stock names from effective TuShare name intervals."""
 
 from __future__ import annotations
 
@@ -6,14 +6,15 @@ import numpy as np
 import pandas as pd
 
 from core.exceptions import DataValidationError
-
-NAME_TIME_POLICY = "date_only_announcement_visible_next_calendar_day_v1"
+from core.frames.normalizers import parse_local_calendar_dates
 
 
 def name_conflicts(history: pd.DataFrame) -> list[dict]:
     conflicts = []
     for code, group in history.groupby("stock_code", sort=False):
-        rows = list(group.sort_values(["start_date", "ann_date"], kind="mergesort").itertuples(index=False))
+        rows = list(
+            group.sort_values(["start_date", "end_date", "stock_name"], kind="mergesort").itertuples(index=False)
+        )
         for position, left in enumerate(rows):
             for right in rows[position + 1 :]:
                 if pd.notna(left.end_date) and right.start_date > left.end_date:
@@ -37,27 +38,23 @@ def name_conflicts(history: pd.DataFrame) -> list[dict]:
 
 
 def normalize_name_history(frame: pd.DataFrame, *, allow_conflicts: bool = False) -> pd.DataFrame:
-    required = {"ts_code", "name", "start_date", "end_date", "ann_date"}
-    if not required.issubset(frame.columns):
-        raise DataValidationError("name history lacks effective or announcement dates")
-    out = frame.copy().rename(columns={"ts_code": "stock_code", "name": "stock_name"})
+    required = ["ts_code", "name", "start_date", "end_date"]
+    if not set(required).issubset(frame.columns):
+        raise DataValidationError("name history lacks stock names or effective dates")
+    out = frame.loc[:, required].rename(columns={"ts_code": "stock_code", "name": "stock_name"})
     out["stock_code"] = out["stock_code"].astype("string").str.strip().str.upper()
     out["stock_name"] = out["stock_name"].astype("string").str.strip().replace("", pd.NA)
-    for column in ("start_date", "end_date", "ann_date"):
+    for column in ("start_date", "end_date"):
         out[column] = pd.to_datetime(out[column], format="%Y%m%d", errors="coerce")
     if out["start_date"].isna().any() or (out["end_date"] < out["start_date"]).any():
         raise DataValidationError("name history has an invalid effective interval")
     out = (
         out.drop_duplicates()
-        .sort_values(["stock_code", "start_date", "ann_date"], kind="mergesort")
+        .sort_values(["stock_code", "start_date", "end_date", "stock_name"], kind="mergesort")
         .reset_index(drop=True)
     )
-    conflicts = name_conflicts(out)
-    if conflicts and not allow_conflicts:
+    if not allow_conflicts and (conflicts := name_conflicts(out)):
         raise DataValidationError(f"overlapping name history intervals: {conflicts[0]['stock_code']}")
-    # A date-only announcement does not establish availability before that day's open.
-    out["available_at"] = out["ann_date"] + pd.Timedelta(days=1)
-    out["name_source"] = "tushare.namechange"
     return out
 
 
@@ -67,21 +64,18 @@ class HistoricalNames:
         self.groups = {str(code): group for code, group in history.groupby("stock_code", sort=False)}
         self.conflicts = name_conflicts(history)
 
-    def _mask_conflicts(self, out: pd.DataFrame) -> pd.DataFrame:
+    def _mask_conflicts(self, out: pd.DataFrame, dates: pd.Series) -> pd.DataFrame:
         for conflict in self.conflicts:
-            mask = out["stock_code"].eq(conflict["stock_code"]) & pd.to_datetime(out["trade_date"]).ge(
-                conflict["start_date"]
-            )
+            mask = out["stock_code"].eq(conflict["stock_code"]) & dates.ge(conflict["start_date"])
             if conflict["end_date"] is not None:
-                mask &= pd.to_datetime(out["trade_date"]).le(conflict["end_date"])
+                mask &= dates.le(conflict["end_date"])
             out.loc[mask, "stock_name"] = pd.NA
-            out.loc[mask, "stock_name_available_at"] = pd.NaT
             out.loc[mask, "stock_name_source"] = "tushare.namechange.conflict"
         return out
 
     def align(self, prices: pd.DataFrame) -> pd.DataFrame:
         out = prices.copy()
-        dates = pd.to_datetime(out["trade_date"], format="mixed")
+        dates = parse_local_calendar_dates(out["trade_date"])
         if len(out) and dates.nunique() == 1:
             date = dates.iloc[0]
             active = (
@@ -89,33 +83,24 @@ class HistoricalNames:
                     self.history["start_date"].le(date)
                     & (self.history["end_date"].isna() | self.history["end_date"].ge(date))
                 ]
-                .groupby("stock_code", sort=False)
-                .agg(stock_name=("stock_name", "first"), available_at=("available_at", "min"))
+                .groupby("stock_code", sort=False)["stock_name"]
+                .first()
             )
-            aligned = active.reindex(out["stock_code"])
-            out["stock_name"] = pd.array(aligned["stock_name"].to_numpy(), dtype="string")
-            out["stock_name_available_at"] = aligned["available_at"].to_numpy()
+            out["stock_name"] = pd.array(active.reindex(out["stock_code"]), dtype="string")
             out["stock_name_source"] = "tushare.namechange"
-            return self._mask_conflicts(out)
+            return self._mask_conflicts(out, dates)
         names = np.full(len(out), None, dtype=object)
-        available = np.full(len(out), np.datetime64("NaT", "ns"), dtype="datetime64[ns]")
-        dates = pd.to_datetime(out["trade_date"], format="mixed").to_numpy(dtype="datetime64[ns]")
+        date_values = dates.to_numpy(dtype="datetime64[ns]")
         for code, positions in out.groupby("stock_code", sort=False).indices.items():
             history = self.groups.get(str(code))
             if history is None:
                 continue
             positions = np.asarray(positions)
             for record in history.itertuples(index=False):
-                valid = dates[positions] >= np.datetime64(record.start_date, "ns")
+                valid = date_values[positions] >= np.datetime64(record.start_date, "ns")
                 if pd.notna(record.end_date):
-                    valid &= dates[positions] <= np.datetime64(record.end_date, "ns")
-                selected = positions[valid]
-                names[selected] = record.stock_name
-                if pd.notna(record.available_at):
-                    supplied = np.datetime64(record.available_at, "ns")
-                    current = available[selected]
-                    available[selected] = np.where(np.isnat(current) | (supplied < current), supplied, current)
+                    valid &= date_values[positions] <= np.datetime64(record.end_date, "ns")
+                names[positions[valid]] = record.stock_name
         out["stock_name"] = pd.array(names, dtype="string")
-        out["stock_name_available_at"] = available
         out["stock_name_source"] = "tushare.namechange"
-        return self._mask_conflicts(out)
+        return self._mask_conflicts(out, dates)

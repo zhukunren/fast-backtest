@@ -6,14 +6,25 @@ from pathlib import Path
 
 import pytest
 
+from core.research_identity import sha256_file
+from tests.support.env import try_test_symlink
 from tests.support.web_strategy_inventory import (
     all_active_v1_strategy_modules,
     assert_web_strategy_inventory,
     discover_web_strategy_cases,
     legacy_web_strategy_pairs,
 )
+from web.strategies.execution_trust import _deployment_entries
 
 pytestmark = pytest.mark.unit
+
+
+def test_bundled_deployment_manifest_matches_active_source_bytes(monkeypatch) -> None:
+    monkeypatch.delenv("WEB_STRATEGY_DEPLOYMENT_MANIFEST", raising=False)
+    stale = [
+        str(path) for path, expected in _deployment_entries() if not path.is_file() or sha256_file(path) != expected
+    ]
+    assert stale == []
 
 
 def _write_owner(root: Path, name: str, *, engine: str = "slot_broker") -> Path:
@@ -91,7 +102,8 @@ def test_inventory_rejects_symlink_to_another_owner(project_root: Path) -> None:
     other = _write_owner(project_root, "other")
     source = project_root / "strategy_library" / "published" / "legacy_signal" / "strategy.py"
     source.unlink()
-    source.symlink_to(other / "strategy.py")
+    if not try_test_symlink(source, other / "strategy.py"):
+        pytest.skip("creating a symbolic link requires host permission")
 
     with pytest.raises(ValueError, match="strategy.module must resolve"):
         discover_web_strategy_cases(project_root)

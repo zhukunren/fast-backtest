@@ -123,6 +123,7 @@ class RunContract:
     compiler_schema_version: str = "feature-compiler-v1"
     kernel_schema_version: str = "kernel-v1"
     universe: UniverseEvidence = field(default_factory=UniverseEvidence)
+    label_graph_hash: str = ""
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "dataset_id", _text(self.dataset_id, field_name="dataset_id", required=True))
@@ -135,6 +136,7 @@ class RunContract:
             "stock_code_list_hash",
             "trading_calendar_identity",
             "feature_graph_hash",
+            "label_graph_hash",
             "custom_kernel_source_hash",
         ):
             object.__setattr__(self, name, _text(getattr(self, name), field_name=name))
@@ -214,6 +216,8 @@ class RunContract:
             "kernel_schema_version": self.kernel_schema_version,
             "universe": self.universe.to_dict(),
         }
+        if self.label_graph_hash:
+            payload["label_graph_hash"] = self.label_graph_hash
         return payload
 
     def identity_hash(self) -> str:

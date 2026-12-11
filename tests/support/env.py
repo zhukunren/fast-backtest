@@ -9,6 +9,16 @@ from pathlib import Path
 from typing import MutableMapping
 
 
+def try_test_symlink(link: Path, target: Path, *, directory: bool = False) -> bool:
+    try:
+        link.symlink_to(target, target_is_directory=directory)
+    except OSError as error:
+        if getattr(error, "winerror", None) != 1314:
+            raise
+        return False
+    return True
+
+
 def _reload_config_cache() -> None:
     from config import get_config
 

@@ -5,9 +5,30 @@ Trading and portfolio config section loaders.
 from __future__ import annotations
 
 import configparser
+from collections.abc import Mapping
+from typing import Any
 
 from .loader_utils import pick_bool, pick_float, pick_int, pick_text
 from .models import FixedRebalanceConfig, PortfolioConfig, TradeConstraintConfig, TransactionCostConfig
+
+_ALLOCATION_SECTION = "portfolio_signal_allocation"
+_ALLOCATION_KEYS = (
+    "slot_assignment_mode",
+    "enable_group_diversify",
+    "diversify_group_by",
+    "max_per_group_per_day",
+    "group_cap_fallback",
+)
+
+
+def normalize_portfolio_allocation_overrides(overrides: Mapping[str, Any]) -> dict[str, Any]:
+    """Resolve allocation aliases to fields on the PortfolioConfig model."""
+    result = dict(overrides)
+    for key in _ALLOCATION_KEYS:
+        alias = f"{_ALLOCATION_SECTION}.{key}"
+        if alias in result:
+            result[f"portfolio.{key}"] = result.pop(alias)
+    return result
 
 
 def build_transaction_cost(parser: configparser.ConfigParser) -> TransactionCostConfig:
@@ -32,7 +53,9 @@ def build_transaction_cost(parser: configparser.ConfigParser) -> TransactionCost
 
 def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
     section = "portfolio"
-    allocation = "portfolio_signal_allocation"
+    allocation = {
+        key: _ALLOCATION_SECTION if parser.has_option(_ALLOCATION_SECTION, key) else section for key in _ALLOCATION_KEYS
+    }
     return PortfolioConfig(
         engine=pick_text(parser, section, "engine", env="PORTFOLIO_ENGINE", lower=True, default="slot_broker"),
         empty_reentry_mode=pick_text(
@@ -46,23 +69,40 @@ def build_portfolio(parser: configparser.ConfigParser) -> PortfolioConfig:
         ),
         slot_assignment_mode=pick_text(
             parser,
-            allocation,
+            allocation["slot_assignment_mode"],
             "slot_assignment_mode",
             env="PORTFOLIO_SLOT_ASSIGNMENT_MODE",
             lower=True,
             default="fixed",
         ),
         enable_group_diversify=pick_bool(
-            parser, allocation, "enable_group_diversify", env="PORTFOLIO_ENABLE_GROUP_DIVERSIFY", default=False
+            parser,
+            allocation["enable_group_diversify"],
+            "enable_group_diversify",
+            env="PORTFOLIO_ENABLE_GROUP_DIVERSIFY",
+            default=False,
         ),
         diversify_group_by=pick_text(
-            parser, allocation, "diversify_group_by", env="PORTFOLIO_DIVERSIFY_GROUP_BY", default="none"
+            parser,
+            allocation["diversify_group_by"],
+            "diversify_group_by",
+            env="PORTFOLIO_DIVERSIFY_GROUP_BY",
+            default="none",
         ),
         max_per_group_per_day=pick_int(
-            parser, allocation, "max_per_group_per_day", env="PORTFOLIO_MAX_PER_GROUP_PER_DAY", default=0
+            parser,
+            allocation["max_per_group_per_day"],
+            "max_per_group_per_day",
+            env="PORTFOLIO_MAX_PER_GROUP_PER_DAY",
+            default=0,
         ),
         group_cap_fallback=pick_text(
-            parser, allocation, "group_cap_fallback", env="PORTFOLIO_GROUP_CAP_FALLBACK", lower=True, default="relax"
+            parser,
+            allocation["group_cap_fallback"],
+            "group_cap_fallback",
+            env="PORTFOLIO_GROUP_CAP_FALLBACK",
+            lower=True,
+            default="relax",
         ),
         initial_capital=pick_float(
             parser, section, "initial_capital", env="PORTFOLIO_INITIAL_CAPITAL", default=1000000.0

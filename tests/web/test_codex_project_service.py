@@ -80,11 +80,11 @@ def task(monkeypatch, tmp_path, request_data):
 
 def deliver_files(options, candidate):
     workspace = Path(options["workspace"])
-    task = json.loads((workspace / ".codex-task/task.json").read_text())
+    task = json.loads((workspace / ".codex-task/task.json").read_text(encoding="utf-8"))
     candidate = candidate if isinstance(candidate, dict) else {}
     for field in ("source", "description"):
         value = candidate.get(field, "")
-        (workspace / task[field]).write_text(value if isinstance(value, str) else json.dumps(value))
+        (workspace / task[field]).write_text(value if isinstance(value, str) else json.dumps(value), encoding="utf-8")
     return {"thread_id": "thread", "response": "策略文件已写入"}
 
 
@@ -144,7 +144,7 @@ def test_authoring_prompt_provides_complete_framework_wiring(request_data):
     assert "CONTRACT.md" in prompt
     assert "slot_broker" in prompt
     assert "memory_budget" in prompt
-    assert ".codex-task/backtest.py" in prompt
+    assert ".codex-task/task.json" in prompt and "backtest_command" in prompt
 
 
 def test_panel_candidate_without_explicit_graph_uses_automatic_hook_compiler(task, candidate, request_data, summary):
@@ -337,7 +337,9 @@ def test_invalid_and_unmet_backtests_keep_conditions_and_iterate_same_source(tas
     assert "causality failure" in prompts[1]
     assert '"cum_return": 0.1' in prompts[2]
     assert '"portfolio_num_j": 1' in prompts[0]
-    assert (root / "run/workspace/strategy_library/generated/strategy.py").read_text() == candidate["source"]
+    assert (root / "run/workspace/strategy_library/generated/strategy.py").read_text(encoding="utf-8") == candidate[
+        "source"
+    ]
 
 
 def test_cancel_between_generation_and_backtest_is_terminal(task, candidate, request_data):
@@ -512,7 +514,7 @@ def test_start_run_freezes_selected_or_default_model(monkeypatch, request_data, 
     saved = {}
     from web.domains.codex.execution import isolation_lifecycle as codex_isolation_lifecycle
 
-    monkeypatch.setattr(codex_isolation_lifecycle, "reconcile_pending_sandboxes", lambda *args: None)
+    monkeypatch.setattr(codex_isolation_lifecycle, "reconcile_web_sandboxes", lambda _store: None)
     monkeypatch.setattr(
         service,
         "account_operation",
@@ -613,11 +615,11 @@ def test_web_authoring_runner_produces_real_canonical_summary(task, request_data
             summary = service._backtest(source_path, output, request, lease, settings)
         assert summary["ok"] is True, summary
         assert (output / "summary.json").is_file()
-        usage = json.loads((output / "memory_usage.json").read_text())
+        usage = json.loads((output / "memory_usage.json").read_text(encoding="utf-8"))
         assert summary["resource_usage"] == usage
         assert 0 < usage["peak_rss_bytes"] <= settings.memory_bytes
         assert usage["scope"] == "backtest_process_tree_rss"
-        stage = json.loads((output / "memory_stage.json").read_text())
+        stage = json.loads((output / "memory_stage.json").read_text(encoding="utf-8"))
         assert stage["stage"] and 0 < len(stage["stack"]) <= 12
         assert summary["request"]["start_time"] == "20250102"
         assert summary["request"]["end_time"] == "20250331"

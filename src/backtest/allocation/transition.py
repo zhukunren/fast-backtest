@@ -266,12 +266,13 @@ class AllocationTransitionOwner:
         rows = state.rows_list[slot_idx]
         stock_code = rows.last(COL_STOCK_CODE)
         row_is_empty = stock_code is None or stock_code == ""
-        allow_reentry = not row_is_empty and rows.last(SIGNAL_COL_DIRECTION) == DIRECTION_SELL
         can_open_today = inputs.empty_reentry_mode == "fill_all" or (
             eligible_open_slots is not None and slot_idx in eligible_open_slots
         )
         assigned = False
-        if slot_idx not in state.reserved_owners and can_open_today and (row_is_empty or allow_reentry):
+        # This slot was scheduled at the segment's executable end, which
+        # can follow the row carrying the original sell signal.
+        if slot_idx not in state.reserved_owners and can_open_today:
             assigned = self._assign_next_candidate(
                 slot_idx=slot_idx, rows=rows, row_is_empty=row_is_empty, date_np=date_np, signals=signals
             )

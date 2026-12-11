@@ -342,7 +342,11 @@ def test_archived_projection_keeps_its_recorded_values_and_ledger_semantics(tmp_
     for filename in ("meta.json", "net_value.json"):
         path = archived / filename
         payload = json.loads(path.read_text(encoding="utf-8"))
-        path.write_text(json.dumps({**payload, "cache_projection": marker}), encoding="utf-8")
+        payload["cache_projection"] = marker
+        if filename == "meta.json":
+            payload["artifacts"] = {"internal_manifest": "fixture-private"}
+            payload["config"] = {"paths": {"root": "fixture-private"}, "portfolio": {"initial_capital": 10000}}
+        path.write_text(json.dumps(payload), encoding="utf-8")
     fills = [{"股票代码": "000001.SZ", "方向": "卖出", "股数": 100}]
     trades = {**artifact_schema_fields("trades", ARTIFACT_SCHEMA_VERSION), "execution_records": fills}
     (archived / "trades.json").write_text(json.dumps({**trades, "cache_projection": marker}), encoding="utf-8")
@@ -352,6 +356,8 @@ def test_archived_projection_keeps_its_recorded_values_and_ledger_semantics(tmp_
     previous = resolve_web_cache_generation(strategy_dir, "archived")
     detail = library_catalog.get_library_detail("demo", snapshot=previous)
     assert detail["cache_projection"] == marker
+    assert "artifacts" not in detail
+    assert detail["config"] == {"portfolio": {"initial_capital": 10000}}
     curve = library_results.get_library_net_value("demo", snapshot=previous)
     assert (curve["net_value"], curve["cache_projection"]) == ([1.25], marker)
     records = library_results.get_library_trades("demo", snapshot=previous)

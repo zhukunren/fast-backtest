@@ -9,6 +9,10 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+from tools._support import bootstrap_checkout
+
+bootstrap_checkout()
+
 from app.agent_backtest_feedback import FIRST_CLASS_EVIDENCE as FIRST_CLASS_EVIDENCE
 from app.agent_backtest_feedback import _contract_has_errors as _contract_has_errors
 from app.agent_backtest_feedback import _derive_iteration_suggestion as _derive_iteration_suggestion

@@ -62,6 +62,47 @@ def _assert_never_oversold(fills: pd.DataFrame) -> None:
         assert quantities[code] >= 0, f"{code} was oversold by published fills"
 
 
+@pytest.mark.parametrize("engine", ["broker", "slot_broker"])
+def test_risk_replay_releases_new_inventory_on_the_next_trading_day(engine):
+    dates = ["2025-01-06", "2025-01-07", "2025-01-08"]
+    code = "AAA.SZ"
+    fills = pd.DataFrame(
+        [
+            _fill(
+                order_id=f"order_{i}", trade_date=day, stock_code=code, side="buy", qty=100, price=10, cash_delta=-1000
+            )
+            for i, day in enumerate(dates[:2], 1)
+        ]
+    )
+    curve = _risk_frame(dates, raw_ratios=[0.5, 1.0, 1.0], effective_ratios=[0.5, 0.25, 0.25])
+    quantities = [100, 200, 200]
+    common = dict(lot_size=1, allow_partial_fill=True, cost_cfg=None, enforce_t1=True)
+    if engine == "broker":
+        result = build_synthetic_risk_fill_result(
+            df_out=curve,
+            fills_df=fills,
+            initial_cash=2000,
+            daily_position_snapshots=[
+                {"trade_date": day, "positions": [{"stock_code": code, "qty": qty, "close": 10.0}]}
+                for day, qty in zip(dates, quantities, strict=True)
+            ],
+            **common,
+        )
+    else:
+        raw = pd.DataFrame(
+            {"trade_date": pd.to_datetime(dates), "stock_code": code, "shares": quantities, "close": 10.0}
+        )
+        result = build_slot_broker_risk_fill_result(
+            raw_processed_dfs={"slot_1": raw},
+            risk_processed_dfs={"slot_1": curve},
+            strategy_fills_dfs={"slot_1": fills},
+            initial_slot_capital=2000,
+            **common,
+        )
+    assert pd.to_datetime(result.fills_df.trade_date).dt.strftime("%Y-%m-%d").tolist() == dates[1:]
+    assert result.fills_df.qty.tolist() == [100, 50]
+
+
 def test_direct_publication_truncates_strategy_exit_after_risk_sale() -> None:
     dates = ["2024-01-02", "2024-01-03"]
     result = build_synthetic_risk_fill_result(

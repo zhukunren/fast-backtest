@@ -160,23 +160,24 @@ def write_execution_outputs(*, cfg, execution: ExecutionArtifacts | None) -> tup
             )
         )
 
-    if isinstance(execution, LedgerExecutionArtifacts):
-        if isinstance(execution.daily_state_df, pd.DataFrame):
-            if execution.corporate_actions:
-                written.append(
-                    _fixed_source(
-                        _write_csv(
-                            pd.DataFrame(execution.corporate_actions), output_dir / "portfolio_corporate_actions.csv"
-                        ),
-                        catalog_key="execution_ledger",
-                    )
+    if isinstance(execution, (LedgerExecutionArtifacts, RebalanceExecutionArtifacts)):
+        if execution.corporate_actions:
+            written.append(
+                _fixed_source(
+                    _write_csv(
+                        pd.DataFrame(execution.corporate_actions), output_dir / "portfolio_corporate_actions.csv"
+                    ),
+                    catalog_key="execution_ledger",
                 )
+            )
+        if isinstance(execution.daily_state_df, pd.DataFrame):
             written.append(
                 _fixed_source(
                     _write_csv(execution.daily_state_df, output_dir / "portfolio_daily_state.csv"),
                     catalog_key="execution_ledger",
                 )
             )
+    if isinstance(execution, LedgerExecutionArtifacts):
         written.append(
             _fixed_source(
                 _write_csv(
@@ -202,12 +203,6 @@ def write_execution_outputs(*, cfg, execution: ExecutionArtifacts | None) -> tup
             )
         )
     elif isinstance(execution, RebalanceExecutionArtifacts):
-        written.append(
-            _fixed_source(
-                _write_csv(execution.daily_state_df, output_dir / "portfolio_daily_state.csv"),
-                catalog_key="execution_ledger",
-            )
-        )
         written.append(
             _fixed_source(
                 _write_csv(execution.orders_df, output_dir / "portfolio_orders.csv"), catalog_key="execution_ledger"

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Mapping
+from typing import TYPE_CHECKING, Mapping
 
 import numpy as np
 import pandas as pd
@@ -9,6 +9,9 @@ import pandas as pd
 from backtest.trade_calendar import normalize_trade_date_bound as _normalize_bound
 from backtest.trade_calendar import validate_explicit_trade_days
 from core.exceptions import DataValidationError
+
+if TYPE_CHECKING:
+    from backtest.corporate_actions import CorporateActionSchedule
 
 _WEIGHT_SUM_TOL = 1e-8
 
@@ -47,6 +50,7 @@ class StaticAllocationConfig:
     # from the configured market calendar rather than from the available quote rows.
     trade_days: pd.DatetimeIndex | list[pd.Timestamp] | tuple[pd.Timestamp, ...] | None = None
     allow_partial_fill: bool = True
+    corporate_actions: CorporateActionSchedule | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +60,7 @@ class StaticAllocationResult:
     fills_df: pd.DataFrame
     positions_df: pd.DataFrame
     target_weights: dict[str, float]
+    corporate_actions: tuple[Mapping[str, object], ...] = ()
 
 
 def normalize_target_weights(target_weights: Mapping[str, float], *, normalize: bool = False) -> dict[str, float]:

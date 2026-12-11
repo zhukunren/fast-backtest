@@ -142,7 +142,6 @@ def _ewm_mean(values: np.ndarray, span: int, row_space: object) -> np.ndarray:
         for row in range(int(start), int(end)):
             current = numeric[row]
             if not np.isfinite(current):
-                previous = np.nan
                 continue
             previous = current if not np.isfinite(previous) else alpha * current + (1.0 - alpha) * previous
             output[row] = previous

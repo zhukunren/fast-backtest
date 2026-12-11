@@ -51,7 +51,7 @@ const anomalyLoading = ref(false)
 const anomalyError = ref('')
 const anomalyPageSize = 20
 let anomalyRequestId = 0
-let anomalyLoadedCount = -1
+let anomalyRequestedCount = -1
 const anomalySummary = computed(() => maintenance.value.data_anomalies)
 const anomalyCount = computed(() => anomalySummary.value?.count || 0)
 const anomalyReportLabel = computed(() => {
@@ -71,6 +71,7 @@ const maxWorkers = ref(2)
 const dryRun = ref(false)
 
 let pollTimer: number | null = null
+let disposed = false
 let statusRequestPending = false
 
 const taskResults = computed(() => maintenance.value.results ?? [])
@@ -304,7 +305,9 @@ async function loadStatus() {
   pageError.value = ''
   try {
     const status = await fetchAdminStatus(adminToken.value)
+    if (disposed) return
     repository.value = status.repository
+    if (anomalyError.value) anomalyRequestedCount = -1
     applyMaintenanceProgress(status.maintenance)
     statusLoaded.value = true
     authRequired.value = false
@@ -326,22 +329,23 @@ function applyMaintenanceProgress(progress: MaintenanceProgress) {
     anomalyLoading.value = false
     anomalyOffset.value = 0
     anomalyRows.value = []
-    anomalyLoadedCount = -1
+    anomalyRequestedCount = -1
     anomalyError.value = ''
   }
   if (!anomalyCount.value) {
     anomalyRows.value = []
     anomalyOffset.value = 0
     anomalyError.value = ''
-  } else if (!anomalyLoading.value && (anomalyLoadedCount !== anomalyCount.value || anomalyError.value)) {
+  } else if (!anomalyLoading.value && anomalyRequestedCount !== anomalyCount.value) {
     void loadDataAnomalies()
   }
 }
 
 async function loadDataAnomalies(offset = anomalyOffset.value) {
   const reportId = anomalySummary.value?.report_id
-  if (!reportId) return
+  if (!reportId || disposed) return
   const requestId = ++anomalyRequestId
+  anomalyRequestedCount = anomalyCount.value
   anomalyLoading.value = true
   anomalyError.value = ''
   try {
@@ -353,18 +357,12 @@ async function loadDataAnomalies(offset = anomalyOffset.value) {
     }
     anomalyRows.value = page.items
     anomalyOffset.value = page.offset
-    anomalyLoadedCount = page.count
   } catch (reason) {
     if (requestId !== anomalyRequestId) return
     anomalyError.value = friendlyError(reason)
     if (reason instanceof AdminApiError && [401, 403].includes(reason.status)) handleApiError(reason)
   } finally {
-    if (requestId === anomalyRequestId) {
-      anomalyLoading.value = false
-      if (!anomalyError.value && anomalyLoadedCount >= 0 && anomalyLoadedCount < anomalyCount.value) {
-        void loadDataAnomalies()
-      }
-    }
+    if (requestId === anomalyRequestId) anomalyLoading.value = false
   }
 }
 
@@ -380,12 +378,14 @@ async function connectWithToken() {
 }
 
 async function syncTaskStatus() {
-  if (statusRequestPending || authRequired.value) return
+  if (disposed || statusRequestPending || authRequired.value) return
   statusRequestPending = true
   const wasRunning = maintenance.value.running
   const wasCollecting = anomalySummary.value?.status === 'running'
   try {
-    applyMaintenanceProgress(await fetchMaintenanceStatus(adminToken.value))
+    const progress = await fetchMaintenanceStatus(adminToken.value)
+    if (disposed) return
+    applyMaintenanceProgress(progress)
     if (maintenance.value.running || anomalySummary.value?.status === 'running') {
       ensurePolling()
     } else if (wasRunning) {
@@ -402,14 +402,15 @@ async function syncTaskStatus() {
       await loadStatus()
     }
   } catch (reason) {
-    handleApiError(reason)
+    stopPolling()
+    if (!disposed) handleApiError(reason)
   } finally {
     statusRequestPending = false
   }
 }
 
 function ensurePolling() {
-  if (pollTimer != null) return
+  if (disposed || pollTimer != null) return
   pollTimer = window.setInterval(() => void syncTaskStatus(), 2000)
 }
 
@@ -516,6 +517,8 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
+  disposed = true
+  anomalyRequestId += 1
   anomalyRequestId += 1
   stopPolling()
   window.removeEventListener('keydown', handleKeydown)

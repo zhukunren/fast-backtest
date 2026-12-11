@@ -31,6 +31,24 @@ from tools._support.performance.rewrite_acceptance_projection import financial_d
 pytestmark = pytest.mark.unit
 
 
+@pytest.mark.parametrize("mode", ["curve", "single"])
+def test_after_close_sells_validate_the_execution_symbols(mode):
+    cfg = apply_config_overrides(
+        get_config(reload=True),
+        {
+            "run.run_mode": mode,
+            "run.signal_available_at": "after_close",
+            "run.exec_sell_timing": "signal_close",
+            "run.exec_buy_timing": "next_open",
+            "run.exec_allow_after_hours_fixed_price_sell": True,
+            "backtest.universe_prefixes": ("300", "301", "688"),
+            "backtest.default_stock_code": "000001.SZ",
+        },
+    )
+    with pytest.raises(DataValidationError, match="after-close signal_close sells require stocks in boards"):
+        prepare_backtest(cfg=cfg, spec=None, execution_policy=get_execution_policy(cfg), stock_code_list=("000001.SZ",))
+
+
 def _config(tmp_path, *, mode="curve"):
     return SimpleNamespace(
         run=SimpleNamespace(run_mode=mode, quiet=True),

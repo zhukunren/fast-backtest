@@ -41,6 +41,8 @@ SENSITIVE_API_ENDPOINTS = frozenset(
         "operations_api.logs",
         "operations_api.run_event_detail",
         "operations_api.run_events",
+        "research_tasks.task_status",
+        "research_tasks.cancel_task",
         "strategy_api.clear_cache",
         "strategy_api.config",
         "strategy_api.run_status",
@@ -48,6 +50,7 @@ SENSITIVE_API_ENDPOINTS = frozenset(
         "strategy_api.submit_run",
     }
 )
+_PRIVATE_API_BLUEPRINTS = frozenset({"admin_api", "codex_api", "research_tasks", "strategy_assistant"})
 _SENSITIVE_CONFIG_TOKENS = frozenset(
     {
         "access_key",
@@ -65,7 +68,7 @@ _SENSITIVE_CONFIG_TOKENS = frozenset(
 )
 
 
-def authorize_sensitive_request():
+def authorize_sensitive_request(*, allow_access_token: bool = True):
     """Authorize access APIs separately from administrator-only maintenance."""
     if request.method == "OPTIONS":
         return None
@@ -79,8 +82,13 @@ def authorize_sensitive_request():
     if configured_token and hmac.compare_digest(supplied_token, configured_token):
         return None
 
-    access_token = "" if request.blueprint == "admin_api" else str(os.environ.get("WEB_ACCESS_TOKEN") or "")
-    if access_token and hmac.compare_digest(str(request.headers.get("X-Web-Access-Token") or ""), access_token):
+    access_token = str(os.environ.get("WEB_ACCESS_TOKEN") or "")
+    if (
+        allow_access_token
+        and request.blueprint != "admin_api"
+        and access_token
+        and hmac.compare_digest(str(request.headers.get("X-Web-Access-Token") or ""), access_token)
+    ):
         return None
     if configured_token or access_token:
         return jsonify({"error": "admin_auth_required"}), 401
@@ -95,6 +103,10 @@ def authorize_sensitive_request():
     if _is_loopback_request() and _is_loopback_request_host():
         return None
     return jsonify({"error": "sensitive_local_only", "message": "远程敏感请求需要配置 WEB_ADMIN_TOKEN"}), 403
+
+
+def is_sensitive_request() -> bool:
+    return request.blueprint in _PRIVATE_API_BLUEPRINTS or request.endpoint in SENSITIVE_API_ENDPOINTS
 
 
 def apply_security_response_headers(response: Response) -> Response:
@@ -114,10 +126,15 @@ def apply_security_response_headers(response: Response) -> Response:
     response.headers["X-Frame-Options"] = "SAMEORIGIN" if allow_same_origin_frame else "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "no-referrer"
-    if request.blueprint == "admin_api" or request.endpoint in SENSITIVE_API_ENDPOINTS:
+    if is_sensitive_request():
         response.headers["Cache-Control"] = "no-store"
         response.headers["Pragma"] = "no-cache"
     return response
+
+
+def is_sensitive_config_key(key: str) -> bool:
+    normalized = re.sub(r"[^a-z0-9]+", "_", key.strip().lower()).strip("_")
+    return any(f"_{token}_" in f"_{normalized}_" for token in _SENSITIVE_CONFIG_TOKENS)
 
 
 def redact_ini_secrets(text: str) -> str:
@@ -143,9 +160,7 @@ def redact_ini_secrets(text: str) -> str:
         if match is None:
             lines.append(line)
             continue
-        key = re.sub(r"[^a-z0-9]+", "_", match.group(2).strip().lower()).strip("_")
-        bounded_key = f"_{key}_"
-        if any(f"_{token}_" in bounded_key for token in _SENSITIVE_CONFIG_TOKENS):
+        if is_sensitive_config_key(match.group(2)):
             lines.append(f"{match.group(1)}{match.group(2)}{match.group(3)}<redacted>{ending}")
             sensitive_indent = indent_width
         else:
@@ -203,10 +218,9 @@ def _allowed_browser_origins() -> set[tuple[str, str, int | None]]:
     public_origin = _normalize_origin(str(os.environ.get("WEB_PUBLIC_ORIGIN") or "").strip())
     if public_origin is not None and _origin_allowed_in_current_mode(public_origin):
         origins.add(public_origin)
-    raw_origins = str(os.environ.get("WEB_CORS_ORIGINS") or "")
-    for item in raw_origins.split(","):
-        normalized = _normalize_origin(item.strip())
-        if normalized is not None and _origin_allowed_in_current_mode(normalized):
+    for item in configured_browser_origins(os.environ.get("WEB_CORS_ORIGINS")):
+        normalized = _normalize_origin(item)
+        if normalized is not None:
             origins.add(normalized)
     return origins
 
@@ -214,6 +228,15 @@ def _allowed_browser_origins() -> set[tuple[str, str, int | None]]:
 def _origin_allowed_in_current_mode(origin: tuple[str, str, int | None]) -> bool:
     mode = str(os.environ.get("WEB_SERVE_MODE") or "development").strip().casefold()
     return mode != "production" or origin[0] == "https" or _is_loopback_host(origin[1])
+
+
+def configured_browser_origins(raw_origins: object) -> tuple[str, ...]:
+    origins = set()
+    for value in str(raw_origins or "").split(","):
+        origin = _normalize_origin(value.strip())
+        if origin is not None and _origin_allowed_in_current_mode(origin):
+            origins.add(_origin_source(origin))
+    return tuple(sorted(origins, key=str.casefold))
 
 
 def _origin_source(origin: tuple[str, str, int | None]) -> str:
@@ -266,6 +289,8 @@ def _normalize_origin(value: str) -> tuple[str, str, int | None] | None:
             or parsed.path not in {"", "/"}
             or parsed.query
             or parsed.fragment
+            or "*" in parsed.hostname
+            or "\\" in parsed.hostname
         ):
             return None
         scheme = parsed.scheme.lower()

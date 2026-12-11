@@ -5,25 +5,6 @@ from __future__ import annotations
 import numpy as np
 
 
-def _close_position(prev_pos, entry, exit_, index, length, allow_intraday):
-    terminal_flat = (index == length - 1) and (prev_pos == 0) and entry and exit_ and (not allow_intraday)
-    current = prev_pos
-    if prev_pos == 0 and entry:
-        if exit_ and not allow_intraday:
-            current = 0 if terminal_flat else 1
-        else:
-            current = 0 if exit_ else 1
-    elif prev_pos == 1 and exit_:
-        current = 0
-    return current, terminal_flat
-
-
-def _close_sell_execution(prev_pos, entry, exit_, allow_intraday, terminal_flat):
-    if allow_intraday:
-        return ((prev_pos == 1) and exit_) or ((prev_pos == 0) and entry and exit_)
-    return ((prev_pos == 1) and exit_) or terminal_flat
-
-
 def _close_daily_return(prev_pos, buy_exec, index, open_arr, close_arr):
     daily = 0.0
     if buy_exec:
@@ -48,8 +29,6 @@ def compile_close_return_jit(disk_cache: bool = True):
         from numba import njit
     except Exception:
         return None
-    close_position = njit(inline="always")(_close_position)
-    close_sell_execution = njit(inline="always")(_close_sell_execution)
     close_daily_return = njit(inline="always")(_close_daily_return)
     close_trade_return = njit(inline="always")(_close_trade_return)
 
@@ -71,10 +50,10 @@ def compile_close_return_jit(disk_cache: bool = True):
         for i in range(n):
             entry = entry_arr[i]
             exit_ = exit_arr[i]
-            current, terminal_flat = close_position(prev_pos, entry, exit_, i, n, allow_intraday)
-            positions[i] = current
             buy_exec = (prev_pos == 0) and entry
-            sell_exec = close_sell_execution(prev_pos, entry, exit_, allow_intraday, terminal_flat)
+            sell_exec = exit_ and (prev_pos == 1 or (allow_intraday and buy_exec))
+            current = int((prev_pos == 1 or buy_exec) and not sell_exec)
+            positions[i] = current
             if buy_exec:
                 buy_price[i] = open_arr[i]
                 last_entry = open_arr[i]

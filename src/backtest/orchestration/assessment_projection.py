@@ -63,6 +63,7 @@ def project_ledger_assessment(result: EngineResult, *, logger: Any = None) -> En
         logger=logger,
         terminal_marks=_terminal_marks_from_positions(execution.positions_df),
         require_terminal_marks=True,
+        corporate_actions=execution.corporate_actions,
     )
     projected = replace(
         execution,

@@ -302,7 +302,8 @@ def _remove_workspace_temporary(path: Path) -> None:
 def _remove_candidate(
     item: dict[str, Any], *, older_than_seconds: float, now: float, repository_root: Path
 ) -> dict[str, Any]:
-    path = Path(str(item["path"])).resolve()
+    # Retain the scanned path until its live link type has been checked.
+    path = Path(str(item["path"]))
     _validate_live_candidate(path, older_than_seconds=older_than_seconds, now=now)
     kind = str(item["kind"])
     if kind == "cache_partial":

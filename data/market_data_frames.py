@@ -123,6 +123,9 @@ def _finalize_ohlcv_frame(
 ) -> pd.DataFrame:
     df = _promote_volume_alias_column(df)
     _require_ohlcv_base_columns(df, base_cols)
+    prior = df.attrs.get("incomplete_ohlcv_diagnostic")
+    if isinstance(prior, dict) and prior.get("policy") == incomplete_ohlcv_policy and prior.get("kept_rows") == len(df):
+        return df.loc[:, _build_ohlcv_keep_columns(df, base_cols)]
     cleaned, diagnostic = apply_incomplete_ohlcv_policy(
         df, policy=incomplete_ohlcv_policy, source="data.market_data_frames"
     )

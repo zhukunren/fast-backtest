@@ -4,14 +4,17 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pandas as pd
 
 from core.exceptions import DataValidationError
-from trading.lot_rules import normalize_buy_qty, search_buy_lots
+from trading.lot_rules import normalize_buy_qty, normalize_sell_qty, search_buy_lots
 
-from ..costs import ExecutionCost, Side, calculate_execution_cost
+from ..costs import ExecutionCost, Side, calculate_execution_cost, cash_can_settle
+
+if TYPE_CHECKING:
+    from .engine_primitives import T1Settlement
 
 _CASH_TOLERANCE = 1e-9
 _BuyGuard = Callable[[dict[str, Any], int, float], str | None]
@@ -238,30 +241,24 @@ def _apply_sell_shadow_fill(
     qty: int,
     cash_delta: float,
     cost_cfg: Any,
+    unsettled_qty: int,
+    lot_size: int,
     rejected_rows: list[dict[str, Any]],
     applied_rows: list[dict[str, Any]],
 ) -> None:
     current_qty = int(ledger.qty.get(code, 0) or 0)
-    if cash_delta <= _CASH_TOLERANCE:
-        _reject_shadow_fill(
-            rejected_rows, fill, side="sell", reason="invalid_cash_delta", cash=float(ledger.cash), shares=current_qty
-        )
-        return
     account = getattr(ledger, "action_account", None)
-    unlocked = current_qty - (account.locked.get(code, 0) if account else 0)
-    sell_qty = min(unlocked, qty)
+    locked_qty = (account.locked.get(code, 0) if account else 0) + unsettled_qty
+    sell_qty = min(current_qty - locked_qty, qty)
+    if locked_qty:
+        sell_qty = normalize_sell_qty(code, sell_qty, position_qty=current_qty - locked_qty, lot_size=lot_size)
+    constraint_reason = "t_plus_one" if unsettled_qty and sell_qty < qty else "insufficient_position"
     if sell_qty <= 0:
         _reject_shadow_fill(
-            rejected_rows,
-            fill,
-            side="sell",
-            reason="insufficient_position",
-            cash=float(ledger.cash),
-            shares=current_qty,
+            rejected_rows, fill, side="sell", reason=constraint_reason, cash=float(ledger.cash), shares=current_qty
         )
         return
     partial_execution = None
-    constraint_reason = ""
     if sell_qty < qty:
         price = _execution_price(fill)
         partial_execution = calculate_execution_cost(
@@ -272,7 +269,17 @@ def _apply_sell_shadow_fill(
                 rejected_rows, fill, side="sell", reason="invalid_price", cash=float(ledger.cash), shares=current_qty
             )
             return
-        constraint_reason = "insufficient_position"
+    net_cash = partial_execution.cash_delta if partial_execution is not None else cash_delta
+    if not cash_can_settle(ledger.cash, net_cash):
+        _reject_shadow_fill(
+            rejected_rows,
+            fill,
+            side="sell",
+            reason="insufficient_cash_for_fees",
+            cash=float(ledger.cash),
+            shares=current_qty,
+        )
+        return
     applied_rows.append(
         _apply_fill(
             ledger,
@@ -283,7 +290,7 @@ def _apply_sell_shadow_fill(
             cash_delta=cash_delta,
             shares_before=current_qty,
             partial_execution=partial_execution,
-            constraint_reason=constraint_reason,
+            constraint_reason=constraint_reason if sell_qty < qty else "",
         )
     )
 
@@ -297,6 +304,7 @@ def apply_shadow_strategy_fills(
     allow_partial_fill: bool = True,
     buy_guard: _BuyGuard | None = None,
     rejections: list[dict[str, Any]] | None = None,
+    settlement: T1Settlement | None = None,
 ) -> list[dict[str, Any]]:
     applied_rows: list[dict[str, Any]] = []
     rejected_rows = rejections if rejections is not None else []
@@ -313,6 +321,7 @@ def apply_shadow_strategy_fills(
         if not math.isfinite(cash_delta):
             raise DataValidationError("broker 风控影子账本的策略成交 cash_delta 必须为有限数值。")
         if side == "buy":
+            previous_count = len(applied_rows)
             _apply_buy_shadow_fill(
                 ledger,
                 fill,
@@ -326,6 +335,8 @@ def apply_shadow_strategy_fills(
                 rejected_rows=rejected_rows,
                 applied_rows=applied_rows,
             )
+            if settlement is not None and len(applied_rows) > previous_count:
+                settlement.record_buy(code, int(applied_rows[-1]["qty"]))
         elif side == "sell":
             _apply_sell_shadow_fill(
                 ledger,
@@ -334,6 +345,8 @@ def apply_shadow_strategy_fills(
                 qty=qty,
                 cash_delta=cash_delta,
                 cost_cfg=cost_cfg,
+                unsettled_qty=settlement.unsettled_qty(code) if settlement is not None else 0,
+                lot_size=lot_size,
                 rejected_rows=rejected_rows,
                 applied_rows=applied_rows,
             )

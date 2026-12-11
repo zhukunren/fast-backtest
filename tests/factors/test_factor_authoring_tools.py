@@ -290,6 +290,7 @@ def test_all_templates_scaffold_check_and_evaluate(
             {
                 "trade_date": date,
                 "stock_code": f"30000{stock}.SZ",
+                "open": 10 + stock + day * 0.02,
                 "close": 10 + stock + day * (0.03 + stock * 0.01) + np.sin(day * 0.7 + stock),
                 "high": 12 + stock + day * (0.03 + stock * 0.01) + np.sin(day * 0.7 + stock),
                 "volume": 100 + (day * (stock + 1)) % 43,

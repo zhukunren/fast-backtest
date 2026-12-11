@@ -113,13 +113,15 @@ def _mark_risk_equity_for_day(
     position_active: bool,
     current_ratio: float,
     raw_portfolio_ratio: float | None,
+    return_exposure: float,
     equity: float,
     cash: float,
     invested: float,
 ) -> tuple[float, float, float]:
     if raw_portfolio_ratio is not None:
         effective_ratio = min(raw_portfolio_ratio, current_ratio) if position_active else 0.0
-        exposure_scale = effective_ratio / raw_portfolio_ratio if raw_portfolio_ratio > RATIO_TOLERANCE else 1.0
+        # The daily P&L can include holdings sold before the closing snapshot.
+        exposure_scale = min(1.0, current_ratio / return_exposure) if return_exposure > RATIO_TOLERANCE else 0.0
         equity *= 1 + daily_return * exposure_scale
         if not position_active:
             return equity, equity, 0.0
@@ -230,12 +232,18 @@ def run_risk_fsm(
 
     for i in range(n):
         raw_ratio = float(raw_portfolio_ratio[i]) if raw_portfolio_ratio is not None else None
+        return_exposure = raw_ratio or 0.0
+        if raw_portfolio_ratio is not None and return_exposure <= RATIO_TOLERANCE:
+            return_exposure = float(raw_portfolio_ratio[i - 1]) if i > 0 else 0.0
+            if buy_exec[i] and sell_exec[i] and return_exposure <= RATIO_TOLERANCE:
+                return_exposure = 1.0
         equity, cash, invested = _mark_risk_equity_for_day(
             daily_return=float(daily_returns[i]),
             bought=bool(buy_exec[i]),
             position_active=bool(position[i] == 1),
             current_ratio=current_ratio,
             raw_portfolio_ratio=raw_ratio,
+            return_exposure=return_exposure,
             equity=equity,
             cash=cash,
             invested=invested,

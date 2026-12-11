@@ -11,6 +11,8 @@ import pandas as pd
 from quant_runtime.row_space import RowSpace
 from quant_runtime.stores import BaseColumnStore, BaseRef, FeatureRef, FeatureStore
 
+from .input import base_column_values
+
 
 def _row_keys(row_space: RowSpace) -> tuple[tuple[str, str], ...]:
     return tuple(
@@ -72,7 +74,7 @@ def _prefix_base_store(frame: pd.DataFrame, *, row_space: RowSpace, base_refs: S
     for ref in base_refs:
         if ref.name not in frame.columns:
             raise ValueError(f"prefix causality input column is missing: {ref.name}")
-        values = pd.to_numeric(frame[ref.name], errors="coerce").to_numpy()
+        values = base_column_values(frame[ref.name], dtype=ref.dtype)
         by_key = dict(zip(frame_keys, values, strict=True))
         base.register(ref, np.asarray([by_key[key] for key in target_keys]))
     return base.seal()

@@ -1,4 +1,4 @@
-import { withAccessToken } from './access-auth'
+import { withAdminToken } from './admin-auth'
 
 export const CODEX_TOKEN_STORAGE_KEY = 'strategy-production:user-token'
 
@@ -21,5 +21,5 @@ export function storeCodexToken(value: string): void {
 
 export function withCodexToken(headers: Record<string, string>): Record<string, string> {
   const token = readStoredCodexToken()
-  return token ? { ...headers, Authorization: `Bearer ${token}` } : withAccessToken(headers)
+  return token ? { ...headers, Authorization: `Bearer ${token}` } : withAdminToken(headers)
 }

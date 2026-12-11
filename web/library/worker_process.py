@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any, Protocol
 from uuid import uuid4
 
+from web.domains.codex.execution.process_environment import backtest_process_environment
 from web.library.worker_contract import (
     WorkerCommand,
     WorkerJob,
@@ -95,7 +96,7 @@ class LibraryWorkerProcess:
         self.minimum_commit_bytes = settings.parent_reserve_bytes
         self.job: WorkerJob | None = None
         self._closed = False
-        env = os.environ.copy()
+        env = backtest_process_environment()
         for key in (
             "KERNEL_THREADS",
             "OMP_NUM_THREADS",

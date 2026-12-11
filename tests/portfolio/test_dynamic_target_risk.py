@@ -12,6 +12,7 @@ from backtest.engines.target_weight import TargetWeightPreset
 from backtest.evaluation.assess import build_assess_summary_from_broker
 from backtest.ledger_contracts import validate_risk_event_links
 from backtest.orchestration.assessment_projection import project_ledger_assessment
+from backtest.target_weight.risk import TargetWeightRisk
 from backtest.target_weight.runner import run_target_weight_program
 from config import apply_config_overrides
 from core.contracts.execution import get_execution_policy
@@ -49,6 +50,14 @@ def _run(frame, targets, *, policy=None, frequency="daily", calendar=None, overr
         risk_policy=policy or _policy(),
     )
     return result, strategy
+
+
+def test_risk_cap_scales_new_rotation_instead_of_keeping_overweight_holding():
+    risk = TargetWeightRisk(_policy(), 100_000.0)
+    risk.observe(pd.Timestamp("2025-01-06"), 80_000.0)
+    result, forced = risk.target({"000002.SZ": 1.0}, {"000001.SZ": 0.9}, reduction_pending=True)
+    assert risk.cap == 0.5 and not forced
+    assert result == {"000002.SZ": 0.5}
 
 
 @pytest.mark.parametrize("kind", ["nav", "drawdown", "both"])

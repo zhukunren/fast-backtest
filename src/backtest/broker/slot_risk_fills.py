@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Generator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import partial
 from typing import Any, cast
 
@@ -40,6 +40,7 @@ class SlotBrokerRiskFillResult:
     daily_accounting_by_slot: dict[str, pd.DataFrame]
     risk_events_df: pd.DataFrame
     corporate_actions: tuple[dict, ...] = ()
+    terminal_marks_by_slot: dict[str, dict[str, tuple[object, float]]] = field(default_factory=dict)
 
 
 def _record_daily_accounting(
@@ -177,6 +178,7 @@ def build_slot_broker_risk_fill_result(
     quote_resolver: Any = None,
     rebalance_on_reentry: bool = False,
     corporate_actions=None,
+    enforce_t1: bool = False,
 ) -> SlotBrokerRiskFillResult:
     if not isinstance(raw_processed_dfs, dict) or not isinstance(risk_processed_dfs, dict):
         return SlotBrokerRiskFillResult(
@@ -195,7 +197,9 @@ def build_slot_broker_risk_fill_result(
     )
     daily_accounting_by_slot: dict[str, pd.DataFrame] = {}
     quote_policy = RiskQuotePolicy(trade_constraints, require_buy_eligibility=require_buy_eligibility)
-    rules = RiskOrderRules(lot_size, allow_partial_fill, cost_cfg, trade_constraints, report_unfilled=True)
+    rules = RiskOrderRules(
+        lot_size, allow_partial_fill, cost_cfg, trade_constraints, report_unfilled=True, enforce_t1=enforce_t1
+    )
     slot_states: dict[str, _SlotShadowState] = {}
     streams = {}
     for slot_id, raw_df in sorted(raw_processed_dfs.items(), key=lambda item: str(item[0]).casefold()):
@@ -258,6 +262,15 @@ def build_slot_broker_risk_fill_result(
             if slot.action_account
             for row in slot.action_account.journal
         ),
+        terminal_marks_by_slot={
+            slot_id: {
+                code: (slot.daily_rows[-1][COL_TRADE_DATE], slot.last_prices[code])
+                for code, quantity in slot.quantities.items()
+                if quantity > 0
+            }
+            for slot_id, slot in slot_states.items()
+            if slot.daily_rows
+        },
     )
 
 

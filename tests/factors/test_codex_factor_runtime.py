@@ -15,9 +15,17 @@ def _run(*args: str, entry: tuple[str, ...] = ("tools/codex_factor.py",)) -> sub
     return subprocess.run([sys.executable, *entry, *args], cwd=ROOT, check=False, capture_output=True, encoding="utf-8")
 
 
-def test_factor_runtime_and_cli_do_not_require_the_plot_extra() -> None:
+@pytest.mark.parametrize("entry", ["tools/codex_factor.py", "projects.factor_research"])
+def test_factor_cli_uses_checkout_without_editable_or_plot_extra(entry: str) -> None:
     script = """
 import builtins
+import runpy
+import sys
+from pathlib import Path
+
+entry = sys.argv[1]
+sys.path.extend(sys.argv[2:])
+sys.argv = [entry, "--help"]
 
 original_import = builtins.__import__
 
@@ -27,12 +35,29 @@ def without_matplotlib(name, *args, **kwargs):
     return original_import(name, *args, **kwargs)
 
 builtins.__import__ = without_matplotlib
+try:
+    if entry.endswith(".py"):
+        runpy.run_path(entry, run_name="__main__")
+    else:
+        sys.path.insert(0, str(Path.cwd()))
+        runpy.run_module(entry, run_name="__main__")
+except SystemExit as exc:
+    assert exc.code == 0, exc
+else:
+    raise AssertionError("CLI must exit after displaying help")
+
+import factor_runtime
 from factor_runtime import FactorEvaluator, plot_ic_time_series
-from factor_runtime.cli import main
+assert Path(factor_runtime.__file__).resolve().parent == Path.cwd() / "projects/factor_research/src/factor_runtime"
 assert callable(FactorEvaluator) and callable(plot_ic_time_series)
-assert main(["--help"]) == 0
 """
-    result = subprocess.run([sys.executable, "-B", "-c", script], cwd=ROOT, capture_output=True, encoding="utf-8")
+    dependencies = [path for path in sys.path if Path(path).name in {"site-packages", "dist-packages"}]
+    result = subprocess.run(
+        [sys.executable, "-I", "-S", "-B", "-X", "utf8", "-c", script, entry, *dependencies],
+        cwd=ROOT,
+        capture_output=True,
+        encoding="utf-8",
+    )
     assert result.returncode == 0, result.stderr
 
 
@@ -51,7 +76,7 @@ def test_codex_factor_check_and_evaluate_write_structured_artifacts(tmp_path: Pa
         ]
     )
     panel_path = tmp_path / "panel.csv"
-    panel.to_csv(panel_path, index=False)
+    panel.assign(open=1.0).to_csv(panel_path, index=False)
     output = tmp_path / "factor-result"
     evaluated = _run(
         "evaluate", "--module", "tests.support.factor_fixture", "--panel", str(panel_path), "--output", str(output)
@@ -92,7 +117,7 @@ def test_codex_factor_report_round_trips_evaluation_directory(tmp_path: Path) ->
         ]
     )
     panel_path = tmp_path / "panel.csv"
-    panel.to_csv(panel_path, index=False)
+    panel.assign(open=1.0).to_csv(panel_path, index=False)
     output = tmp_path / "factor-result"
     evaluated = _run(
         "evaluate", "--module", "tests.support.factor_fixture", "--panel", str(panel_path), "--output", str(output)
@@ -121,6 +146,7 @@ def test_factor_research_m5_matches_legacy_entry(tmp_path: Path) -> None:
             {
                 "trade_date": day,
                 "stock_code": f"{300001 + stock}.SZ",
+                "open": 10 + stock,
                 "close": 10 + stock + ((position + 1) * (stock + 2) % 17) * 0.1,
             }
             for position, day in enumerate(days)
@@ -277,7 +303,7 @@ def test_evaluate_respects_calendar_gap_and_rejects_missing_calendar(tmp_path: P
     panel_path = tmp_path / "panel.csv"
     pd.DataFrame(
         [
-            {"trade_date": date, "stock_code": code, "close": value}
+            {"trade_date": date, "stock_code": code, "open": value * 0.95, "close": value}
             for code, value in (("000001", 1.0), ("000002", 2.0))
             for date in ("2024-01-01", "2024-01-02", "2024-01-04")
         ]

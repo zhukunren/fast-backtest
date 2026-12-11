@@ -46,9 +46,9 @@ def start_run(
     if conversation_id is not None and not callable(on_start):
         raise CodexRequestError("对话关联无效")
     state = runs.run_state("codex-" + "0" * 32)
-    from web.domains.codex.execution.isolation_lifecycle import reconcile_pending_sandboxes
+    from web.domains.codex.execution.isolation_lifecycle import reconcile_web_sandboxes
 
-    reconcile_pending_sandboxes(state.task_store, runs.PREFIX)
+    reconcile_web_sandboxes(state.task_store)
     task_id = "codex-" + uuid4().hex
     lease = runs.run_state(task_id).start_task(total=request["iterations"], task_id=task_id)
     if lease is None:

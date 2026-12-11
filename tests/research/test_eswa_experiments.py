@@ -217,8 +217,12 @@ def test_objective_gap_and_common_metrics() -> None:
     assert result["passed"] is False
     assert result["objectives"][0]["gap"] == pytest.approx(1.0)
 
-    execution = SimpleNamespace(fills_df=pd.DataFrame({"qty": [10, 20], "price": [10.0, 5.0]}))
-    assert turnover_from_execution(execution, pd.DataFrame({"equity": [100.0, 110.0]})) == pytest.approx(200.0 / 105.0)
+    execution = SimpleNamespace(
+        fills_df=pd.DataFrame({"qty": [10, 20], "price": [10.0, 5.0]}),
+        risk_fills_df=pd.DataFrame({"qty": [5], "price": [10.0]}),
+    )
+    assert turnover_from_execution(execution, pd.DataFrame({"equity": [100.0, 110.0]})) == pytest.approx(250.0 / 105.0)
+    assert turnover_from_execution(execution, pd.DataFrame({"sum_net_value": [1.0, 1.1]})) is None
 
 
 def test_trajectory_event_is_append_only_and_normalized(tmp_path: Path) -> None:

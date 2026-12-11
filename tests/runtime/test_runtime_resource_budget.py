@@ -104,8 +104,9 @@ def test_cache_budget_rejection_preserves_previously_accounted_entries(kind):
     try:
         _put_cache_value(cache, kind, first_key, 8)
         retained = cache.stats()["memory_bytes"]
-        with pytest.raises(ResourceBudgetError, match="retain execution cache"):
-            _put_cache_value(cache, kind, _cache_key("too-large"), 4_096)
+        oversized = _cache_key("too-large")
+        _put_cache_value(cache, kind, oversized, 4_096)
+        assert cache.get_node(oversized) is None
         assert cache.stats()["memory_bytes"] == retained
         assert host.budget.stats()["resident_memory_bytes"] == retained
         assert cache.stats()["node_inflight"] == 0
@@ -184,8 +185,7 @@ def test_cache_budget_rejection_wakes_inflight_waiters():
             finally:
                 release.set()
             for future in (first, second):
-                with pytest.raises(ResourceBudgetError, match="retain execution cache"):
-                    future.result(timeout=5)
+                np.testing.assert_array_equal(future.result(timeout=5), np.arange(1_024, dtype=float))
         assert cache.stats()["node_inflight"] == 0
         assert cache.stats()["node_entries"] == 0
         assert host.budget.stats()["used_memory_bytes"] == 0

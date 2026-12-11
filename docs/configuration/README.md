@@ -122,7 +122,7 @@ CLI、Web 策略配置、单股读取与批量 panel 使用同一个选项，切
 
 ## 现金分红与送转入账
 
-`broker`、`slot_broker` 使用原始成交价。在 `[portfolio]` 开启
+`broker`、`slot_broker`、`target_weight`、`fixed_rebalance` 使用原始成交价。在 `[portfolio]` 开启
 `account_corporate_actions = 1`（环境变量 `PORTFOLIO_ACCOUNT_CORPORATE_ACTIONS`）并绑定
 含 `corporate_actions` 的 PIT 快照。默认值为 0。快照仍需提供该策略实际使用的历史股票池和其他数据。
 

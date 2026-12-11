@@ -70,6 +70,40 @@ def rotation():
     return planned, quotes, cfg
 
 
+@pytest.mark.parametrize("allow_intraday", [False, True])
+def test_cash_slot_only_sells_new_shares_intraday_when_enabled(rotation, allow_intraday):
+    planned, _, cfg = rotation
+    frame = planned.iloc[[0, 0, 1]]
+    result = simulate_cash_execution(
+        open_arr=frame["open"].to_numpy(),
+        high_arr=frame["high"].to_numpy(),
+        low_arr=frame["low"].to_numpy(),
+        close_arr=frame["close"].to_numpy(),
+        vol_arr=frame["volume"].to_numpy(),
+        trade_date_arr=frame.trade_date.dt.strftime("%Y-%m-%d").to_numpy(),
+        stock_code_arr=frame["stock_code"].to_numpy(),
+        stock_name_arr=None,
+        entry=np.array([True, False, False]),
+        exit_=np.array([True, True, False]),
+        initial_capital=100.0,
+        allow_intraday=allow_intraday,
+        buy_timing="next_open",
+        sell_timing="signal_close",
+        lot_size=1,
+        cash_buffer_pct=0.0,
+        allow_partial_fill=True,
+        cons=cfg.trade_constraints,
+        cfg=cfg,
+        tc=cfg.transaction_cost,
+        cost_enabled=False,
+    )
+    dates = frame.trade_date.dt.strftime("%Y-%m-%d").tolist()
+    assert [(fill["side"], fill["trade_date"]) for fill in result["fill_events"]] == [
+        ("buy", dates[0]),
+        ("sell", dates[0] if allow_intraday else dates[-1]),
+    ]
+
+
 def test_displaced_sell_and_both_fee_runs_accept_a_read_only_plan(rotation):
     planned, store, cfg = rotation
 

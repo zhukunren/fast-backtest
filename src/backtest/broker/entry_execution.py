@@ -160,11 +160,19 @@ class BrokerEntryExecutor:
             positions_left = state.max_positions - len(broker.positions) if state.max_positions > 0 else None
             if (positions_left is not None and positions_left <= 0) or remaining_buy_budget <= 0:
                 break
-            remaining_entries = entries[entry_idx:]
-            slots_for_weights = positions_left if positions_left is not None else len(remaining_entries)
-            remaining_scores = scores_today[entry_idx:] if scores_today is not None else None
+            remaining_indices = [
+                idx
+                for idx in range(entry_idx, len(entries))
+                if not broker.position_qty(entries[idx].stock_code)
+                and not (
+                    self._entry_is_retry(entries[idx])
+                    and self._entry_cycle_signal_row(entries[idx]) in state.filled_entry_cycles
+                )
+            ]
+            slots_for_weights = positions_left if positions_left is not None else len(remaining_indices)
+            remaining_scores = [scores_today[idx] for idx in remaining_indices] if scores_today is not None else None
             weights = allocate_code_weights(
-                (item.stock_code for item in remaining_entries),
+                (entries[idx].stock_code for idx in remaining_indices),
                 method=state.cfg.portfolio.position_size_method,
                 scores=remaining_scores,
                 max_positions=slots_for_weights if slots_for_weights > 0 else 0,

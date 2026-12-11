@@ -30,13 +30,21 @@ describe('separate access and administration credentials', () => {
     storeAccessToken('access-secret')
     const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
     vi.stubGlobal('fetch', fetchMock)
-    await getJson('/api/codex/runs', undefined, true)
+    await getJson('/api/tasks/id', undefined, true)
     await postJson('/api/strategy-runs', {}, true)
-    await deleteJson('/api/codex/runs/id', true)
+    await postJson('/api/tasks/id/cancel', {}, true)
     for (const [, options] of vi.mocked(fetch).mock.calls) {
       expect(options?.headers).toHaveProperty('X-Web-Access-Token', 'access-secret')
       expect(options?.headers).not.toHaveProperty('X-Web-Admin-Token')
     }
+  })
+
+  it('does not forward a site access token as a Codex credential', async () => {
+    storeAccessToken('access-secret')
+    const fetchMock = vi.fn(async () => new Response('{}', { status: 200 }))
+    vi.stubGlobal('fetch', fetchMock)
+    await deleteJson('/api/codex/runs/id', true)
+    expect(vi.mocked(fetch).mock.calls[0]?.[1]?.headers).not.toHaveProperty('X-Web-Access-Token')
   })
 
   it('tolerates unavailable browser storage', () => {

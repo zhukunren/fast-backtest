@@ -193,7 +193,7 @@ def main() -> None:
                                 "Inspect deeper source only for a concrete capability question, contract conflict or failure; "
                                 "avoid repeated unchanged reads and broad searches through past generated strategies. "
                                 "Use file and shell tools to inspect source, edit the strategy and its description, and "
-                                "run .venv/bin/python .codex-task/backtest.py for every target backtest. "
+                                "run the backtest_command in .codex-task/task.json for every target backtest. "
                                 "That command snapshots the source and returns yield_turn=true, not backtest metrics. "
                                 "Immediately finish the current turn after that acknowledgement; do not wait, submit again, "
                                 "edit files or start more commands. The host releases this session's processes before "

@@ -23,7 +23,18 @@ RAW_FIELDS = (
     "float_share",
     "total_share",
 )
-DEFAULT_STOCK_COLUMNS = ("trade_date", "stock_code", "open", "high", "low", "close", "volume", "amount", *RAW_FIELDS)
+DEFAULT_STOCK_COLUMNS = (
+    "trade_date",
+    "stock_code",
+    "open",
+    "high",
+    "low",
+    "close",
+    "volume",
+    "amount",
+    *RAW_FIELDS,
+    "stock_name_source",
+)
 FIELD_SOURCES = {
     **{name: {"interface": "daily", "unit": "CNY"} for name in ("open", "high", "low", "close", "pre_close")},
     "volume": {"interface": "daily", "source_unit": "hundred_shares", "unit": "share", "import_multiplier": 100},

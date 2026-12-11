@@ -273,12 +273,13 @@ def repair_projection(frame, fields):
 
 
 def _collection_dates(args, cfg, request, mode, start, end, manifest):
-    calendar = fetch_trade_calendar(
-        request,
-        start=min(start, str(getattr(cfg.tushare, "trade_cal_start", "") or start)),
-        end=max(end, str(getattr(cfg.tushare, "trade_cal_end", "") or end)),
-        exchange=cfg.tushare.exchange,
-    )
+    configured_start = normalize_date(getattr(cfg.tushare, "trade_cal_start", "") or start)
+    configured_end = normalize_date(getattr(cfg.tushare, "trade_cal_end", "") or end)
+    calendar_start = normalize_date(args.calendar_start) if args.calendar_start else min(start, configured_start)
+    calendar_end = normalize_date(args.calendar_end) if args.calendar_end else max(end, configured_end)
+    if calendar_start > start or calendar_end < end:
+        raise DataValidationError("calendar bounds must cover the requested price dates")
+    calendar = fetch_trade_calendar(request, start=calendar_start, end=calendar_end, exchange=cfg.tushare.exchange)
     if mode == "incremental" and not args.start_date:
         historical = calendar.loc[
             calendar["cal_date"].le(normalize_date(manifest["max_trade_date"])), "cal_date"
@@ -383,7 +384,8 @@ def _collect(args, cfg, output, *, mode, start, end, repair_fields, request, man
         candidate = Path(temporary)
         assert candidate.resolve().parent == output.parent.resolve()
         schema = pq.read_schema(output) if mode != "full" else None
-        columns = list(dict.fromkeys([*(schema.names if schema else ()), *DEFAULT_STOCK_COLUMNS]))
+        existing_columns = [name for name in schema.names if name != "stock_name_available_at"] if schema else []
+        columns = list(dict.fromkeys([*existing_columns, *DEFAULT_STOCK_COLUMNS]))
         sink = resources.enter_context(
             DailyBucketSink(
                 candidate / "buckets",

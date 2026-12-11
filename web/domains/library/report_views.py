@@ -10,6 +10,12 @@ from typing import Any
 from web.library.analysis import _coerce_finite_float
 
 
+def _spreadsheet_cell(value: Any) -> Any:
+    if isinstance(value, str) and value.lstrip().startswith(("=", "+", "-", "@")):
+        return "'" + value
+    return value
+
+
 def render_catalog_csv(catalog: dict[str, Any]) -> str:
     columns = [
         "name",
@@ -41,7 +47,7 @@ def render_catalog_csv(catalog: dict[str, Any]) -> str:
     writer.writeheader()
     for item in catalog.get("items", []):
         if isinstance(item, dict):
-            writer.writerow({key: item.get(key) for key in columns})
+            writer.writerow({key: _spreadsheet_cell(item.get(key)) for key in columns})
     return "\ufeff" + output.getvalue()
 
 

@@ -75,7 +75,7 @@ class ExecutionCache:
         self._node_inflight: dict[tuple[str, int], _NodeFlight] = {}
         self._lock = threading.RLock()
         self._memory_bytes = 0
-        self._memory_accountant: Callable[[int], None] | None = None
+        self._memory_accountant: Callable[[int], bool | None] | None = None
         self._input_fingerprints = ArrayFingerprintMemo(256)
         self._node_stats: _NodeStats = {
             "hits": 0,
@@ -93,21 +93,23 @@ class ExecutionCache:
             "miss_reasons": {},
         }
 
-    def bind_memory_accountant(self, accountant: Callable[[int], None] | None) -> None:
+    def bind_memory_accountant(self, accountant: Callable[[int], bool | None] | None) -> None:
         with self._lock:
             if accountant is not None:
                 if self._memory_accountant is not None:
                     raise ValueError("execution cache already has a memory owner")
-                accountant(self._memory_bytes)
+                if accountant(self._memory_bytes) is False:
+                    raise ValueError("execution cache exceeds the memory owner's budget")
             self._memory_accountant = accountant
 
-    def _account_memory_locked(self, *, nodes=None) -> None:
+    def _account_memory_locked(self, *, nodes=None) -> bool:
         seen: set[int] = set()
         node_values = self._nodes if nodes is None else nodes
         amount = sum(_node_value_bytes(value, _seen=seen) for value in node_values.values())
-        if self._memory_accountant is not None:
-            self._memory_accountant(amount)
+        if self._memory_accountant is not None and self._memory_accountant(amount) is False:
+            return False
         self._memory_bytes = amount
+        return True
 
     def _record_node_miss_locked(self, reason: str) -> None:
         normalized = str(reason or "unknown").strip().casefold() or "unknown"
@@ -183,7 +185,9 @@ class ExecutionCache:
             removed.append(oldest)
             evictions += 1
         nodes[key] = value
-        self._account_memory_locked(nodes=nodes)
+        if not self._account_memory_locked(nodes=nodes):
+            self._record_node_miss_locked("memory_budget")
+            return
         self._nodes = nodes
         self._node_bytes = retained + size
         self._node_stats["evictions"] += evictions

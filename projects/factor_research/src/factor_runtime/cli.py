@@ -25,7 +25,13 @@ from factor_runtime.config import (
     resolve_factor_config_path,
 )
 from factor_runtime.evaluator import FactorEvaluator
-from factor_runtime.input import availability_masks_from_frame, read_factor_calendar, read_factor_panel
+from factor_runtime.input import (
+    availability_masks_from_frame,
+    base_column_values,
+    label_price_columns,
+    read_factor_calendar,
+    read_factor_panel,
+)
 from factor_runtime.reporting import invalidate_factor_handoff, load_factor_result, write_factor_artifacts
 from factor_runtime.workflow import generate_research_report
 from quant_runtime.contracts import RunContract
@@ -421,6 +427,19 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
     if set(raw_panel["trade_date"]) - set(calendar_values):
         raise ValueError("trading calendar does not contain panel dates")
     panel = _read_panel(raw_panel, config=config, calendar_values=calendar_values)
+    panel, entry_column, exit_column, adjustment = label_price_columns(
+        panel, entry_price=config.label_entry_price, label_price=config.label_price
+    )
+    benchmark_ref = benchmark_target_ref = None
+    if config.benchmark:
+        exit_phase = config.label_price.removeprefix("adj_")
+        if config.label_entry_price == exit_phase:
+            benchmark_ref = benchmark_target_ref = BaseRef(config.benchmark)
+        else:
+            benchmark_ref = BaseRef(f"{config.benchmark}_{config.label_entry_price}")
+            benchmark_target_ref = BaseRef(f"{config.benchmark}_{exit_phase}")
+        if not {benchmark_ref.name, benchmark_target_ref.name}.issubset(panel.columns):
+            raise ValueError("factor excess-return labels require benchmark prices for both execution phases")
     availability_masks = availability_masks_from_frame(panel, config.availability_fields)
     initial_row_space = RowSpace.from_frame(panel, trading_dates=calendar_values, availability_masks=availability_masks)
     provider = StaticSnapshotUniverseProvider(initial_row_space.stock_codes, code_prefixes=config.universe_prefixes)
@@ -434,9 +453,12 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
         availability_masks=availability_masks,
     ).with_horizons(definition.evaluation.horizons)
     base_store = BaseColumnStore(row_space)
+    label_columns = {entry_column, exit_column}
+    if benchmark_ref is not None and benchmark_target_ref is not None:
+        label_columns.update((benchmark_ref.name, benchmark_target_ref.name))
     for column in sorted(set(panel.columns) - {"trade_date", "stock_code"}, key=str.casefold):
-        values = pd.to_numeric(panel[column], errors="coerce").to_numpy()
-        base_store.register(BaseRef(column), values)
+        dtype = "float64" if column in label_columns or pd.api.types.is_numeric_dtype(panel[column]) else "object"
+        base_store.register(BaseRef(column, dtype=dtype), base_column_values(panel[column], dtype=dtype))
     base_store.seal()
     feature_plan = FeatureCompiler().compile(graph)
     feature_store = feature_plan.execute(base_store)
@@ -450,22 +472,23 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
         base_refs=tuple(ref for ref in base_store.refs if isinstance(ref, BaseRef)),
     )
     label_graph = LabelGraph()
-    benchmark_ref = BaseRef(config.benchmark) if config.benchmark else None
     label_refs = {
         horizon: label_graph.add_forward_return(
-            BaseRef(config.label_price),
+            BaseRef(entry_column),
+            BaseRef(exit_column),
             horizon=horizon,
+            entry_offset=config.label_entry_offset,
+            target_offset=config.label_target_offset(horizon),
             output_name=f"forward_return_{horizon}",
             node_id=f"forward_return_{horizon}",
             benchmark_ref=benchmark_ref,
+            benchmark_target_ref=benchmark_target_ref,
         )
         for horizon in definition.evaluation.horizons
     }
-    labels = (
-        LabelCompiler()
-        .compile(label_graph)
-        .execute(base_store, row_space=row_space, calendar=TradingCalendar.from_values(calendar_values))
-    )
+    label_plan = LabelCompiler().compile(label_graph)
+    calendar = TradingCalendar.from_values(calendar_values)
+    labels = label_plan.execute(base_store, row_space=row_space, calendar=calendar)
     source_hash = hashlib.sha256(source_path.read_bytes()).hexdigest()
     with Path(args.panel).open("rb") as panel_handle:
         panel_hash = hashlib.file_digest(panel_handle, "sha256").hexdigest()
@@ -474,11 +497,12 @@ def _evaluate_factor(args: argparse.Namespace) -> int:
         dataset_content_hash=panel_hash,
         stock_snapshot_hash=universe.evidence.stock_snapshot_sha256,
         stock_code_list_hash=universe.evidence.stock_code_list_sha256,
-        trading_calendar_identity=TradingCalendar.from_values(calendar_values).identity,
+        trading_calendar_identity=calendar.identity,
         feature_graph_hash=feature_plan.graph_hash,
+        label_graph_hash=label_plan.graph_hash,
         custom_kernel_source_hash=source_hash,
         universe=universe.evidence,
-        **config.run_contract_fields(),
+        **(config.run_contract_fields() | {"price_adjustment": adjustment}),
     )
     objective = config.qualification_objective()
     result = FactorEvaluator().evaluate(

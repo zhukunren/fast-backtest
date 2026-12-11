@@ -305,12 +305,17 @@ def test_data_worker_publishes_live_progress_and_keeps_command_result(tmp_path, 
         def start(self):
             self.target()
 
-    def run(task, *, on_tick, on_output):
+    def run(task, *, idle_timeout, activity, on_tick, on_output):
+        assert idle_timeout > 0
         progress_path = Path(task.command[task.command.index("--progress-json") + 1])
+        progress_path.write_text("{", encoding="utf-8")
+        on_tick()
+        assert activity() is None
         progress_path.write_text(
             json.dumps({"stage": "downloading", "completed": 2, "total": 4, "unit": "trade_dates"}), encoding="utf-8"
         )
         on_tick()
+        assert activity()["completed"] == 2
         on_output("download 2/4 trade dates\n", "retrying\n")
         snapshot = maintenance_common.MAINTENANCE_PROGRESS.snapshot(deep=True)
         assert snapshot["running"] is True

@@ -139,7 +139,10 @@ def evaluate_gates(
                 worst_case_rows.append({"case": case_name, "actual": value, "numeric": value_num})
                 if value_num is not None:
                     values.append(float(value_num))
-            passed, worst_value, error = _group_threshold_passes(values, op=gate.op, expected=gate.value)
+            if len(values) != len(matched):
+                passed, worst_value, error = False, None, "missing_or_nonfinite_case_metric"
+            else:
+                passed, worst_value, error = _group_threshold_passes(values, op=gate.op, expected=gate.value)
             record.update(
                 {
                     "actual": worst_value,

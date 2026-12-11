@@ -104,14 +104,16 @@ class WebBacktestQueue:
 
     def enqueue(self, names: list[str], settings: WebWorkerSettings) -> TaskLease:
         from strategies.isolation.client import IsolationExecutionError
-        from web.domains.codex.execution.isolation_lifecycle import reconcile_pending_sandboxes
+        from web.domains.codex.execution.isolation_lifecycle import reconcile_web_sandboxes
 
         try:
-            reconcile_pending_sandboxes(self.store, RUN_PREFIX, skip_running=True)
+            reconcile_web_sandboxes(self.store)
         except IsolationExecutionError as exc:
             raise BacktestQueueError(str(exc), status_code=503) from exc
 
         def admit(active: list[TaskRecord]) -> None:
+            if any(not record.payload.get("running") for record in active):
+                raise BacktestQueueError("sandbox_cleanup_pending", status_code=503)
             if any(not record.state_key.startswith(RUN_PREFIX) for record in active):
                 raise BacktestQueueError("maintenance_or_legacy_backtest_running")
             if len(active) >= settings.capacity:

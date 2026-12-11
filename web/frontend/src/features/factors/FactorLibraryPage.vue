@@ -39,6 +39,8 @@ const advancedFilterCount = computed(
 const neutralizationStates = computed(() => [...new Set(items.value.map((item) => item.neutralization_state))].sort())
 let requestController: AbortController | null = null
 let pollTimer: number | null = null
+let disposed = false
+const taskController = new AbortController()
 
 const families = computed(() => [...new Set(items.value.map((item) => item.family))].sort())
 const statuses = computed(() => [...new Set(items.value.map((item) => item.classification))].sort())
@@ -107,18 +109,21 @@ async function loadCatalog() {
 }
 
 function schedulePoll() {
+  if (disposed) return
   if (pollTimer !== null) window.clearTimeout(pollTimer)
   pollTimer = window.setTimeout(() => void pollTask(), 1500)
 }
 
 async function pollTask() {
-  if (!task.value) return
+  if (!task.value || disposed) return
   try {
-    task.value = await fetchResearchTask(task.value.task_id)
+    const next = await fetchResearchTask(task.value.task_id, taskController.signal)
+    if (disposed) return
+    task.value = next
     if (task.value.status === 'pending' || task.value.status === 'running') schedulePoll()
     else await loadCatalog()
   } catch (cause) {
-    taskError.value = cause instanceof Error ? cause.message : '任务状态加载失败'
+    if (!disposed) taskError.value = cause instanceof Error ? cause.message : '任务状态加载失败'
   }
 }
 
@@ -126,6 +131,7 @@ async function evaluate(names: string[]) {
   if (!names.length || running.value) return
   taskError.value = ''
   const result = await submitFactorRun(names)
+  if (disposed) return
   if (!result.ok || !result.data) {
     taskError.value = (result.data as { error?: string } | null)?.error || '因子评价提交失败'
     return
@@ -136,6 +142,8 @@ async function evaluate(names: string[]) {
 
 onMounted(() => void loadCatalog())
 onBeforeUnmount(() => {
+  disposed = true
+  taskController.abort()
   requestController?.abort()
   if (pollTimer !== null) window.clearTimeout(pollTimer)
 })

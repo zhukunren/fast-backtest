@@ -18,7 +18,6 @@ import {
   X,
 } from '@lucide/vue'
 import { deleteJson, getJson, HttpError, postJson } from '../../api/http'
-import { readStoredAccessToken } from '../../api/access-auth'
 import { readStoredCodexToken, storeCodexToken } from '../../api/codex-auth'
 import type { BacktestProgress } from '../../types/library'
 import {
@@ -29,7 +28,12 @@ import {
 } from '../../stores/cacheExportStore'
 
 import { useProductionDraft } from './useProductionDraft'
-import { forgetWorkspaceTask, trackProduction, workspaceTasks } from '../../stores/workspaceTasks'
+import {
+  forgetWorkspaceTask,
+  registerLocalTaskPolling,
+  trackProduction,
+  workspaceTasks,
+} from '../../stores/workspaceTasks'
 import CodexRunCard from './CodexRunCard.vue'
 import CodexBriefPanel from './CodexBriefPanel.vue'
 import PortfolioRulesDemo from './PortfolioRulesDemo.vue'
@@ -120,7 +124,7 @@ const slotsI = ref(2)
 const minReturn = ref<number | string>(100)
 const maxDrawdown = ref<number | string>(30)
 const minWinRate = ref<number | string>('')
-const token = ref(readStoredCodexToken() || readStoredAccessToken())
+const token = ref(readStoredCodexToken())
 const needsAuth = ref(false)
 const error = ref('')
 const busy = ref(false)
@@ -222,7 +226,7 @@ const strategyDisabled = computed(
 )
 const submissionHint = computed(() => {
   if (busy.value) return '正在处理请求…'
-  if (needsAuth.value) return '请先填写访问令牌并连接。'
+  if (needsAuth.value) return '请先填写 Codex 个人令牌或管理员令牌并连接。'
   if (active.value) return '当前任务正在运行，你可以先编辑并保存下一份草稿，结束后再提交。'
   if (!capabilitiesReady.value) return '正在加载配置…'
   if (runMode.value !== 'single' && historicalEngine.value) return '请选择新的组合方式后提交。'
@@ -342,12 +346,14 @@ async function submitStrategy() {
 let timer: ReturnType<typeof setTimeout> | undefined
 let disposed = false
 let refreshing = false
+let pollFailures = 0
+const releaseTaskPolling = registerLocalTaskPolling((task) => task.kind === 'production')
 const controller = new AbortController()
 
 function message(cause: unknown) {
   if (cause instanceof HttpError && cause.status === 401) {
     needsAuth.value = true
-    return token.value.trim() ? '访问令牌无效或已过期，请重新连接。' : '请输入访问令牌'
+    return token.value.trim() ? '令牌无效或已过期，请重新连接。' : '请输入 Codex 个人令牌或管理员令牌'
   }
   return cause instanceof Error ? serviceMessage(cause.message) : '请求失败'
 }
@@ -385,9 +391,11 @@ async function refresh(includeAccount = true) {
     }
     if (status?.authenticated) loginUrl.value = ''
     needsAuth.value = false
+    pollFailures = 0
   } catch (cause) {
     if (!disposed && generation === authGeneration) {
       const detail = message(cause)
+      pollFailures += 1
       error.value = cause instanceof HttpError && cause.status === 401 && !token.value.trim() ? '' : detail
     }
   } finally {
@@ -415,12 +423,23 @@ function submitAccessToken() {
   deletedRunIds.clear()
   error.value = ''
   refreshing = false
-  void refresh()
+  needsAuth.value = false
+  pollFailures = 0
+  clearTimeout(timer)
+  void poll()
 }
 
 async function poll() {
+  if (disposed || needsAuth.value || navigator.onLine === false) return
   await refresh(!account.value || !!loginUrl.value)
-  if (!disposed) timer = setTimeout(poll, active.value ? 1000 : 3000)
+  if (!disposed && !needsAuth.value) {
+    const delay = pollFailures ? Math.min(30000, 3000 * 2 ** Math.min(pollFailures, 4)) : active.value ? 1000 : 3000
+    timer = setTimeout(poll, delay)
+  }
+}
+function resumePolling() {
+  clearTimeout(timer)
+  void poll()
 }
 async function command<T extends { error?: string }>(url: string, data: unknown): Promise<T> {
   const generation = authGeneration
@@ -690,10 +709,13 @@ function capabilityLabel(id: string | null | undefined, mode = false) {
 }
 onMounted(() => {
   window.addEventListener('keydown', handleDeleteKeydown)
+  window.addEventListener('online', resumePolling)
   void poll()
 })
 onBeforeUnmount(() => {
   disposed = true
+  releaseTaskPolling()
+  window.removeEventListener('online', resumePolling)
   restoreDeleteScroll()
   window.removeEventListener('keydown', handleDeleteKeydown)
   controller.abort()
@@ -731,9 +753,8 @@ onBeforeUnmount(() => {
       </div>
     </header>
     <form v-if="needsAuth" class="codex-auth" @submit.prevent="submitAccessToken">
-      <p class="codex-auth-hint">填写访问令牌，连接策略服务并查看生产记录。</p>
-      <label for="codex-token">访问令牌</label>
-      <input id="codex-token" v-model="token" type="password" autocomplete="off" placeholder="输入访问令牌" required />
+      <label for="codex-token">Codex 个人令牌或管理员令牌</label>
+      <input id="codex-token" v-model="token" type="password" autocomplete="off" required />
       <button type="submit" :disabled="loading || !token.trim()"><Check :size="16" />连接</button>
     </form>
     <div v-if="error || account?.error" role="alert" class="codex-error">

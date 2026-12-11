@@ -10,6 +10,7 @@ from typing import Any
 import pandas as pd
 
 from core.frames.invariants import assert_price_frame_preserved, capture_price_frame_invariants
+from core.frames.normalizers import parse_local_calendar_dates
 
 from .advanced import AdvancedStrategySpec, AuxiliaryDataSpec
 
@@ -66,7 +67,7 @@ def _coerce_spec(value: AuxiliaryDataSpec | Mapping[str, object]) -> AuxiliaryDa
 
 def _normalize_dates(frame: pd.DataFrame, column: str, *, source: str) -> pd.DataFrame:
     out = frame.copy()
-    out[column] = pd.to_datetime(out[column], errors="raise").dt.normalize()
+    out[column] = parse_local_calendar_dates(out[column])
     if out[column].isna().any():
         raise ValueError(f"{source}.{column} contains null dates")
     return out

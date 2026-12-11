@@ -203,10 +203,11 @@ def probe_strategy_behavior(descriptor: LoadedStrategyDescriptor, inputs: Behavi
     prepared_panel = prepared if isinstance(prepared, pd.DataFrame) else None
     feature_hook = getattr(strategy, "compute_features", None)
     signal_hook = getattr(strategy, "compute_signals", None)
+    uses_targets = descriptor.plan.uses_target_weights
     if prepared_panel is None or not callable(feature_hook):
         checks.append(BehavioralCheck("panel_features_contract", "fail", "hook is not callable"))
         return BehavioralReport(tuple(checks))
-    if not callable(signal_hook):
+    if not uses_targets and not callable(signal_hook):
         checks.append(BehavioralCheck("panel_signals_contract", "fail", "hook is not callable"))
         return BehavioralReport(tuple(checks))
 
@@ -226,22 +227,29 @@ def probe_strategy_behavior(descriptor: LoadedStrategyDescriptor, inputs: Behavi
         BehavioralCheck("cross_section_contract", "pass" if descriptor.advanced.cross_section_specs else "skipped")
     )
 
-    def finish_signals(state: _PanelProbeState) -> pd.DataFrame:
+    def project(state: _PanelProbeState) -> pd.DataFrame:
+        if uses_targets:
+            # The runner supplies a sealed decision-date view to the target hook.
+            # Its upstream feature history still needs the prefix probe.
+            return _project_panel_state(state.panel, state.store)
         buy_raw, sell_raw = state.store.register_signals(signal_hook(PanelView(state.panel, state.store)))
         return _project_panel_state(state.panel, state.store, buy_raw=buy_raw, sell_raw=sell_raw)
 
-    def run_signals(frame: pd.DataFrame) -> pd.DataFrame:
-        return finish_signals(run_features(frame))
+    def run_panel(frame: pd.DataFrame) -> pd.DataFrame:
+        return project(run_features(frame))
 
-    result = _record(checks, "panel_signals_contract", lambda state=feature_result: finish_signals(state))
+    contract = "panel_feature_projection" if uses_targets else "panel_signals_contract"
+    check_prefix = "panel_feature" if uses_targets else "panel_signal"
+    result = _record(checks, contract, lambda state=feature_result: project(state))
     del feature_result
     if isinstance(result, pd.DataFrame):
-        _record(checks, "panel_signals_repeatability", lambda: _assert_equal(result, run_signals(prepared_panel)))
+        repeatability = "panel_features_repeatability" if uses_targets else "panel_signals_repeatability"
+        _record(checks, repeatability, lambda: _assert_equal(result, run_panel(prepared_panel)))
         if inputs.check_order_invariance:
             shuffled = prepared_panel.sample(frac=1.0, random_state=20260727).reset_index(drop=True)
-            _record(checks, "panel_signal_order_invariance", lambda: _assert_equal(result, run_signals(shuffled)))
+            _record(checks, f"{check_prefix}_order_invariance", lambda: _assert_equal(result, run_panel(shuffled)))
         else:
-            checks.append(BehavioralCheck("panel_signal_order_invariance", "skipped"))
+            checks.append(BehavioralCheck(f"{check_prefix}_order_invariance", "skipped"))
         prefix = (
             _panel_prefix(prepared_panel, inputs.prefix_rows)
             if inputs.check_prefix_causality and len(prepared_panel) > 1
@@ -250,16 +258,16 @@ def probe_strategy_behavior(descriptor: LoadedStrategyDescriptor, inputs: Behavi
         if not prefix.empty:
 
             def panel_prefix_causality() -> None:
-                prefix_result = run_signals(prefix)
+                prefix_result = run_panel(prefix)
                 # Every prefix ends on a complete date. Both outputs already
                 # use PricePanel order and the full result was checked for repeatability.
                 cutoff = prefix_result["trade_date"].max()
                 full_prefix = result.loc[result["trade_date"].le(cutoff)].reset_index(drop=True)
                 _assert_equal(prefix_result, full_prefix)
 
-            _record(checks, "panel_signal_prefix_causality", panel_prefix_causality)
+            _record(checks, f"{check_prefix}_prefix_causality", panel_prefix_causality)
         else:
-            checks.append(BehavioralCheck("panel_signal_prefix_causality", "skipped"))
+            checks.append(BehavioralCheck(f"{check_prefix}_prefix_causality", "skipped"))
     checks.append(BehavioralCheck("single_signal_contract", "skipped"))
     return BehavioralReport(tuple(checks))
 

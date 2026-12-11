@@ -318,6 +318,6 @@ def test_real_scheduled_subprocess_publishes_two_strategies_and_reaps_workers(tm
     assert queue.slot_count() == 0
     for name in dates:
         snapshot = resolve_current_web_cache(root / name)
-        meta = json.loads(snapshot.artifact_path("meta.json").read_text())
+        meta = json.loads(snapshot.artifact_path("meta.json").read_text(encoding="utf-8"))
         assert meta["backtest"]["start_time"] == "20250102"
         assert meta["backtest"]["end_time"] == "20250331"

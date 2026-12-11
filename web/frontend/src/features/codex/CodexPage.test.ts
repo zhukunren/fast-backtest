@@ -131,7 +131,7 @@ describe('Codex production panel', () => {
     wrapper = mount(CodexPage)
     await flushPromises()
     expect(wrapper.find('.codex-error').exists()).toBe(false)
-    expect(wrapper.get('.codex-auth-hint').text()).toContain('访问令牌')
+    expect(wrapper.get('label[for="codex-token"]').text()).toContain('Codex 个人令牌')
     expect(wrapper.get('.codex-auth button').attributes('disabled')).toBeDefined()
     await wrapper.get('#codex-token').setValue('invalid-visual-test-token')
     await wrapper.get('.codex-auth').trigger('submit')
@@ -474,9 +474,7 @@ describe('Codex production panel', () => {
     await wrapper.get('.workbench-delete').trigger('click')
     deleteDialogButton('.is-danger').click()
     await flushPromises()
-    expect(document.querySelector('.codex-delete-error')?.textContent).toContain(
-      status === 401 ? '访问令牌' : '删除失败',
-    )
+    expect(document.querySelector('.codex-delete-error')?.textContent).toContain(status === 401 ? '令牌' : '删除失败')
     expect(wrapper.get('[aria-label="生产任务"]').text()).toContain('趋势动量')
     expect(deleteDialogButton('.is-danger').disabled).toBe(false)
   })

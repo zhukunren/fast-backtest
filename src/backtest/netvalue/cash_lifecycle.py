@@ -89,12 +89,7 @@ def _ensure_active_stock_code(ctx: _CashExecutionContext, state: _CashExecutionS
 
 
 def _resolve_execution_flags(
-    *,
-    has_position: bool,
-    entry_requested: bool,
-    exit_requested: bool,
-    allow_intraday: bool,
-    normalized_sell_timing: str,
+    *, has_position: bool, entry_requested: bool, exit_requested: bool, allow_intraday: bool
 ) -> tuple[bool, bool, bool]:
     if has_position:
         return False, exit_requested, False
@@ -102,8 +97,6 @@ def _resolve_execution_flags(
         return False, False, False
     if not exit_requested or allow_intraday:
         return True, exit_requested, False
-    if normalized_sell_timing == "signal_close":
-        return True, True, False
     return True, False, True
 
 
@@ -319,17 +312,20 @@ def iter_cash_execution(
         repeated_sell_date = (
             state.pending_sell and bool(row.trade_date) and state.last_sell_attempt_date == row.trade_date
         )
+        if exit_requested and not allow_intraday and row.trade_date and row.trade_date == state.last_buy_date:
+            state.pending_sell = True
+            exit_requested = False
         buy_exec, sell_exec, pending_sell_on_buy = _resolve_execution_flags(
             has_position=state.shares > 0,
             entry_requested=entry_requested,
             exit_requested=exit_requested and not repeated_sell_date,
             allow_intraday=allow_intraday,
-            normalized_sell_timing=normalized_sell_timing,
         )
         if buy_exec:
             filled = _execute_buy(ctx, state=state, idx=idx, row=row)
-            if filled and pending_sell_on_buy:
-                state.pending_sell = True
+            if filled:
+                state.last_buy_date = row.trade_date
+                state.pending_sell = pending_sell_on_buy
         if synchronize:
             had_position = had_position or state.shares > 0
         _execute_requested_sell(ctx, idx=idx, row=row, state=state, sell_exec=sell_exec)

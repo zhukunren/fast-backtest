@@ -272,7 +272,7 @@ def _validate_snapshot_files(
                 raise PanelSnapshotError(f"panel snapshot sidecar hash declarations disagree: {name}")
             if int(path.stat().st_size) != int(ready_record.get("size_bytes") or -1):
                 raise PanelSnapshotError(f"panel snapshot sidecar size mismatch: {name}")
-            if verify_content and snapshot_file_sha256(path) != declared_sidecar:
+            if snapshot_file_sha256(path) != declared_sidecar:
                 raise PanelSnapshotError(f"panel snapshot sidecar content hash mismatch: {name}")
     return declared_content
 

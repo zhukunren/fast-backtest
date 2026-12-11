@@ -109,7 +109,7 @@ def test_factor_cli_rejects_future_looking_custom_kernel(tmp_path: Path) -> None
     growth = {"A": 1.10, "B": 1.07, "C": 1.04, "D": 1.02}
     panel = pd.DataFrame(
         [
-            {"trade_date": date, "stock_code": code, "close": multiplier**index}
+            {"trade_date": date, "stock_code": code, "open": multiplier ** (index - 1), "close": multiplier**index}
             for code, multiplier in growth.items()
             for index, date in enumerate(dates)
         ]

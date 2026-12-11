@@ -21,6 +21,7 @@ from core.panel.snapshot import (
     resolve_panel_snapshot,
     version_path,
 )
+from data.catalog_paths import resolve_trade_calendar_path
 from data.market_panel import resolve_panel_path
 
 pytestmark = pytest.mark.unit
@@ -86,15 +87,18 @@ def test_freeze_publishes_ready_version_before_current(tmp_path: Path) -> None:
     assert strict.content_verified is True
 
 
-def test_corrupt_sidecar_cannot_be_resolved_as_current(tmp_path: Path) -> None:
+@pytest.mark.parametrize("verify_content", [False, True])
+def test_corrupt_sidecar_cannot_be_resolved_as_current(tmp_path: Path, verify_content: bool) -> None:
     panel, manifest = _source(tmp_path / "source", b"panel-a")
     root = tmp_path / "snapshots"
     snapshot = publish_panel_snapshot(panel, manifest, root)
     sidecar = snapshot.version_dir / "trade_calendar.csv"
+    cfg = SimpleNamespace(panel=SimpleNamespace(path=root))
+    assert resolve_trade_calendar_path(cfg=cfg) == sidecar
     sidecar.write_text("cal_date,is_open\n20240103,1\n", encoding="utf-8")
 
     with pytest.raises(PanelSnapshotError, match="sidecar content hash mismatch"):
-        resolve_panel_snapshot(root, verify_content=True)
+        resolve_panel_snapshot(root, verify_content=verify_content)
 
 
 def test_freeze_rejects_legacy_flat_manifest(tmp_path: Path) -> None:

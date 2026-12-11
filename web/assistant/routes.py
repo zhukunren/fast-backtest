@@ -149,16 +149,17 @@ def create_strategy_assistant_blueprint(root, valid_name) -> Blueprint:
 
     @blueprint.before_request
     def authorize():
-        error = authorize_sensitive_request()
+        error = authorize_sensitive_request(allow_access_token=False)
         if error is not None:
             return error
+        request.max_content_length = 65536
         if request.content_length is not None and request.content_length > 65536:
             return jsonify({"error": "请求内容过大"}), 413
         cookie = request.cookies.get(COOKIE, "")
         if not re.fullmatch(r"[0-9a-f]{64}", cookie):
             cookie = secrets.token_hex(32)
             g.assistant_cookie = cookie
-        principal = request.headers.get("X-Web-Access-Token", "") + "\0" + request.headers.get("X-Web-Admin-Token", "")
+        principal = request.headers.get("X-Web-Admin-Token", "")
         g.assistant_owner = hashlib.sha256((cookie + "\0" + principal).encode()).hexdigest()
 
     @blueprint.after_request
@@ -167,7 +168,12 @@ def create_strategy_assistant_blueprint(root, valid_name) -> Blueprint:
         response.headers["Pragma"] = "no-cache"
         if getattr(g, "assistant_cookie", None):
             response.set_cookie(
-                COOKIE, g.assistant_cookie, httponly=True, secure=request.is_secure, samesite="Strict", max_age=31536000
+                COOKIE,
+                g.assistant_cookie,
+                httponly=True,
+                secure=request.is_secure or os.environ.get("WEB_SERVE_MODE", "").strip().lower() == "production",
+                samesite="Strict",
+                max_age=31536000,
             )
         return response
 

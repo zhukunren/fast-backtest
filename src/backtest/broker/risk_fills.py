@@ -86,6 +86,7 @@ def build_risk_execution_result(
     trade_constraints: Any = None,
     require_buy_eligibility: bool = False,
     corporate_actions=None,
+    enforce_t1: bool = False,
 ) -> RiskExecutionResult:
     if not math.isfinite(initial_cash):
         raise DataValidationError("broker 风控影子账本 initial_cash 必须为有限数值。")
@@ -102,7 +103,7 @@ def build_risk_execution_result(
     fills_by_date = group_fills_by_date(normalized_fills)
     snapshots_by_date = positions_by_date(daily_position_snapshots)
     quote_policy = RiskQuotePolicy(trade_constraints, require_buy_eligibility=require_buy_eligibility)
-    rules = RiskOrderRules(lot_size, allow_partial_fill, cost_cfg, trade_constraints)
+    rules = RiskOrderRules(lot_size, allow_partial_fill, cost_cfg, trade_constraints, enforce_t1=enforce_t1)
     replay = RiskLedgerReplay(
         rules,
         strategy_cost_cfg=cost_cfg,

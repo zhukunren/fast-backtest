@@ -27,7 +27,7 @@ def submit_agent_request(options, candidate, identity=None):
     workspace = Path(options["workspace"])
     (workspace / ".codex-task/requests" / (identity + ".json")).write_text(json.dumps(candidate))
     options["checkpoint"]()
-    return json.loads((workspace / ".codex-task/responses" / (identity + ".json")).read_text())
+    return json.loads((workspace / ".codex-task/responses" / (identity + ".json")).read_text(encoding="utf-8"))
 
 
 def test_agent_tools_repair_keys_without_spending_valid_budget(task, candidate, request_data, summary):
@@ -142,7 +142,7 @@ def test_actual_task_command_acknowledges_before_host_executes_backtest(task, ca
     feedback_path = (
         Path(service.get_run(TASK)["workspace"]) / ".codex-task/responses" / (outputs[0]["request_id"] + ".json")
     )
-    feedback = json.loads(feedback_path.read_text())
+    feedback = json.loads(feedback_path.read_text(encoding="utf-8"))
     assert feedback["summary"]["metrics"] == summary["metrics"] and feedback["stop"]
 
 
@@ -204,7 +204,7 @@ def test_serial_backtest_releases_session_memory_and_uses_accepted_snapshot(
         assert not alive and conditions == request_data
         assert settings.memory_bytes == 1664 * 1024**2
         assert settings.parent_reserve_bytes == 512 * 1024**2
-        executed.append(path.read_text())
+        executed.append(path.read_text(encoding="utf-8"))
         if len(executed) == 1:
             return {**summary, "objective": {"passed": False}, "metrics": {**summary["metrics"], "cum_return": 0.1}}
         return summary
@@ -249,7 +249,7 @@ def test_waiting_memory_preserves_request_without_spending_repair_budget(
     with pytest.raises(TimeoutError if interruption == "timeout" else service.Cancelled):
         session.process_pending()
     journal = session.run_root / "requests" / (identity + ".json")
-    assert json.loads(journal.read_text())["state"] == "queued"
+    assert json.loads(journal.read_text(encoding="utf-8"))["state"] == "queued"
     assert not executions
     assert not service.get_run(TASK).get("results")
     if interruption == "timeout":
@@ -410,7 +410,7 @@ def test_resume_after_session_memory_limit_supplies_feedback_to_same_thread(
             assert error in options["prompt"]
             assert "不要原样重跑超限命令" in options["prompt"]
             assert "完整当日母体" in options["prompt"]
-            task_file = json.loads((Path(options["workspace"]) / ".codex-task/task.json").read_text())
+            task_file = json.loads((Path(options["workspace"]) / ".codex-task/task.json").read_text(encoding="utf-8"))
             assert task_file["resume_feedback"] == resumed["resume_feedback"]
             assert task_file["agent_memory_budget"]["limit_bytes"] == usage["limit_bytes"]
             return deliver_files(options, candidate)
@@ -535,7 +535,7 @@ def test_agent_memory_feedback_skips_identical_retry_and_allows_repair(
     calls = []
 
     def backtest(path, output, conditions, owner, settings):
-        calls.append(path.read_text())
+        calls.append(path.read_text(encoding="utf-8"))
         assert conditions == request_data
         if len(calls) == 1:
             return {
@@ -549,7 +549,7 @@ def test_agent_memory_feedback_skips_identical_retry_and_allows_repair(
         return summary
 
     session = AgentSession(lease, request_data, wait_for_memory=service._wait_for_memory, backtest=backtest)
-    budget = json.loads((session.control / "task.json").read_text())["memory_budget"]
+    budget = json.loads((session.control / "task.json").read_text(encoding="utf-8"))["memory_budget"]
     assert budget["limit_bytes"] == session.settings.memory_bytes
     assert budget["target_peak_bytes"] < budget["limit_bytes"]
     first = session.evaluate(candidate)
@@ -561,7 +561,10 @@ def test_agent_memory_feedback_skips_identical_retry_and_allows_repair(
     assert repair_feedback["limit_bytes"] == budget["limit_bytes"]
     assert not repair_feedback["measurement_reused"]
     assert "数值精度" in "".join(repair_feedback["steps"])
-    assert json.loads((session.workspace / first["summary_path"]).read_text())["memory_repair"] == repair_feedback
+    assert (
+        json.loads((session.workspace / first["summary_path"]).read_text(encoding="utf-8"))["memory_repair"]
+        == repair_feedback
+    )
     # Recreate the host session to exercise retry protection after resume, too.
     session = AgentSession(lease, request_data, wait_for_memory=service._wait_for_memory, backtest=backtest)
     duplicate = session.evaluate(candidate)
@@ -598,7 +601,7 @@ def test_memory_repair_reaches_resumed_agent_before_performance_optimization(tas
 
     def backtest(path, output, fixed, owner, settings):
         assert fixed == request_data
-        calls.append(path.read_text())
+        calls.append(path.read_text(encoding="utf-8"))
         if len(calls) == 1:
             return {
                 "ok": False,
@@ -655,7 +658,7 @@ def test_project_session_budget_covers_diagnostics_and_preserves_backtest_limit(
 
         def call(self, op, **options):
             assert options["memory_bytes"] == 1536 * 1024**2
-            task_config = json.loads((Path(options["workspace"]) / ".codex-task/task.json").read_text())
+            task_config = json.loads((Path(options["workspace"]) / ".codex-task/task.json").read_text(encoding="utf-8"))
             assert task_config["agent_memory_budget"]["limit_bytes"] == 1536 * 1024**2
             assert task_config["memory_budget"]["limit_bytes"] == 1664 * 1024**2
             assert "项目会话内存上限为 1536 MiB" in options["prompt"]

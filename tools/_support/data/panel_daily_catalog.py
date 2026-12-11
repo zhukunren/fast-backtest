@@ -5,6 +5,7 @@ from __future__ import annotations
 import pandas as pd
 
 from core.exceptions import DataSourceError, DataValidationError
+from core.frames.normalizers import parse_local_calendar_dates
 
 
 def merge_security_catalog(old: pd.DataFrame, responses: list[pd.DataFrame], *, panel_codes=()) -> pd.DataFrame:
@@ -56,23 +57,44 @@ def refresh_security_catalog(fetch, old: pd.DataFrame, *, panel_codes=()) -> tup
 
 
 def fetch_trade_calendar(request, *, start: str, end: str, exchange: str = "SSE") -> pd.DataFrame:
-    frame = request(
-        "trade_cal",
-        exchange=exchange or "SSE",
-        start_date=start,
-        end_date=end,
-        is_open="1",
-        fields="exchange,cal_date,is_open,pretrade_date",
-    )
-    if not isinstance(frame, pd.DataFrame) or frame.empty or "cal_date" not in frame:
+    first, last = pd.Timestamp(start), pd.Timestamp(end)
+    if first > last:
+        raise DataValidationError("trade calendar range is reversed")
+    parts = []
+    for year in range(first.year, last.year + 1):
+        lower = max(first, pd.Timestamp(year=year, month=1, day=1)).strftime("%Y%m%d")
+        upper = min(last, pd.Timestamp(year=year, month=12, day=31)).strftime("%Y%m%d")
+        frame = request(
+            "trade_cal",
+            exchange=exchange or "SSE",
+            start_date=lower,
+            end_date=upper,
+            is_open="1",
+            fields="exchange,cal_date,is_open,pretrade_date",
+        )
+        if not isinstance(frame, pd.DataFrame):
+            raise DataSourceError("trade calendar response is invalid")
+        if frame.empty:
+            continue
+        if "cal_date" not in frame:
+            raise DataValidationError("trade calendar is missing cal_date")
+        dates = parse_local_calendar_dates(frame["cal_date"])
+        if dates.isna().any():
+            raise DataValidationError("trade calendar contains invalid dates")
+        out = frame.assign(cal_date=dates.dt.strftime("%Y%m%d"))
+        if not out["cal_date"].between(lower, upper).all():
+            raise DataValidationError("trade calendar contains out-of-range dates")
+        if "is_open" in out:
+            out = out.loc[pd.to_numeric(out["is_open"], errors="coerce").eq(1)]
+        if not out.empty:
+            parts.append(out)
+    if not parts:
         raise DataSourceError("trade calendar response is empty")
-    out = frame.copy()
-    dates = pd.to_datetime(out["cal_date"], format="%Y%m%d", errors="coerce")
-    if dates.isna().any():
-        raise DataValidationError("trade calendar contains invalid dates")
-    out["cal_date"] = dates.dt.strftime("%Y%m%d")
-    if out["cal_date"].lt(start).any() or out["cal_date"].gt(end).any():
-        raise DataValidationError("trade calendar contains out-of-range dates")
-    if "is_open" in out:
-        out = out.loc[out["is_open"].astype(str).eq("1")]
-    return out.drop_duplicates("cal_date").sort_values("cal_date", kind="mergesort").reset_index(drop=True)
+    calendar = pd.concat(parts, ignore_index=True).sort_values("cal_date", kind="mergesort")
+    calendar = calendar.drop_duplicates("cal_date").reset_index(drop=True)
+    if "pretrade_date" in calendar:
+        preceding = parse_local_calendar_dates(calendar["pretrade_date"]).dt.strftime("%Y%m%d")
+        expected = calendar["cal_date"].shift()
+        if (preceding.notna() & expected.notna() & preceding.ne(expected)).any():
+            raise DataValidationError("trade calendar contains a gap between open dates")
+    return calendar

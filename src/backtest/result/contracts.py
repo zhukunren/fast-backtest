@@ -87,6 +87,7 @@ class RebalanceExecutionArtifacts:
     daily_state_df: pd.DataFrame
     positions_df: pd.DataFrame
     diagnostics: Mapping[str, object] | None = None
+    corporate_actions: tuple[Mapping[str, object], ...] = ()
 
 
 ExecutionArtifacts: TypeAlias = (

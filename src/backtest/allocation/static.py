@@ -410,6 +410,7 @@ def run_static_allocation_backtest(
             cash_buffer_pct=float(config.cash_buffer_pct),
         ),
         cost_cfg=config.cost,
+        action_schedule=config.corporate_actions,
     )
 
     rows: list[dict[str, object]] = []
@@ -466,6 +467,7 @@ def run_static_allocation_backtest(
 
     def _snapshot_phase(day: AccountDay) -> None:
         state = _current(day)
+        broker.end_trade_day(day.date.date().isoformat())
         rows.append(
             _build_daily_row(
                 broker,
@@ -507,6 +509,7 @@ def run_static_allocation_backtest(
         fills_df=_fills_frame(broker),
         positions_df=_positions_frame(broker),
         target_weights=dict(target_weights),
+        corporate_actions=tuple(broker.action_account.journal) if broker.action_account else (),
     )
 
 

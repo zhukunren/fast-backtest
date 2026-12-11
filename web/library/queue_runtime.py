@@ -236,10 +236,16 @@ def run_queued_library_task(
             finally:
                 # Publication is already denied on a cancellation request.
                 # Keep maintenance exclusion until every owned child is gone.
+                cleanup_errors = []
                 for worker in workers:
-                    worker.close(force=bool(worker.name))
-                    owner.release_slot(worker.slot)
+                    try:
+                        worker.close(force=bool(worker.name))
+                        owner.release_slot(worker.slot)
+                    except Exception as exc:
+                        cleanup_errors.append(exc)
                 workers.clear()
+                if cleanup_errors:
+                    raise ExceptionGroup("Web queue worker cleanup failed", cleanup_errors)
     except TaskOwnershipError:
         pass
     except Exception as exc:

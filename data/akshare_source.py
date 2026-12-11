@@ -142,6 +142,8 @@ def _normalize_index_frame(
     frame: pd.DataFrame, *, symbol_code: str, start_date: str, end_date: str, columns: Iterable[str] | None
 ) -> pd.DataFrame:
     work = frame.copy()
+    if "成交量(手)" in work:
+        work["成交量(手)"] = pd.to_numeric(work["成交量(手)"], errors="coerce") * 100
     renamed: dict[object, str] = {}
     for column in work.columns:
         key = str(column).strip()

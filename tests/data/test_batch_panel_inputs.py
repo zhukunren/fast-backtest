@@ -349,7 +349,7 @@ def test_annotation_budget_hits_rejections_and_industry_identity(batch_inputs_co
             second = inputs.annotate(panel, cfg=cfg, industry_map={"300001.SZ": "A"})
             assert inputs.annotate(panel, cfg=cfg, industry_map={"300001.SZ": "A"}) is second
             assert len(retention_changes) == 2
-            np.testing.assert_array_equal(first.columns["stock_name"], second.columns["stock_name"])
+            assert "stock_name" not in first.columns and "stock_name" not in second.columns
             other = inputs.annotate(panel, cfg=cfg, industry_map={"300001.SZ": "B"})
             assert other is not second
             assert set(other.columns["industry"]) == {"B"}

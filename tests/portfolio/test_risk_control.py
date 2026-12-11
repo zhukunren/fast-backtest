@@ -144,6 +144,24 @@ def test_portfolio_return_scope_does_not_dilute_cash_twice() -> None:
     )
 
 
+def test_cash_scope_scales_the_liquidation_day_return_using_opening_exposure() -> None:
+    result = apply_risk_fsm(
+        np.array([0.0, -0.15, 0.0, 0.10]),
+        np.array([True, False, False, False]),
+        np.array([False, False, False, True]),
+        np.array([1, 1, 1, 0]),
+        enable_nv=False,
+        enable_dd=True,
+        warn_dd=-0.10,
+        danger_dd=-0.20,
+        lock_dd=-0.30,
+        dd_ratios=(1.0, 0.5, 0.25, 0.0),
+        daily_return_scope="portfolio",
+        portfolio_position_ratio=np.array([1.0, 1.0, 1.0, 0.0]),
+    )
+    _assert_close(result["equity_final"][-1], 0.85 * 1.05, "liquidation made with half the reference exposure")
+
+
 def test_apply_risk_control_derives_portfolio_exposure_for_cash_returns() -> None:
     df = pd.DataFrame(
         {

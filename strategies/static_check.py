@@ -266,8 +266,19 @@ def _call_arg(node: ast.Call, name: str, position: int) -> ast.AST | None:
 
 def _future_data_issues(tree: ast.AST, *, path: str) -> list[dict[str, str]]:
     issues: list[dict[str, str]] = []
+    numpy_modules: set[str] = set()
+    numpy_roll: set[str] = set()
+    for statement in ast.walk(tree):
+        if isinstance(statement, ast.Import):
+            numpy_modules.update(alias.asname or alias.name for alias in statement.names if alias.name == "numpy")
+        elif isinstance(statement, ast.ImportFrom) and statement.module == "numpy":
+            numpy_roll.update(alias.asname or alias.name for alias in statement.names if alias.name == "roll")
     for node in ast.walk(tree):
-        if not isinstance(node, ast.Call) or not isinstance(node.func, ast.Attribute):
+        if not isinstance(node, ast.Call):
+            continue
+        if isinstance(node.func, ast.Name) and node.func.id in numpy_roll:
+            issues.append(_issue("error", "future_data_circular_roll", f"{path}:{node.lineno} uses circular roll"))
+        if not isinstance(node.func, ast.Attribute):
             continue
         name = node.func.attr
         if name in {"shift", "pct_change", "diff"}:
@@ -275,11 +286,18 @@ def _future_data_issues(tree: ast.AST, *, path: str) -> list[dict[str, str]]:
             if period is not None and period < 0:
                 issues.append(_issue("error", f"future_data_{name}", f"{path}:{node.lineno} uses {name}({period})"))
         if name == "rolling":
-            center = _call_arg(node, "center", 99)
+            center = _call_arg(node, "center", 2)
             if isinstance(center, ast.Constant) and center.value is True:
                 issues.append(
                     _issue("error", "future_data_centered_rolling", f"{path}:{node.lineno} uses rolling(center=True)")
                 )
+        method = _call_arg(node, "method", 1) if name == "fillna" else None
+        if name in {"bfill", "backfill"} or (
+            isinstance(method, ast.Constant) and method.value in ("bfill", "backfill")
+        ):
+            issues.append(_issue("error", "future_data_backward_fill", f"{path}:{node.lineno} fills from future rows"))
+        if name == "roll" and isinstance(node.func.value, ast.Name) and node.func.value.id in numpy_modules:
+            issues.append(_issue("error", "future_data_circular_roll", f"{path}:{node.lineno} uses circular roll"))
     return issues
 
 
@@ -435,6 +453,7 @@ def _repository_independence_references(targets: Iterable[Path]) -> tuple[Path, 
     for root in INDEPENDENCE_REFERENCE_ROOTS:
         if not root.is_dir():
             continue
+        candidates: Iterable[Path]
         if root == REPOSITORY_ROOT / "research/strategies":
             candidates = research_strategy_sources(published_root.parent, include_experiments=True)
         else:

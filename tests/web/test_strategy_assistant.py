@@ -13,6 +13,7 @@ from backtest.artifacts import ArtifactGenerationError
 from config import apply_config_overrides, get_config
 from core.contracts.artifacts import ARTIFACT_SCHEMA_VERSION, artifact_schema_fields
 from core.frames.pit_identity import PitIdentityError, pit_snapshot_from_root, stable_pit_snapshot_identity
+from tests.support.env import try_test_symlink
 from web.assistant import service, store
 from web.assistant.backtest import prepare_run, run_diagnostic
 from web.assistant.context import assistant_root
@@ -30,7 +31,7 @@ def setup(monkeypatch, tmp_path):
     monkeypatch.setenv("WEB_TASK_STATE_DB", str(tmp_path / "tasks.sqlite3"))
     monkeypatch.setenv("WEB_STRATEGY_ASSISTANT_ROOT", str(tmp_path / "assistant"))
     monkeypatch.setenv("WEB_ACCESS_TOKEN", "customer-token")
-    monkeypatch.delenv("WEB_ADMIN_TOKEN", raising=False)
+    monkeypatch.setenv("WEB_ADMIN_TOKEN", "operator-token")
     directory = tmp_path / "library/alpha"
     directory.mkdir(parents=True)
     source = "VALUE = 1\n"
@@ -109,9 +110,9 @@ def test_context_pins_result_redacts_config_and_never_changes_current(setup):
     before = web_cache_current_pointer_path(setup.directory).read_bytes()
     chat = create(setup)
     root = assistant_root() / chat["id"]
-    text = (root / "context/scope.json").read_text()
+    text = (root / "context/scope.json").read_text(encoding="utf-8")
     assert "must-not-leak" not in text and "/private/path" not in text
-    execution = json.loads((root / "context/run_config.json").read_text())
+    execution = json.loads((root / "context/run_config.json").read_text(encoding="utf-8"))
     assert execution["panel.daily_fields"] == ["turnover_rate"]
     assert "must-not-leak" not in json.dumps(execution)
     assert "panel.daily_fields" not in chat["scope"]["config"]
@@ -589,8 +590,9 @@ def test_route_auth_origin_owner_strategy_isolation_and_downloads(setup, monkeyp
     app.after_request(apply_security_response_headers)
     client = app.test_client()
     base = "/api/strategies/alpha/assistant"
-    headers = {"X-Web-Access-Token": "customer-token"}
+    headers = {"X-Web-Admin-Token": "operator-token"}
     assert client.get(base + "/conversations").status_code == 401
+    assert client.get(base + "/conversations", headers={"X-Web-Access-Token": "customer-token"}).status_code == 401
     assert (
         client.get(base + "/conversations", headers={**headers, "Origin": "https://attacker.invalid"}).status_code
         == 403
@@ -607,15 +609,16 @@ def test_route_auth_origin_owner_strategy_isolation_and_downloads(setup, monkeyp
     assert client.get(url.replace("/alpha/", "/beta/"), headers=headers).status_code == 404
     analysis = assistant_root() / chat["id"] / "analysis"
     (analysis / "report.html").write_text('<script>alert("unsafe")</script>', encoding="utf-8")
-    (analysis / "escape.txt").symlink_to(setup.directory / "strategy.py")
+    file_link = try_test_symlink(analysis / "escape.txt", setup.directory / "strategy.py")
     listing = client.get(url + "/files", headers=headers).get_json()["files"]
     assert [item["path"] for item in listing] == ["report.html"]
     download = client.get(url + "/files/report.html", headers=headers)
     assert download.status_code == 200 and "attachment" in download.headers["Content-Disposition"]
     assert download.mimetype == "application/octet-stream" and "sandbox" in download.headers["Content-Security-Policy"]
-    assert client.get(url + "/files/escape.txt", headers=headers).status_code == 404
-    (analysis / "linked").symlink_to(analysis, target_is_directory=True)
-    assert client.get(url + "/files/linked/report.html", headers=headers).status_code == 404
+    if file_link:
+        assert client.get(url + "/files/escape.txt", headers=headers).status_code == 404
+    if try_test_symlink(analysis / "linked", analysis, directory=True):
+        assert client.get(url + "/files/linked/report.html", headers=headers).status_code == 404
     assert client.get(url + "/files/requests/x.json", headers=headers).status_code == 404
     assert client.post(url + "/messages", headers=headers, data="x" * 65537).status_code == 413
     monkeypatch.setattr("web.assistant.routes.account_operation", service.account_operation)
@@ -631,7 +634,7 @@ def test_diagnostic_summaries_and_result_files_are_downloadable_only_by_the_owne
     )
     app.after_request(apply_security_response_headers)
     client = app.test_client()
-    headers = {"X-Web-Access-Token": "customer-token"}
+    headers = {"X-Web-Admin-Token": "operator-token"}
     base = "/api/strategies/alpha/assistant/conversations"
     chat = client.post(base, headers=headers, json={"generation_id": "original"}).get_json()["conversation"]
     cid = chat["id"]
@@ -701,5 +704,5 @@ def test_diagnostic_summaries_and_result_files_are_downloadable_only_by_the_owne
         lease.finish()
         store.mutate(cid, owner, "alpha", lambda value: value.pop("active_job"))
     (root / "runs" / identity / "summary.json").unlink()
-    (root / "runs" / identity / "summary.json").symlink_to(root / "context/run_config.json")
+    try_test_symlink(root / "runs" / identity / "summary.json", root / "context/run_config.json")
     assert client.get(url + f"/runs/{identity}/summary.json", headers=headers).status_code == 404

@@ -38,27 +38,28 @@ def test_full_public_include_policy_excludes_private_boundaries() -> None:
     assert public_export._include("web/frontend/package-lock.json")
     assert public_export._include("src/quant_runtime/planning/compiler.py")
     assert public_export._include("tools/codex_strategy.py")
-    assert public_export._include("factor_runtime/evaluator.py")
-    assert public_export._include("factor_library/generated/__init__.py")
-    assert public_export._include("factor_library/templates/momentum_template.py")
     for relative in (
         "projects/factor_research/__main__.py",
+        "projects/factor_research/src/factor_library/generated/__init__.py",
         "projects/factor_research/src/factor_library/templates/momentum_template.config.ini",
+        "projects/factor_research/src/factor_library/templates/momentum_template.py",
         "projects/factor_research/src/factor_runtime/evaluator.py",
     ):
         assert public_export._include(relative)
         assert not public_audit._is_forbidden(relative)
     for relative in (
+        "factor_library/generated/__init__.py",
+        "factor_library/generated/private_candidate.py",
+        "factor_library/generated/private_candidate.config.ini",
+        "factor_library/templates/momentum_template.py",
+        "factor_runtime/evaluator.py",
         "projects/factor_research/workloads/private/factor.py",
+        "projects/factor_research/src/factor_library/generated/private_candidate.py",
         "projects/factor_research/src/factor_runtime/run.json",
         "projects/paper_q2_study/__main__.py",
     ):
         assert not public_export._include(relative)
         assert public_audit._is_forbidden(relative)
-    assert not public_export._include("factor_library/generated/private_candidate.py")
-    assert not public_export._include("factor_library/generated/private_candidate.config.ini")
-    assert public_audit._is_forbidden("factor_library/generated/private_candidate.py")
-    assert not public_audit._is_forbidden("factor_library/generated/__init__.py")
 
 
 def test_committed_file_bytes_ignore_dirty_worktree(tmp_path: Path, monkeypatch) -> None:
