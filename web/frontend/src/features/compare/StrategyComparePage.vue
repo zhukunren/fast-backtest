@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ArrowLeft, ArrowUpRight, RefreshCw, SlidersHorizontal, X } from '@lucide/vue'
 import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue'
-import { fetchEnhancedCompare, fetchLibraryCatalog, fetchLibraryNetValue } from '../../api/strategies'
+import { fetchComparisonPage, fetchEnhancedCompare, fetchLibraryCatalog } from '../../api/strategies'
 import BacktestPeriodDialog from '../../components/BacktestPeriodDialog.vue'
 import SavedResearchViews from '../../components/SavedResearchViews.vue'
 import { startBacktestRun } from '../../api/backtest'
@@ -117,6 +117,7 @@ const correlationData = ref<{ strategies: StrategyData[]; dates: string[] } | nu
 const heatmapStrategies = ref<CompareHeatmapStrategy[]>([])
 const enhancedCompare = ref<EnhancedCompareResponse | null>(null)
 const comparedNames = ref<string[]>([])
+let displayedGenerations: Record<string, string> = {}
 const evaluationComparison = ref<EvaluationComparability>({
   status: 'unknown',
   label: '回测区间待确认',
@@ -347,6 +348,7 @@ async function loadPage() {
   enhancedLoading.value = false
   enhancedError.value = ''
   comparedNames.value = []
+  displayedGenerations = {}
   evaluationComparison.value = {
     status: 'unknown',
     label: '回测区间待确认',
@@ -371,28 +373,31 @@ async function loadPage() {
     const catalogPayload = await fetchLibraryCatalog(controller.signal)
     if (currentToken !== loadToken) return
     catalog.value = catalogPayload
-    const knownNames = new Set(catalogPayload.items.map((item) => item.name))
-    const validNames = normalized.filter((name) => knownNames.has(name))
-    const unknownNames = normalized.filter((name) => !knownNames.has(name))
+    const entriesByName = new Map(catalogPayload.items.map((item) => [item.name, item]))
+    const validNames = normalized.filter((name) => entriesByName.has(name))
+    const unknownNames = normalized.filter((name) => !entriesByName.has(name))
     if (validNames.length < 2) {
       const suffix = unknownNames.length ? ` 未找到：${unknownNames.join('、')}。` : ''
       error.value = `至少需要 2 个存在的策略才能对比。${suffix}`
       return
     }
 
-    const payloadResults = await Promise.allSettled(
-      validNames.map((name) => fetchLibraryNetValue(name, controller.signal)),
+    const page = await fetchComparisonPage(
+      validNames,
+      controller.signal,
+      validNames.map((name) => entriesByName.get(name)?.cache_generation_id || ''),
     )
     if (currentToken !== loadToken) return
     const successful: Array<{ name: string; payload: NetValuePayload }> = []
     const failedNames: string[] = [...unknownNames]
-    payloadResults.forEach((result, index) => {
-      if (result.status === 'fulfilled' && hasUsableNetValue(result.value)) {
-        successful.push({ name: validNames[index], payload: result.value })
+    for (const name of validNames) {
+      const payload = page.curves[name]
+      if (payload && hasUsableNetValue(payload)) {
+        successful.push({ name, payload })
       } else {
-        failedNames.push(validNames[index])
+        failedNames.push(name)
       }
-    })
+    }
     if (successful.length < 2) {
       const suffix = failedNames.length ? ` 无有效净值：${failedNames.join('、')}。` : ''
       error.value = `至少需要 2 条有效净值曲线才能对比。${suffix}`
@@ -402,8 +407,9 @@ async function loadPage() {
     const activeNames = successful.map((item) => item.name)
     const payloads = successful.map((item) => item.payload)
     comparedNames.value = activeNames
+    displayedGenerations = page.generations
     const activeItems = activeNames
-      .map((name) => catalogPayload.items.find((item) => item.name === name))
+      .map((name) => entriesByName.get(name))
       .filter((item): item is StrategyLibraryItem => Boolean(item))
     evaluationComparison.value = analyzeEvaluationComparability(activeItems)
     curves.value = buildCompareCurves(activeNames, catalogPayload.items, payloads)
@@ -421,9 +427,9 @@ async function loadPage() {
     loading.value = false
     if (evaluationComparison.value.status === 'incompatible') {
       enhancedError.value = '回测起始日或截止日不一致，增强评分已停用。请先统一回测区间。'
-      enhancedLoading.value = false
     } else {
-      void loadEnhancedCompare(activeNames, currentToken)
+      enhancedCompare.value = page.comparison
+      enhancedError.value = page.score_error || ''
     }
   } catch (err) {
     if (currentToken !== loadToken) return
@@ -446,7 +452,11 @@ async function loadEnhancedCompare(names: string[], currentToken = loadToken) {
   enhancedError.value = ''
   enhancedCompare.value = null
   try {
-    const result = await fetchEnhancedCompare([...names], controller.signal)
+    const result = await fetchEnhancedCompare(
+      [...names],
+      controller.signal,
+      names.map((name) => displayedGenerations[name]),
+    )
     if (currentToken !== loadToken || currentRequestToken !== enhancedRequestToken) return
     enhancedCompare.value = result
   } catch (reason) {

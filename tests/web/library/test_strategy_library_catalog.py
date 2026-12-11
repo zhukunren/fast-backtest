@@ -596,7 +596,8 @@ def test_frontend_visualization_panels_register_required_echarts_modules_and_pay
     assert "previousPointValue ?? pointValue" in return_heatmap_utils_source
     assert "end / base - 1" in return_heatmap_utils_source.replace("(end / base)", "end / base")
     assert "buildReturnHeatmapPanelNote" in return_heatmap_utils_source
-    assert "Promise.allSettled" in compare_source
+    assert "fetchComparisonPage" in compare_source
+    assert "fetchLibraryNetValue" not in compare_source
     assert "fetchLibraryCatalog" in catalog_page_source
     assert "searchQuery" in catalog_page_source
     assert "familyFilter" in catalog_page_source

@@ -12,6 +12,7 @@ import type {
   LibraryReportResponse,
   LibraryReviewResponse,
   NetValuePayload,
+  StrategyComparisonPage,
   TradesPayload,
   TradeSummaryPayload,
 } from '../types/library'
@@ -53,11 +54,29 @@ export const fetchLibraryMarketStates = resultReader<LibraryMarketStateResponse>
 export const fetchLibraryReview = resultReader<LibraryReviewResponse>('review')
 export const fetchLibraryReport = resultReader<LibraryReportResponse>('report', 'json')
 
-export function fetchEnhancedCompare(names: string[], signal?: AbortSignal): Promise<EnhancedCompareResponse> {
-  return getJson<EnhancedCompareResponse>(
-    `/api/strategies/compare/enhanced?names=${encodeURIComponent(names.join(','))}`,
-    signal,
-  )
+function comparisonUrl(names: string[], view: 'page' | 'scores', generations: string[]): string {
+  const query = new URLSearchParams({ names: names.join(',') })
+  if (view === 'page') query.set('view', view)
+  if (generations.some(Boolean)) {
+    for (const generation of generations) query.append('generation', generation)
+  }
+  return `/api/strategies/compare/enhanced?${query}`
+}
+
+export function fetchComparisonPage(
+  names: string[],
+  signal?: AbortSignal,
+  generations: string[] = [],
+): Promise<StrategyComparisonPage> {
+  return getJson<StrategyComparisonPage>(comparisonUrl(names, 'page', generations), signal)
+}
+
+export function fetchEnhancedCompare(
+  names: string[],
+  signal?: AbortSignal,
+  generations: string[] = [],
+): Promise<EnhancedCompareResponse> {
+  return getJson<EnhancedCompareResponse>(comparisonUrl(names, 'scores', generations), signal)
 }
 
 export function libraryExportUrl(format: 'csv' | 'json'): string {

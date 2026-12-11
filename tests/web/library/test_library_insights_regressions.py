@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections import Counter
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,9 @@ if str(ROOT) not in sys.path:
 
 from tests_support.library_owners import library, patch_library
 from tests_support.web_cache import publish_web_cache_fixture
+from web.cache.management import prune_web_cache_generations
+from web.domains.library import results
+from web.insights import strategy_analysis
 from web.server import app
 
 
@@ -164,6 +168,9 @@ def test_market_state_score_review_and_enhanced_compare_api(tmp_path, monkeypatc
         assert compare_payload["errors"][0]["code"] == "cache_unavailable"
         assert compare_payload["correlation_matrix"]["names"] == ["demo_a", "demo_b"]
         assert len(compare_payload["rankings"]) == 2
+        page = client.get("/api/strategies/compare/enhanced?names=demo_a,missing,demo_b&view=page").get_json()
+        assert set(page["curves"]) == {"demo_a", "demo_b"}
+        assert page["comparison"] == compare_payload
 
 
 def test_enhanced_compare_keeps_zero_return_and_drawdown_as_real_values(tmp_path, monkeypatch):
@@ -203,7 +210,8 @@ def test_enhanced_compare_keeps_zero_return_and_drawdown_as_real_values(tmp_path
     assert result["best"]["drawdown"]["name"] == "zero"
 
 
-def test_enhanced_compare_excludes_unpaired_first_observation_from_daily_returns(tmp_path, monkeypatch):
+@pytest.fixture
+def staggered_curves(tmp_path, monkeypatch):
     library_root = tmp_path / "strategy_library"
     cases = {
         "early": (["2024-01-02", "2024-01-03", "2024-01-04"], [1.0, 1.0, 2.0]),
@@ -233,10 +241,28 @@ def test_enhanced_compare_excludes_unpaired_first_observation_from_daily_returns
 
     patch_library(monkeypatch, "LIBRARY_ROOT", library_root)
     patch_library(monkeypatch, "_read_benchmark_daily", lambda *args, **kwargs: None)
+    return library_root
 
+
+@pytest.fixture
+def nav_reads(monkeypatch):
+    reads = Counter()
+    original = results._read_snapshot_artifact
+
+    def read(snapshot, filename):
+        if filename == "net_value.json":
+            reads[snapshot.generation_id] += 1
+        return original(snapshot, filename)
+
+    monkeypatch.setattr(results, "_read_snapshot_artifact", read)
+    return reads
+
+
+def test_enhanced_compare_excludes_unpaired_first_observation_from_daily_returns(staggered_curves, nav_reads):
     result = library.compute_enhanced_compare(["early", "late"])
 
     assert result is not None
+    assert nav_reads == {"run-early": 1, "run-late": 1}
     assert result["equal_weight"]["dates"] == ["2024-01-04"]
     assert result["equal_weight"]["net_value"] == [1.5]
     assert result["evaluation_window"] == {
@@ -246,3 +272,71 @@ def test_enhanced_compare_excludes_unpaired_first_observation_from_daily_returns
         "date_count": 1,
     }
     assert result["correlation_matrix"]["values"][0][1] is None
+
+
+def test_compare_page_returns_curves_when_scoring_fails(staggered_curves, monkeypatch, nav_reads):
+    def failed(*args, **kwargs):
+        raise RuntimeError("scoring test diagnostic")
+
+    monkeypatch.setattr(strategy_analysis, "analyze_strategy_curve", failed)
+    with app.test_client() as client:
+        response = client.get("/api/strategies/compare/enhanced?names=early,late&view=page")
+    assert response.status_code == 200
+    page = response.get_json()
+    assert page["curves"]["early"]["net_value"] == [1.0, 1.0, 2.0]
+    assert page["curves"]["late"]["net_value"] == [2.0, 2.0, 2.0]
+    assert page["generations"] == {"early": "run-early", "late": "run-late"}
+    assert page["comparison"] is None and page["score_error"]
+    assert "scoring test diagnostic" not in page["score_error"]
+    assert nav_reads == {"run-early": 1, "run-late": 1}
+
+
+def test_comparison_page_and_score_retry_follow_the_selected_generations(staggered_curves, nav_reads, monkeypatch):
+    endpoint = "/api/strategies/compare/enhanced"
+    names = {"names": "early,late"}
+    pinned = {**names, "generation": ["run-early", "run-late"]}
+    with app.test_client() as client:
+        before = client.get(endpoint, query_string=names).get_json()
+        early = staggered_curves / "early"
+        (early / "config.ini").write_text(
+            "[strategy]\nmodule = strategy.py\n[backtest]\nstart_time = 20240101\nend_time = 20240106\n",
+            encoding="utf-8",
+        )
+        (early / "cache/net_value.json").write_text(
+            '{"dates":["2024-01-02","2024-01-03","2024-01-04"],"net_value":[1.0,1.0,4.0]}', encoding="utf-8"
+        )
+        publish_web_cache_fixture(early, generation_id="run-new-early")
+        refreshed = client.get(endpoint, query_string=names).get_json()
+        assert refreshed["equal_weight"] != before["equal_weight"]
+        assert (
+            client.get(endpoint, query_string={**names, "generation": ["run-new-early", "run-late"]}).get_json()
+            == refreshed
+        )
+        latest = client.get(endpoint, query_string={**names, "view": "page"}).get_json()
+        assert latest["curves"]["early"]["net_value"][-1] == 4.0
+        assert latest["comparison"] is None and "不一致" in latest["score_error"]
+
+        nav_reads.clear()
+        page = client.get(endpoint, query_string={**pinned, "view": "page"}).get_json()
+        assert nav_reads == {"run-early": 1, "run-late": 1}
+        assert page["generations"] == {"early": "run-early", "late": "run-late"}
+        assert page["curves"]["early"]["net_value"][-1] == 2.0
+        assert page["comparison"] == before and page["score_error"] is None
+        nav_reads.clear()
+        assert client.get(endpoint, query_string=pinned).get_json() == before
+        assert nav_reads == {"run-early": 1, "run-late": 1}
+        assert client.get(endpoint, query_string={**names, "generation": ["run-early"]}).status_code == 400
+
+        analyze = strategy_analysis.analyze_strategy_curve
+
+        def prune_after_analysis(name, snapshot, curve):
+            result = analyze(name, snapshot, curve)
+            if name == "early":
+                prune_web_cache_generations(early, keep_last=0, apply=True)
+            return result
+
+        monkeypatch.setattr(strategy_analysis, "analyze_strategy_curve", prune_after_analysis)
+        removed = client.get(endpoint, query_string={**pinned, "view": "page"}).get_json()
+        assert removed["curves"]["early"] == page["curves"]["early"]
+        assert removed["comparison"] is None and "刷新" in removed["score_error"]
+        assert client.get(endpoint, query_string=pinned).status_code == 409

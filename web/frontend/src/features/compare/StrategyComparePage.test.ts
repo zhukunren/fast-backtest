@@ -8,6 +8,7 @@ import { workspaceTasks, trackBacktest } from '../../stores/workspaceTasks'
 import StrategyComparePage from './StrategyComparePage.vue'
 
 const libraryApi = vi.hoisted(() => ({
+  fetchComparisonPage: vi.fn(),
   fetchEnhancedCompare: vi.fn(),
   fetchLibraryCatalog: vi.fn(),
   fetchLibraryNetValue: vi.fn(),
@@ -28,6 +29,7 @@ const catalog: LibraryCatalogResponse = {
     {
       name: 'alpha',
       title: 'Alpha 动量',
+      cache_generation_id: 'run-alpha',
       cum_return: 0.2,
       max_drawdown: -0.08,
       win_rate: 0.61,
@@ -36,6 +38,7 @@ const catalog: LibraryCatalogResponse = {
     {
       name: 'beta',
       title: 'Beta 反转',
+      cache_generation_id: 'run-beta',
       cum_return: 0.12,
       max_drawdown: -0.05,
       win_rate: 0.54,
@@ -65,6 +68,15 @@ const enhanced: EnhancedCompareResponse = {
     { name: 'alpha', title: 'Alpha 动量', score: 88.5, grade: 'A', cum_return: 0.2 },
     { name: 'beta', title: 'Beta 反转', score: 79.2, grade: 'B', cum_return: 0.12 },
   ],
+}
+
+function comparisonPage(curves: Record<string, NetValuePayload> = netValues) {
+  return {
+    curves,
+    generations: Object.fromEntries(Object.keys(curves).map((name) => [name, `run-${name}`])),
+    comparison: enhanced,
+    score_error: null,
+  }
 }
 
 const CompareChartsPanelStub = defineComponent({
@@ -107,7 +119,7 @@ beforeEach(() => {
   window.history.replaceState({}, '', '/strategies/compare?names=alpha,beta')
   window.sessionStorage.clear()
   libraryApi.fetchLibraryCatalog.mockResolvedValue(catalog)
-  libraryApi.fetchLibraryNetValue.mockImplementation((name: string) => Promise.resolve(netValues[name]))
+  libraryApi.fetchComparisonPage.mockResolvedValue(comparisonPage())
   libraryApi.fetchEnhancedCompare.mockResolvedValue(enhanced)
 })
 
@@ -192,7 +204,9 @@ describe('StrategyComparePage', () => {
       ...catalog,
       items: names.map((name, index) => ({ ...catalog.items[index % 2], name, title: `${name} 策略` })),
     })
-    libraryApi.fetchLibraryNetValue.mockImplementation(() => Promise.resolve(netValues.alpha))
+    libraryApi.fetchComparisonPage.mockResolvedValue(
+      comparisonPage(Object.fromEntries(names.map((name) => [name, netValues.alpha]))),
+    )
     const wrapper = mountPage(names)
     await flushPromises()
     expect(wrapper.findAll('.compare-summary-card')).toHaveLength(count)
@@ -251,12 +265,20 @@ describe('StrategyComparePage', () => {
     expect(curves.dates).toEqual(['2025-01-02', '2025-01-03', '2025-01-06'])
     expect(wrapper.findComponent(CompareReturnHeatmapPanelStub).props('strategies')).toHaveLength(2)
     expect(wrapper.findComponent(CorrelationMatrixPanelStub).props('dates')).toEqual(['2025-01-03', '2025-01-06'])
-    expect(libraryApi.fetchEnhancedCompare.mock.calls[0][0]).toEqual(['alpha', 'beta'])
+    expect(libraryApi.fetchComparisonPage).toHaveBeenCalledTimes(1)
+    expect(libraryApi.fetchComparisonPage.mock.calls[0][0]).toEqual(['alpha', 'beta'])
+    expect(libraryApi.fetchComparisonPage.mock.calls[0][2]).toEqual(['run-alpha', 'run-beta'])
+    expect(libraryApi.fetchLibraryNetValue).not.toHaveBeenCalled()
+    expect(libraryApi.fetchEnhancedCompare).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 
   it('keeps base comparison usable when enhanced scoring fails and retries narrowly', async () => {
-    libraryApi.fetchEnhancedCompare.mockRejectedValueOnce(new Error('评分服务不可用')).mockResolvedValueOnce(enhanced)
+    libraryApi.fetchComparisonPage.mockResolvedValueOnce({
+      ...comparisonPage(),
+      comparison: null,
+      score_error: '评分服务不可用',
+    })
     const wrapper = mountPage()
     await flushPromises()
 
@@ -269,14 +291,17 @@ describe('StrategyComparePage', () => {
       .trigger('click')
     await flushPromises()
 
-    expect(libraryApi.fetchEnhancedCompare).toHaveBeenCalledTimes(2)
+    expect(libraryApi.fetchComparisonPage).toHaveBeenCalledTimes(1)
+    expect(libraryApi.fetchEnhancedCompare).toHaveBeenCalledOnce()
+    expect(libraryApi.fetchEnhancedCompare.mock.calls[0][2]).toEqual(['run-alpha', 'run-beta'])
+    expect(libraryApi.fetchLibraryNetValue).not.toHaveBeenCalled()
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
     wrapper.unmount()
   })
 
   it('reports unusable net-value responses without mounting chart panels', async () => {
-    libraryApi.fetchLibraryNetValue.mockImplementation((name: string) =>
-      Promise.resolve(name === 'alpha' ? netValues.alpha : { dates: ['2025-01-02'], net_value: [1] }),
+    libraryApi.fetchComparisonPage.mockResolvedValue(
+      comparisonPage({ alpha: netValues.alpha, beta: { dates: ['2025-01-02'], net_value: [1] } }),
     )
     const wrapper = mountPage()
     await flushPromises()
@@ -288,10 +313,11 @@ describe('StrategyComparePage', () => {
   })
 
   it('rejects non-positive net values before building comparison charts', async () => {
-    libraryApi.fetchLibraryNetValue.mockImplementation((name: string) =>
-      Promise.resolve({
-        dates: ['2025-01-02', '2025-01-03'],
-        net_value: name === 'alpha' ? [1, 0] : [1, -0.2],
+    const dates = ['2025-01-02', '2025-01-03']
+    libraryApi.fetchComparisonPage.mockResolvedValue(
+      comparisonPage({
+        alpha: { dates, net_value: [1, 0] },
+        beta: { dates, net_value: [1, -0.2] },
       }),
     )
     const wrapper = mountPage()

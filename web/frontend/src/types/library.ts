@@ -459,6 +459,13 @@ export interface EnhancedCompareResponse {
   best?: Record<string, EnhancedCompareStrategy | null>
 }
 
+export interface StrategyComparisonPage {
+  curves: Record<string, NetValuePayload>
+  generations: Record<string, string>
+  comparison: EnhancedCompareResponse | null
+  score_error: string | null
+}
+
 export interface LibraryReportResponse {
   content: string
 }

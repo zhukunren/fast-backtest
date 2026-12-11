@@ -52,6 +52,7 @@ from web.insights.strategy_analysis import (
     compute_enhanced_compare,
     compute_library_market_state_analysis,
     compute_library_strategy_analysis,
+    compute_strategy_comparison,
 )
 from web.library.metadata import LIBRARY_ROOT, _parse_strategy_config
 from web.library.queue_runtime import cancel_library_run, get_library_run_progress
@@ -131,6 +132,9 @@ def _strategy_route_services() -> StrategyRouteServices:
         catalog_csv=lambda: build_library_catalog_csv(),
         catalog_export=lambda: build_library_export_payload(),
         compare=lambda names: compute_enhanced_compare(names),
+        compare_view=lambda names, generations, with_curves: compute_strategy_comparison(
+            names, generations, with_curves=with_curves
+        ),
         reject_submission_if_busy=lambda: reject_backtest_submission_if_busy(),
         start_backtest=lambda names, **kwargs: start_library_backtest(names, **kwargs),
         log_event=lambda *args, **kwargs: log_event(*args, **kwargs),

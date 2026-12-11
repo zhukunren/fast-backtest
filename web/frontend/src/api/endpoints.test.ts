@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { fetchBacktestStatus, startBacktestRun } from './backtest'
 import { getJson, postJson } from './http'
 import {
+  fetchComparisonPage,
   fetchEnhancedCompare,
   fetchLibraryAnalysis,
   fetchLibraryCatalog,
@@ -126,6 +127,16 @@ describe('API endpoint adapters', () => {
 
     expect(getJsonMock).toHaveBeenCalledWith(
       '/api/strategies/compare/enhanced?names=alpha%2Cbeta%2F%E4%B8%89',
+      controller.signal,
+    )
+    fetchComparisonPage(['alpha', 'beta'], controller.signal, ['run-a', 'run-b'])
+    expect(getJsonMock).toHaveBeenLastCalledWith(
+      '/api/strategies/compare/enhanced?names=alpha%2Cbeta&view=page&generation=run-a&generation=run-b',
+      controller.signal,
+    )
+    fetchEnhancedCompare(['alpha', 'beta'], controller.signal, ['run-a', 'run-b'])
+    expect(getJsonMock).toHaveBeenLastCalledWith(
+      '/api/strategies/compare/enhanced?names=alpha%2Cbeta&generation=run-a&generation=run-b',
       controller.signal,
     )
   })

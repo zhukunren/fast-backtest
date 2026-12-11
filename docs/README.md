@@ -20,7 +20,7 @@
 
 ## Web 与前端
 
-[Web 使用与维护 `web/README.md`](../web/README.md)涵盖目录、报告和后台任务。[前端架构](../web/frontend/ARCHITECTURE.md)与[Web 安全模型](../web/SECURITY.md)说明界面和权限边界。
+[Web 使用与维护 `web/README.md`](../web/README.md)涵盖目录、报告、固定回测版本的策略对比和后台任务。[前端架构](../web/frontend/ARCHITECTURE.md)与[Web 安全模型](../web/SECURITY.md)说明界面和权限边界。
 
 ## 验证与数据
 

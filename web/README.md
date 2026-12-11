@@ -435,8 +435,8 @@ Vue 3 前端位于 `web/frontend/`：
 搜索、分类、排序、页码和视图保留在 URL 中，从详情返回可恢复。展开索引后可用 J/K 切换策略、空格加入对比、Esc 收起。
 详情按需加载各页签的数据，并保留已访问页签的表格状态。工作台继续支持明暗主题和手机布局。
 索引与指标表都提供舒适／紧凑密度切换。详情以“重新回测”为主要操作，结果信息与刷新收在“更多”中，
-图表工具栏收紧后仍保留日期定位、基准／超额开关和区间交互。对比页先展示简短结论与曲线，
-再展示指标与评分；桌面摘要随已选策略数量安排列数。
+图表工具栏支持日期定位、基准／超额开关和区间交互。对比页在同一请求中读取各策略选定版本的曲线和评分。
+评分失败时曲线和热力图仍可查看，“重试评分”沿用页面已打开的各个版本。桌面摘要随已选策略数量安排列数。
 
 桌面档案目录在滚动时保持可用，方向键及 Home/End 可切换分区，点击“页首”返回档案封面。
 手机端通过档案目录选择六个分区。持仓日期工具栏随内容自然排布，避免预留整块空白。
@@ -693,7 +693,7 @@ SIGTERM，由 systemd 拉起新版本。重启等待期间继续允许读取状�
 - `GET /api/strategies/<name>/holdings/history`（按需加载完整持仓历史）
 - `GET /api/strategies/<name>/market_states`
 - `GET /api/strategies/<name>/review`
-- `GET /api/strategies/compare/enhanced?names=a,b`
+- `GET /api/strategies/compare/enhanced?names=a,b` 返回共同收益交易日、等权净值、相关矩阵和评分。加 `view=page` 一起取得按策略名索引的 `curves`、`generations`、增强结果 `comparison` 和可为空的 `score_error`。两种视图均可按名称顺序重复传入 `generation` 固定各自版本，例如 `generation=run-a&generation=run-b`。空值选择当前版本。
 - `POST /api/strategy-runs`
 - `GET /api/strategy-runs/<task_id>`
 - `GET /api/admin/status`

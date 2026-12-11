@@ -51,6 +51,7 @@ class StrategyRouteServices:
     catalog_csv: Callable[[], str]
     catalog_export: Callable[[], dict[str, object]]
     compare: Callable[[list[str]], dict[str, object] | None]
+    compare_view: Callable[[list[str], dict[str, str], bool], dict[str, Any] | None]
     reject_submission_if_busy: Callable[[], object]
     start_backtest: Callable[..., dict[str, Any] | Literal[False]]
     log_event: Callable[..., None]
@@ -187,7 +188,18 @@ def _compare(services: StrategyRouteServices):
         names = parse_compare_names(request.args.get("names", ""), valid_name=services.valid_name)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
-    return _comparison_response(services.compare(names))
+    view = request.args.get("view", "scores")
+    versions = request.args.getlist("generation")
+    if view not in {"scores", "page"} or (versions and len(versions) != len(names)):
+        return jsonify({"error": "expected a scores or page view and one generation per strategy"}), 400
+    generations = dict(zip(names, versions, strict=True)) if versions else {}
+    try:
+        if view == "scores" and not versions:
+            return _comparison_response(services.compare(names))
+        result = services.compare_view(names, generations, view == "page")
+    except ArtifactGenerationError:
+        return jsonify({"error": "此回测版本不可用，请刷新策略对比页。"}), 409
+    return jsonify(result) if view == "page" and result is not None else _comparison_response(result)
 
 
 def _submit_run(services: StrategyRouteServices):

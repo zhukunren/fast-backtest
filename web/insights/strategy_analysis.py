@@ -2,12 +2,17 @@
 
 from __future__ import annotations
 
+import logging
+from dataclasses import dataclass
 from typing import Any
 
 import web.insights.metrics as metrics
+from backtest.artifacts import ArtifactGenerationError
 from backtest.reporting.market_state import compute_market_state_from_net_value_payload
-from web.cache.generation import WebCacheSnapshot
+from web.cache.generation import WebCacheSnapshot, resolve_web_cache_generation
 from web.domains.library.catalog import get_library_catalog
+from web.domains.library.catalog_entry import build_library_entry
+from web.domains.library.catalog_views import build_catalog_evaluation
 from web.domains.library.results import (
     get_library_daily_holdings,
     get_library_market_state,
@@ -27,7 +32,8 @@ from web.library.analysis import (
     _daily_returns_from_points,
     _display_yyyymmdd,
 )
-from web.library.cache import _resolve_library_cache_snapshot
+from web.library.cache import _resolve_library_cache_context, _resolve_library_cache_snapshot
+from web.library.metadata import LIBRARY_ROOT
 
 
 def compute_library_strategy_analysis(name: str, *, snapshot: WebCacheSnapshot | None = None) -> dict[str, Any] | None:
@@ -209,7 +215,26 @@ def compute_library_market_state_analysis(
     return compute_market_state_from_net_value_payload(nv_data, name=name)
 
 
-def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
+@dataclass(frozen=True, slots=True)
+class _ComparisonCurve:
+    snapshot: WebCacheSnapshot
+    entry: dict[str, Any]
+    payload: dict[str, Any]
+    levels: dict[str, float]
+
+
+def _comparison_snapshot(name: str, generation: str | None) -> WebCacheSnapshot | None:
+    if not generation:
+        return _resolve_library_cache_snapshot(name)
+    try:
+        return resolve_web_cache_generation(LIBRARY_ROOT / name, generation, reuse_validated_current=True)
+    except (ArtifactGenerationError, OSError):
+        return None
+
+
+def _read_comparison_curves(
+    names: list[str], generations: dict[str, str]
+) -> tuple[list[str], dict[str, _ComparisonCurve], list[dict[str, str]]] | None:
     normalized = [str(raw or "").strip() for raw in names]
     if (
         not 2 <= len(normalized) <= 4
@@ -221,13 +246,12 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
     catalog_items = {
         str(item.get("name")): item for item in get_library_catalog().get("items", []) if isinstance(item, dict)
     }
-    return_maps: dict[str, dict[str, float]] = {}
-    strategies: list[dict[str, Any]] = []
-    strategy_windows: dict[str, dict[str, Any]] = {}
+    curves: dict[str, _ComparisonCurve] = {}
     errors: list[dict[str, str]] = []
     for name in normalized:
-        snapshot = _resolve_library_cache_snapshot(name) if name in catalog_items else None
-        if snapshot is None:
+        item = catalog_items.get(name)
+        snapshot = _comparison_snapshot(name, generations.get(name)) if item is not None else None
+        if snapshot is None or item is None:
             errors.append(
                 {"name": name, "code": "cache_unavailable", "message": "no current cache generation is available"}
             )
@@ -246,7 +270,58 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
                 }
             )
             continue
-        curve_points = list(curve.items())
+        if generations.get(name) and item.get("cache_generation_id") != snapshot.generation_id:
+            cache = _resolve_library_cache_context(name, snapshot=snapshot)
+            item = build_library_entry(snapshot.strategy_dir, cache=cache)
+        curves[name] = _ComparisonCurve(snapshot, item, nv_data, curve)
+    return normalized, curves, errors
+
+
+def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
+    return compute_strategy_comparison(names, {}, with_curves=False)
+
+
+def compute_strategy_comparison(
+    names: list[str], generations: dict[str, str], *, with_curves: bool
+) -> dict[str, Any] | None:
+    inputs = _read_comparison_curves(names, generations)
+    if inputs is None:
+        return None
+    requested, curves, errors = inputs
+    if not with_curves:
+        if any(version and name not in curves for name, version in generations.items()):
+            raise ArtifactGenerationError("requested comparison generation unavailable")
+        return _score_comparison(requested, curves, errors)
+    comparison = None
+    score_error = None
+    if len(curves) >= 2:
+        try:
+            evaluation = build_catalog_evaluation([curve.entry for curve in curves.values()])
+            if evaluation["comparable"] is False:
+                score_error = "回测起始日或截止日不一致，增强评分已停用。请先统一回测区间。"
+            else:
+                comparison = _score_comparison(requested, curves, errors)
+        except ArtifactGenerationError:
+            score_error = "此回测版本不可用，请刷新策略对比页。"
+        except Exception:
+            logging.getLogger(__name__).exception("Could not score strategy comparison for %s", requested)
+            score_error = "增强评分暂不可用，请重试评分。"
+    return {
+        "curves": {name: curve.payload for name, curve in curves.items()},
+        "generations": {name: curve.snapshot.generation_id for name, curve in curves.items()},
+        "comparison": comparison,
+        "score_error": score_error,
+    }
+
+
+def _score_comparison(
+    normalized: list[str], curves: dict[str, _ComparisonCurve], errors: list[dict[str, str]]
+) -> dict[str, Any]:
+    return_maps: dict[str, dict[str, float]] = {}
+    strategies: list[dict[str, Any]] = []
+    strategy_windows: dict[str, dict[str, Any]] = {}
+    for name, source in curves.items():
+        curve_points = list(source.levels.items())
         strategy_windows[name] = {
             "start_date": curve_points[0][0],
             "end_date": curve_points[-1][0],
@@ -261,13 +336,13 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
             date_key, current_value = curve_points[index]
             if previous_value > 0:
                 returns_by_date[date_key] = current_value / previous_value - 1.0
-        analysis = compute_library_strategy_analysis(name, snapshot=snapshot) or {}
+        analysis = analyze_strategy_curve(name, source.snapshot, StrategyCurve.from_payload(source.payload)) or {}
         score = analysis.get("score") if isinstance(analysis, dict) else {}
         return_profile = analysis.get("return_profile") if isinstance(analysis, dict) else {}
         trade_profile = analysis.get("trade_profile") if isinstance(analysis, dict) else {}
         market_state = analysis.get("market_state") if isinstance(analysis, dict) else None
         trend_states = market_state.get("states", {}).get("trend", []) if isinstance(market_state, dict) else []
-        item = catalog_items.get(name, {})
+        item = source.entry
         row = {
             "name": name,
             "title": item.get("title") or name,
@@ -323,6 +398,8 @@ def compute_enhanced_compare(names: list[str]) -> dict[str, Any] | None:
             str(item.get("name") or "").casefold(),
         ),
     )
+    if any(not curve.snapshot.generation.generation_dir.is_dir() for curve in curves.values()):
+        raise ArtifactGenerationError("comparison generation removed during the read")
     return {
         "requested_names": normalized,
         "names": [item["name"] for item in strategies],
