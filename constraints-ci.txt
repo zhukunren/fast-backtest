@@ -73,7 +73,7 @@ mdurl==0.1.2
 mini-racer==0.14.1
 msgpack==1.2.3
 mypy_extensions==1.1.0
-narwhals==2.0.1
+narwhals==2.28.0
 packageurl-python==0.17.6
 packaging==26.2
 pathspec==1.1.1
