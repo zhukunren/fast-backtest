@@ -30,7 +30,7 @@
 
 ## 论文与发布
 
-[研究工作区](../research/README.md)集中保存策略草稿、历史 workload、论文和复算工具。[公开源码发布](OPEN_SOURCE_RELEASE.md)说明产品导出边界，[发行合同](full/public_release.md)列出交付验证。
+[研究工作区](../research/README.md)集中保存活动草稿、[按实验归组的策略](../research/strategies/README.md)、批量负载和论文复算工具。[公开源码发布](OPEN_SOURCE_RELEASE.md)说明产品导出边界，[发行合同](full/public_release.md)列出交付验证。
 
 ## 当前维护与待验收事项
 

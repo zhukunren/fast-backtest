@@ -60,7 +60,13 @@ def check_paths(paths: list[Path], *, root: Path = ROOT) -> list[str]:
 
 def collect_python_files(paths: list[Path], *, root: Path = ROOT) -> list[Path]:
     if paths == [Path(".")]:
-        return [root / path for path in workspace_python_paths(root) if not _is_excluded(root / path, root=root)]
+        return [
+            root / path
+            for path in workspace_python_paths(root)
+            if not _is_excluded(root / path, root=root)
+            and not (path.startswith("research/strategies/") and len(Path(path).parts) > 3)
+            and not path.startswith("research/strategy_lab/workloads/")
+        ]
     files: set[Path] = set()
     for raw in paths:
         path = raw if raw.is_absolute() else root / raw

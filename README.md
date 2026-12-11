@@ -5,6 +5,7 @@ A 股日线策略回测工作区。命令行可以运行单股、交易评估和
 开发工作区在同一仓库中维护[产品文档](docs/README.md)和[研究资料](research/README.md)。策略草稿、历史批量负载和论文复算按研究主题查找。
 
 本地试稿可通过 `scaffold --draft` 保存到 `workspace/strategy_drafts/`。[本地工作区草稿](strategies/templates/README.md#本地工作区草稿)
+研究策略按实验放在 [research/strategies](research/strategies/README.md)。日常批量发现包含产品库与活动草稿，指定实验目录即可复跑历史批次。
 
 ## 快速开始
 

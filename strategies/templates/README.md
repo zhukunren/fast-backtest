@@ -61,7 +61,7 @@ python tools/codex_strategy.py contract --start-time <yyyymmdd> --end-time <yyyy
 ## 本地工作区草稿
 
 在仓库根目录使用 `scaffold --draft` 将本地草稿写入 Git 忽略的 `workspace/strategy_drafts/`。
-开发工作区的普通候选默认写入 `research/strategies/`。独立产品包没有研究目录时，脚手架写入 `strategy_library/generated/`。
+开发工作区的普通候选默认写入 `research/strategies/`。指定 `--output research/strategies/<实验>/<名称>.py` 可直接写入实验组；同名历史源码继续按原模块名定位。独立产品包没有研究目录时，脚手架写入 `strategy_library/generated/`。
 本地草稿使用源码路径检查和编译，回测时显式选择本地草稿入口。
 
 ```powershell

@@ -415,7 +415,12 @@ def _strategy_identity(path: Path) -> str:
 
 
 def _repository_independence_references(targets: Iterable[Path]) -> tuple[Path, ...]:
-    from core.strategy_catalog import original_generated_source, publication_directories, published_source
+    from core.strategy_catalog import (
+        original_generated_source,
+        publication_directories,
+        published_source,
+        research_strategy_sources,
+    )
 
     target_paths = {path.resolve() for path in targets}
     published_root = REPOSITORY_ROOT / "strategy_library" / "published"
@@ -430,7 +435,10 @@ def _repository_independence_references(targets: Iterable[Path]) -> tuple[Path, 
     for root in INDEPENDENCE_REFERENCE_ROOTS:
         if not root.is_dir():
             continue
-        candidates = publications.values() if root == published_root else root.glob("*.py")
+        if root == REPOSITORY_ROOT / "research/strategies":
+            candidates = research_strategy_sources(published_root.parent, include_experiments=True)
+        else:
+            candidates = publications.values() if root == published_root else root.glob("*.py")
         for path in sorted(candidates, key=lambda item: str(item).casefold()):
             if path.name == "__init__.py" or path.resolve() in target_paths:
                 continue

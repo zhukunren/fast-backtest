@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import Any, Iterable
 
-from core.strategy_catalog import research_strategy_directory
+from core.strategy_catalog import generated_source_path, research_strategy_directory
 
 from .capabilities import (
     REGISTRY_VERSION,
@@ -53,24 +53,21 @@ def _resolve_output_path(name: str, output_path: str | Path | None, *, workspace
     if workspace_draft and root != configured.absolute():
         raise ValueError("The local strategy draft directory must be inside the checkout without directory links")
     product_target = _PRODUCT_GENERATED_DIR / f"{name}.py"
+    research_workspace = not workspace_draft and root == _RESEARCH_DIR
+    existing = generated_source_path(product_target, PROJECT_ROOT) if research_workspace else product_target
     if output_path is None:
-        target = (
-            product_target
-            if not workspace_draft and root == _RESEARCH_DIR and product_target.is_file()
-            else root / f"{name}.py"
-        )
+        target = existing if research_workspace and existing.is_file() else root / f"{name}.py"
     else:
         requested = Path(output_path)
         if workspace_draft and requested.parent == Path("workspace/strategy_drafts"):
             target = root / requested.name
-        elif not workspace_draft and requested.parent in (
-            Path("research/strategies"),
-            Path("strategy_library/generated"),
+        elif not workspace_draft and (
+            requested.is_relative_to("research/strategies") or requested.parent == Path("strategy_library/generated")
         ):
             target = PROJECT_ROOT / requested
         else:
             target = requested if requested.is_absolute() else root / requested
-        if workspace_draft and target.absolute() != target.resolve():
+        if (workspace_draft or research_workspace) and target.absolute() != target.resolve():
             raise ValueError(f"Strategy scaffold output must stay inside {root}")
         target = target.resolve()
 
@@ -78,13 +75,19 @@ def _resolve_output_path(name: str, output_path: str | Path | None, *, workspace
         raise ValueError("Strategy scaffold output must be a .py file")
     if target.name != f"{name}.py":
         raise ValueError(f"Output filename must match the strategy name: {name}.py")
-    known_product = not workspace_draft and root == _RESEARCH_DIR and target == product_target
-    if target.parent != root and not known_product:
+    known_product = research_workspace and target == product_target
+    experiment = (
+        research_workspace
+        and target.parent.parent == root
+        and target.parent.name.isidentifier()
+        and not target.parent.name.startswith("_")
+    )
+    if target.parent != root and not known_product and not experiment:
         raise ValueError(f"Strategy scaffold output must stay inside {root} as a direct child")
     if target.resolve() != target:
         raise ValueError(f"Strategy scaffold output must stay inside {root}")
-    if target.parent == _RESEARCH_DIR and product_target.exists():
-        raise ValueError(f"A product strategy already owns this module: {product_target}")
+    if research_workspace and existing.is_file() and target != existing:
+        raise ValueError(f"A strategy already owns this module: {existing}")
     return target
 
 

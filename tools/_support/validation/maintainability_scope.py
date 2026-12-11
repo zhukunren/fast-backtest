@@ -9,6 +9,7 @@ STRATEGY_IMPLEMENTATION_EXEMPTION_PATTERNS = (
     "strategy_library/{builtin,custom,generated,validated}/**",
     "strategy_library/published/**/strategy.py",
     "research/strategies/*.py",
+    "research/strategies/*/*.py",
 )
 STRATEGY_IMPLEMENTATION_EXEMPTION_REASON = (
     "Concrete strategy implementations are not constrained by file-size or cyclomatic-complexity budgets."
@@ -75,7 +76,7 @@ def normalize_repo_path(path: str | Path) -> str:
 
 def is_strategy_implementation_path(path: str | Path) -> bool:
     parts = tuple(part.casefold() for part in PurePosixPath(normalize_repo_path(path)).parts)
-    if len(parts) == 3 and parts[:2] == ("research", "strategies"):
+    if len(parts) in (3, 4) and parts[:2] == ("research", "strategies"):
         return parts[-1].endswith(".py")
     if len(parts) >= 3 and parts[0] == "strategy_library" and parts[1] in _STRATEGY_FAMILIES:
         return parts[-1].endswith(".py")

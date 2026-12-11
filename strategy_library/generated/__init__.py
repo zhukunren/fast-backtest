@@ -4,11 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path as _Path
 
-from core.strategy_catalog import research_strategy_directory as _research_strategy_directory
+from core.strategy_catalog import research_import_directories as _research_import_directories
 
-_research = _research_strategy_directory(_Path(__file__).resolve().parents[2])
-if _research.is_dir() and _research.resolve() == _research:
-    __path__.append(str(_research))
+__path__.extend(str(directory) for directory in _research_import_directories(_Path(__file__).resolve().parents[2]))
 
 __all__: list[str] = [
     "bulk_0215_rsi_reclaim",

@@ -311,7 +311,7 @@ def test_all_strategy_owners_keep_formulas_inside_their_own_module():
     violations = []
     from core.strategy_catalog import library_sources
 
-    for path in library_sources(root / "strategy_library"):
+    for path in library_sources(root / "strategy_library", include_experiments=True):
         source = path.read_text(encoding="utf-8")
         tree = ast.parse(source)
         if any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):

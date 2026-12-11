@@ -10,8 +10,9 @@
 
 节点缓存先判断当前模式的输入资格。普通缓存只接受经复核的不可变快照，显式绑定源的缓存继续按实际输入指纹隔离。清单哈希校验覆盖全部声明字段，收盘价 RSI 与历史表达式逐位对照。特征批次在最后一次消费后释放私有引用。无租约文件映射的行索引和资格掩码使用受控副本，普通密封堆数组继续复用。
 
-产品配置必须解析到产品策略库中的实际源码。开发工作区可按原模块名读取 `research/strategies/` 下的候选，
+产品配置必须解析到产品策略库中的实际源码。开发工作区可按原模块名读取 `research/strategies/` 及其具名实验子目录中的候选，
 同名产品源码优先。独立运行 `python -m pytest tests/release/test_research_partition.py -q` 可核对两类来源、发布配置与公开导出筛选。
+日常策略发现选取产品源码和活动草稿，完整实验清单使用 `library_sources(include_experiments=True)`。严格独立性检查及全库源码依赖回归显式覆盖实验。无参数语法检查跳过历史策略组和批量负载，`python tools/syntax_check.py research` 可完整检查研究源码。
 源码发行清单排除 `research/` 和旧研究 CLI，wheel 按 `pyproject.toml` 的显式包清单构建。研究入口见[研究工作区](../../research/README.md)。
 
 ## 跨策略框架热路径（2026-11-20）

@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from app import agent_backtest_service
 from core.research_identity import resolve_strategy_source, strategy_source_identity
-from core.strategy_catalog import publication_directories, published_source
+from core.strategy_catalog import library_sources, publication_directories, published_source, research_strategy_sources
 from strategies.authoring import scaffold
-from tools import codex_strategy, export_full_repo
+from tools import codex_strategy, export_full_repo, multi_strategy_backtest, syntax_check
 from tools.paper_q2_study import recorded_source_name, recorded_source_path
 
 
@@ -36,7 +38,7 @@ def test_published_strategies_resolve_inside_the_product_tree():
 
 
 def test_archived_source_keeps_its_module_and_product_source_has_priority(tmp_path, monkeypatch):
-    archive = tmp_path / "research/strategies/historical.py"
+    archive = tmp_path / "research/strategies/experiment_a/historical.py"
     product = tmp_path / "strategy_library/generated/historical.py"
     archive.parent.mkdir(parents=True)
     product.parent.mkdir(parents=True)
@@ -52,12 +54,31 @@ def test_archived_source_keeps_its_module_and_product_source_has_priority(tmp_pa
             product.write_text("# published snapshot\n", encoding="utf-8")
         assert resolve_strategy_source(name, repo_root=tmp_path) == expected
         assert resolve_strategy_source(legacy_path, repo_root=tmp_path) == expected
+        if expected == archive:
+            assert resolve_strategy_source("research/strategies/historical.py", repo_root=tmp_path) == archive
+            assert agent_backtest_service.resolve_strategy_target(archive) == (name, archive)
         identity = strategy_source_identity(name, repo_root=tmp_path)
         assert identity["path"] == legacy_path
         assert Path(identity["provenance_path"]) == expected
         assert codex_strategy._resolve_repo_source(module=name) == expected
         assert agent_backtest_service.resolve_strategy_target(name) == (name, expected)
         assert agent_backtest_service.build_precheck(name, expected, allow_outside_generated=False)["ok"]
+
+
+def test_daily_discovery_leaves_experiments_opt_in(tmp_path, monkeypatch):
+    library = tmp_path / "strategy_library"
+    active = tmp_path / "research/strategies/current.py"
+    archived = active.parent / "experiment_a/historical.py"
+    product = library / "generated/product.py"
+    for path in (product, archived, active):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("# source\n", encoding="utf-8")
+    assert set(library_sources(library)) == {product, active}
+    assert set(research_strategy_sources(library, include_experiments=True)) == {active, archived}
+    monkeypatch.setattr(multi_strategy_backtest, "ROOT", tmp_path)
+    assert multi_strategy_backtest._select_targets(["historical"], []) == ["strategy_library.generated.historical"]
+    assert archived not in syntax_check.collect_python_files([Path(".")], root=tmp_path)
+    assert archived in syntax_check.collect_python_files([Path("research")], root=tmp_path)
 
 
 def test_new_scaffold_uses_research_directory_and_keeps_the_public_module_name(tmp_path, monkeypatch):
@@ -81,6 +102,15 @@ def test_new_scaffold_uses_research_directory_and_keeps_the_public_module_name(t
         name="explicit", profile="rule", output_path="research/strategies/explicit.py"
     )
     assert Path(explicit["path"]) == research / "explicit.py"
+    grouped = scaffold.scaffold_strategy(
+        name="grouped", profile="rule", output_path="research/strategies/trial_one/grouped.py"
+    )
+    assert Path(grouped["path"]) == research / "trial_one/grouped.py"
+    assert Path(grouped["path"]) == codex_strategy._resolve_repo_source(module=grouped["module"])
+    with pytest.raises(FileExistsError):
+        scaffold.scaffold_strategy(name="grouped", profile="rule")
+    with pytest.raises(ValueError, match="already owns"):
+        scaffold.scaffold_strategy(name="grouped", profile="rule", output_path="research/strategies/other/grouped.py")
 
 
 def test_frozen_paper_source_ids_resolve_in_checkout_and_portable_bundle(tmp_path):

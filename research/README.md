@@ -4,7 +4,7 @@
 
 ## 策略与批量实验
 
-- [策略草稿](strategies/) 使用 `strategy_library.generated.<名称>` 作为模块名。在本仓运行 `python tools/codex_strategy.py scaffold` 会为新候选选择研究目录，检查、编译和回测继续使用同一个模块名。新候选的字段、交易日及回测合同见[策略作者入口](../strategies/templates/README.md)。
+- [策略草稿与实验](strategies/) 使用 `strategy_library.generated.<名称>`。直接放在该目录的候选参与日常批量发现，子目录按实验保管源文件。按模块名运行、指定实验目录和完整检查的方法见[实验索引](strategies/README.md)。
 - [产品策略库](../strategy_library/) 保存已发布配置、部署清单和公开 Python 接口需要的源码。同名模块优先读取产品库。发布配置应绑定产品库中的实际文件，这样独立安装也能复现。
 - [Strategy Lab 负载](strategy_lab/workloads/) 按实验目录保存模块和固定条件。批量执行器和作者合同位于[Strategy Lab](../projects/strategy_lab/README.md)。
 

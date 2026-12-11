@@ -346,11 +346,14 @@ def _discover_strategy_files(strategy_dir: Path) -> List[Path]:
         library_sources,
         publication_directories,
         published_source,
+        research_strategy_directory,
         research_strategy_sources,
     )
 
     if strategy_dir.resolve() == STRATEGY_LIBRARY.resolve():
         return library_sources()
+    if strategy_dir.resolve() == research_strategy_directory(ROOT):
+        return research_strategy_sources(STRATEGY_LIBRARY, include_experiments=True)
     if strategy_dir.resolve() == PUBLISHED_STRATEGIES or strategy_dir.resolve().parent == PUBLISHED_STRATEGIES:
         profiles = publication_directories() if strategy_dir.resolve() == PUBLISHED_STRATEGIES else [strategy_dir]
         sources = set()
@@ -492,6 +495,20 @@ def _build_strategy_cfg(base_cfg, *, module: str, out_root: Path):
     )
 
 
+def _named_research_target(token: str) -> str | None:
+    from core.strategy_catalog import generated_source_path, is_research_strategy
+
+    path = Path(token)
+    if token.endswith(".py") and path.parent != Path("."):
+        source = generated_source_path(_resolve_cli_path(token), ROOT)
+    else:
+        stem = token.removeprefix("strategy_library.generated.").removesuffix(".py")
+        if not stem.isidentifier():
+            return None
+        source = generated_source_path(ROOT / "strategy_library/generated" / f"{stem}.py", ROOT)
+    return _path_to_module(source) if is_research_strategy(source, ROOT) else None
+
+
 def _select_targets(argv: Iterable[str], discovered: List[str]) -> List[str]:
     if not argv:
         return discovered
@@ -504,6 +521,8 @@ def _select_targets(argv: Iterable[str], discovered: List[str]) -> List[str]:
         matches = [module for module in discovered if _module_matches_token(module, token)]
         if matches:
             wanted.extend(matches)
+        elif research := _named_research_target(token):
+            wanted.append(research)
         else:
             missing.append(token)
     wanted = sorted(dict.fromkeys(wanted), key=str.casefold)
@@ -548,10 +567,15 @@ def _select_targets_in_dir(argv: Iterable[str], strategy_dir: Path, discovered: 
     wanted = sorted(dict.fromkeys(wanted), key=str.casefold)
     available = {_normalize_strategy_target(p) for p in discovered}
     available.update(_normalize_strategy_target(p) for p in publications.values() if p is not None)
+    if strategy_dir.resolve() in {STRATEGY_LIBRARY.resolve(), STRATEGY_LIBRARY.resolve() / "generated"}:
+        for index, module in enumerate(wanted):
+            if module not in available and (research := _named_research_target(module)):
+                wanted[index] = research
+                available.add(research)
     missing = [m for m in wanted if m not in available]
     if missing:
         print(f"[WARN] 未找到策略: {', '.join(missing)}")
-    return [m for m in wanted if m in available]
+    return sorted({m for m in wanted if m in available}, key=str.casefold)
 
 
 def run_one(

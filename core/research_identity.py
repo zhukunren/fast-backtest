@@ -39,7 +39,7 @@ def _existing_source(candidate: Path, repo_root: Path) -> Path | None:
     path = candidate.resolve()
     if path.is_file():
         return path
-    if path.parent == repo_root.resolve() / "strategy_library" / "generated":
+    if path.parent in (repo_root.resolve() / "strategy_library/generated", repo_root.resolve() / "research/strategies"):
         from core.strategy_catalog import generated_source_path
 
         archived = generated_source_path(path, repo_root)
@@ -92,11 +92,9 @@ def strategy_source_identity(module: str, *, repo_root: Path) -> dict[str, Any]:
     try:
         relative = source_path.relative_to(resolved_root)
         stable_path = relative.as_posix()
-        if (
-            len(relative.parts) == 3
-            and relative.parts[:2] == ("research", "strategies")
-            and source_path.suffix == ".py"
-        ):
+        from core.strategy_catalog import is_research_strategy
+
+        if is_research_strategy(source_path, resolved_root):
             stable_path = f"strategy_library/generated/{source_path.name}"
     except ValueError:
         # Keep external source locations as provenance only.  The module name

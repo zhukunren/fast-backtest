@@ -19,40 +19,76 @@ def research_strategy_directory(repo_root: Path) -> Path:
     return repo_root / "research" / "strategies"
 
 
+def research_import_directories(repo_root: Path) -> tuple[Path, ...]:
+    """Search working drafts first, then named experiment directories, without reading their files."""
+    directory = research_strategy_directory(repo_root.resolve())
+    if directory.resolve() != directory or not directory.is_dir():
+        return ()
+    groups = sorted(
+        (
+            p
+            for p in directory.iterdir()
+            if p.name.isidentifier() and not p.name.startswith("_") and p.is_dir() and p.resolve() == p
+        ),
+        key=lambda p: p.name.casefold(),
+    )
+    return (directory, *groups)
+
+
 def is_research_strategy(path: Path, repo_root: Path) -> bool:
-    """Recognize a regular, directly owned research module in this checkout."""
+    """Recognize a working draft or a strategy directly inside a named experiment."""
     directory = research_strategy_directory(repo_root.resolve())
     return (
-        path.parent == directory
+        (
+            path.parent == directory
+            or (
+                path.parent.parent == directory
+                and path.parent.name.isidentifier()
+                and not path.parent.name.startswith("_")
+            )
+        )
         and path.suffix == ".py"
         and path.stem.isidentifier()
-        and path.resolve() == path
         and path.is_file()
+        and path.resolve() == path
     )
 
 
 def generated_source_path(path: Path, repo_root: Path) -> Path:
     """Resolve an existing generated strategy, giving the product library priority."""
     root = repo_root.resolve()
-    if path.parent == root / "strategy_library" / "generated" and not path.exists():
-        research = research_strategy_directory(root) / path.name
-        if is_research_strategy(research, root):
-            return research
+    working = research_strategy_directory(root)
+    if path.exists() or path.parent not in (root / "strategy_library/generated", working):
+        return path
+    active = working / path.name
+    if is_research_strategy(active, root):
+        return active
+    matches = [
+        directory / path.name
+        for directory in research_import_directories(root)[1:]
+        if is_research_strategy(directory / path.name, root)
+    ]
+    if len(matches) > 1:
+        raise ValueError(f"Ambiguous research strategy module: {path.stem}")
+    if matches:
+        return matches[0]
     return path
 
 
-def research_strategy_sources(library: Path) -> list[Path]:
+def research_strategy_sources(library: Path, *, include_experiments: bool = False) -> list[Path]:
     root = library.resolve().parent
+    directories = research_import_directories(root) if include_experiments else (research_strategy_directory(root),)
     return sorted(
         (
             source
-            for source in research_strategy_directory(root).glob("*.py")
+            for directory in directories
+            for source in directory.glob("*.py")
             if not source.stem.startswith("_")
             and source.stem != "common"
             and is_research_strategy(source, root)
             and not (library / "generated" / source.name).exists()
         ),
-        key=lambda source: source.name.casefold(),
+        key=lambda source: source.as_posix().casefold(),
     )
 
 
@@ -64,7 +100,7 @@ def strategy_module_from_path(path: Path, repo_root: Path) -> str | None:
         return None
     if relative.suffix.casefold() != ".py":
         return None
-    if len(relative.parts) == 3 and relative.parts[:2] == ("research", "strategies"):
+    if is_research_strategy(path.resolve(), repo_root):
         return f"strategy_library.generated.{relative.stem}"
     return ".".join(relative.with_suffix("").parts)
 
@@ -203,10 +239,10 @@ def original_generated_source(profile: Path, source: Path, *, library: Path) -> 
     return None
 
 
-def library_sources(library: Path = STRATEGY_LIBRARY) -> list[Path]:
-    """Enumerate the unified library once for an explicit whole-library CLI run."""
+def library_sources(library: Path = STRATEGY_LIBRARY, *, include_experiments: bool = False) -> list[Path]:
+    """Collect product strategies and working drafts; historical experiments are opt-in."""
     sources = _family_sources(library)
-    sources.update(research_strategy_sources(library))
+    sources.update(research_strategy_sources(library, include_experiments=include_experiments))
     for profile in publication_directories(library / "published"):
         source = published_source(profile, library=library)
         if source is None:

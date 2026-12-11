@@ -200,7 +200,11 @@ def _strategy_contract(path: str, root: Path) -> tuple[str, tuple[str, ...]] | N
         return None
     if not any(isinstance(node, ast.ClassDef) and node.name == "Strategy" for node in tree.body):
         return None
-    module_name = ".".join(PurePosixPath(path).with_suffix("").parts)
+    from core.strategy_catalog import strategy_module_from_path
+
+    module_name = strategy_module_from_path(root / path, root)
+    if module_name is None:
+        return None
     try:
         if str(root) not in sys.path:
             sys.path.insert(0, str(root))
@@ -220,7 +224,11 @@ def _workspace_counts(paths: list[str], root: Path, *, tool_entrypoints: list[st
     direct = len(tool_entrypoints)
     from core.strategy_catalog import publication_directories
 
-    strategy_paths = [path for path in paths if path.startswith(("strategy_library/", "research/strategies/"))]
+    research = PurePosixPath("research/strategies")
+    strategy_paths = [
+        path for path in paths if path.startswith("strategy_library/") or PurePosixPath(path).parent == research
+    ]
+    experiment_sources = sum(PurePosixPath(path).parent.parent == research for path in paths)
     strategy_contracts = [
         (path, contract) for path in strategy_paths if (contract := _strategy_contract(path, root)) is not None
     ]
@@ -234,6 +242,7 @@ def _workspace_counts(paths: list[str], root: Path, *, tool_entrypoints: list[st
             "internal_modules": len(tool_paths) - direct,
         },
         "strategies": {
+            "experiment_sources": experiment_sources,
             "loaded_owners": len(modes),
             "panel": modes.count("panel"),
             "single": modes.count("single"),
